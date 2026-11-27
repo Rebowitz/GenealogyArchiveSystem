@@ -1,0 +1,8 @@
+# TEST-ONLY (D4-37 AU-6). Proof 1 legacy artifacts as built on 2026-11-27 by gateb/legacy/build-legacy-artifacts.sh
+# (clean `git archive` of each commit, its own pinned Maven wrapper, tests skipped). Built twice on the owner's
+# workstation (Windows 10, Temurin JDK 21.0.13.1): byte-identical both times. The workflow job `legacy-artifacts`
+# rebuilds them on the runner; a runner build that differs from these values must be reported, and the proof cells
+# must all use the ONE set of binaries produced by that job, with its checksums recorded in the evidence.
+# Use of the Phase 4 artifact does not accept its implementation.
+phase3-accepted commit=c494d6ac36e0930d56944d43762b1ffe138a1b6c wrapper=apache-maven-3.9.11 jar=genealogy-archive-phase3-accepted-c494d6a.jar size=31958176 sha256=3831dc5817c030ced6ef89b8527557fbf951d22d478127b4c5a1d934f8a5b98d
+phase4-legacy   commit=9eb66ea8dc3595e131efa138258d8bd4288dae0d wrapper=apache-maven-3.9.11 jar=genealogy-archive-phase4-legacy-9eb66ea.jar size=32009815 sha256=94dab4bb66263606eb4ab8dfa912a105ef8948c689eabbaa6cab894b880f1e0e

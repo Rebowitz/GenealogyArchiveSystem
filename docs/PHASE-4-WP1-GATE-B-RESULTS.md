@@ -21,3 +21,17 @@ Every item is **NOT RUN** until AU-9. Items deferred by D4-37 AU-7 stay **NOT RU
 | P3 | — | — | — | — | NOT RUN (AU-7) |
 
 Representation-dependent results (OD-5 dedicated-table stand-in, D4-37 AU-5) will be marked in each Proof 1 entry.
+
+## Runner readiness (preparation status, not an outcome)
+
+Recorded 2026-11-27 from `GateBRunner --readiness`. This is **not** a result: every item above remains NOT RUN.
+
+| Item | Runner | Note |
+|---|---|---|
+| F-R | Implemented | `FrRunner`: 100 uploads, PT1M (5 s interval), 60 intervals, t0 rule and warm-up conditions disclosed (GAS-GB-PREP-002/003) |
+| V-H | Partial | `VhProbe` per account; VM procedure and evaluator outstanding |
+| V-R, P1, P2, F-T, F-O, Proof 1, Proof 2, §12.1 | Not implemented | Prototype mechanisms exist (GAS-GB-PREP-001); case runners outstanding |
+| P3, NFS variants | Deferred | D4-37 AU-7 |
+
+The dispatcher exits non-zero while any required runner is missing. Prototype limits that constrain specific runs are
+in `docs/issues.md` GAS-GB-PREP-007.

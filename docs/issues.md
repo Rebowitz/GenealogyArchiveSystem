@@ -318,6 +318,33 @@ wiring into the guarded workflow.
 **Fix.** Build them on the feasibility branch in an environment with Maven Central access (a GitHub runner or the
 owner's workstation), then re-run the non-proof checks. No proof runs until AU-9.
 
+**Update (2026-11-27): PARTIALLY RESOLVED. Maven Central resolution verified on the owner's workstation; the
+Spring-dependent prototype is built. The proof runners are mostly NOT written.**
+
+Built and checked (non-proof):
+- Maven profile `gateb` (inactive by default) compiles `gateb/src` and the new `gateb/harness` as test sources; no
+  dependency added; nothing enters the production jar.
+- Production-side prototype, **inert unless a Gate B harness installs it** (no global switch; production startup
+  never installs it): `OutermostTransactions` (F-T guard); `EffectOwnerTokens` (T-1 CAS and insert-with-token, T-2
+  own-backend record and absence check, T-3 O prefix in PostgreSQL UUID order, T-4, T-6 with `lock_timeout`, NOWAIT,
+  CAS and `EFFECT_OWNER_RECLAIMED` event); `GatebPrototypeHooks` (thread-bound intervals, predicate on
+  single-statement EDTs, per-operation renewal, F-R renewal override); `EffectIntervals` (T-1/T-6 with an injected
+  E-1 check, T-2, T-4; C-1: a failed step leaves the interval open). Wired into `IngestionService` (receiving,
+  per-operation renewal), `RecoveryService.cleanStaging`, `OperationProcessor` (interval per pass; O prefix first in
+  every promotion EDT, including the Ct-first `createOwned` and `commitShared` windows), `QuarantineMoves` (settle and
+  `reconcileAll`), `UnresolvedObjects.release` and `OperationAdminService.performCancel`.
+- `gateb/harness`: `GatebFlyway` (authentic chain plus `gateb/sql/migration`, placeholders, `*:pending`-only prefix
+  validation); the maintenance-tool prototype `MaintenanceTool` and `ServiceFreeze` (M-1…M-6, migrate, MIGRATED
+  checkpoint, X-1…X-3, B-4 joined to the accepted `initialize` transaction, rebind, §6.6 reading, §7.4 classification
+  for ENTER_OFFLINE/REBIND/READY, SEED and ARCHIVE_INITIALIZED); `MigrationWiringCheck` (non-proof); runners
+  `FrRunner` (complete), `VhProbe` (partial) and the dispatcher `GateBRunner`.
+- AU-6 build script and workflow job; workflow `proofs` job wired to the dispatcher (still AU-9-gated).
+
+Still open, so the item stays OPEN: runners for V-R, P1, P2, F-T, F-O, Proof 1 (a)–(o), Proof 2 (a)–(q) and §12.1
+A–C, the V-H evaluator, the client-death launcher, the filesystem-block seam and the acquisition instrumentation.
+`GateBRunner --readiness` lists each. The dispatcher exits 5 while any is missing, so no proof job can look complete.
+Prototype limits recorded in GAS-GB-PREP-007.
+
 ### GAS-GB-PREP-002 — MAJOR (reassessed from MINOR) — F-R t0 selection rule is a harness choice
 
 **Original text (2026-11-26).** With fixed-rate renewal at exactly the 5 s interval (OD-R10), the result depends on
@@ -428,3 +455,59 @@ genuine download verifies; a tampered pin fails closed. The tool was not run.
 
 **Status: OPEN (OD-R5 fallback authorized).** Proof 2 (b) on W16/W18 will be a labelled Java-seam test, with
 the real-kernel claim INCONCLUSIVE or NOT RUN, unless a valid method is found first.
+
+**Update (2026-11-27): classification unchanged (MINOR); distinction preserved.** No Windows real-kernel stall method
+has been identified. The rule for the Proof 2 (b) runner, when written, is fixed now:
+- the Windows run is labelled **"Java-seam block (OD-R5)"**; its result is reported only as a Java-seam observation;
+- the real-kernel claim for W16/W18 is reported **NOT RUN** (no method) or **INCONCLUSIVE**, never PASS, and the
+  Java-seam result is **never** credited to it or described as equivalent;
+- Linux local storage has a candidate real-kernel stall that needs no new dependency: a device-mapper target over a
+  loop device, suspended with `dmsetup suspend`, which blocks writes and `fsync` in the kernel. It is a candidate only;
+  the runner must confirm the block in the kernel (for example the thread's `/proc/<pid>/stack` or `wchan`), or the run
+  is INVALID (plan §5.7 (b) "Block not confirmed in the kernel").
+
+### GAS-GB-PREP-007 — MAJOR — Prototype limits that a proof run must respect or close first
+
+| | |
+|---|---|
+| Found | 2026-11-27, building the Spring-dependent prototype |
+| Status | **OPEN** (preparation; blocks only the runs named below) |
+
+1. **Quarantine settlement prefix incomplete.** `QuarantineMoves.settle` takes the O prefix of the Q operation only.
+   Contract §5.4.2 requires the complete set, including every claimant operation whose claim `releaseTargetsAt`
+   touches. Until that is built, F-O and Proof 2 settlement schedules must contain no other claimant at the source
+   path, and any result is limited to that case.
+2. **Cross-operation settlement by a repair** (`quarantineSuperseded`) is not wired to the other operation's interval;
+   contract: "A repair's own token alone never authorizes another Q operation's settlement". Not on the bounded F-O
+   path list; must not be exercised as evidence.
+3. **Receiver STAGED hand-off.** The receiver enqueues the ingest job before its T-4 release, so a worker may first be
+   refused ("interval active in this JVM", or E-1 not established for a live receiver) and retry. Safe (refusal), but
+   it can delay promotion in a run; runners must not treat that delay as a failure.
+4. **T-2 relies on the connection pool closing a broken connection.** Spring/Hikari give the writer no handle to close
+   its own attempted connection explicitly; a connection-level error evicts it. Proof 2 (k) tests exactly the
+   "own backend still present" outcome.
+5. **F-R runner** uses the scratch test role (renewal throughput does not depend on the role's privileges) and blocked
+   upload bodies; both are disclosed in its evidence.
+6. **ServiceFreeze unfreeze on Windows** restores a fixed restart policy rather than the recorded pre-freeze one; the
+   run records both states for comparison.
+
+### GAS-GB-PREP-008 — MAJOR — Owner decision: prototype mechanics are unexercised against PostgreSQL before AU-9
+
+| | |
+|---|---|
+| Found | 2026-11-27 |
+| Status | **OPEN — owner decision** |
+
+**Cause.** Compilation, self-checks on synthetic input, the migration-wiring check and the regular suite with the
+prototype inactive do **not** exercise the token protocol, the O prefix, the fence or the maintenance tool against a
+real database or real processes. Doing so on any environment is, in substance, executing the F-T, F-O, Proof 1 or
+Proof 2 hypotheses, which AU-9 does not yet authorize. The prototype paths have therefore never run.
+
+**Effect.** The first AU-9 runs will also be the first shakedown of the harness. Plan §4.6 allows a harness defect to
+be fixed and the run repeated as a new recorded run, so this is not a safety issue, but it can produce INVALID runs
+and repeated cycles under AU-9.
+
+**Options for the owner.** (a) Proceed to AU-9 as planned and accept shakedown INVALID runs, each disclosed. (b)
+Authorize, separately and before AU-9, **non-evidentiary shakedown runs** on the disposable GitHub cells only, whose
+outputs are labelled "harness shakedown — not Gate B evidence", are never credited, and are kept separate from
+`test-evidence/gate-b/`. The builder recommends (b): it keeps the evidentiary runs clean.
