@@ -93,6 +93,14 @@ public final class PerOperationRenewer implements AutoCloseable {
         receiving.add(operationId);
     }
 
+    public void remove(UUID operationId) {
+        receiving.remove(operationId);
+    }
+
+    public int size() {
+        return receiving.size();
+    }
+
     public int backendPid() {
         return backendPid;
     }

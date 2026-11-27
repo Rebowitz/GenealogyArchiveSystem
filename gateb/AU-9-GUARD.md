@@ -13,9 +13,12 @@ How a push behaves today:
 - Job `prepare` (Linux and Windows) compiles `gateb/` and runs the **non-proof** self-checks. Nothing else.
 - Job `au9-guard` evaluates layers 1 and 2 and reports `REFUSED`. It succeeds, so the push is not shown as broken,
   but its output `authorized` is `false`.
+- Job `prepare` also compiles the harness (`-Pgateb test-compile`) and prints `GateBRunner --readiness`, which runs
+  nothing. Job `legacy-artifacts` builds the AU-6 JARs and records their SHA-256; it launches nothing.
 - Job `proofs` depends on `authorized == 'true'` and is **skipped**. If it were ever reached without
-  authorization, its first step re-runs the guard and fails, and it contains no proof runner yet: its final step
-  fails deliberately until the runners are added under AU-9.
+  authorization, its first step re-runs the guard and fails. Its runner step calls `GateBRunner`, whose first action
+  is the in-process guard (layer 3), and which exits 5 while any required runner is missing, so the job cannot
+  appear complete.
 - The workflow has no `pull_request`, `pull_request_target`, `schedule` or `workflow_dispatch` trigger, and its
   token is read-only.
 

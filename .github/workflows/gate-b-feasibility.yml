@@ -37,6 +37,40 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./gateb/build.ps1
+      - name: Compile the Spring-dependent harness (Maven profile gateb; non-proof, no tests run)
+        shell: bash
+        run: ./mvnw -B -ntp -Pgateb -DskipTests test-compile
+      - name: Print proof-runner readiness (runs nothing)
+        shell: bash
+        run: |
+          ./mvnw -B -q -ntp dependency:build-classpath -Dmdep.outputFile=gateb-cp.txt -Dmdep.includeScope=test
+          SEP=":"; [ "$RUNNER_OS" = "Windows" ] && SEP=";"
+          java -cp "target/test-classes${SEP}target/classes${SEP}$(cat gateb-cp.txt)" gateb.run.GateBRunner --readiness
+
+  legacy-artifacts:
+    # D4-37 AU-6: build the Proof 1 legacy artifacts once, from the authorized commits, with JDK 21 and each commit's
+    # own pinned Maven wrapper; record commit identity and JAR SHA-256. Preparation only: nothing is launched.
+    name: AU-6 legacy artifacts (build and checksum only)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Build and checksum the authorized commits
+        shell: bash
+        run: bash gateb/legacy/build-legacy-artifacts.sh "$RUNNER_TEMP/legacy" | tee legacy-artifacts.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gateb-legacy-artifacts
+          path: |
+            ${{ runner.temp }}/legacy/*.jar
+            ${{ runner.temp }}/legacy/SHA256SUMS
+            legacy-artifacts.txt
 
   au9-guard:
     name: AU-9 guard
@@ -93,8 +127,29 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gateb-guard"
           javac --release 21 -d "$RUNNER_TEMP/gateb-guard" gateb/src/gateb/guard/Au9Guard.java gateb/src/gateb/guard/Au9GuardMain.java
           java -cp "$RUNNER_TEMP/gateb-guard" gateb.guard.Au9GuardMain "$GITHUB_WORKSPACE"
-      - name: Proof runners not yet present (fail closed)
+      - name: Install PostgreSQL ${{ matrix.postgres }} (Linux scratch cluster)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash scripts/ci/setup-postgres-linux.sh ${{ matrix.postgres }}
+      - name: Install PostgreSQL ${{ matrix.postgres }} (Windows scratch cluster)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/ci/setup-postgres-windows.ps1 -Version ${{ matrix.postgres }}
+      - name: Enable track_commit_timestamp (plan §4.4; F-R records it and is INVALID without it)
+        shell: bash
+        run: bash gateb/ci/enable-commit-timestamps.sh
+      - name: Build harness (profile gateb)
+        shell: bash
+        run: ./mvnw -B -ntp -Pgateb -DskipTests test-compile
+      - name: Run implemented proof runners; NOT RUN for the rest (exits 5 while any runner is missing)
         shell: bash
         run: |
-          echo "::error::No Gate B proof runner is wired into this workflow. Runners are added only under AU-9."
-          exit 1
+          ./mvnw -B -q -ntp dependency:build-classpath -Dmdep.outputFile=gateb-cp.txt -Dmdep.includeScope=test
+          SEP=":"; [ "$RUNNER_OS" = "Windows" ] && SEP=";"
+          java -cp "target/test-classes${SEP}target/classes${SEP}$(cat gateb-cp.txt)" gateb.run.GateBRunner ${{ matrix.cell }}
+      - name: Upload raw evidence (transport only; committed after sanitization, AU-10)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gateb-evidence-${{ matrix.cell }}
+          path: test-evidence/gate-b/
