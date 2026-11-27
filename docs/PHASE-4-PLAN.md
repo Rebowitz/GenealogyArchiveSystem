@@ -589,6 +589,7 @@ Architecture C (hybrid, with explicit offline maintenance and recovery) and Rule
 | WP1 architectural direction | **SIMPLIFY — OWNER APPROVED** (Architecture C) |
 | Replacement WP1 architectural contract | **ACCEPTED** at Gate A, 2026-11-18 (D4-33): [`PHASE-4-WP1-ARCHITECTURE-C-BOUNDARY-CONTRACT.md`](PHASE-4-WP1-ARCHITECTURE-C-BOUNDARY-CONTRACT.md) Draft 7 at `5cfb0b4` |
 | Gate B feasibility plan | **ACCEPTED**, 2026-11-19 (D4-36): [`PHASE-4-WP1-GATE-B-PLAN.md`](PHASE-4-WP1-GATE-B-PLAN.md) Revision 6 at `709da2c`; Codex ACCEPT CORRECTIONS; GB-P1, GB-N1, GB-N2 CLOSED |
+| Gate B execution preparation | **AUTHORIZED**, 2026-11-26 (D4-37): AU-3 to AU-7, AU-10 on `phase-4-gate-b-feasibility`; AU-9 (proof execution) NOT AUTHORIZED |
 | Feasibility verification (Gate B proofs) | **NOT EXECUTED**. Gate B NOT ACCEPTED. |
 | WP1 implementation (of the Architecture C replacement design) | Not authorized |
 | WP1 acceptance | Pending |
@@ -613,7 +614,7 @@ unchanged and remains unaccepted.
 | Evidence content and outcome categories (PASS, FAIL, INVALID, INCONCLUSIVE, NOT RUN) | §4.6, §9 |
 | Execution order and dependency stops | §7 |
 | Results review and failed-proof handling (no automatic redesign) | §8.5, §8.6 |
-| Authorizations still required before execution | §10 (AU-3 to AU-7, AU-9, AU-10; see D4-36) |
+| Authorizations still required before execution | §10 AU-9 (AU-3 to AU-7 and AU-10 recorded by D4-37) |
 | F-R timebase | D4-35 |
 
 ---

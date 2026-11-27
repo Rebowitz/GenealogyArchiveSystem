@@ -17,6 +17,8 @@ feasibility, accept Gate B, or authorize proof execution or implementation.
 the owner on 2026-11-19; see its section below. It is a measurement-method decision, not a change to Architecture C.
 **D4-36** (WP1 Gate B feasibility plan Revision 6 accepted as the governing planning baseline) was approved by the
 owner on 2026-11-19; see its section below. It accepts the plan, not Gate B, and executes no proof.
+**D4-37** (WP1 Gate B execution preparation: AU-3 to AU-7, AU-10, OD-R5, OD-R10) was approved by the owner on
+2026-11-26; see its section below. It authorizes preparation only. AU-9 proof execution is not granted.
 
 Approval of the decisions does **not** authorize implementation. Phase 4 coding still requires a separate owner
 instruction. See [`PHASE-4-PLAN.md`](PHASE-4-PLAN.md).
@@ -365,6 +367,46 @@ finding text is the reviewer's; this entry records only the dispositions.
 |---|---|
 | **A: architectural contract** | **ACCEPTED, 2026-11-18** (D4-33) |
 | **B: feasibility** | Plan **ACCEPTED** (this entry). Proofs **NOT EXECUTED**. Gate B **NOT ACCEPTED**. |
+| **C: implementation** | **NOT AUTHORIZED** |
+| **WP2** | **HOLD** |
+
+---
+
+## Approved decision (owner, 2026-11-26): D4-37 WP1 Gate B execution preparation authorization
+
+**Status: APPROVED by the owner on 2026-11-26.**
+
+**Decision.** The owner authorizes Gate B **execution preparation** under
+[`PHASE-4-WP1-GATE-B-PLAN.md`](PHASE-4-WP1-GATE-B-PLAN.md) Revision 6 (D4-36), by recording authorizations AU-3,
+AU-4, AU-5, AU-6, AU-7 and AU-10 of plan §10, and execution decisions OD-R5 and OD-R10. It is based on the
+Gate B execution readiness assessment of 2026-11-26 (delivered to the owner; not published in the repository).
+**AU-9 (proof execution) is not granted.**
+
+**Baseline.** `phase-4` at `5eda5bc4015a50ba2b374b004a42dfbde5f02b7a`; Architecture C contract accepted (D4-33);
+F-R timebase D4-35; plan Revision 6 accepted at `709da2cc181caf8d3245a29c8bed557a866ebf60` (D4-36).
+
+| ID | Authorization |
+|---|---|
+| **AU-3** | Branch `phase-4-gate-b-feasibility`, created from exactly `5eda5bc4015a50ba2b374b004a42dfbde5f02b7a`, for test-only prototype code (plan §4.2). Scope: effect-owner token columns and T-1…T-7 transactions; `installation_state` and the OD-5 receipt stand-in; the `FileChannel` installation fence with file-identity check; the maintenance-tool prototype; the process-identity classifier; the machine-identifier reader; the outermost-transaction guard; per-operation receiver renewal; the harness (launcher and process oracle, independent observer, barrier functions, acquisition instrumentation, client-death and F-R harnesses, evidence writer); role grant scripts; a branch-only workflow. Prototype edits to production classes are allowed **on that branch only**, at minimum `IngestionService`, `FileOperationRepository`, `RecoveryService`, `QuarantineMoves`, `QuarantineRepository`, `UnresolvedObjectRepository` and `OperationAdminService`. Requirements: every prototype class, migration, SQL object and test hook is identified as test-only; test migrations use a non-colliding range or location; no new runtime dependency; no new test-only Java library without separate approval; **Sysinternals Handle** authorized on Windows test hosts with version and SHA-256 pinned; nothing from the branch is merged into `phase-4`, `main` or an accepted tag; the branch workflow **fails closed**: a push alone does not start feasibility proofs before AU-9. |
+| **AU-4** | GitHub-hosted cells **L16** (Ubuntu 24.04, PostgreSQL 16), **L18** (Ubuntu 24.04, PostgreSQL 18), **W16** (Windows Server 2025, PostgreSQL 16), **W18** (Windows Server 2025, PostgreSQL 18). Preparation of scratch databases, test service accounts, systemd and WinSW services and the disposable environments is authorized. The destructive actions of the readiness assessment §3.5 are approved **in scope** for designated disposable environments only; their **execution remains subject to AU-9**. No production database, genealogy data, owner credential or production storage. Public visibility of sanitized prototype code and evidence is accepted. **V-H persistence (OD-R3 Option A):** two owner-hosted Hyper-V Generation 2 VMs, `GAS-GateB-Linux` (Ubuntu Server 24.04 LTS) and `GAS-GateB-Windows` (Windows Server 2025 Evaluation, subject to applicable licensing), run sequentially, with checkpoints, no host shared folders and no access to owner archive storage; no PostgreSQL; no destructive test on the physical workstation; existing Hyper-V configuration, unrelated VMs and drive mirroring preserved. Local working files only under `F:\GAS-GateB\` (`ISO`, `Linux`, `Windows`, `Evidence`, `Scripts`); working budget at most 140 GB; at least 30 GB kept free on F:; stop and report if either limit would be exceeded. Official installation media with available integrity verification. **Final cleanup**, after results review, owner acceptance and confirmation that no further runs are needed: verify permanent evidence preservation, obtain owner confirmation, then remove the two VMs, their disks, checkpoints, clones, media and temporary files, and report recovered space. |
+| **AU-5** | A dedicated test-only receipt table satisfying contract §9.2, labelled **"OD-5 dedicated-table stand-in"**; representation-dependent results identified. The OD-4 exclusion exactly as plan §4.3. OD-1, OD-2, OD-4 and OD-5 remain open. |
+| **AU-6** | Proof 1 legacy artifacts: Phase 3 accepted `c494d6ac36e0930d56944d43762b1ffe138a1b6c`; Phase 4 legacy `9eb66ea8dc3595e131efa138258d8bd4288dae0d`. Built with JDK 21 and the pinned Maven wrapper; commit identity and JAR SHA-256 recorded; the same binaries used across applicable cells. Use of the Phase 4 artifact does not accept its implementation. |
+| **AU-7** | NFS feasibility testing is **deferred**. Reported NOT RUN: P3; Proof 2 (b) NFS variant; Proof 2 (g) NFS variant; NAS-labelled Proof 1 cases. The conservative route remains for unverified storage configurations. Proof 2 (q) remains in scope. NFS and other NAS protocol support are not withdrawn. |
+| **AU-10** | Results `docs/PHASE-4-WP1-GATE-B-RESULTS.md` and raw evidence `test-evidence/gate-b/`, both on the feasibility branch; per-run SHA-256 manifests; evidence committed after sanitization; naming or branch-only ignore rules that prevent accidental log exclusion; compression of large diagnostic evidence where appropriate. Workflow artifacts are temporary transport only. No credentials, secrets, personal genealogy data or sensitive host information. The feasibility branch is retained: no force-push or deletion. Evidence tagging is deferred until after independent results review. |
+| **OD-R5** | If no valid Windows real-kernel stall method is identified, Proof 2 (b) on Windows runs as a **labelled Java-seam test**; the real-kernel claim is reported INCONCLUSIVE or NOT RUN as appropriate and is never credited by the Java-seam test. |
+| **OD-R10** | The test-only F-R prototype may use **fixed-rate scheduling**. Every accepted F-R criterion is preserved: 100 concurrent RECEIVING uploads per process; five-second renewal intervals; at least 60 contiguous intervals; zero missed deadlines; the D4-35 timebase; all Revision 6 transaction-attribution, readback and outcome rules. The renewal period is not shortened and no criterion is relaxed. |
+
+**Restrictions.** AU-9 proof execution NOT AUTHORIZED; no feasibility proof and no destructive proof action is
+executed; the accepted architecture and plan are unchanged; Gate C is not begun; no feasibility code is merged into a
+production branch; no accepted implementation is tagged; no incremental expenditure is authorized. Routine preparation
+decisions within this authorization need no further owner approval.
+
+**Gate boundaries:**
+
+| Gate | Status |
+|---|---|
+| **A: architectural contract** | **ACCEPTED, 2026-11-18** (D4-33) |
+| **B: feasibility** | Plan ACCEPTED (D4-36). Execution preparation AUTHORIZED (this entry). Proof execution (AU-9) **NOT AUTHORIZED**. Gate B **NOT ACCEPTED**. |
 | **C: implementation** | **NOT AUTHORIZED** |
 | **WP2** | **HOLD** |
 

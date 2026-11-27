@@ -33,6 +33,7 @@ These rules supplement, and do not weaken, the convergence triggers and review-i
 - **Gate A:** the Architecture C boundary contract is ACCEPTED (D4-33, 2026-11-18).
 - **Gate B plan:** `docs/PHASE-4-WP1-GATE-B-PLAN.md` Revision 6 is ACCEPTED as the governing planning baseline (D4-36, 2026-11-19). Independent Codex disposition: ACCEPT CORRECTIONS; GB-P1, GB-N1 and GB-N2 CLOSED. **D4-36 is the authoritative plan-acceptance record**, notwithstanding the accepted plan's unchanged DRAFT header.
 - **D4-35** governs the F-R monotonic-clock (`System.nanoTime()`) measurement convention.
+- **Gate B execution preparation:** AUTHORIZED by **D4-37** (2026-11-26) on branch `phase-4-gate-b-feasibility` (AU-3 to AU-7, AU-10, OD-R5, OD-R10). **AU-9 proof execution is NOT AUTHORIZED.** Nothing from that branch is merged into `phase-4`, `main` or an accepted tag.
 - **Gate B:** feasibility proofs NOT EXECUTED; Gate B NOT ACCEPTED.
 - **Gate C:** implementation NOT AUTHORIZED. Existing WP1 implementation remains unaccepted.
 - **WP1 unaccepted. WP2 HOLD.**
