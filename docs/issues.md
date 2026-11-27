@@ -233,6 +233,67 @@ only; it does not change an older process that is already running. Status unchan
 **[D4-31, 2026-11-17]** The 3.9 note above describes a superseded direction. Old-executable exclusion is now governed
 by Rule C-08 and remains open proof obligation 1 (`PHASE-4-DECISIONS.md`, D4-31). Status unchanged: OPEN.
 
+## GAS-P4-006: MINOR. Two accepted Phase 2 integration tests assert a state that concurrent recovery may legitimately advance (intermittent CI failure)
+
+| | |
+|---|---|
+| Found | 2026-11-27, investigating the regular CI failure on `phase-4-gate-b-feasibility` at `b73b00f` (run 45939635813, job `ubuntu-24.04 / PostgreSQL 18`) |
+| Phase | Accepted Phase 2 test code; found during Phase 4 WP1 Gate B preparation. **Not** part of the Gate B prototype. |
+| Status | **OPEN: test-assumption defect, root cause reproduced; correction needs owner authorization** (it changes accepted test code). No test, production or prototype code was changed for it. |
+| Related | GAS-P2-001 (the requirement these tests protect) |
+
+**Observed.** `RecoveryIT.requirement1_aSlowButActiveUploadIsNeverDiscardedByRecovery` failed at `RecoveryIT.java:331`:
+expected `STAGED`, was `PROMOTING` (836 tests, 1 failure). The requirement assertion on the line before it
+(`abandonedByRecovery == 0`) passed.
+
+**Not caused by the feasibility branch.** Commit `b73b00f` changed no file the root `pom.xml` compiles (`gateb/`,
+`docs/`, `test-evidence/` and a workflow only). The test is unchanged since `02c25e2` (2026-11-05); `RecoveryService`
+since `972a41f`, `IngestionService.receive` since Phase 2. The same tree at `776af97` passed on all four cells.
+
+**History.** The same assertion shape failed once before, in a sibling test:
+`Phase2AuditCorrectionsIT.gasP2_001_aLiveReceiverBlockedLongerThanTheTimeoutKeepsItsUpload` (`:642`, expected
+`STAGED`, was `PROMOTING`), CI run 44043401128 at `dcd44f1` (2026-11-17), `ubuntu-24.04 / PostgreSQL 16`; the other
+three cells passed. These are the only two occurrences in the retrievable CI history (228 runs of `ci.yml`,
+2026-10-28 to 2026-11-27, four cells each). The third CI failure in that window is unrelated
+(`WorkerProcessKillIT`, Windows, 2026-11-16).
+
+**Cause (from source, then reproduced).**
+1. `IngestionService.receive` (`IngestionService.java:215–216`) stages the upload, commits RECEIVING → STAGED and
+   enqueues the ingest job (`:285–290`), and only then **re-reads** the operation and returns that fresh row.
+2. Both tests run `RecoveryService.runOnce()` concurrently in a loop (every 200 ms and 150 ms). `runOnce` drives every
+   STAGED operation forward (`RecoveryService.java:75`, by design, "STAGED/PROMOTING/… are driven forward"), and
+   `OperationProcessor.plan` commits STAGED → PROMOTING (`OperationProcessor.java:120`).
+3. If a recovery pass selects the operation between the STAGED commit and the re-read, the re-read returns
+   `PROMOTING` (or a later state). The tests then assert `STAGED` on that returned object.
+
+The window is a few milliseconds per 150–200 ms cycle, which matches the rare, cell-independent failures.
+
+**Controlled reproduction (local, 2026-11-27).** Windows 10, JDK 21.0.13, a scratch PostgreSQL 18.4 cluster bound
+to 127.0.0.1 only, starting tree `b73b00f`. An **uncommitted** diagnostic test used the same production paths and
+fixture, but ran the recovery loop without its sleep and delivered the 24 bytes at once. In 40 repetitions,
+`receive` returned `PROMOTING` 17 times and `STAGED` 23 times; recovery abandoned **nothing** in any repetition. The
+diagnostic was removed from the tree afterwards.
+
+**Classification.**
+- **Incorrect test assumption, timing-sensitive** (primary). The tests assume no concurrent actor advances the
+  operation before `receive` returns, but they themselves run one that does.
+- **Not** an application concurrency or state-transition defect: STAGED → PROMOTING by recovery is accepted
+  behaviour, it runs under the operation's advisory lock (`OperationProcessor.process`), and the requirement under
+  test (a slow but active upload is never abandoned) held in every failing run and in every reproduction.
+- **Not** environment-specific: failed on Linux PostgreSQL 16 and 18; reproduced on Windows PostgreSQL 18.
+- Residual: `Phase2AuditCorrectionsIT:643` (`fx.process(...)` then `COMPLETED`) is exposed to the same interleaving
+  when recovery is still promoting the operation; it has not been observed to fail.
+
+**Recommended correction (needs owner authorization; not applied).** Keep the requirement assertions and replace
+only the snapshot assertion with one that does not depend on scheduling:
+- assert that the receiver itself recorded RECEIVING → STAGED (the operation's event history), that no ABANDONED
+  event exists, and that the state is STAGED **or a later state of the promotion sequence**; and
+- in the sibling test, wait for the operation to reach COMPLETED (bounded) rather than assume `fx.process` acquires
+  the advisory lock first.
+
+Neither change touches production code or weakens what the tests protect (GAS-P2-001). Suppression, retries or a
+longer sleep are **not** recommended: they would hide the interleaving instead of removing the false assumption.
+
 
 ## Gate B execution preparation (D4-37), feasibility branch only
 
