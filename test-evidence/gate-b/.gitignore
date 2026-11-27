@@ -1,0 +1,4 @@
+# TEST-ONLY (D4-37 AU-10): never drop evidence because of the repository-wide log rules.
+!*.log
+!logs/
+!logs/**

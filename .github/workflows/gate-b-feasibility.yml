@@ -1,0 +1,100 @@
+# TEST-ONLY Gate B feasibility workflow (D4-37 AU-3). Exists only on branch phase-4-gate-b-feasibility.
+# FAIL CLOSED: a push runs only non-proof preparation checks. Proof jobs run only when AU-9 is recorded
+# (gateb/AU-9.authorization) AND the owner-set repository variable GAS_GATEB_AU9 names the same decision.
+# See gateb/AU-9-GUARD.md.
+name: Gate B feasibility (guarded)
+
+on:
+  push:
+    branches: [phase-4-gate-b-feasibility]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate-b-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Prepare (non-proof) / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Compile gateb and run non-proof self-checks (Linux)
+        if: runner.os == 'Linux'
+        run: bash gateb/build.sh
+      - name: Compile gateb and run non-proof self-checks (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./gateb/build.ps1
+
+  au9-guard:
+    name: AU-9 guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      authorized: ${{ steps.guard.outputs.authorized }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Evaluate AU-9 (refuses unless recorded)
+        id: guard
+        env:
+          GAS_GATEB_AU9: ${{ vars.GAS_GATEB_AU9 }}
+        run: |
+          set -uo pipefail
+          mkdir -p /tmp/gateb-guard
+          javac --release 21 -d /tmp/gateb-guard gateb/src/gateb/guard/Au9Guard.java gateb/src/gateb/guard/Au9GuardMain.java
+          if java -cp /tmp/gateb-guard gateb.guard.Au9GuardMain "$GITHUB_WORKSPACE"; then
+            echo "authorized=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "authorized=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Gate B proof execution NOT AUTHORIZED (AU-9). Proof jobs are skipped."
+          fi
+
+  proofs:
+    name: Proofs / ${{ matrix.cell }}
+    needs: [prepare, au9-guard]
+    if: needs.au9-guard.outputs.authorized == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { cell: L16, os: ubuntu-24.04, postgres: "16" }
+          - { cell: L18, os: ubuntu-24.04, postgres: "18" }
+          - { cell: W16, os: windows-2025, postgres: "16" }
+          - { cell: W18, os: windows-2025, postgres: "18" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Re-check AU-9 inside the proof job (defence in depth)
+        shell: bash
+        env:
+          GAS_GATEB_AU9: ${{ vars.GAS_GATEB_AU9 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/gateb-guard"
+          javac --release 21 -d "$RUNNER_TEMP/gateb-guard" gateb/src/gateb/guard/Au9Guard.java gateb/src/gateb/guard/Au9GuardMain.java
+          java -cp "$RUNNER_TEMP/gateb-guard" gateb.guard.Au9GuardMain "$GITHUB_WORKSPACE"
+      - name: Proof runners not yet present (fail closed)
+        shell: bash
+        run: |
+          echo "::error::No Gate B proof runner is wired into this workflow. Runners are added only under AU-9."
+          exit 1

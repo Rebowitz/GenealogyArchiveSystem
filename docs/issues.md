@@ -233,3 +233,58 @@ only; it does not change an older process that is already running. Status unchan
 **[D4-31, 2026-11-17]** The 3.9 note above describes a superseded direction. Old-executable exclusion is now governed
 by Rule C-08 and remains open proof obligation 1 (`PHASE-4-DECISIONS.md`, D4-31). Status unchanged: OPEN.
 
+
+## Gate B execution preparation (D4-37), feasibility branch only
+
+These entries exist only on `phase-4-gate-b-feasibility`. They concern test-only preparation material, not
+production code. Gate B proofs are NOT EXECUTED (AU-9 NOT AUTHORIZED).
+
+### GAS-GB-PREP-001 — MAJOR — Spring-dependent prototype work not yet built
+
+| | |
+|---|---|
+| Found | 2026-11-26, during D4-37 preparation |
+| Status | **OPEN** |
+
+**Cause.** The preparation workspace could not reach Maven Central, so nothing depending on Spring, Flyway or the
+PostgreSQL JDBC driver could be compiled. Only dependency-free `gateb/` components were built and checked.
+**Not yet built:** the prototype edits to `IngestionService`, `FileOperationRepository`, `RecoveryService`,
+`QuarantineMoves`, `QuarantineRepository`, `UnresolvedObjectRepository` and `OperationAdminService` (token wiring,
+T-1…T-7, single-row renewal in production code); the F-T outermost-transaction guard on `TransactionTemplate`; the
+maintenance-tool prototype (M, X, B steps, receipts, unknown-COMMIT classification); a Flyway configuration that
+adds `gateb/sql/migration` with its placeholders; the legacy-artifact build job (AU-6); the proof runners and their
+wiring into the guarded workflow.
+**Fix.** Build them on the feasibility branch in an environment with Maven Central access (a GitHub runner or the
+owner's workstation), then re-run the non-proof checks. No proof runs until AU-9.
+
+### GAS-GB-PREP-002 — MINOR — F-R t0 selection rule is a harness choice
+
+**Status: OPEN (for the results review).** With fixed-rate renewal at exactly the 5 s interval (OD-R10), the
+result depends on where t0 falls relative to the renewal schedule. The harness should set t0 to the first scheduled
+renewal-cycle start (`PerOperationRenewer.scheduleOriginNs() + n·I`) after the window precondition holds, and record
+that rule in the evidence. This is a disclosed harness choice, not a change to the acceptance rule; the results
+reviewer must be told of it.
+
+### GAS-GB-PREP-003 — MINOR — F-R Fail rule: warm-up renewals
+
+**Status: OPEN (for the results review).** Read literally, the Fail rule's "shown committed and visible before
+interval k began (by a timely identifying readback for an earlier interval)" can never be met by warm-up renewals
+made before t0, which would make every miss undemonstrable. `FrEvaluator` additionally treats a renewal identified
+by a readback completed by t0 as visible before every interval. This can only turn INCONCLUSIVE into FAIL, never
+anything into PASS. It is commented in the code and must be disclosed to the results reviewer.
+
+### GAS-GB-PREP-004 — MINOR — Windows fence file identity unavailable
+
+**Status: OPEN (expected P2 test point 7).** `FileIdentity` returns no identity on Windows, because Java's
+`fileKey()` may be null there and no dependency-free method is established. The prototype fence therefore refuses
+on Windows. P2 decides whether a dependency-free method exists (D4-34: no automatic JNA).
+
+### GAS-GB-PREP-005 — MINOR — Sysinternals Handle not yet pinned
+
+**Status: OPEN.** D4-37 authorizes Handle with version and SHA-256 pinned. The pin is recorded when the tool is
+first downloaded for the Windows cells (from `download.sysinternals.com`), before any run uses it.
+
+### GAS-GB-PREP-006 — MINOR — Windows real-kernel stall method not identified
+
+**Status: OPEN (OD-R5 fallback authorized).** Proof 2 (b) on W16/W18 will be a labelled Java-seam test, with
+the real-kernel claim INCONCLUSIVE or NOT RUN, unless a valid method is found first.
