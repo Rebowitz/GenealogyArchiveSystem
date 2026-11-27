@@ -1,5 +1,6 @@
 package org.genealogyarchive.preservation;
 
+import org.genealogyarchive.data.GatebPrototypeHooks;
 import org.genealogyarchive.access.AccessPolicy;
 import org.genealogyarchive.access.Actor;
 import org.genealogyarchive.access.Permission;
@@ -70,7 +71,28 @@ public final class UnresolvedObjects {
             throw new RuleViolationException("This object is being worked on right now (a move to quarantine or a "
                     + "destruction is using it). Nothing was changed; try again in a moment.");
         }
+        // TEST-ONLY Gate B prototype (contract §5.8): the U release runs inside the U operation's interval.
+        // Inactive prototype: granted with no SQL, accepted behaviour unchanged.
+        EffectIntervals.Entry interval;
         try (var lock = held.get()) {
+            interval = EffectIntervals.enter(u.operationId());
+            if (!interval.held()) {
+                throw new RuleViolationException("This object's operation is owned by another writer right now ("
+                        + interval.refusal() + "). Nothing was changed; try again later.");
+            }
+            try {
+                releaseUnderInterval(u, unresolvedId, actor, why);
+            } catch (RuntimeException | Error e) {
+                EffectIntervals.leaveOpen(interval, e);
+                throw e;
+            }
+            EffectIntervals.exit(interval);
+        }
+        return ctx.unresolved().find(unresolvedId).orElseThrow();
+    }
+
+    private void releaseUnderInterval(UnresolvedObjectRepository.Entry u, UUID unresolvedId, Actor actor, String why) {
+        {
             // V0020: the decision is bound to the object examined for it, under the lock - CONFIRMED only if it is
             // exactly the recorded object. A release is never refused for that (leaving an object is never destructive),
             // but only a CONFIRMED release identifies an object later.
@@ -78,6 +100,7 @@ public final class UnresolvedObjects {
             UnresolvedObjectRepository.DecisionEvidence evidence = examined == null
                     ? UnresolvedObjectRepository.DecisionEvidence.CONFIRMED : UnresolvedObjectRepository.DecisionEvidence.UNCONFIRMED;
             ctx.tx().executeWithoutResult(status -> {
+                GatebPrototypeHooks.prefix(u.operationId()); // TEST-ONLY Gate B (T-3): O prefix first; no-op when inactive
                 UnresolvedObjectRepository.Entry current = ctx.unresolved().lockForUpdate(unresolvedId).orElseThrow();
                 if (!current.open()) {
                     throw new RuleViolationException("This object was already resolved (" + current.resolution() + ").");
@@ -101,7 +124,6 @@ public final class UnresolvedObjects {
                         : "; the release identifies no object later, because " + examined));
             });
         }
-        return ctx.unresolved().find(unresolvedId).orElseThrow();
     }
 
     /**

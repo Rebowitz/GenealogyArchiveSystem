@@ -233,8 +233,15 @@ public final class FileOperationRepository {
                 sql.append(", ").append(column).append(" = ").append(expr);
             }
             sql.append(" WHERE operation_id = :id AND state = :from");
+            Optional<UUID> interval = GatebPrototypeHooks.intervalFor(operationId); // TEST-ONLY Gate B (T-3)
+            if (interval.isPresent()) {
+                sql.append(" AND effect_interval_id = CAST(:gateb_interval AS uuid)");
+            }
             JdbcClient.StatementSpec spec = jdbc.sql(sql.toString())
                     .param("to", to.name()).param("from", from.name()).param("id", operationId);
+            if (interval.isPresent()) {
+                spec = spec.param("gateb_interval", interval.get().toString());
+            }
             for (Map.Entry<String, Object> e : set.entrySet()) {
                 Object v = e.getValue();
                 if (v instanceof Enum<?> en) {
@@ -247,6 +254,7 @@ public final class FileOperationRepository {
                 spec = spec.param(e.getKey(), v);
             }
             if (spec.update() != 1) {
+                interval.ifPresent(i -> requireStillOwned(operationId, i));
                 return false;
             }
             event(operationId, from, to, detail);
@@ -275,8 +283,41 @@ public final class FileOperationRepository {
     }
 
     public void markStagingCleaned(UUID operationId) {
+        Optional<UUID> interval = GatebPrototypeHooks.intervalFor(operationId); // TEST-ONLY Gate B (T-3)
+        if (interval.isPresent()) {
+            if (jdbc.sql("""
+                    UPDATE gas.file_operation SET staging_cleaned = true, updated_at = clock_timestamp()
+                     WHERE operation_id = :id AND effect_interval_id = CAST(:i AS uuid)
+                    """).param("id", operationId).param("i", interval.get().toString()).update() != 1) {
+                throw new EffectOwnerTokens.OwnershipLostException(operationId, interval.get());
+            }
+            return;
+        }
         jdbc.sql("UPDATE gas.file_operation SET staging_cleaned = true, updated_at = clock_timestamp() WHERE operation_id = :id")
                 .param("id", operationId).update();
+    }
+
+    /**
+     * TEST-ONLY Gate B (T-3, T-5): after an EDT's predicated statement matched nothing, decides whether the interval was
+     * lost (the token is no longer this interval). If so the EDT must roll back: an exception is thrown.
+     */
+    private void requireStillOwned(UUID operationId, UUID interval) {
+        Boolean mine = jdbc.sql("SELECT effect_interval_id = CAST(:i AS uuid) FROM gas.file_operation WHERE operation_id = :id")
+                .param("i", interval.toString()).param("id", operationId).query(Boolean.class).optional().orElse(false);
+        if (!Boolean.TRUE.equals(mine)) {
+            throw new EffectOwnerTokens.OwnershipLostException(operationId, interval);
+        }
+    }
+
+    /**
+     * TEST-ONLY Gate B prototype of receiver renewal (contract §5.4.1 [G5-D4V1]): ONE operation row, in its own outermost
+     * autocommit statement. Returns true if the operation is still RECEIVING.
+     */
+    public boolean renewReceiver(UUID operationId) {
+        return jdbc.sql("""
+                UPDATE gas.file_operation SET receiver_alive_at = clock_timestamp()
+                 WHERE state = 'RECEIVING' AND operation_id = :id
+                """).param("id", operationId).update() == 1;
     }
 
     /**
@@ -335,11 +376,16 @@ public final class FileOperationRepository {
      * an object created this way is ever treated as the operation's own uncommitted copy.
      */
     public void markTargetCreated(UUID operationId, String targetPath) {
+        Optional<UUID> interval = GatebPrototypeHooks.intervalFor(operationId); // TEST-ONLY Gate B (T-3)
         int n = jdbc.sql("""
                 UPDATE gas.file_operation SET target_created = true, updated_at = clock_timestamp()
                  WHERE operation_id = :id AND target_path = :path
-                """).param("id", operationId).param("path", targetPath).update();
+                """ + (interval.isPresent() ? " AND effect_interval_id = CAST(:i AS uuid)" : ""))
+                .params(interval.isPresent()
+                        ? Map.of("id", operationId, "path", targetPath, "i", interval.get().toString())
+                        : Map.of("id", operationId, "path", targetPath)).update();
         if (n != 1) {
+            interval.ifPresent(i -> requireStillOwned(operationId, i));
             throw new IllegalStateException("operation " + operationId + " no longer targets " + targetPath);
         }
     }
@@ -351,6 +397,9 @@ public final class FileOperationRepository {
      * target is another path.
      */
     public void releaseTarget(UUID operationId, String path) {
+        // TEST-ONLY Gate B (T-3): an EDT of this operation takes its O prefix first, so the row is already locked
+        // under the interval predicate when this runs inside that EDT.
+        GatebPrototypeHooks.prefix(operationId);
         jdbc.sql("""
                 UPDATE gas.file_operation SET target_created = false, updated_at = clock_timestamp()
                  WHERE operation_id = :id AND target_path = :path AND target_created

@@ -198,4 +198,37 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!--
+          TEST-ONLY (Gate B feasibility, D4-37 AU-3). Exists only on branch phase-4-gate-b-feasibility and is never
+          merged. Inactive by default: the regular build and CI never compile gateb/. With -Pgateb, gateb/src
+          (dependency-free prototype and harness components) and gateb/harness (Spring, Flyway and JDBC-dependent
+          harness and proof runners) are compiled as TEST sources into target/test-classes, so nothing from them can
+          enter the production jar. No dependency is added.
+        -->
+        <profile>
+            <id>gateb</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-compiler-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>default-testCompile</id>
+                                <configuration>
+                                    <compileSourceRoots>
+                                        <compileSourceRoot>${project.basedir}/src/test/java</compileSourceRoot>
+                                        <compileSourceRoot>${project.basedir}/gateb/src</compileSourceRoot>
+                                        <compileSourceRoot>${project.basedir}/gateb/harness</compileSourceRoot>
+                                    </compileSourceRoots>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
 </project>

@@ -1,5 +1,6 @@
 package org.genealogyarchive.preservation;
 
+import org.genealogyarchive.data.GatebPrototypeHooks;
 import org.genealogyarchive.access.AccessPolicy;
 import org.genealogyarchive.access.Actor;
 import org.genealogyarchive.access.Permission;
@@ -164,14 +165,31 @@ public final class OperationAdminService {
             throw new IllegalStateException("file operation " + operationId + " is busy; the cancellation will be retried");
         }
         try (var lock = held.get()) {
-            FileOperation op = ctx.operations().find(operationId).orElseThrow();
-            if (op.kind() == OperationKind.DESTROY
-                    || (op.state() != OperationState.BLOCKED && op.state() != OperationState.WAITING_FOR_VOLUME)) {
-                ctx.operations().note(operationId, "cancellation by " + requestedBy + " not applied: the operation is now "
-                        + op.state());
-                return false;
+            // TEST-ONLY Gate B prototype (contract §5.1 [G3-V3], trace T-i): the whole finalization runs inside an
+            // interval; without one nothing is observed, moved, released or cleaned and the request stays pending.
+            // Inactive prototype: granted with no SQL, accepted behaviour unchanged.
+            EffectIntervals.Entry interval = EffectIntervals.enter(operationId);
+            if (!interval.held()) {
+                throw new IllegalStateException("file operation " + operationId + ": cancellation pending ("
+                        + interval.refusal() + "); it will be retried");
             }
-            return applyCancel(op, requestedBy);
+            boolean result;
+            try {
+                FileOperation op = ctx.operations().find(operationId).orElseThrow();
+                if (op.kind() == OperationKind.DESTROY
+                        || (op.state() != OperationState.BLOCKED && op.state() != OperationState.WAITING_FOR_VOLUME)) {
+                    ctx.operations().note(operationId, "cancellation by " + requestedBy + " not applied: the operation is now "
+                            + op.state());
+                    result = false;
+                } else {
+                    result = applyCancel(op, requestedBy);
+                }
+            } catch (RuntimeException | Error e) {
+                EffectIntervals.leaveOpen(interval, e);
+                throw e;
+            }
+            EffectIntervals.exit(interval);
+            return result;
         }
     }
 
@@ -267,6 +285,7 @@ public final class OperationAdminService {
         String detail = "cancelled by " + requestedBy + (quarantine == null ? "" : "; uncommitted copy moved to " + quarantine)
                 + (leftInPlace == null ? "" : "; " + untouched);
         Boolean cancelled = ctx.tx().execute(status -> {
+            GatebPrototypeHooks.prefix(operationId); // TEST-ONLY Gate B (T-3): O prefix first; no-op when inactive
             if (unresolved != null) {
                 OperationCopies.claimBecomesUnresolved(ctx, op, unresolved);
             } else if (release) {

@@ -88,15 +88,29 @@ public final class RecoveryService {
         if (op.stagingName() == null || op.stagingCleaned() || op.targetCreated()) {
             return;
         }
-        ctx.staging().ifPresent(staging -> {
-            try {
-                if (staging.delete(op.operationId())) {
-                    ctx.operations().markStagingCleaned(op.operationId());
+        // TEST-ONLY Gate B prototype (contract §5.8): the delete needs an interval (T-1, or T-6 under E-1 and E-2).
+        // Inactive prototype: granted with no SQL, accepted behaviour unchanged.
+        EffectIntervals.Entry interval = EffectIntervals.enter(op.operationId());
+        if (!interval.held()) {
+            log.warn("Staged temporary of {}: renewal/progress absent; cleanup pending ({})", op.operationId(),
+                    interval.refusal());
+            return;
+        }
+        try {
+            ctx.staging().ifPresent(staging -> {
+                try {
+                    if (staging.delete(op.operationId())) {
+                        ctx.operations().markStagingCleaned(op.operationId());
+                    }
+                } catch (IOException e) {
+                    log.warn("Staged temporary of {} could not be removed yet", op.operationId());
                 }
-            } catch (IOException e) {
-                log.warn("Staged temporary of {} could not be removed yet", op.operationId());
-            }
-        });
+            });
+        } catch (RuntimeException | Error e) {
+            EffectIntervals.leaveOpen(interval, e); // C-1: a failed step does not end the interval
+            throw e;
+        }
+        EffectIntervals.exit(interval);
     }
 
     /** Exposed for diagnostics. */

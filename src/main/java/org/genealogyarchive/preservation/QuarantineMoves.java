@@ -1,5 +1,6 @@
 package org.genealogyarchive.preservation;
 
+import org.genealogyarchive.data.GatebPrototypeHooks;
 import org.genealogyarchive.data.QuarantineRepository;
 import org.genealogyarchive.data.UnresolvedObjectRepository;
 import org.genealogyarchive.files.ManagedVolume;
@@ -236,6 +237,9 @@ final class QuarantineMoves {
         // GAS-P2-IV01: in the same transaction, the source location becomes historical for every record that
         // claimed it - every operation's ownership and a superseded generation's storage location.
         ctx.tx().executeWithoutResult(status -> {
+            // TEST-ONLY Gate B (T-3): the Q operation's O prefix first; no-op when inactive. PROTOTYPE LIMIT: other
+            // claimant operations touched by releaseTargetsAt are not yet in the prefix (contract §5.4.2 obligation).
+            GatebPrototypeHooks.prefix(entry.operationId());
             if (ctx.quarantine().setState(entry.quarantineId(), QuarantineRepository.State.INTENDED, settled, detail)) {
                 ctx.operations().releaseTargetsAt(entry.volumeId(), entry.sourcePath());
                 // V0019: an unresolved record at the source closes with the move: the object it described was
@@ -264,7 +268,19 @@ final class QuarantineMoves {
                 continue;
             }
             try (var lock = held.get()) {
-                settle(ctx.openVolume(entry.volumeId()), entry);
+                // TEST-ONLY Gate B prototype (contract §5.8): settlement per entry under the Q operation's interval,
+                // acquired or reclaimed, never by elapsed time. Inactive prototype: granted with no SQL.
+                EffectIntervals.Entry interval = EffectIntervals.enter(entry.operationId());
+                if (!interval.held()) {
+                    continue;
+                }
+                try {
+                    settle(ctx.openVolume(entry.volumeId()), entry);
+                } catch (IOException | RuntimeException | Error e) {
+                    EffectIntervals.leaveOpen(interval, e);
+                    throw e;
+                }
+                EffectIntervals.exit(interval);
                 settled++;
             } catch (ManagedVolume.VolumeUnavailableException e) {
                 // reconciled when the volume returns

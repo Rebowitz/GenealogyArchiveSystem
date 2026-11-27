@@ -2,6 +2,7 @@ package org.genealogyarchive.preservation;
 
 import org.genealogyarchive.data.ArchivalFileRepository;
 import org.genealogyarchive.data.FileContentRepository;
+import org.genealogyarchive.data.GatebPrototypeHooks;
 import org.genealogyarchive.data.OperationLocks;
 import org.genealogyarchive.files.ManagedVolume;
 import org.genealogyarchive.files.PortableRelativePath;
@@ -79,6 +80,26 @@ public final class OperationProcessor {
             return false;
         }
         try (OperationLocks.Held lock = held.get()) {
+            // TEST-ONLY Gate B prototype (T-1/T-6): the advisory lock schedules work among live sessions; the interval
+            // authorizes effects and EDTs. Inactive prototype: granted with no SQL, accepted behaviour unchanged.
+            EffectIntervals.Entry interval = EffectIntervals.enter(operationId);
+            if (!interval.held()) {
+                return true;
+            }
+            boolean result;
+            try {
+                result = advance(operationId, leaseGuard);
+            } catch (RuntimeException | Error e) {
+                EffectIntervals.leaveOpen(interval, e); // C-1: a failed step does not end the interval
+                throw e;
+            }
+            EffectIntervals.exit(interval);
+            return result;
+        }
+    }
+
+    private boolean advance(UUID operationId, Runnable leaseGuard) {
+        {
             for (int step = 0; step < 12; step++) {
                 FileOperation op = ctx.operations().find(operationId).orElseThrow();
                 if (op.kind() == OperationKind.DESTROY) {
@@ -162,6 +183,7 @@ public final class OperationProcessor {
         FileChannel[] created = new FileChannel[1];
         try {
             ctx.tx().executeWithoutResult(status -> {
+                GatebPrototypeHooks.prefix(op.operationId()); // TEST-ONLY Gate B (T-3): O prefix first; no-op when inactive
                 if (op.kind() == OperationKind.REPAIR) {
                     ContentState state = ctx.contents().lockShared(op.contentId()).map(FileContent::state)
                             .orElse(ContentState.DESTROYED);
@@ -391,6 +413,7 @@ public final class OperationProcessor {
                 + "archived.";
         log.warn("File operation {} blocked ({}): {}", op.operationId(), BlockedReason.STATE_UNKNOWN, message);
         ctx.tx().executeWithoutResult(status -> {
+            GatebPrototypeHooks.prefix(op.operationId()); // TEST-ONLY Gate B (T-3): O prefix first; no-op when inactive
             OperationCopies.claimBecomesUnresolved(ctx, op, own);
             if (!ctx.operations().transition(op.operationId(), op.state(), OperationState.BLOCKED, message,
                     Map.of("blocked_reason", BlockedReason.STATE_UNKNOWN, "message", message))) {
@@ -469,6 +492,7 @@ public final class OperationProcessor {
         String mediaType = mediaTypeOf(staged);
         UUID contentId = verified.contentId();
         Boolean done = ctx.tx().execute(status -> {
+            GatebPrototypeHooks.prefix(op.operationId()); // TEST-ONLY Gate B (T-3): O prefix first; no-op when inactive
             Optional<FileContent> locked = ctx.contents().lock(contentId);
             // The verified generation must still be the current one, and the content still ACTIVE.
             if (locked.isEmpty() || locked.get().state() != ContentState.ACTIVE
@@ -572,6 +596,7 @@ public final class OperationProcessor {
 
     private boolean commitNewContent(FileOperation op, String mediaType) {
         Boolean done = ctx.tx().execute(status -> {
+            GatebPrototypeHooks.prefix(op.operationId()); // TEST-ONLY Gate B (T-3): O prefix first; no-op when inactive
             UUID fileId = GlobalIds.newId();
             if (!ctx.operations().transition(op.operationId(), OperationState.PROMOTED, OperationState.COMMITTED,
                     "verified and committed", Map.of("file_id", fileId, "outcome", "NEW_CONTENT"))) {
@@ -626,6 +651,7 @@ public final class OperationProcessor {
 
     private boolean commitRepair(FileOperation op, Superseded inspected) {
         Boolean done = ctx.tx().execute(status -> {
+            GatebPrototypeHooks.prefix(op.operationId()); // TEST-ONLY Gate B (T-3): O prefix first; no-op when inactive
             if (!ctx.operations().transition(op.operationId(), OperationState.PROMOTED, OperationState.COMMITTED,
                     "repaired generation " + op.targetGeneration() + " verified against the authoritative SHA-256",
                     Map.of("outcome", "REPAIRED"))) {
@@ -747,6 +773,7 @@ public final class OperationProcessor {
                         && !SafeFiles.isLinkOrReparsePoint(probe.path())
                         ? ObjectIdentity.of(probe.attributes(), ContentIo.measure(probe.path())) : null;
                 ctx.tx().executeWithoutResult(status -> {
+                    GatebPrototypeHooks.prefix(op.operationId()); // TEST-ONLY Gate B (T-3): O prefix first; no-op when inactive
                     if (present) {
                         ctx.unresolved().recordIfAbsent(new UnresolvedObjectRepository.NewEntry(g.volumeId(), g.storagePath(),
                                 g.contentId(), g.generation(), op.operationId(), UnresolvedObjectRepository.Kind.DAMAGED_COPY,

@@ -72,6 +72,17 @@ public final class IngestionService {
         });
         long interval = leaseIntervalMillis();
         leaseRenewer.scheduleWithFixedDelay(() -> {
+            if (org.genealogyarchive.data.GatebPrototypeHooks.perOperationRenewal()) {
+                // TEST-ONLY Gate B prototype (contract §5.4.1 [G5-D4V1]): one operation per outermost transaction.
+                for (UUID op : List.copyOf(receiving)) {
+                    try {
+                        ctx.operations().renewReceiver(op);
+                    } catch (RuntimeException e) {
+                        log.warn("Upload receiver lease of {} could not be renewed: {}", op, e.getMessage());
+                    }
+                }
+                return;
+            }
             try {
                 ctx.operations().renewReceivers(List.copyOf(receiving));
             } catch (RuntimeException e) {
@@ -207,12 +218,38 @@ public final class IngestionService {
         }
 
         UUID operationId = GlobalIds.newId();
-        ctx.operations().insert(new FileOperationRepository.NewOperation(operationId, OperationKind.INGEST,
+        var newOperation = new FileOperationRepository.NewOperation(operationId, OperationKind.INGEST,
                 OperationState.RECEIVING, actor, batch.volumeId(), batch.batchId(), upload.itemKey(),
                 staging.nameFor(operationId), null, null, null, filename, upload.clientLastModified(),
-                blankToNull(upload.sourceNote(), 2000), restriction, upload.parentFileId(), method),
-                "upload started by " + actor.label());
-        stage(operationId, staging, declaredLength, body, max);
+                blankToNull(upload.sourceNote(), 2000), restriction, upload.parentFileId(), method);
+        EffectIntervals.Entry interval = null;
+        if (EffectIntervals.active()) {
+            // TEST-ONLY Gate B prototype (T-1): the token is set in the inserting transaction, which commits before
+            // the staging file is created.
+            UUID mine = GlobalIds.newId();
+            try {
+                org.genealogyarchive.data.GatebPrototypeHooks.tokens().insertWithToken(newOperation,
+                        "upload started by " + actor.label(), EffectIntervals.self(), mine);
+            } catch (org.genealogyarchive.data.EffectOwnerTokens.InstallationNotReadyException e) {
+                throw new RuleViolationException("Files cannot be uploaded right now: " + e.getMessage());
+            }
+            EffectIntervals.adopt(operationId, mine);
+            interval = new EffectIntervals.Entry(operationId, mine, null);
+        } else {
+            ctx.operations().insert(newOperation, "upload started by " + actor.label());
+        }
+        try {
+            stage(operationId, staging, declaredLength, body, max);
+        } catch (UploadTooLargeException e) {
+            EffectIntervals.exit(interval); // abandoned and cleaned by the receiver itself: its effects are complete
+            throw e;
+        } catch (RuntimeException | Error e) {
+            EffectIntervals.leaveOpen(interval, e); // C-1: a failed step does not end the interval
+            throw e;
+        }
+        // TEST-ONLY Gate B prototype (T-4): released after the receiver's own last effect (STAGED CAS, or its own
+        // cleanup after an abandonment). No-op when the prototype is inactive.
+        EffectIntervals.exit(interval);
         return shownTo(actor, ctx.operations().find(operationId).orElseThrow());
     }
 
@@ -221,6 +258,17 @@ public final class IngestionService {
      * operation is ABANDONED; the user's source file is never touched.
      */
     void stage(UUID operationId, StagingArea staging, long declaredLength, InputStream body, long max) {
+        var renewalOverride = org.genealogyarchive.data.GatebPrototypeHooks.renewalOverride();
+        if (renewalOverride != null) {
+            // TEST-ONLY Gate B F-R harness: the instrumented renewer renews this upload instead (plan §5.9).
+            renewalOverride.receivingStarted(operationId);
+            try {
+                receive(operationId, staging, declaredLength, body, max);
+            } finally {
+                renewalOverride.receivingEnded(operationId);
+            }
+            return;
+        }
         // GAS-P2-001: while this method runs, the receiver lease is renewed independently of bytes.
         ensureLeaseRenewer();
         receiving.add(operationId);
