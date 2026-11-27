@@ -318,32 +318,111 @@ wiring into the guarded workflow.
 **Fix.** Build them on the feasibility branch in an environment with Maven Central access (a GitHub runner or the
 owner's workstation), then re-run the non-proof checks. No proof runs until AU-9.
 
-### GAS-GB-PREP-002 — MINOR — F-R t0 selection rule is a harness choice
+### GAS-GB-PREP-002 — MAJOR (reassessed from MINOR) — F-R t0 selection rule is a harness choice
 
-**Status: OPEN (for the results review).** With fixed-rate renewal at exactly the 5 s interval (OD-R10), the
-result depends on where t0 falls relative to the renewal schedule. The harness should set t0 to the first scheduled
-renewal-cycle start (`PerOperationRenewer.scheduleOriginNs() + n·I`) after the window precondition holds, and record
-that rule in the evidence. This is a disclosed harness choice, not a change to the acceptance rule; the results
-reviewer must be told of it.
+**Original text (2026-11-26).** With fixed-rate renewal at exactly the 5 s interval (OD-R10), the result depends on
+where t0 falls relative to the renewal schedule. The harness should set t0 to the first scheduled renewal-cycle
+start (`PerOperationRenewer.scheduleOriginNs() + n·I`) after the window precondition holds, and record that rule in
+the evidence. This is a disclosed harness choice, not a change to the acceptance rule; the results reviewer must be
+told of it.
 
-### GAS-GB-PREP-003 — MINOR — F-R Fail rule: warm-up renewals
+**Reassessment (2026-11-27): MAJOR.** As built, nothing tied the recorded t0 to that rule, so a run could have used
+a t0 chosen after its data were seen. Because the outcome depends on the phase of t0, that is a route to an
+incorrect **PASS**, which affects proof validity. The recorded schedule origin was also taken before the executor's
+internal origin, so intervals and cycles were not exactly aligned.
 
-**Status: OPEN (for the results review).** Read literally, the Fail rule's "shown committed and visible before
-interval k began (by a timely identifying readback for an earlier interval)" can never be met by warm-up renewals
-made before t0, which would make every miss undemonstrable. `FrEvaluator` additionally treats a renewal identified
-by a readback completed by t0 as visible before every interval. This can only turn INCONCLUSIVE into FAIL, never
-anything into PASS. It is commented in the code and must be disclosed to the results reviewer.
+**Status: FIXED (prototype), for disclosure at results review.**
+- `PerOperationRenewer` runs an explicit fixed-rate schedule on `System.nanoTime()`: cycle n starts at the first
+  moment at or after `origin + n·P`, never early, never skipped, never overlapping. The period is the accepted
+  interval (OD-R10).
+- `FrT0Rule` states the rule once: t0 is the first scheduled cycle start at or after the precondition time P (every
+  operation has an identifying readback of an eligible committed renewal, completely received). The online harness
+  and the evaluator both use it.
+- `FrEvaluator` recomputes t0 from the recorded data; a recorded t0 that differs makes the run **INVALID**. An
+  acceptance run whose renewal period is not the 5 s interval is INVALID.
+- D4-35 conformance: every acceptance time (schedule, renewal statements, COMMIT, readback send and complete
+  receipt) is `System.nanoTime()` in the one JVM that runs renewer and readbacks; readbacks use separate connections
+  (`ReadbackDispatcher`). PostgreSQL times are not inputs.
+- Self-checks: aligned t0 PASS; t0 shifted by a period INVALID; t0 shifted by half a period INVALID.
+- The rule is still a disclosed harness rule; the results reviewer must be told of it.
 
-### GAS-GB-PREP-004 — MINOR — Windows fence file identity unavailable
+### GAS-GB-PREP-003 — MAJOR (reassessed from MINOR) — F-R Fail rule: warm-up renewals
 
-**Status: OPEN (expected P2 test point 7).** `FileIdentity` returns no identity on Windows, because Java's
-`fileKey()` may be null there and no dependency-free method is established. The prototype fence therefore refuses
-on Windows. P2 decides whether a dependency-free method exists (D4-34: no automatic JNA).
+**Original text (2026-11-26).** Read literally, the Fail rule's "shown committed and visible before interval k began
+(by a timely identifying readback for an earlier interval)" can never be met by warm-up renewals made before t0,
+which would make every miss undemonstrable. `FrEvaluator` additionally treats a renewal identified by a readback
+completed by t0 as visible before every interval. This can only turn INCONCLUSIVE into FAIL, never anything into
+PASS. It is commented in the code and must be disclosed to the results reviewer.
+
+**Reassessment (2026-11-27): MAJOR.** The reading itself is needed and is sound: an identifying readback completely
+received by t0 shows the renewal committed and visible before every interval, which is what the Fail rule's main
+clause requires. But the evaluator applied it without the conditions that make it sound, and three paths could
+produce an **incorrect FAIL**:
+1. it accepted warm-up identities that were not credit-eligible, outside the no-reuse bound of rule (d);
+2. it ignored readbacks that observed a row version no logged renewal wrote, so an unlogged writer could have made
+   the row visible in the interval while the log "demonstrated" a miss;
+3. the renewer, after a failed COMMIT, switched the connection back to auto-commit, which can commit an open
+   transaction implicitly, while the record said "not committed".
+
+**Status: FIXED (prototype), for disclosure at results review.**
+- The warm-up reading applies to credit-eligible renewals only.
+- A readback, sent after the operation's first logged COMMIT returned, that observes a row version produced by no
+  logged renewal makes the run **INVALID** (renewal log incomplete). A readback finding no row, or a state other
+  than RECEIVING, is also INVALID.
+- Renewal outcomes are `COMMITTED`, `NOT_COMMITTED` (failure before COMMIT was sent; the connection is aborted, so
+  the server rolls back) or `UNKNOWN` (COMMIT sent, no successful return). Only `NOT_COMMITTED`, or a COMMIT sent at
+  or after the deadline, supports "not yet committed at the deadline". The renewer never toggles auto-commit; on any
+  failure it aborts the connection and stops.
+- Self-checks: a miss in interval 0 is a demonstrated FAIL; an ineligible warm-up never yields FAIL; an unlogged row
+  version is INVALID; an UNKNOWN COMMIT before the deadline gives INCONCLUSIVE; leaving RECEIVING is INVALID.
+- The F-R runner must keep each operation's row written only by the renewer (receivers blocked, no recovery pass),
+  so condition 2 holds by construction and is checked by the evaluator.
+
+### GAS-GB-PREP-004 — MAJOR (reassessed from MINOR) — Windows fence file identity unavailable
+
+**Original text (2026-11-26).** `FileIdentity` returns no identity on Windows, because Java's `fileKey()` may be null
+there and no dependency-free method is established. The prototype fence therefore refuses on Windows. P2 decides
+whether a dependency-free method exists (D4-34: no automatic JNA).
+
+**Reassessment (2026-11-27): MAJOR.** As built, P2 test point 7 would certainly FAIL on Windows, and every
+fence-dependent Proof 1 case on W16 and W18 would stop (plan §7). The limitation had not been investigated. The
+Linux method also had a gap: a recorded `(dev, inode)` value can be reused by a re-created file on ext4 or xfs.
+
+**Investigation (2026-11-27, owner's Windows 10 workstation, NTFS, JDK 21.0.13; component level only: temporary
+files, no lock, no protected directory, no service account; not P2 evidence).**
+
+| Candidate | Result | Disposition |
+|---|---|---|
+| `BasicFileAttributes.fileKey()` | `null` on NTFS | Not usable on Windows |
+| `Files.isSameFile` against a provisioned **hard-link anchor** | `true` for the provisioned object; `false` after delete-and-recreate, after replace, and with the anchor missing | **Adopted** on both platforms |
+| `fsutil file queryfileid` | Returns the 128-bit ID, but the probe shell was elevated, so its behaviour under unprivileged virtual accounts is unknown | Harness corroboration only (admin), not the mechanism |
+| `creationTime` | Not unique: NTFS "tunnelling" restores the creation time of a file re-created under the same name within seconds | Rejected |
+| `com.sun.nio.file.ExtendedOpenOption.NOSHARE_DELETE` | Prevents rename and delete while open, but is a proprietary `jdk.unsupported` API | Not adopted (hardening only) |
+
+**Status: RESOLVED in the prototype; feasibility still decided by P2 test point 7.**
+- `FileIdentity.provision` creates the fence object and an anchor hard link in the same protected directory.
+  `checkSameObject` requires both to be regular files that `Files.isSameFile` reports as the same object (Windows:
+  volume serial number and file index; Linux: device and inode by `stat`). The anchor keeps the original object
+  linked, so its identity cannot be reused by a re-created file.
+- `InstallationFence` checks identity before and after locking, for producers and the maintenance tool.
+- Restrictions P2 must verify, not assume: on Linux nothing in a fence-holding JVM may open the anchor (same inode;
+  closing any descriptor releases the process's POSIX locks), and the check uses `stat` only; on Windows the check
+  opens handles to both names after locking, which is expected not to release a `LockFileEx` lock and is exercised
+  by P2 test points (2) and (4). NTFS only (ReFS file indexes are not guaranteed unique).
+- A component self-check of the primitive runs in the `prepare` job on Ubuntu and Windows.
+- No new dependency; no JNA.
 
 ### GAS-GB-PREP-005 — MINOR — Sysinternals Handle not yet pinned
 
-**Status: OPEN.** D4-37 authorizes Handle with version and SHA-256 pinned. The pin is recorded when the tool is
-first downloaded for the Windows cells (from `download.sysinternals.com`), before any run uses it.
+**Original text (2026-11-26).** D4-37 authorizes Handle with version and SHA-256 pinned. The pin is recorded when the
+tool is first downloaded for the Windows cells (from `download.sysinternals.com`), before any run uses it.
+
+**Status: FIXED (2026-11-27).** `gateb/tools/sysinternals-handle.pin`: Handle **5.0**, `handle64.exe` SHA-256
+`24bafcc570cc9bbb6b6e6652a57a519e0464e3996891aaba6f55299cce20b04f`, archive SHA-256
+`279aaf8eccb6f79147f4dcc6ba091fb895c4cb8b199a0dd186a4c76bc519d2cd`, Authenticode signer Microsoft Corporation
+(status Valid when recorded). `gateb/tools/Get-PinnedHandle.ps1` downloads into a new directory and refuses, deleting
+the download, on any mismatch of archive hash, executable hash, version or signer. Checked on the workstation: the
+genuine download verifies; a tampered pin fails closed. The tool was not run.
 
 ### GAS-GB-PREP-006 — MINOR — Windows real-kernel stall method not identified
 

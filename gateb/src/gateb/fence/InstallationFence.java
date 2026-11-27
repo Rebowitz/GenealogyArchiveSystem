@@ -14,14 +14,15 @@ import java.util.Optional;
  * TEST-ONLY prototype of the FileChannel installation fence (contract §6.3; D4-34 OD-3 A, conditional on P2).
  * <ul>
  *   <li>Producers hold a SHARED lock from before their first database connection until JVM exit
- *       ({@link #holdSharedForLife(Path, String)}). There is deliberately no release method.</li>
- *   <li>The maintenance tool takes an EXCLUSIVE, NON-BLOCKING lock ({@link #tryExclusive(Path, String)}).</li>
+ *       ({@link #holdSharedForLife(Path, Path)}). There is deliberately no release method.</li>
+ *   <li>The maintenance tool takes an EXCLUSIVE, NON-BLOCKING lock ({@link #tryExclusive(Path, Path)}).</li>
  * </ul>
  * The seven §6.3 conditions are kept: one strong reference to one channel and lock for the JVM's life; nothing
  * releases it early; the lock path is opened nowhere else in the JVM (a second channel can release POSIX locks;
  * see the plan §5.2 negative control); fixed range {@code [0, Long.MAX_VALUE)} on a canonical local path; a
  * silent shared-to-exclusive upgrade refuses; partial startup releases only on exit; a missing or replaced
- * object refuses (via {@link FileIdentity}).
+ * object refuses (via {@link FileIdentity#checkSameObject}: the object must be the one its provisioned anchor
+ * hard link names; GAS-GB-PREP-004). The identity check runs before and again after locking.
  */
 public final class InstallationFence {
 
@@ -31,7 +32,7 @@ public final class InstallationFence {
     public sealed interface Outcome permits Held, Exclusive, Refused {
     }
 
-    public record Held(Path path, String identity, boolean shared) implements Outcome {
+    public record Held(Path path, Path anchor, boolean shared) implements Outcome {
     }
 
     public record Refused(Path path, String reason) implements Outcome {
@@ -43,9 +44,9 @@ public final class InstallationFence {
     private InstallationFence() {
     }
 
-    /** Validates the path: absolute, canonical (no link or junction component), a regular file, expected identity. */
-    static Optional<String> validate(Path path, String expectedIdentity) {
-        if (!path.isAbsolute()) {
+    /** Validates the path: absolute, canonical (no link or junction component), the provisioned object. */
+    static Optional<String> validate(Path path, Path anchor) {
+        if (!path.isAbsolute() || !anchor.isAbsolute()) {
             return Optional.of("path not absolute");
         }
         try {
@@ -57,17 +58,10 @@ public final class InstallationFence {
             if (!path.toRealPath().equals(path)) {
                 return Optional.of("path is not canonical (link, junction or alias)");
             }
-            if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
-                return Optional.of("fence object missing or not a regular file");
+            if (!anchor.getParent().equals(path.getParent())) {
+                return Optional.of("anchor is not in the fence object's protected directory");
             }
-            Optional<String> id = FileIdentity.of(path);
-            if (id.isEmpty()) {
-                return Optional.of("file identity unavailable on this platform (P2 test point 7)");
-            }
-            if (expectedIdentity != null && !expectedIdentity.equals(id.get())) {
-                return Optional.of("fence object replaced: identity differs");
-            }
-            return Optional.empty();
+            return FileIdentity.checkSameObject(path, anchor);
         } catch (IOException | SecurityException e) {
             return Optional.of("fence object unreadable: " + e.getClass().getSimpleName());
         }
@@ -78,11 +72,11 @@ public final class InstallationFence {
      * {@link Refused}. A refusal after the channel was opened keeps nothing: the channel is closed only if no
      * lock was obtained.
      */
-    public static synchronized Outcome holdSharedForLife(Path path, String expectedIdentity) {
+    public static synchronized Outcome holdSharedForLife(Path path, Path anchor) {
         if (lifetimeHolder != null) {
             return new Refused(path, "fence already held by this JVM");
         }
-        Optional<String> invalid = validate(path, expectedIdentity);
+        Optional<String> invalid = validate(path, anchor);
         if (invalid.isPresent()) {
             return new Refused(path, invalid.get());
         }
@@ -96,12 +90,12 @@ public final class InstallationFence {
                 lifetimeHolder = new Object[] {ch, lock};
                 return new Refused(path, "platform upgraded the shared lock to exclusive");
             }
-            Optional<String> after = validate(path, expectedIdentity);
+            Optional<String> after = validate(path, anchor);
             lifetimeHolder = new Object[] {ch, lock};
             if (after.isPresent()) {
                 return new Refused(path, "after locking: " + after.get());
             }
-            return new Held(path, FileIdentity.of(path).orElseThrow(), true);
+            return new Held(path, anchor, true);
         } catch (IOException | OverlappingFileLockException | SecurityException e) {
             if (ch != null && lifetimeHolder == null) {
                 try {
@@ -115,7 +109,7 @@ public final class InstallationFence {
     }
 
     /** Maintenance-tool handle; closing it releases the exclusive lock. */
-    public record Exclusive(FileChannel channel, FileLock lock, String identity) implements Outcome, AutoCloseable {
+    public record Exclusive(FileChannel channel, FileLock lock, Path anchor) implements Outcome, AutoCloseable {
         @Override
         public void close() throws IOException {
             channel.close();
@@ -123,8 +117,8 @@ public final class InstallationFence {
     }
 
     /** Maintenance path: exclusive, non-blocking. Returns {@link Exclusive} or {@link Refused}. */
-    public static Outcome tryExclusive(Path path, String expectedIdentity) {
-        Optional<String> invalid = validate(path, expectedIdentity);
+    public static Outcome tryExclusive(Path path, Path anchor) {
+        Optional<String> invalid = validate(path, anchor);
         if (invalid.isPresent()) {
             return new Refused(path, invalid.get());
         }
@@ -136,12 +130,12 @@ public final class InstallationFence {
                 ch.close();
                 return new Refused(path, "a compatible producer holds the fence");
             }
-            Optional<String> after = validate(path, expectedIdentity);
+            Optional<String> after = validate(path, anchor);
             if (after.isPresent()) {
                 ch.close();
                 return new Refused(path, "after locking: " + after.get());
             }
-            return new Exclusive(ch, lock, FileIdentity.of(path).orElseThrow());
+            return new Exclusive(ch, lock, anchor);
         } catch (IOException | OverlappingFileLockException | SecurityException e) {
             try {
                 if (ch != null) {

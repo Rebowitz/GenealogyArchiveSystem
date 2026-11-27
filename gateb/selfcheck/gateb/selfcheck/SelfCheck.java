@@ -2,12 +2,15 @@ package gateb.selfcheck;
 
 import gateb.evidence.EvidenceWriter;
 import gateb.evidence.Manifest;
+import gateb.fence.FileIdentity;
 import gateb.fr.FrEvaluator;
 import gateb.fr.FrEvaluator.Outcome;
+import gateb.fr.FrRecords.CommitOutcome;
 import gateb.fr.FrRecords.Readback;
 import gateb.fr.FrRecords.Renewal;
 import gateb.fr.FrRecords.Run;
 import gateb.fr.FrRecords.XidSample;
+import gateb.fr.FrT0Rule;
 import gateb.fr.PerOperationRenewer;
 import gateb.guard.Au9Guard;
 import gateb.harness.ProcessOracle;
@@ -46,6 +49,7 @@ public final class SelfCheck {
         acceptedInterval();
         frEvaluator();
         evidence();
+        fenceIdentity();
         System.out.println(checks + " self-checks, " + failures + " failure(s)");
         if (failures > 0) {
             System.exit(1);
@@ -145,43 +149,53 @@ public final class SelfCheck {
     static final long S = 1_000_000_000L;
     static final long I = 5 * S;
 
-    /** Builds a synthetic run: renewals at the given offsets (ns from t0) for each op, readback lag rb. */
+    static final long T0 = 1000 * S;
+    /** Schedule origin three cycles before t0, so the warm-up at t0 - 1 s gives t0 by the selection rule. */
+    static final long ORIGIN = T0 - 3 * I;
+
+    /** Builds a synthetic run: a warm-up renewal at t0 - 1 s, then renewals at the given offsets (ns from t0). */
     static Run synth(int ops, int intervals, long[] offsetsPerRenewal, long commitLag, long readbackLag,
                      long readbackDuration, long xidAdvance) {
         List<UUID> opIds = new ArrayList<>();
         for (int i = 0; i < ops; i++) {
             opIds.add(new UUID(0x1000L, i + 1));
         }
-        long t0 = 1000 * S;
         List<Renewal> rs = new ArrayList<>();
         List<Readback> rb = new ArrayList<>();
         long seq = 0;
         long xid = 1000;
         long xmin = 500;
-        OffsetDateTime base = OffsetDateTime.of(2026, 11, 26, 0, 0, 0, 0, ZoneOffset.UTC);
-        XidSample initial = new XidSample(999, t0 - 30 * S, t0 - 30 * S + 1000);
+        Instant base = Instant.parse("2026-11-26T00:00:00Z");
+        XidSample initial = new XidSample(999, T0 - 30 * S, T0 - 30 * S + 1000);
         for (int o = 0; o < ops; o++) {
-            // Warm-up renewal before t0, identified before t0.
             List<Long> offs = new ArrayList<>();
-            offs.add(-10 * S);
+            offs.add(-S); // warm-up, identified before t0
             for (long off : offsetsPerRenewal) {
                 offs.add(off);
             }
             for (long off : offs) {
-                long begin = t0 + off + o * 1_000_000L;
+                long begin = T0 + off + o * 1_000_000L;
                 long cs = begin + commitLag;
                 long cr = cs + 500_000L;
-                OffsetDateTime alive = base.plusNanos((++seq) * 1000);
-                Renewal w = new Renewal(seq, opIds.get(o), alive, ++xmin, ++xid, 1, 77, "bs", begin, cs, cr, true);
+                Instant alive = base.plusNanos((++seq) * 1000);
+                Renewal w = new Renewal(seq, opIds.get(o), alive, ++xmin, ++xid, 1, 77, "bs", 0, begin, cs, cr,
+                        CommitOutcome.COMMITTED);
                 rs.add(w);
                 long send = cr + readbackLag;
                 rb.add(new Readback(seq + 1_000_000, opIds.get(o), send, send + readbackDuration, true, opIds.get(o),
-                        alive, xmin, 78));
+                        alive, xmin, "RECEIVING", 78));
             }
         }
-        long last = rb.stream().mapToLong(Readback::completeReceiptNs).max().orElse(t0);
+        long last = rb.stream().mapToLong(Readback::completeReceiptNs).max().orElse(T0);
         XidSample fin = new XidSample(999 + xidAdvance, last + S, last + S + 1000);
-        return new Run("synthetic", false, ops, opIds, t0, I, intervals, initial, fin, true, true, rs, rb, List.of());
+        return new Run("synthetic", false, ops, opIds, ORIGIN, I, T0, I, intervals, initial, fin, true, true, rs, rb,
+                List.of());
+    }
+
+    static Run with(Run r, List<Renewal> renewals, List<Readback> readbacks, long t0, List<String> defects) {
+        return new Run(r.runId(), r.acceptanceRun(), r.operationCount(), r.operations(), r.scheduleOriginNs(),
+                r.schedulePeriodNs(), t0, r.intervalNs(), r.intervals(), r.initialSample(), r.finalSample(),
+                r.trackCommitTimestamp(), r.allTimesFromOneJvm(), renewals, readbacks, defects);
     }
 
     static long[] fixedRate(int n, long phase) {
@@ -221,8 +235,9 @@ public final class SelfCheck {
 
         // Acceptance-run flag with 3 operations: INVALID (Q-A requires 100).
         Run r = synth(3, 60, fixedRate(60, 100_000_000L), 2_000_000L, 1_000_000L, 2_000_000L, 5000);
-        Run acc = new Run(r.runId(), true, r.operationCount(), r.operations(), r.t0Ns(), r.intervalNs(), r.intervals(),
-                r.initialSample(), r.finalSample(), true, true, r.renewals(), r.readbacks(), List.of());
+        Run acc = new Run(r.runId(), true, r.operationCount(), r.operations(), r.scheduleOriginNs(), I, r.t0Ns(),
+                r.intervalNs(), r.intervals(), r.initialSample(), r.finalSample(), true, true, r.renewals(),
+                r.readbacks(), List.of());
         check(FrEvaluator.evaluate(acc).outcome() == Outcome.INVALID, "F-R acceptance run with 3 ops -> INVALID");
 
         // A readback matching values but sent before the renewal's COMMIT returned does not identify it.
@@ -232,17 +247,120 @@ public final class SelfCheck {
             Renewal w = base.renewals().stream().filter(x -> x.aliveAt().equals(b.returnedAliveAt())).findFirst().orElseThrow();
             long send = w.commitReturnNs() - 1;
             early.add(new Readback(b.seq(), b.operationId(), send, send + 2_000_000L, true, b.returnedOperationId(),
-                    b.returnedAliveAt(), b.returnedXmin(), b.backendPid()));
+                    b.returnedAliveAt(), b.returnedXmin(), "RECEIVING", b.backendPid()));
         }
-        Run e = new Run("early", false, 1, base.operations(), base.t0Ns(), I, 60, base.initialSample(), base.finalSample(),
-                true, true, base.renewals(), early, List.of());
-        check(FrEvaluator.evaluate(e).outcome() != Outcome.PASS, "F-R readback before COMMIT return never credits");
+        check(FrEvaluator.evaluate(with(base, base.renewals(), early, T0, List.of())).outcome() != Outcome.PASS,
+                "F-R readback before COMMIT return never credits");
 
-        // Corroborative-only data cannot change a PASS; a harness defect makes the run INVALID.
-        Run d = new Run("defect", false, 3, pass.creditedRenewalSeqByInterval().keySet().stream().sorted().toList(),
-                r.t0Ns(), I, 60, r.initialSample(), r.finalSample(), true, true, r.renewals(), r.readbacks(),
-                List.of("operation left RECEIVING for another reason"));
-        check(FrEvaluator.evaluate(d).outcome() == Outcome.INVALID, "F-R harness defect -> INVALID");
+        // A harness defect makes the run INVALID.
+        check(FrEvaluator.evaluate(with(r, r.renewals(), r.readbacks(), T0, List.of("operation left RECEIVING")))
+                .outcome() == Outcome.INVALID, "F-R harness defect -> INVALID");
+
+        frT0Rule();
+        frWarmUpAndSoundness();
+    }
+
+    /** GAS-GB-PREP-002: the t0 selection rule and its enforcement. */
+    static void frT0Rule() {
+        check(FrT0Rule.t0(100, 10, 100) == 100, "t0 rule: precondition at a cycle start -> that start");
+        check(FrT0Rule.t0(100, 10, 101) == 110, "t0 rule: precondition inside a cycle -> next start");
+        check(FrT0Rule.t0(100, 10, 50) == 100, "t0 rule: precondition before origin -> origin");
+        Run r = synth(2, 60, fixedRate(60, 100_000_000L), 2_000_000L, 1_000_000L, 2_000_000L, 5000);
+        check(FrEvaluator.evaluate(r).outcome() == Outcome.PASS, "t0 rule: synthetic t0 follows the rule");
+        // A t0 shifted by one period (cherry-picked) is INVALID, even though every interval might be credited.
+        var shifted = FrEvaluator.evaluate(with(r, r.renewals(), r.readbacks(), T0 + I, List.of()));
+        check(shifted.outcome() == Outcome.INVALID
+                && shifted.invalidReasons().stream().anyMatch(s -> s.startsWith("t0 does not follow")),
+                "t0 rule: recorded t0 differing from the rule -> INVALID");
+        // An unaligned t0 (half a period off) is equally INVALID.
+        check(FrEvaluator.evaluate(with(r, r.renewals(), r.readbacks(), T0 - I / 2, List.of())).outcome()
+                == Outcome.INVALID, "t0 rule: unaligned t0 -> INVALID");
+    }
+
+    /** GAS-GB-PREP-003: the warm-up reading and the three conditions that keep it from producing an incorrect FAIL. */
+    static void frWarmUpAndSoundness() {
+        // Miss in interval 0: the only renewal before the deadline is the warm-up (visible by t0); the next is
+        // sent after the deadline. A demonstrated miss -> FAIL.
+        long[] skip0 = new long[60];
+        for (int k = 0; k < 60; k++) {
+            skip0[k] = (k + 1) * I + 100_000_000L;      // interval 0 gets none; later intervals one each
+        }
+        Run miss0 = synth(1, 60, skip0, 2_000_000L, 1_000_000L, 2_000_000L, 5000);
+        var v0 = FrEvaluator.evaluate(miss0);
+        check(v0.outcome() == Outcome.FAIL && v0.gaps().size() == 1 && v0.gaps().get(0).interval() == 0,
+                "warm-up: miss in interval 0 is demonstrated -> FAIL (" + v0.summary() + ")");
+
+        // Condition 1: if the warm-up renewal is NOT eligible (xid8 <= initial sample) it cannot support the
+        // demonstration; the precondition then fails too -> INVALID, never FAIL.
+        List<Renewal> ineligible = new ArrayList<>();
+        for (Renewal w : miss0.renewals()) {
+            ineligible.add(w.beginSendNs() < T0 ? new Renewal(w.seq(), w.operationId(), w.aliveAt(), w.writerXmin(), 999,
+                    w.rowCount(), w.backendPid(), w.backendStart(), w.cycle(), w.beginSendNs(), w.commitSendNs(),
+                    w.commitReturnNs(), w.outcome()) : w);
+        }
+        check(FrEvaluator.evaluate(with(miss0, ineligible, miss0.readbacks(), T0, List.of())).outcome() != Outcome.FAIL,
+                "warm-up condition 1: ineligible warm-up never yields FAIL");
+
+        // Condition 2: an unlogged writer of the row (a version no logged renewal produced) -> INVALID, never FAIL.
+        List<Readback> foreign = new ArrayList<>(miss0.readbacks());
+        long send = T0 + I / 2;
+        foreign.add(new Readback(9_999_999, miss0.operations().get(0), send, send + 1_000_000L, true,
+                miss0.operations().get(0), Instant.parse("2027-01-01T00:00:00Z"), 123456789L, "RECEIVING", 78));
+        var vf = FrEvaluator.evaluate(with(miss0, miss0.renewals(), foreign, T0, List.of()));
+        check(vf.outcome() == Outcome.INVALID
+                && vf.invalidReasons().stream().anyMatch(s -> s.contains("renewal log incomplete")),
+                "warm-up condition 2: unlogged row version -> INVALID");
+
+        // Condition 3: a renewal of UNKNOWN outcome whose COMMIT was sent before the deadline blocks the
+        // demonstration -> INCONCLUSIVE; recorded as NOT_COMMITTED with no COMMIT sent it would not.
+        List<Renewal> withUnknown = new ArrayList<>(miss0.renewals());
+        UUID op = miss0.operations().get(0);
+        withUnknown.add(new Renewal(777_777, op, null, -1, 5_000_000, 0, 77, "bs", 0, T0 + 100_000_000L,
+                T0 + 102_000_000L, null, CommitOutcome.UNKNOWN));
+        check(FrEvaluator.evaluate(with(miss0, withUnknown, miss0.readbacks(), T0, List.of())).outcome()
+                == Outcome.INCONCLUSIVE, "warm-up condition 3: UNKNOWN COMMIT before the deadline -> INCONCLUSIVE");
+        List<Renewal> withAborted = new ArrayList<>(miss0.renewals());
+        withAborted.add(new Renewal(777_778, op, null, -1, 5_000_001, 0, 77, "bs", 0, T0 + 100_000_000L,
+                null, null, CommitOutcome.NOT_COMMITTED));
+        check(FrEvaluator.evaluate(with(miss0, withAborted, miss0.readbacks(), T0, List.of())).outcome()
+                == Outcome.FAIL, "aborted before COMMIT (NOT_COMMITTED) does not block a demonstrated miss");
+
+        // An operation observed outside RECEIVING -> INVALID.
+        List<Readback> left = new ArrayList<>(miss0.readbacks());
+        Readback b = left.get(left.size() - 1);
+        left.set(left.size() - 1, new Readback(b.seq(), b.operationId(), b.sendNs(), b.completeReceiptNs(), true,
+                b.returnedOperationId(), b.returnedAliveAt(), b.returnedXmin(), "ABANDONED", b.backendPid()));
+        check(FrEvaluator.evaluate(with(miss0, miss0.renewals(), left, T0, List.of())).outcome() == Outcome.INVALID,
+                "operation leaving RECEIVING -> INVALID");
+    }
+
+    /**
+     * GAS-GB-PREP-004 component check of the identity PRIMITIVE only (temporary files; no lock is taken, no protected
+     * directory, no service account). It is not P2 evidence: P2 test point 7 runs under the plan's conditions.
+     */
+    static void fenceIdentity() throws Exception {
+        Path dir = Files.createTempDirectory("gateb-identity").toRealPath();
+        Path fence = dir.resolve("installation.fence");
+        Path anchor = FileIdentity.anchorFor(fence);
+        FileIdentity.provision(fence);
+        check(FileIdentity.checkSameObject(fence, anchor).isEmpty(), "identity: provisioned object accepted");
+        boolean refusedReprovision = false;
+        try {
+            FileIdentity.provision(fence);
+        } catch (java.nio.file.FileAlreadyExistsException e) {
+            refusedReprovision = true;
+        }
+        check(refusedReprovision, "identity: provisioning refuses an existing object");
+        Files.delete(fence);
+        check(FileIdentity.checkSameObject(fence, anchor).isPresent(), "identity: missing object refused");
+        Files.writeString(fence, "re-created");
+        check(FileIdentity.checkSameObject(fence, anchor).isPresent(), "identity: re-created object refused");
+        Path other = dir.resolve("other");
+        Files.writeString(other, "x");
+        Files.move(other, fence, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        check(FileIdentity.checkSameObject(fence, anchor).isPresent(), "identity: replaced object refused");
+        Files.delete(anchor);
+        check(FileIdentity.checkSameObject(fence, anchor).isPresent(), "identity: missing anchor refused");
     }
 
     static void evidence() throws Exception {

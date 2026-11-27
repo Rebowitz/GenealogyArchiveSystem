@@ -1,0 +1,10 @@
+# TEST-ONLY tool pin (D4-37 AU-3: Sysinternals Handle authorized on Windows test hosts with version and SHA-256
+# pinned; GAS-GB-PREP-005). Read by gateb/tools/Get-PinnedHandle.ps1, which refuses on any mismatch.
+# Recorded 2026-11-27 from the official download location. Not executed when recorded.
+url=https://download.sysinternals.com/files/Handle.zip
+zip_sha256=279aaf8eccb6f79147f4dcc6ba091fb895c4cb8b199a0dd186a4c76bc519d2cd
+zip_last_modified=Wed, 26 Oct 2022 19:07:39 GMT
+exe=handle64.exe
+exe_version=5.0
+exe_sha256=24bafcc570cc9bbb6b6e6652a57a519e0464e3996891aaba6f55299cce20b04f
+exe_signer=CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US
