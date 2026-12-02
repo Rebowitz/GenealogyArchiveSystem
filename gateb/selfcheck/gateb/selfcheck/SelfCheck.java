@@ -217,6 +217,12 @@ public final class SelfCheck {
                 "6\tt\t2\tCOMMIT\t");
         check(gateb.fo.FoAnalyzer.evaluate(bare).outcome().equals("INCONCLUSIVE"), "F-O: unprefixed unclassified O write -> INCONCLUSIVE");
         check(gateb.fo.FoAnalyzer.evaluate(List.of()).outcome().equals("INVALID"), "F-O: no EDT observed -> INVALID");
+        List<String> castPredicate = List.of("1\tt\t1\tBEGIN\t", "2\tt\t1\tEXEC\t" + pre + a + ", i1]", "3\tt\t1\tCOMMIT\t",
+                "4\tt\t2\tBEGIN\t", "5\tt\t2\tEXEC\tUPDATE gas.file_operation SET state = ? WHERE operation_id = ? AND state = ? AND effect_interval_id = CAST(? AS uuid) || [PROMOTED, " + a + ", PROMOTING, i1]",
+                "6\tt\t2\tCOMMIT\t", "7\tt\t3\tEXEC\tUPDATE gas.file_operation SET attempts = attempts + 1, updated_at = clock_timestamp() WHERE operation_id = ? || [" + a + "]");
+        var cp = gateb.fo.FoAnalyzer.evaluate(castPredicate);
+        check(cp.outcome().equals("PASS") && cp.classes().keySet().stream().anyMatch(k -> k.contains("Gate C")),
+                "F-O: CAST-form interval predicate recognised; autocommit bookkeeping named for the Gate C inventory");
         List<String> reassert = List.of("1\tt\t1\tBEGIN\t", "2\tt\t1\tEXEC\t" + pre + a + ", i1]",
                 "3\tt\t1\tEXEC\tUPDATE gas.file_operation SET state = ? WHERE operation_id = ? || [BLOCKED, " + a + "]",
                 "4\tt\t1\tEXEC\t" + pre + a + ", i1]", "5\tt\t1\tCOMMIT\t");

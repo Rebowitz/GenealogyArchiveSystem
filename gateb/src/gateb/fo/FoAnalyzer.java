@@ -154,8 +154,8 @@ public final class FoAnalyzer {
         if (tx.statements().size() <= 2 && all.startsWith("UPDATE gas.file_operation SET receiver_alive_at = clock_timestamp()")) {
             return "single-row receiver renewal (terminal)";
         }
-        if (all.contains("UPDATE gas.file_operation") && all.contains("effect_interval_id = ?")
-                && !all.contains("effect_interval_id IS NULL")) {
+        if (all.contains("UPDATE gas.file_operation") && (all.contains("effect_interval_id = ?")
+                || all.contains("effect_interval_id = CAST(? AS uuid)")) && !all.contains("effect_interval_id IS NULL")) {
             return "single-statement EDT carrying the interval predicate";
         }
         if (all.contains("INSERT INTO gas.file_operation ") && all.contains("effect_interval_id")) {
@@ -163,6 +163,13 @@ public final class FoAnalyzer {
         }
         if (all.contains("'ABANDONED'") && all.contains("'RECEIVING'")) {
             return "stale RECEIVING abandonment CAS (terminal, token-free T-7)";
+        }
+        if (tx.end().equals("AUTOCOMMIT") && tx.statements().size() == 1 && all.startsWith("UPDATE gas.file_operation SET ")
+                && !all.contains(" state = ") && all.contains("WHERE operation_id = ?")) {
+            // Outermost, one statement, one row, no prior lock: terminal by shape (contract §5.4.1 "notes"); its
+            // classification belongs to the §5.4.2 inventory (Gate C), so it is named in the classes, not hidden.
+            return "terminal single-row bookkeeping write without predicate (inventory classification: Gate C): "
+                    + all.substring("UPDATE gas.file_operation SET ".length(), Math.min(all.length(), all.indexOf(" WHERE ")));
         }
         return null;
     }

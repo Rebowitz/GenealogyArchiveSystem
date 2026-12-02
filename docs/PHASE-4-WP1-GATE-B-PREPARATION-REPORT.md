@@ -105,7 +105,8 @@ limitations in `docs/issues.md`. Not independently verified.
 | `ccb0511` | 46797799678 | pass | pass | pass | pass |
 | `8cfb22f` | 46806546229 | pass | pass | pass | pass |
 | `b18a2a6` (includes the bounded T-1 prototype change) | 46810309892 | pass | pass | pass | pass |
-| `3579473` and the final commit | see the chat report | | | | |
+| `3579473` | 46821231288 | pass | pass | pass | pass |
+| final commit | see the chat report | | | | |
 
 `ci.yml` cancels an in-progress run when a newer commit is pushed; the complete runs above are the record.
 
@@ -154,7 +155,7 @@ kept, including failed and superseded ones.
 | sd-20261202-04 | 46803483057 | `ff72537` | First F-O and Proof 1; prototype T-1 liveness defect; harness defects |
 | sd-20261202-05 | 46806546204 | `8cfb22f` | Superseded before it started (a newer request replaced it in the queue) |
 | sd-20261202-06 | 46810309897 | `b18a2a6` | Corrections confirmed (Proof 2 (j) PASS); L18 Maven download failed (infrastructure); (k) timing interaction |
-| sd-20261202-07 | 46821231227 | `3579473` | See the chat report |
+| sd-20261202-07 | 46821231227 | `3579473` | All implemented cases observed PASS except: P1 5 (Linux) and P1 1-3, 5 (Windows) substantive; P1 6 Windows INCONCLUSIVE; F-O paths INCONCLUSIVE; P2 3, 4 Windows INVALID (open harness defect) |
 
 **Substantive observations (owner attention; not corrected, plan §8.6):**
 1. *P1 on Linux, clock step* (L16, L18, every run): after a +90 s wall-clock step a fresh JVM derives a live
@@ -172,7 +173,8 @@ denial from absence; one account for both producers), each needs an owner decisi
 
 **Observed PASS on at least one cell (non-evidentiary):** V-H 1-4; V-R 1-5, N; F-T all; P1 4 (and 1-3 on Linux);
 P2 1-9 (Linux), 1, 2, 5, 6, 7, 8, 9 (Windows); Proof 1 (c), (d), (l), (m); Proof 2 (a), (c), (h), (i), (j), (o),
-(q), and (k) on Linux in sd-04; §12.1 B; F-R. F-O paths: no ordering violation in 6 EDTs, INCONCLUSIVE because of
+(q), (k); §12.1 B; F-R. In sd-07 this held on all four cells for V-H, V-R, F-T, P2 (except 3, 4 on Windows),
+Proof 1, Proof 2 and §12.1 B. F-O paths: no ordering violation in 6 EDTs, INCONCLUSIVE because of
 unclassified writes and the unexercised U release path.
 
 ## 11. AU-6 legacy artifacts
@@ -207,6 +209,9 @@ categories below.
   settlement prefix does run inside the F-O paths flow, where no ordering violation was found); the Proof 1 fence
   object for (c)/(d)/(l)/(m) lives in a per-run directory (the protected-directory property is P2's subject); P1 point
   5 and real PID reuse run at shakedown scale in shakedowns (full durations under AU-9 by default).
+- **Open harness defect:** Windows exit confirmation after a normal or shutdown-hook exit of a service-launched
+  subject (P2 3, 4 INVALID on Windows). The F-O analyzer's classification fix after sd-07 is self-checked but not yet
+  re-run.
 - **Disclosed harness choices:** blocked F-R bodies; the filesystem-block seam is a Java seam; Proof 2 subjects run
   under the harness account (cross-account E-1 is P1's subject; Proof 2 (f) not implemented).
 
