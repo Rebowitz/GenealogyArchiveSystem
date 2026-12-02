@@ -38,6 +38,20 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./gateb/build.ps1
+      - name: GAS-GB-PREP-005 pinned Handle download verifies, and a tampered pin fails closed (never runs the tool)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          ./gateb/tools/Get-PinnedHandle.ps1 -Destination (Join-Path $env:RUNNER_TEMP 'handle-genuine')
+          if ($LASTEXITCODE -ne 0) { Write-Output "::error::genuine Handle download did not verify"; exit 1 }
+          $t = Join-Path $env:RUNNER_TEMP 'handle-tamper-tools'; New-Item -ItemType Directory $t | Out-Null
+          Copy-Item gateb/tools/* $t
+          (Get-Content (Join-Path $t 'sysinternals-handle.pin')) -replace '^exe_sha256=.*', ('exe_sha256=' + ('0' * 64)) |
+            Set-Content -Encoding ascii (Join-Path $t 'sysinternals-handle.pin')
+          & (Join-Path $t 'Get-PinnedHandle.ps1') -Destination (Join-Path $env:RUNNER_TEMP 'handle-tampered')
+          if ($LASTEXITCODE -ne 1) { Write-Output "::error::tampered pin was not refused"; exit 1 }
+          if (Test-Path (Join-Path $env:RUNNER_TEMP 'handle-tampered')) { Write-Output "::error::refused download left files"; exit 1 }
+          Write-Output "::notice::GAS-GB-PREP-005: genuine pin verified; tampered pin refused and its download removed"
       - name: Compile the Spring-dependent harness (Maven profile gateb; non-proof, no tests run)
         shell: bash
         run: ./mvnw -B -ntp -Pgateb -DskipTests test-compile
@@ -166,6 +180,9 @@ jobs:
           - { cell: W18, os: windows-2025, postgres: "18" }
     env:
       GAS_GATEB_SHAKEDOWN: ${{ needs.shakedown-guard.outputs.request }}
+      # Shakedown-scale durations (recorded in the evidence); proof runs use the plan's full durations.
+      GATEB_P1_SECONDS: "180"
+      GATEB_P1_REUSE_MINUTES: "8"
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -189,15 +206,36 @@ jobs:
       - name: Enable track_commit_timestamp
         shell: bash
         run: bash gateb/ci/enable-commit-timestamps.sh
-      - name: Build harness (profile gateb)
+      - name: Build harness (profile gateb) and the dependency-free subject classes
         shell: bash
-        run: ./mvnw -B -ntp -Pgateb -DskipTests test-compile
+        run: |
+          bash gateb/ci/run-annotated.sh build ./mvnw -B -ntp -Pgateb -DskipTests test-compile
+          bash gateb/ci/run-annotated.sh subjects bash gateb/build.sh
+      - name: Fetch and verify pinned WinSW (virtual-account subjects; fail closed)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dst = Join-Path $env:RUNNER_TEMP 'gateb-winsw'; New-Item -ItemType Directory -Force $dst | Out-Null
+          $exe = Join-Path $dst 'WinSW-x64.exe'
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe' -OutFile $exe
+          $want = (Get-Content deploy/windows/WinSW-x64.exe.sha256 -Raw).Trim().Split()[0].ToLowerInvariant()
+          $got = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLowerInvariant()
+          if ($got -ne $want) { Remove-Item -Force $exe; Write-Output "::error::WinSW sha256 $got != pinned $want"; exit 1 }
+          "GATEB_WINSW=$exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: Fetch and verify pinned Sysinternals Handle (Windows lock view; fail closed)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dst = Join-Path $env:RUNNER_TEMP 'gateb-handle'
+          ./gateb/tools/Get-PinnedHandle.ps1 -Destination $dst
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          "GATEB_HANDLE=$(Join-Path $dst 'x\handle64.exe')" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - name: Run the shakedown (observations only; records under test-evidence/gate-b-shakedown)
         shell: bash
         run: |
           ./mvnw -B -q -ntp dependency:build-classpath -Dmdep.outputFile=gateb-cp.txt -Dmdep.includeScope=test
           SEP=":"; [ "$RUNNER_OS" = "Windows" ] && SEP=";"
-          java -cp "target/test-classes${SEP}target/classes${SEP}$(cat gateb-cp.txt)" gateb.run.ShakedownRunner ${{ matrix.cell }}
+          bash gateb/ci/run-annotated.sh shakedown java -cp "target/test-classes${SEP}target/classes${SEP}$(cat gateb-cp.txt)" gateb.run.ShakedownRunner ${{ matrix.cell }}
       - name: Publish the observations as annotations (sanitized summaries only)
         if: always()
         shell: bash

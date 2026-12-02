@@ -87,6 +87,7 @@ public final class VrRunner implements ItemRunner {
                 // Subjects: two runtime backends, one second-installation backend, the observer on postgres.
                 try (Connection rt1 = w.connect(w.runtime(), w.database(), "runtime");
                      Connection rtSame = w.connect(w.runtime(), w.database(), "runtime");
+                     Connection rtPeer = w.connect(w.runtime(), w.database(), "runtime-peer");
                      Connection rt2 = w.connect(w.runtime2(), w.database(), "runtime2");
                      Connection obs = w.observerOnPostgres()) {
                     int pRt1 = pid(rt1);
@@ -159,7 +160,8 @@ public final class VrRunner implements ItemRunner {
                         String signalMember = scalar(rtSame, "SELECT pg_has_role(current_user, 'pg_signal_backend', 'MEMBER')::text");
                         boolean allRefused = n.values().stream().noneMatch(Attempt::ok);
                         // The default same-role signalling capability: recorded as present, a supported-program rule.
-                        Attempt sameRole = attempt(rtSame, "SELECT pg_cancel_backend(" + pRtSame + ") IS NOT NULL");
+                        // Another backend of the same role (never the calling session itself).
+                        Attempt sameRole = attempt(rtSame, "SELECT pg_cancel_backend(" + pid(rtPeer) + ")");
                         Map<String, Object> neg = new LinkedHashMap<>();
                         n.forEach((k, v) -> neg.put(k, v.toString()));
                         neg.put("pg_signal_backend member", signalMember);

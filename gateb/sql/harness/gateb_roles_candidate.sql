@@ -15,6 +15,12 @@ CREATE ROLE :"observer" LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION 
 -- INHERIT TRUE is part of the candidate; V-R point 5 measures the reach (another installation's backends).
 GRANT :"runtime" TO :"admin" WITH ADMIN OPTION, INHERIT TRUE, SET FALSE;
 
+-- V-R point 4: enumerating EVERY backend of the database with backend_start and state, including backends of roles
+-- the administrative role is not a member of, needs pg_read_all_stats (D4-38 shakedown sd-20261201-01, cell L18:
+-- without it those columns were NULL). It is read-only statistics visibility and confers no signalling authority;
+-- V-R point 5 keeps measuring the termination reach.
+GRANT pg_read_all_stats TO :"admin";
+
 -- Independent observer (plan §4.4 [GB-N2]): read-only observation only.
 GRANT pg_monitor TO :"observer";
 

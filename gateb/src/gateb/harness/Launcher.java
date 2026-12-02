@@ -1,0 +1,323 @@
+package gateb.harness;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * TEST-ONLY harness launcher (plan §4.5 "Launch", "Kill", "Exit confirmation") for {@link gateb.subject.Subject}
+ * processes, on authorized disposable test hosts only (D4-37 AU-4; D4-38 shakedown cells).
+ * <ul>
+ *   <li>{@link Account#SELF}: the harness account, as a direct child.</li>
+ *   <li>Linux {@code root} and service users: through {@code sudo -n} (the subject reports its own PID; sudo stays
+ *       the direct child, and its exit status carries the subject's).</li>
+ *   <li>Windows virtual service accounts {@code NT SERVICE\<id>}: a WinSW v2 service (the accepted deployment wrapper,
+ *       SHA-256 pinned in {@code deploy/windows/WinSW-x64.exe.sha256}) whose child is the subject; the wrapper log
+ *       records the child's exit code.</li>
+ * </ul>
+ * The subject's own READY line gives its PID and Java start instant; the OS start time comes independently from
+ * {@link ProcessOracle}. Kill is {@code SIGKILL} / {@code TerminateProcess}. Exit is confirmed by the launching
+ * parent's exit status where there is one (direct, sudo, WinSW log) <b>and</b> a fresh OS enumeration.
+ */
+public final class Launcher {
+
+    /** An OS account to run a subject under. */
+    public record Account(String kind, String name) {
+        public static final Account SELF = new Account("self", System.getProperty("user.name"));
+
+        public static Account linuxRoot() {
+            return new Account("sudo-root", "root");
+        }
+
+        public static Account linuxUser(String user) {
+            return new Account("sudo-user", user);
+        }
+
+        public static Account windowsVirtual(String serviceId) {
+            return new Account("winsw-virtual", "NT SERVICE\\" + serviceId);
+        }
+
+        String serviceId() {
+            return name.substring(name.indexOf('\\') + 1);
+        }
+    }
+
+    /** A launched subject. */
+    public static final class Launched {
+        public final String name;
+        public final Account account;
+        public final Process parent; // null for WinSW-launched subjects
+        public final long pid;
+        public final String javaStart;
+        public final String reportedUser;
+        public final Optional<ProcessOracle.OsIdentity> osIdentityAtLaunch;
+        final Path work;
+
+        Launched(String name, Account account, Process parent, long pid, String javaStart, String reportedUser,
+                 Optional<ProcessOracle.OsIdentity> os, Path work) {
+            this.name = name;
+            this.account = account;
+            this.parent = parent;
+            this.pid = pid;
+            this.javaStart = javaStart;
+            this.reportedUser = reportedUser;
+            this.osIdentityAtLaunch = os;
+            this.work = work;
+        }
+
+        public Path outFile() {
+            return work.resolve(name + ".out");
+        }
+
+        @Override
+        public String toString() {
+            return name + "{pid=" + pid + ", account=" + account.name() + ", user=" + reportedUser + "}";
+        }
+    }
+
+    private static final Pattern READY = Pattern.compile("READY pid=(\\d+) start=(\\S+) user=(\\S+)");
+
+    private final Path work;
+    private final Path classes;
+    private final Path javaExe;
+    private final Path winsw;
+
+    /**
+     * @param work    shared work directory (must be writable by every account used)
+     * @param classes dependency-free subject classes, readable by every account used
+     * @param winsw   pinned WinSW executable (Windows virtual accounts only; may be null elsewhere)
+     */
+    public Launcher(Path work, Path classes, Path winsw) {
+        this.work = work;
+        this.classes = classes;
+        this.javaExe = Path.of(System.getProperty("java.home"), "bin", ProcessOracle.windows() ? "java.exe" : "java");
+        this.winsw = winsw;
+    }
+
+    public Path work() {
+        return work;
+    }
+
+    public Launched launch(String name, Account account, String... subjectArgs) throws IOException, InterruptedException {
+        List<String> cmd = new ArrayList<>();
+        cmd.add(javaExe.toString());
+        cmd.add("-cp");
+        cmd.add(classes.toString());
+        cmd.add("gateb.subject.Subject");
+        cmd.add(work.toString());
+        cmd.add(name);
+        cmd.addAll(List.of(subjectArgs));
+        Process parent = null;
+        switch (account.kind()) {
+            case "self" -> parent = new ProcessBuilder(cmd).redirectErrorStream(true)
+                    .redirectOutput(work.resolve(name + ".console").toFile()).start();
+            case "sudo-root", "sudo-user" -> {
+                List<String> sudo = new ArrayList<>(List.of("sudo", "-n"));
+                if (account.kind().equals("sudo-user")) {
+                    sudo.addAll(List.of("-u", account.name()));
+                }
+                sudo.add("--");
+                sudo.addAll(cmd);
+                parent = new ProcessBuilder(sudo).redirectErrorStream(true)
+                        .redirectOutput(work.resolve(name + ".console").toFile()).start();
+            }
+            case "winsw-virtual" -> installAndStartService(account.serviceId(), cmd);
+            default -> throw new IllegalArgumentException(account.kind());
+        }
+        Matcher m = awaitLine(name, READY, Duration.ofSeconds(60));
+        long pid = Long.parseLong(m.group(1));
+        return new Launched(name, account, parent, pid, m.group(2), m.group(3), ProcessOracle.identity(pid), work);
+    }
+
+    /** Writes a command for the subject and waits for its DONE line. */
+    public String command(Launched s, String command, Duration timeout) throws IOException, InterruptedException {
+        long before = lines(s.name).size();
+        Path tmp = work.resolve(s.name + ".cmd.tmp");
+        Files.writeString(tmp, command, StandardCharsets.UTF_8);
+        Files.move(tmp, work.resolve(s.name + ".cmd"), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        long deadline = System.nanoTime() + timeout.toNanos();
+        String verb = command.split(" ", 2)[0];
+        while (System.nanoTime() - deadline < 0) {
+            List<String> l = lines(s.name);
+            for (int i = (int) before; i < l.size(); i++) {
+                if (l.get(i).contains(" DONE " + verb)) {
+                    return l.get(i);
+                }
+            }
+            Thread.sleep(50);
+        }
+        throw new IOException("subject " + s.name + " did not answer '" + command + "' within " + timeout);
+    }
+
+    /** Sends a command without waiting (exit, halt, hook-exit end the subject). */
+    public void send(Launched s, String command) throws IOException {
+        Path tmp = work.resolve(s.name + ".cmd.tmp");
+        Files.writeString(tmp, command, StandardCharsets.UTF_8);
+        Files.move(tmp, work.resolve(s.name + ".cmd"), java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    /** First line of the subject's record matching {@code p}, waiting up to {@code timeout}. */
+    public Matcher awaitLine(String name, Pattern p, Duration timeout) throws IOException, InterruptedException {
+        long deadline = System.nanoTime() + timeout.toNanos();
+        while (System.nanoTime() - deadline < 0) {
+            for (String line : lines(name)) {
+                Matcher m = p.matcher(line);
+                if (m.find()) {
+                    return m;
+                }
+            }
+            Thread.sleep(50);
+        }
+        throw new IOException("subject " + name + " produced no line matching " + p + " within " + timeout
+                + "; console: " + console(name));
+    }
+
+    public List<String> lines(String name) throws IOException {
+        Path f = work.resolve(name + ".out");
+        return Files.exists(f) ? Files.readAllLines(f, StandardCharsets.UTF_8) : List.of();
+    }
+
+    String console(String name) {
+        try {
+            Path f = work.resolve(name + ".console");
+            return Files.exists(f) ? Files.readString(f, StandardCharsets.UTF_8).strip() : "(none)";
+        } catch (IOException e) {
+            return "(unreadable)";
+        }
+    }
+
+    /** SIGKILL / TerminateProcess of the subject itself (never of the sudo or WinSW parent). */
+    public void kill(Launched s) throws IOException {
+        if (s.account.kind().startsWith("sudo") && !ProcessOracle.windows()) {
+            run(List.of("sudo", "-n", "/bin/kill", "-KILL", Long.toString(s.pid)));
+        } else {
+            ProcessOracle.kill(s.pid);
+        }
+    }
+
+    /**
+     * Plan §4.5 exit confirmation: the parent's exit status (or the WinSW wrapper's record of the child's exit) and a
+     * fresh OS enumeration showing the PID absent or reused by a different start. Returns the evidence, or empty if
+     * exit could not be confirmed within the bound.
+     */
+    public Optional<String> confirmExit(Launched s, Duration bound) throws IOException, InterruptedException {
+        long deadline = System.nanoTime() + bound.toNanos();
+        String parentStatus = null;
+        while (System.nanoTime() - deadline < 0) {
+            if (s.parent != null && parentStatus == null && s.parent.waitFor(100, TimeUnit.MILLISECONDS)) {
+                parentStatus = "parent exit " + s.parent.exitValue();
+            }
+            if (s.parent == null && parentStatus == null) {
+                parentStatus = winswExit(s).orElse(null);
+            }
+            Optional<ProcessOracle.OsIdentity> now = ProcessOracle.identity(s.pid);
+            boolean gone = now.isEmpty() || (s.osIdentityAtLaunch.isPresent()
+                    && now.get().rawStart() != s.osIdentityAtLaunch.get().rawStart());
+            if (gone && parentStatus != null) {
+                return Optional.of(parentStatus + "; OS enumeration: " + (now.isEmpty() ? "pid absent" : "pid reused by another start"));
+            }
+            Thread.sleep(100);
+        }
+        return Optional.empty();
+    }
+
+    /** Independent liveness: the OS still shows the subject with its launch start time. */
+    public boolean aliveByOs(Launched s) throws IOException {
+        Optional<ProcessOracle.OsIdentity> now = ProcessOracle.identity(s.pid);
+        return now.isPresent() && s.osIdentityAtLaunch.isPresent()
+                && now.get().rawStart() == s.osIdentityAtLaunch.get().rawStart();
+    }
+
+    // ---- Windows virtual accounts through WinSW --------------------------------------------------------------------
+
+    private void installAndStartService(String id, List<String> cmd) throws IOException {
+        if (winsw == null) {
+            throw new IOException("no pinned WinSW executable for a virtual-account subject");
+        }
+        Path dir = work.resolve("svc-" + id);
+        Files.createDirectories(dir);
+        Path exe = dir.resolve(id + ".exe");
+        Files.copy(winsw, exe, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        StringBuilder args = new StringBuilder();
+        for (String a : cmd.subList(1, cmd.size())) {
+            args.append('"').append(a).append("\" ");
+        }
+        String xml = "<service>\n  <id>" + id + "</id>\n  <name>" + id + " (TEST-ONLY Gate B subject)</name>\n"
+                + "  <description>TEST-ONLY Gate B subject; disposable host only</description>\n"
+                + "  <executable>" + cmd.get(0) + "</executable>\n  <arguments>" + args.toString().strip() + "</arguments>\n"
+                + "  <startmode>Manual</startmode>\n  <stoptimeout>5 sec</stoptimeout>\n  <logpath>" + dir + "</logpath>\n"
+                + "  <log mode=\"append\"/>\n</service>\n";
+        Files.writeString(dir.resolve(id + ".xml"), xml, StandardCharsets.UTF_8);
+        run(List.of(exe.toString(), "install"));
+        run(List.of("sc.exe", "config", id, "obj=", "NT SERVICE\\" + id));
+        run(List.of("sc.exe", "start", id));
+    }
+
+    /** The WinSW wrapper's record of the child's exit, if present. */
+    Optional<String> winswExit(Launched s) throws IOException {
+        Path dir = work.resolve("svc-" + s.account.serviceId());
+        if (!Files.isDirectory(dir)) {
+            return Optional.empty();
+        }
+        try (var files = Files.list(dir)) {
+            for (Path f : files.filter(p -> p.getFileName().toString().endsWith(".wrapper.log")).toList()) {
+                for (String line : Files.readAllLines(f, StandardCharsets.UTF_8)) {
+                    if (line.contains("exited with code") || line.contains("Child process")) {
+                        return Optional.of("WinSW: " + line.strip());
+                    }
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** Stops and removes a virtual-account subject's service (cleanup; the subject is already confirmed gone). */
+    public void uninstall(Launched s) {
+        if (!s.account.kind().equals("winsw-virtual")) {
+            return;
+        }
+        Path exe = work.resolve("svc-" + s.account.serviceId()).resolve(s.account.serviceId() + ".exe");
+        try {
+            run(List.of(exe.toString(), "stop"));
+        } catch (IOException ignored) {
+            // already stopped
+        }
+        try {
+            run(List.of(exe.toString(), "uninstall"));
+        } catch (IOException e) {
+            System.err.println("cleanup: could not uninstall " + s.account.serviceId() + ": " + e.getMessage());
+        }
+    }
+
+    static String run(List<String> cmd) throws IOException {
+        Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
+        p.getOutputStream().close();
+        byte[] out = p.getInputStream().readAllBytes();
+        try {
+            if (!p.waitFor(60, TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                throw new IOException("timed out: " + cmd);
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("interrupted");
+        }
+        String s = new String(out, StandardCharsets.UTF_8);
+        if (p.exitValue() != 0) {
+            throw new IOException(cmd.get(0) + " exited " + p.exitValue() + ": " + s.strip());
+        }
+        return s;
+    }
+
+    public static String runChecked(List<String> cmd) throws IOException {
+        return run(cmd);
+    }
+}

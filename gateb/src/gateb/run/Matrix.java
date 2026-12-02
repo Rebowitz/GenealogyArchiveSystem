@@ -53,12 +53,12 @@ public final class Matrix {
         add(vr, "N", "runtime negatives (DDL, state/receipt writes, role admin, signalling)", State.IMPLEMENTED, "VrRunner");
 
         String p1 = "P1";
-        add(p1, "1", "ProcessHandle.of(pid) empty versus present", State.NOT_IMPLEMENTED, "");
-        add(p1, "2", "startInstant same, cross-account, elevated", State.NOT_IMPLEMENTED, "");
-        add(p1, "3", "no such process versus access or query error", State.NOT_IMPLEMENTED, "");
-        add(p1, "4", "start instant round trip through timestamptz", State.NOT_IMPLEMENTED, "");
-        add(p1, "5", "repeated reads over hours and across a clock step", State.NOT_IMPLEMENTED, "");
-        add(p1, "6", "PID reuse, real and simulated", State.NOT_IMPLEMENTED, "");
+        add(p1, "1", "ProcessHandle.of(pid) empty versus present", State.IMPLEMENTED, "P1Runner");
+        add(p1, "2", "startInstant same, cross-account, elevated", State.IMPLEMENTED, "P1Runner");
+        add(p1, "3", "no such process versus access or query error", State.IMPLEMENTED, "P1Runner");
+        add(p1, "4", "start instant round trip through timestamptz", State.IMPLEMENTED, "P1Runner");
+        add(p1, "5", "repeated reads over hours and across a clock step", State.IMPLEMENTED, "P1Runner");
+        add(p1, "6", "PID reuse, real and simulated", State.IMPLEMENTED, "P1Runner");
 
         String p2 = "P2";
         for (String[] c : new String[][] {{"1", "shared lock from several JVMs and accounts"},
@@ -67,13 +67,13 @@ public final class Matrix {
                 {"5", "negative control: second channel in the same JVM"}, {"6", "no silent upgrade or serialisation"},
                 {"7", "missing, replaced or re-created object refused (file identity)"},
                 {"8", "child processes do not hold or release the fence"}, {"9", "symlink or junction refused"}}) {
-            add(p2, c[0], c[1], State.NOT_IMPLEMENTED, "");
+            add(p2, c[0], c[1], State.IMPLEMENTED, "P2Runner");
         }
 
         String ft = "F-T";
-        add(ft, "nested-tx", "T-1, T-4, T-6 inside an outer transaction refuse before SQL", State.NOT_IMPLEMENTED, "");
-        add(ft, "nested-edt", "T-1, T-4, T-6 inside an outer EDT holding Ct refuse before SQL", State.NOT_IMPLEMENTED, "");
-        add(ft, "outermost", "each outermost invocation commits or rolls back independently", State.NOT_IMPLEMENTED, "");
+        add(ft, "nested-tx", "T-1, T-4, T-6 inside an outer transaction refuse before SQL", State.IMPLEMENTED, "FtRunner");
+        add(ft, "nested-edt", "T-1, T-4, T-6 inside an outer EDT holding Ct refuse before SQL", State.IMPLEMENTED, "FtRunner");
+        add(ft, "outermost", "each outermost invocation commits or rolls back independently", State.IMPLEMENTED, "FtRunner");
 
         String fo = "F-O";
         add(fo, "paths", "O prefix first in UUID order on every prototype path", State.NOT_IMPLEMENTED, "");
