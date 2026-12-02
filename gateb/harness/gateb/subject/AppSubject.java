@@ -79,6 +79,11 @@ public final class AppSubject {
                 Duration.ofSeconds(Long.parseLong(env.getOrDefault("GATEB_RECEIVING_TIMEOUT_SECONDS", "900"))));
         CoreServices services = CoreServices.create(used, new VolumeRoots(Map.of(volumeId, Path.of(env.get("GATEB_VOLUME_ROOT")))),
                 Clock.systemUTC(), new PasswordHasher(4), settings, faults);
+        if (env.containsKey("GATEB_ACQUIRE_LOCK_TIMEOUT_MS")) {
+            // Proof 2 (k): the server-side wait must outlast the client's socket timeout, so the client, not the server,
+            // gives up first and the outcome is unknown to it (the network-failure condition T-2 addresses).
+            EffectOwnerTokens.acquireLockTimeoutMillis = Long.parseLong(env.get("GATEB_ACQUIRE_LOCK_TIMEOUT_MS"));
+        }
         EffectOwnerTokens tokens = new EffectOwnerTokens(used, services.preservation().context().operations(),
                 UUID.fromString(env.get("GATEB_INSTALLATION_ID")), env.get("GATEB_HOST_ID"));
         Instant start = ProcessHandle.current().info().startInstant().orElseThrow();

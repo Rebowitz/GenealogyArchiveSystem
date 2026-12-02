@@ -336,7 +336,7 @@ public final class P1Runner implements ItemRunner {
         long max = Math.max(pid + 2000, 32768);
         try {
             Launcher.runChecked(List.of("sudo", "-n", "sysctl", "-w", "kernel.pid_max=" + max));
-            String script = "end=$((SECONDS+" + bound.toSeconds() + ")); while [ $SECONDS -lt $end ]; do sleep 900 & p=$!; "
+            String script = "end=$((SECONDS+" + bound.toSeconds() + ")); while [ $SECONDS -lt $end ]; do sleep 900 >/dev/null 2>&1 & p=$!; "
                     + "if [ $p -eq " + pid + " ]; then echo HIT $p; exit 0; fi; kill $p; wait $p 2>/dev/null; done; echo MISS";
             Process p = new ProcessBuilder("setsid", "bash", "-c", script).redirectErrorStream(true).start();
             String out = new String(p.getInputStream().readAllBytes()).strip();

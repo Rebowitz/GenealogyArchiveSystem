@@ -507,7 +507,7 @@ public final class Proof2Runner implements ItemRunner {
      */
     private void caseK() throws Exception {
         Map<String, Object> e = new LinkedHashMap<>();
-        Launched w1 = writer("W1k", Map.of("GATEB_SOCKET_TIMEOUT", "4"));
+        Launched w1 = writer("W1k", Map.of("GATEB_SOCKET_TIMEOUT", "4", "GATEB_ACQUIRE_LOCK_TIMEOUT_MS", "60000"));
         UUID op = received(w1, "case-k");
         w.arm(app(w1), op, "token", "k-acquire");
         String result;

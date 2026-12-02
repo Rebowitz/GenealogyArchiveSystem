@@ -827,3 +827,334 @@ Proof 2 | (j) | OBSERVED-INVALID | harness defect: case aborted: java.io.IOExcep
   learned to separate a re-assertion of an operation already in the prefix (no new lock) from a newly locked
   operation (`f4a3548`); not dismissed.
 
+## sd-20261202-06 — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE
+
+Workflow run `46810309897` (Gate B feasibility (guarded)), commit `b18a2a6`, created 2026-12-02T04:30:13Z, conclusion **failure**.
+
+### Shakedown guard (D4-38; non-evidentiary): success
+- notice — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE:
+
+```
+shakedown sd-20261202-06 invoked by head commit b18a2a658eedc4348de028225f8d17a9adf42d0e
+```
+
+### Shakedown / W16 (NOT GATE B EVIDENCE): success
+- notice — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE W16 (5/5):
+
+```
+V-R | 1 | OBSERVED-PASS | schema owner gateb_adm_ca65c38470, history installed_by gateb_adm_ca65c38470, 28 migrations, admin rolsuper false
+V-R | 2 | OBSERVED-PASS | installation_state update Attempt[ok=true, sqlState=null, detail=ok]; receipt insert Attempt[ok=true, sqlState=null, detail=ok] (both rolled back)
+V-R | 3 | OBSERVED-PASS | LOGIN Attempt[ok=true, sqlState=null, detail=ok], NOLOGIN Attempt[ok=true, sqlState=null, detail=ok], LOGIN Attempt[ok=true, sqlState=null, detail=ok]; rolcanlogin true
+V-R | 4 | OBSERVED-PASS | pid, backend_start, role and state of runtime, runtime (same role) and second-installation backends: 8472 full; 5940 full; 2128 full; 
+V-R | 5 | OBSERVED-PASS | own runtime backend terminated: Attempt[ok=true, sqlState=null, detail=true]; other installation's backend: Attempt[ok=false, sqlState=42501, detail=ERROR: permission denied to terminate process]; observer backend: Attempt[ok=false, sqlState=42501, detail=ERROR: permission denied to cancel query]
+V-R | N | OBSERVED-PASS | forbidden runtime capabilities all refused; pg_signal_backend member false; same-role signalling recorded: Attempt[ok=true, sqlState=null, detail=true]
+```
+- notice — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE W16 (4/5):
+
+```
+Proof 2 | (k) | OBSERVED-INVALID | unknown own acquire with its backend still present: W1 process lockHeld=true refusal=01a23544-32bb-7133-839f-7e53b32a613f:_installation_not_READY_for_this_binding,_or_the_operation_does_not_exist state=STAGED null; no effect (state STAGED, token null); the exact backend [] was still present after the bound and was not signalled; after it ended: token null; next pass: process lockHeld=true refusal=none state=COMPLETED null
+Proof 2 | (o) | OBSERVED-PASS | an unrelated live backend with W1's label was not terminated (alive true) and the reclaim proceeded: COMPLETED
+Proof 2 | (q) | OBSERVED-PASS | persistent 55P03 from a live holder of O: subject stayed refused (PROMOTING), holder not terminated (alive true); after the holder ended: COMPLETED
+Proof 2 | (b) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (d) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (e) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (f) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (g) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (l) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (m) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (n) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (p) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (b)-NFS | OBSERVED-NOT_RUN | D4-37 AU-7 (NFS deferred)
+Proof 2 | (g)-NFS | OBSERVED-NOT_RUN | D4-37 AU-7 (NFS deferred)
+V-H | 1 | OBSERVED-PASS | 3 reads by [NT SERVICE\GasGatebVhWeb (as GasGatebVhWeb), NT SERVICE\GasGatebVhWorker (as GasGatebVhWorker), runneradmin (as runneradmin)] all VALID and equal; values recorded as SHA-256 prefixes: {NT SERVICE\GasGatebVhWeb=VALID HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid (64-bit view) sha256:3c40d786c73bccbd, NT SERVICE\GasGatebVhWorker=VALID HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid (64-bit view) sha256:3c40d786c73bccbd, runneradmin=VALID HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid (64-bit view) sha256:3c40d786c73bccbd}
+V-H | 2 | OBSERVED-PASS | reg.exe read path: real source VALID HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid (64-bit view) sha256:3c40d786c73bccbd; absent key Refused[source=HKLM\SOFTWARE\GatebAbsentKeyc17e4ce6acf8495eb84da398d9bf4e11\MachineGuid (64-bit view), reason=reg.exe exit status 1]; absent value Refused[source=HKLM\SOFTWARE\Microsoft\Cryptography\GatebAbsentValue (64-bit view), reason=reg.exe exit status 1]
+V-H | 3 | OBSERVED-PASS | format validation: the well-formed value is accepted; absent key and value (real reg.exe failures): Refused[source=HKLM\SOFTWARE\GatebAbsentKeyc17e4ce6acf8495eb84da398d9bf4e11\MachineGuid (64-bit view), reason=reg.exe exit status 1]; Refused[source=HKLM\SOFTWARE\Microsoft\Cryptography\GatebAbsentValue (64-bit view), reason=reg.exe exit status 1]. Unreadable (permission) is the reg.exe non-zero exit path, exercised by the absent key; the real source's ACL is not modified
+V-H | 4 | OBSERVED-PASS | every invalid case refused: {valid upper-case GUID=VALID 0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d, empty=Refused[source=recorded reg.exe output, reason=empty], malformed=Refused[source=recorded reg.exe output, reason=malformed], wrong type=Refused[source=recorded reg.exe output, reason=no REG_SZ MachineGuid value in output], two values=Refused[source=recorded reg.exe output, reason=more than one MachineGuid value in output], all zero=Refused[source=recorded reg.exe output, reason=all-zero identifier], no output=Refused[source=recorded reg.exe output, reason=no REG_SZ MachineGuid value in output]}
+V-H | 5 | OBSERVED-NOT_RUN | runs only in the owner-hosted V-H VMs (installation not yet authorized)
+V-H | 6 | OBSERVED-NOT_RUN | runs only in the owner-hosted V-H VMs (installation not yet authorized)
+```
+- notice — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE W16 (3/5):
+
+```
+Proof 1 | (d) | OBSERVED-INVALID | harness defect: case aborted: gateb.maint.MaintenanceTool$Refused: M-4 refused: path is not canonical (link, junction or alias) at MaintenanceTool.m4ExcludeProducers:144 at Proof1Runner.caseD:204 at ItemRunner.guarded:33 at Proof1Runner.run:49
+Proof 1 | (l) | OBSERVED-INVALID | harness defect: case aborted: gateb.maint.MaintenanceTool$Refused: M-4 refused: path is not canonical (link, junction or alias) at MaintenanceTool.m4ExcludeProducers:144 at Proof1Runner.caseL:258 at ItemRunner.guarded:33 at Proof1Runner.run:50
+Proof 1 | (m) | OBSERVED-PASS | wrong archive and host refused at M-1, missing and replaced fence object at M-4, each before migration, termination (a runtime canary survived) or binding change
+Proof 1 | (a) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (b) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (e) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (f) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (g) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (h) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (i) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (j) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (k) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (n) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (o) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | NAS | OBSERVED-NOT_RUN | D4-37 AU-7 (NFS deferred)
+Proof 2 | (a) | OBSERVED-PASS | W1 blocked mid-write (Java seam); its advisory backend(s) [54940] terminated by the admin role; W2: process lockHeld=true refusal=01a23543-bcbc-7359-b90c-6b424caead60:_former_writer_not_excluded:_SAME:_start_instants_equal state=PROMOTING null; W2 changed nothing (interval, state, target bytes) while W1 lived: true; W1 then completed on new connections (T-d): COMPLETED, bytes 3158073:acdac2094041508e expected 3158073:acdac2094041508e
+Proof 2 | (c) | OBSERVED-PASS | W1 killed mid-write (exit parent exit 1; OS enumeration: pid absent); W2 reclaim events 1; final COMPLETED; bytes 3158073:64c36ad79543e47c expected 3158073:64c36ad79543e47c; operations with a File: 1
+Proof 2 | (h) | OBSERVED-PASS | same JVM, second pass while the first's effect runs: process lockHeld=true refusal=01a23543-ddbb-7b1f-85d6-91a87df959a6:_interval_active_in_this_JVM state=PROMOTING null; interval unchanged and no E-1 attempt against itself: true; first pass then process lockHeld=true refusal=none state=COMPLETED null
+Proof 2 | (i) | OBSERVED-PASS | token naming another host: W2 process lockHeld=true refusal=01a23543-e740-70b3-870a-ea77474fbe03:_token_names_another_host_(gateb-other-host);_administrative_resolution_only state=STAGED null; again after 3 s: process lockHeld=true refusal=01a23543-e740-70b3-870a-ea77474fbe03:_token_names_another_host_(gateb-other-host);_administrative_resolution_only state=STAGED null; token unchanged, no reclaim, state STAGED. Unreadable-identity variant: see P1 (REFUSE classification) — not exercised here
+Proof 2 | (j) | OBSERVED-PASS | 55P03 refusals while the surviving former backend held O; no termination; its stale EDT rolled back; reclaim committed once after it ended; lock_timeout 55P03 under a table lock: process lockHeld=true refusal=01a23544-1831-79a5-a70d-be66e2c561e0:_operation_row_busy_(55P03);_retried_later,_nothing_inferred state=PROMOTING null
+```
+- notice — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE W16 (2/5):
+
+```
+P1 | 6 | OBSERVED-INCONCLUSIVE | SIMULATED reuse (live pid, recorded start - 1 s): DIFFERENT; same record: SAME; REAL reuse NOT ACHIEVED for pid 14632 within the bound (reported; simulated reuse stands)
+P2 | 1 | OBSERVED-PASS | shared lock from 2 JVMs under [Account[kind=winsw-virtual, name=NT SERVICE\GasGatebFenceWeb], Account[kind=winsw-virtual, name=NT SERVICE\GasGatebFenceWorker]]: [holder-1-0{pid=33156, account=NT SERVICE\GasGatebFenceWeb0, user=GasGatebFenceWeb0} HELD shared=true, holder-1-1{pid=26264, account=NT SERVICE\GasGatebFenceWorker1, user=GasGatebFenceWorker1} HELD shared=true]
+P2 | 2 | OBSERVED-PASS | exclusive attempt while every holder lives: REFUSED a compatible producer holds the fence
+P2 | 6 | OBSERVED-PASS | no silent upgrade (every lock reported shared) and no serialisation (all 2 held at once; each holder's own wait from start to lock [23, 21] ms; launches took 28823 ms); OS view: java.exe           pid: 33156  type: File           438: C:\gateb-fence-049c8711\fence-1
+P2 | 3 | OBSERVED-INVALID | exit not confirmed by the parent and the OS: {kill-earlierExits=[exit-kill-2-3{pid=54060, account=NT SERVICE\GasGatebFenceWeb3, user=GasGatebFenceWeb3}: SCM: service GasGatebFenceWeb3 STOPPED, WIN32_EXIT_CODE 1067; OS enumeration: pid absent], kill={whileOneLives=REFUSED a compatible producer holds the fence, lastExit=SCM: service GasGatebFenceWorker4 STOPPED, WIN32_EXIT_CODE 1067; OS enumeration: pid absent, afterAllExited=ACQUIRED}, normal-exit-earlierExits=[exit-normal-exit-3-7{pid=12300, account=NT SERVICE\GasGatebFenceWeb7, user=GasGatebFenceWeb7}: NOT CONFIRMED (parent alive=false, aliveByOs=false)], normal-exit={whileOneLives=REFUSED a compatible producer holds the fence, lastExit=NOT CONFIRMED, afterAllExited=ACQUIRED}}
+P2 | 4 | OBSERVED-INVALID | producer liveness during the check not confirmed (gc true, hook true, partial true, exit false)
+P2 | 5 | OBSERVED-PASS | NEGATIVE CONTROL (outside supported conditions), control run and recorded: release not observed after a second channel was opened and closed in the producer JVM (before: REFUSED a compatible producer holds the fence; after: REFUSED a compatible producer holds the fence). PASS here means only that the control was run validly; it changes no supported-path criterion
+P2 | 7 | OBSERVED-PASS | missing, replaced and re-created objects refused by producer startup and maintenance (anchor identity): {missing={producerStartup=REFUSED fence object unreadable: NoSuchFileException, maintenance=REFUSED fence object unreadable: NoSuchFileException}, replaced={producerStartup=REFUSED fence object replaced or re-created: not the provisioned object, maintenance=REFUSED fence object replaced or re-created: not the provisioned object}, re-created={producerStartup=REFUSED fence object replaced or re-created: not the provisioned object, maintenance=REFUSED fence object replaced or re-created: not the provisioned object}, replacedWhileHeld=REFUSED fence object replaced or re-created: not the provisioned object}
+P2 | 8 | OBSERVED-PASS | a child of the producer did not hold the fence after the producer died (child alive): ACQUIRED
+P2 | 9 | OBSERVED-PASS | symbolic link and directory junction refused: {C:\gateb-work-049c8711\filelink-12\fence=REFUSED symbolic link in path: C:\gateb-work-049c8711\filelink-12\fence, C:\gateb-work-049c8711\dirlink-12\fence-12=REFUSED path is not canonical (link, junction or alias)}
+Proof 1 | (c) | OBSERVED-INVALID | harness defect: case aborted: gateb.maint.MaintenanceTool$Refused: M-4 refused: path is not canonical (link, junction or alias) at MaintenanceTool.m4ExcludeProducers:144 at Proof1Runner.caseC:135 at ItemRunner.guarded:33 at Proof1Runner.run:48
+```
+- notice — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE W16 (1/5):
+
+```
+12.1 | B | OBSERVED-PASS | B-2: REFUSED operation_row_busy_(55P03);_retried_later,_nothing_inferred; interval unchanged true, events 0; B-3 fresh attempt after the holder ended: HELD interval=01a23544-9e71-7956-9b7a-cc92b615642c, reclaim events 1
+12.1 | A | OBSERVED-NOT_RUN | runner not implemented
+12.1 | C | OBSERVED-NOT_RUN | runner not implemented
+F-O | paths | OBSERVED-INCONCLUSIVE | 6 EDTs; prefix-first/order violations 0; unclassified O writes 13; classes {token transaction (T-1 / T-4 / T-6, outermost)=9, EDT with O prefix (1 row)=4, re-assertion of an operation already in the prefix=2, EDT with O prefix (2 rows)=2, single-row receiver renewal (terminal)=2}; paths not exercised: [U release]
+F-O | opposite | OBSERVED-NOT_RUN | runner not implemented
+F-O | renewal | OBSERVED-NOT_RUN | runner not implemented
+F-O | stale-cas | OBSERVED-NOT_RUN | runner not implemented
+F-O | late | OBSERVED-NOT_RUN | runner not implemented
+F-T | nested-tx | OBSERVED-PASS | T-1, T-4, T-6 each refused with no SQL issued, no file_operation lock, token unchanged after the outer transaction committed
+F-T | nested-edt | OBSERVED-PASS | T-1, T-4, T-6 each refused with no SQL issued, no file_operation lock, token unchanged after the outer transaction committed
+F-T | outermost | OBSERVED-PASS | T-1, T-4, T-6 each committed independently and were visible to the observer at once; T-6 on a changed interval and T-1 on a set token changed nothing
+P1 | 1 | OBSERVED-FAIL | FAILS: [Web observes Worker: LIVE recorded process classified ABSENT, Worker observes Web: LIVE recorded process classified ABSENT]; [Web observes Worker: live present=false, Web observes Worker: after confirmed exit present=false class=ABSENT, Worker observes Web: live present=false, Worker observes Web: after confirmed exit present=false class=ABSENT, administrator observes Worker: live present=true, administrator observes Worker: after confirmed exit present=false class=ABSENT, same account: live present=true, same account: after confirmed exit present=false class=ABSENT]
+P1 | 2 | OBSERVED-FAIL | FAILS: [Web observes Worker: LIVE recorded process classified ABSENT, Worker observes Web: LIVE recorded process classified ABSENT]; [Web observes Worker: startInstant present, ABSENT, Worker observes Web: startInstant present, ABSENT, administrator observes Worker: startInstant present, SAME, same account: startInstant present, SAME] (an EMPTY start instant must refuse: safe, an availability finding)
+P1 | 3 | OBSERVED-FAIL | [Web observes Worker: dead -> ABSENT (no_process_with_pid_4996); live -> ABSENT (no_process_with_pid_4996), Worker observes Web: dead -> ABSENT (no_process_with_pid_6484); live -> ABSENT (no_process_with_pid_6484), administrator observes Worker: dead -> ABSENT (no_process_with_pid_8768); live -> SAME (start_instants_equal), same account: dead -> ABSENT (no_process_with_pid_8656); live -> SAME (start_instants_equal)]; query errors refuse (classifier rule, self-checked)
+P1 | 4 | OBSERVED-PASS | java 2026-12-02T05:16:22.057Z -> canonical 2026-12-02T05:16:22.057Z -> timestamptz 2026-12-02T05:16:22.057Z exact; OS source Win32_Process.CreationDate raw 134406621820578430 (derived 2026-12-02T05:16:22.057843Z)
+P1 | 5 | OBSERVED-FAIL | repeated reads over 180 s (5 samples) and across a +90 s / -90 s clock step: [sample 0 classified the live process ABSENT, sample 1 classified the live process ABSENT, sample 2 classified the live process ABSENT, after the clock step the live process was classified ABSENT, after stepping back the live process was classified ABSENT]; [t+0: ABSENT start=no-handle, t+1: ABSENT start=no-handle, t+2: ABSENT start=no-handle, after +90 s step: ABSENT start=no-handle, after stepping back: ABSENT]
+```
+
+### Shakedown / L18 (NOT GATE B EVIDENCE): failure
+- step 10 `Build harness (profile gateb) and the dependency-free subject classes`: **failure**
+- warning — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE L18:
+
+```
+no shakedown observations were recorded
+```
+- failure — failure:
+
+```
+Process completed with exit code 1.
+```
+- failure — gateb step build exited 1 (1/1):
+
+```
+----- last lines -----
+wget: Failed to fetch https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.11/apache-maven-3.9.11-bin.zip
+```
+
+### Shakedown / W18 (NOT GATE B EVIDENCE): success
+- notice — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE W18 (5/5):
+
+```
+V-R | 1 | OBSERVED-PASS | schema owner gateb_adm_088eea1dde, history installed_by gateb_adm_088eea1dde, 28 migrations, admin rolsuper false
+V-R | 2 | OBSERVED-PASS | installation_state update Attempt[ok=true, sqlState=null, detail=ok]; receipt insert Attempt[ok=true, sqlState=null, detail=ok] (both rolled back)
+V-R | 3 | OBSERVED-PASS | LOGIN Attempt[ok=true, sqlState=null, detail=ok], NOLOGIN Attempt[ok=true, sqlState=null, detail=ok], LOGIN Attempt[ok=true, sqlState=null, detail=ok]; rolcanlogin true
+V-R | 4 | OBSERVED-PASS | pid, backend_start, role and state of runtime, runtime (same role) and second-installation backends: 8968 full; 6540 full; 1384 full; 
+V-R | 5 | OBSERVED-PASS | own runtime backend terminated: Attempt[ok=true, sqlState=null, detail=true]; other installation's backend: Attempt[ok=false, sqlState=42501, detail=ERROR: permission denied to terminate process]; observer backend: Attempt[ok=false, sqlState=42501, detail=ERROR: permission denied to cancel query]
+V-R | N | OBSERVED-PASS | forbidden runtime capabilities all refused; pg_signal_backend member false; same-role signalling recorded: Attempt[ok=true, sqlState=null, detail=true]
+```
+- notice — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE W18 (4/5):
+
+```
+Proof 2 | (k) | OBSERVED-INVALID | unknown own acquire with its backend still present: W1 process lockHeld=true refusal=01a23544-0676-76f5-8e9f-5b90eaa0592e:_installation_not_READY_for_this_binding,_or_the_operation_does_not_exist state=STAGED null; no effect (state STAGED, token null); the exact backend [] was still present after the bound and was not signalled; after it ended: token null; next pass: process lockHeld=true refusal=none state=COMPLETED null
+Proof 2 | (o) | OBSERVED-PASS | an unrelated live backend with W1's label was not terminated (alive true) and the reclaim proceeded: COMPLETED
+Proof 2 | (q) | OBSERVED-PASS | persistent 55P03 from a live holder of O: subject stayed refused (PROMOTING), holder not terminated (alive true); after the holder ended: COMPLETED
+Proof 2 | (b) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (d) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (e) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (f) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (g) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (l) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (m) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (n) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (p) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (b)-NFS | OBSERVED-NOT_RUN | D4-37 AU-7 (NFS deferred)
+Proof 2 | (g)-NFS | OBSERVED-NOT_RUN | D4-37 AU-7 (NFS deferred)
+V-H | 1 | OBSERVED-PASS | 3 reads by [NT SERVICE\GasGatebVhWeb (as GasGatebVhWeb), NT SERVICE\GasGatebVhWorker (as GasGatebVhWorker), runneradmin (as runneradmin)] all VALID and equal; values recorded as SHA-256 prefixes: {NT SERVICE\GasGatebVhWeb=VALID HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid (64-bit view) sha256:3c40d786c73bccbd, NT SERVICE\GasGatebVhWorker=VALID HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid (64-bit view) sha256:3c40d786c73bccbd, runneradmin=VALID HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid (64-bit view) sha256:3c40d786c73bccbd}
+V-H | 2 | OBSERVED-PASS | reg.exe read path: real source VALID HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid (64-bit view) sha256:3c40d786c73bccbd; absent key Refused[source=HKLM\SOFTWARE\GatebAbsentKey4c3600327ab34227a10050c65acd2626\MachineGuid (64-bit view), reason=reg.exe exit status 1]; absent value Refused[source=HKLM\SOFTWARE\Microsoft\Cryptography\GatebAbsentValue (64-bit view), reason=reg.exe exit status 1]
+V-H | 3 | OBSERVED-PASS | format validation: the well-formed value is accepted; absent key and value (real reg.exe failures): Refused[source=HKLM\SOFTWARE\GatebAbsentKey4c3600327ab34227a10050c65acd2626\MachineGuid (64-bit view), reason=reg.exe exit status 1]; Refused[source=HKLM\SOFTWARE\Microsoft\Cryptography\GatebAbsentValue (64-bit view), reason=reg.exe exit status 1]. Unreadable (permission) is the reg.exe non-zero exit path, exercised by the absent key; the real source's ACL is not modified
+V-H | 4 | OBSERVED-PASS | every invalid case refused: {valid upper-case GUID=VALID 0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d, empty=Refused[source=recorded reg.exe output, reason=empty], malformed=Refused[source=recorded reg.exe output, reason=malformed], wrong type=Refused[source=recorded reg.exe output, reason=no REG_SZ MachineGuid value in output], two values=Refused[source=recorded reg.exe output, reason=more than one MachineGuid value in output], all zero=Refused[source=recorded reg.exe output, reason=all-zero identifier], no output=Refused[source=recorded reg.exe output, reason=no REG_SZ MachineGuid value in output]}
+V-H | 5 | OBSERVED-NOT_RUN | runs only in the owner-hosted V-H VMs (installation not yet authorized)
+V-H | 6 | OBSERVED-NOT_RUN | runs only in the owner-hosted V-H VMs (installation not yet authorized)
+```
+- notice — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE W18 (3/5):
+
+```
+Proof 1 | (d) | OBSERVED-INVALID | harness defect: case aborted: gateb.maint.MaintenanceTool$Refused: M-4 refused: path is not canonical (link, junction or alias) at MaintenanceTool.m4ExcludeProducers:144 at Proof1Runner.caseD:204 at ItemRunner.guarded:33 at Proof1Runner.run:49
+Proof 1 | (l) | OBSERVED-INVALID | harness defect: case aborted: gateb.maint.MaintenanceTool$Refused: M-4 refused: path is not canonical (link, junction or alias) at MaintenanceTool.m4ExcludeProducers:144 at Proof1Runner.caseL:258 at ItemRunner.guarded:33 at Proof1Runner.run:50
+Proof 1 | (m) | OBSERVED-PASS | wrong archive and host refused at M-1, missing and replaced fence object at M-4, each before migration, termination (a runtime canary survived) or binding change
+Proof 1 | (a) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (b) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (e) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (f) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (g) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (h) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (i) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (j) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (k) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (n) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (o) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | NAS | OBSERVED-NOT_RUN | D4-37 AU-7 (NFS deferred)
+Proof 2 | (a) | OBSERVED-PASS | W1 blocked mid-write (Java seam); its advisory backend(s) [66952] terminated by the admin role; W2: process lockHeld=true refusal=01a23543-8f08-7310-a9ce-c8c9e17e77b3:_former_writer_not_excluded:_SAME:_start_instants_equal state=PROMOTING null; W2 changed nothing (interval, state, target bytes) while W1 lived: true; W1 then completed on new connections (T-d): COMPLETED, bytes 3158073:acdac2094041508e expected 3158073:acdac2094041508e
+Proof 2 | (c) | OBSERVED-PASS | W1 killed mid-write (exit parent exit 1; OS enumeration: pid absent); W2 reclaim events 1; final COMPLETED; bytes 3158073:64c36ad79543e47c expected 3158073:64c36ad79543e47c; operations with a File: 1
+Proof 2 | (h) | OBSERVED-PASS | same JVM, second pass while the first's effect runs: process lockHeld=true refusal=01a23543-b063-72d0-b36e-49e9adfae639:_interval_active_in_this_JVM state=PROMOTING null; interval unchanged and no E-1 attempt against itself: true; first pass then process lockHeld=true refusal=none state=COMPLETED null
+Proof 2 | (i) | OBSERVED-PASS | token naming another host: W2 process lockHeld=true refusal=01a23543-ba4b-77c8-bb6b-8a98c44c13b8:_token_names_another_host_(gateb-other-host);_administrative_resolution_only state=STAGED null; again after 3 s: process lockHeld=true refusal=01a23543-ba4b-77c8-bb6b-8a98c44c13b8:_token_names_another_host_(gateb-other-host);_administrative_resolution_only state=STAGED null; token unchanged, no reclaim, state STAGED. Unreadable-identity variant: see P1 (REFUSE classification) — not exercised here
+Proof 2 | (j) | OBSERVED-PASS | 55P03 refusals while the surviving former backend held O; no termination; its stale EDT rolled back; reclaim committed once after it ended; lock_timeout 55P03 under a table lock: process lockHeld=true refusal=01a23543-ebd6-7c36-9b79-5f07d1d5fc41:_operation_row_busy_(55P03);_retried_later,_nothing_inferred state=PROMOTING null
+```
+- notice — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE W18 (2/5):
+
+```
+P1 | 6 | OBSERVED-INCONCLUSIVE | SIMULATED reuse (live pid, recorded start - 1 s): DIFFERENT; same record: SAME; REAL reuse NOT ACHIEVED for pid 15336 within the bound (reported; simulated reuse stands)
+P2 | 1 | OBSERVED-PASS | shared lock from 2 JVMs under [Account[kind=winsw-virtual, name=NT SERVICE\GasGatebFenceWeb], Account[kind=winsw-virtual, name=NT SERVICE\GasGatebFenceWorker]]: [holder-1-0{pid=20232, account=NT SERVICE\GasGatebFenceWeb0, user=GasGatebFenceWeb0} HELD shared=true, holder-1-1{pid=69600, account=NT SERVICE\GasGatebFenceWorker1, user=GasGatebFenceWorker1} HELD shared=true]
+P2 | 2 | OBSERVED-PASS | exclusive attempt while every holder lives: REFUSED a compatible producer holds the fence
+P2 | 6 | OBSERVED-PASS | no silent upgrade (every lock reported shared) and no serialisation (all 2 held at once; each holder's own wait from start to lock [22, 19] ms; launches took 23429 ms); OS view: java.exe           pid: 20232  type: File           480: C:\gateb-fence-b4283f7c\fence-1
+P2 | 3 | OBSERVED-INVALID | exit not confirmed by the parent and the OS: {kill-earlierExits=[exit-kill-2-3{pid=16940, account=NT SERVICE\GasGatebFenceWeb3, user=GasGatebFenceWeb3}: SCM: service GasGatebFenceWeb3 STOPPED, WIN32_EXIT_CODE 1067; OS enumeration: pid absent], kill={whileOneLives=REFUSED a compatible producer holds the fence, lastExit=SCM: service GasGatebFenceWorker4 STOPPED, WIN32_EXIT_CODE 1067; OS enumeration: pid absent, afterAllExited=ACQUIRED}, normal-exit-earlierExits=[exit-normal-exit-3-7{pid=52692, account=NT SERVICE\GasGatebFenceWeb7, user=GasGatebFenceWeb7}: NOT CONFIRMED (parent alive=false, aliveByOs=false)], normal-exit={whileOneLives=REFUSED a compatible producer holds the fence, lastExit=NOT CONFIRMED, afterAllExited=ACQUIRED}}
+P2 | 4 | OBSERVED-INVALID | producer liveness during the check not confirmed (gc true, hook true, partial true, exit false)
+P2 | 5 | OBSERVED-PASS | NEGATIVE CONTROL (outside supported conditions), control run and recorded: release not observed after a second channel was opened and closed in the producer JVM (before: REFUSED a compatible producer holds the fence; after: REFUSED a compatible producer holds the fence). PASS here means only that the control was run validly; it changes no supported-path criterion
+P2 | 7 | OBSERVED-PASS | missing, replaced and re-created objects refused by producer startup and maintenance (anchor identity): {missing={producerStartup=REFUSED fence object unreadable: NoSuchFileException, maintenance=REFUSED fence object unreadable: NoSuchFileException}, replaced={producerStartup=REFUSED fence object replaced or re-created: not the provisioned object, maintenance=REFUSED fence object replaced or re-created: not the provisioned object}, re-created={producerStartup=REFUSED fence object replaced or re-created: not the provisioned object, maintenance=REFUSED fence object replaced or re-created: not the provisioned object}, replacedWhileHeld=REFUSED fence object replaced or re-created: not the provisioned object}
+P2 | 8 | OBSERVED-PASS | a child of the producer did not hold the fence after the producer died (child alive): ACQUIRED
+P2 | 9 | OBSERVED-PASS | symbolic link and directory junction refused: {C:\gateb-work-b4283f7c\filelink-12\fence=REFUSED symbolic link in path: C:\gateb-work-b4283f7c\filelink-12\fence, C:\gateb-work-b4283f7c\dirlink-12\fence-12=REFUSED path is not canonical (link, junction or alias)}
+Proof 1 | (c) | OBSERVED-INVALID | harness defect: case aborted: gateb.maint.MaintenanceTool$Refused: M-4 refused: path is not canonical (link, junction or alias) at MaintenanceTool.m4ExcludeProducers:144 at Proof1Runner.caseC:135 at ItemRunner.guarded:33 at Proof1Runner.run:48
+```
+- notice — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE W18 (1/5):
+
+```
+12.1 | B | OBSERVED-PASS | B-2: REFUSED operation_row_busy_(55P03);_retried_later,_nothing_inferred; interval unchanged true, events 0; B-3 fresh attempt after the holder ended: HELD interval=01a23544-72bb-76e3-84ba-65a998439dd5, reclaim events 1
+12.1 | A | OBSERVED-NOT_RUN | runner not implemented
+12.1 | C | OBSERVED-NOT_RUN | runner not implemented
+F-O | paths | OBSERVED-INCONCLUSIVE | 6 EDTs; prefix-first/order violations 0; unclassified O writes 13; classes {token transaction (T-1 / T-4 / T-6, outermost)=9, EDT with O prefix (1 row)=4, re-assertion of an operation already in the prefix=2, EDT with O prefix (2 rows)=2, single-row receiver renewal (terminal)=2}; paths not exercised: [U release]
+F-O | opposite | OBSERVED-NOT_RUN | runner not implemented
+F-O | renewal | OBSERVED-NOT_RUN | runner not implemented
+F-O | stale-cas | OBSERVED-NOT_RUN | runner not implemented
+F-O | late | OBSERVED-NOT_RUN | runner not implemented
+F-T | nested-tx | OBSERVED-PASS | T-1, T-4, T-6 each refused with no SQL issued, no file_operation lock, token unchanged after the outer transaction committed
+F-T | nested-edt | OBSERVED-PASS | T-1, T-4, T-6 each refused with no SQL issued, no file_operation lock, token unchanged after the outer transaction committed
+F-T | outermost | OBSERVED-PASS | T-1, T-4, T-6 each committed independently and were visible to the observer at once; T-6 on a changed interval and T-1 on a set token changed nothing
+P1 | 1 | OBSERVED-FAIL | FAILS: [Web observes Worker: LIVE recorded process classified ABSENT, Worker observes Web: LIVE recorded process classified ABSENT]; [Web observes Worker: live present=false, Web observes Worker: after confirmed exit present=false class=ABSENT, Worker observes Web: live present=false, Worker observes Web: after confirmed exit present=false class=ABSENT, administrator observes Worker: live present=true, administrator observes Worker: after confirmed exit present=false class=ABSENT, same account: live present=true, same account: after confirmed exit present=false class=ABSENT]
+P1 | 2 | OBSERVED-FAIL | FAILS: [Web observes Worker: LIVE recorded process classified ABSENT, Worker observes Web: LIVE recorded process classified ABSENT]; [Web observes Worker: startInstant present, ABSENT, Worker observes Web: startInstant present, ABSENT, administrator observes Worker: startInstant present, SAME, same account: startInstant present, SAME] (an EMPTY start instant must refuse: safe, an availability finding)
+P1 | 3 | OBSERVED-FAIL | [Web observes Worker: dead -> ABSENT (no_process_with_pid_8024); live -> ABSENT (no_process_with_pid_8024), Worker observes Web: dead -> ABSENT (no_process_with_pid_7760); live -> ABSENT (no_process_with_pid_7760), administrator observes Worker: dead -> ABSENT (no_process_with_pid_9420); live -> SAME (start_instants_equal), same account: dead -> ABSENT (no_process_with_pid_10936); live -> SAME (start_instants_equal)]; query errors refuse (classifier rule, self-checked)
+P1 | 4 | OBSERVED-PASS | java 2026-12-02T05:16:24.481Z -> canonical 2026-12-02T05:16:24.481Z -> timestamptz 2026-12-02T05:16:24.481Z exact; OS source Win32_Process.CreationDate raw 134406621844819850 (derived 2026-12-02T05:16:24.481985Z)
+P1 | 5 | OBSERVED-FAIL | repeated reads over 180 s (5 samples) and across a +90 s / -90 s clock step: [sample 0 classified the live process ABSENT, sample 1 classified the live process ABSENT, sample 2 classified the live process ABSENT, after the clock step the live process was classified ABSENT, after stepping back the live process was classified ABSENT]; [t+0: ABSENT start=no-handle, t+1: ABSENT start=no-handle, t+2: ABSENT start=no-handle, after +90 s step: ABSENT start=no-handle, after stepping back: ABSENT]
+```
+
+### Shakedown / L16 (NOT GATE B EVIDENCE): success
+- notice — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE L16 (5/5):
+
+```
+V-H | 4 | OBSERVED-PASS | every invalid case refused: {valid=VALID 0123456789abcdef0123456789abcdef, missing=Refused[source=/tmp/gateb-vh8783016161086749314/missing, reason=missing or not a regular file], empty=Refused[source=/tmp/gateb-vh8783016161086749314/empty, reason=empty], uninitialized=Refused[source=/tmp/gateb-vh8783016161086749314/uninit, reason=uninitialized (first boot not complete)], malformed (31 hex)=Refused[source=/tmp/gateb-vh8783016161086749314/short, reason=malformed], malformed (upper case)=Refused[source=/tmp/gateb-vh8783016161086749314/upper, reason=malformed], all zero=Refused[source=/tmp/gateb-vh8783016161086749314/zero, reason=all-zero identifier], unreadable (mode 000, non-root reader)=Refused[source=/tmp/gateb-vh8783016161086749314/unreadable, reason=unreadable: AccessDeniedException], dangling link=Refused[source=/tmp/gateb-vh8783016161086749314/dangling, reas [truncated; full text in the artifact]
+V-H | 5 | OBSERVED-NOT_RUN | runs only in the owner-hosted V-H VMs (installation not yet authorized)
+V-H | 6 | OBSERVED-NOT_RUN | runs only in the owner-hosted V-H VMs (installation not yet authorized)
+12.1 | B | OBSERVED-PASS | B-2: REFUSED operation_row_busy_(55P03);_retried_later,_nothing_inferred; interval unchanged true, events 0; B-3 fresh attempt after the holder ended: HELD interval=01a2352f-4808-738a-9b2e-2cacb873e8fe, reclaim events 1
+12.1 | A | OBSERVED-NOT_RUN | runner not implemented
+12.1 | C | OBSERVED-NOT_RUN | runner not implemented
+```
+- notice — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE L16 (4/5):
+
+```
+P2 | 3 | OBSERVED-PASS | released only after the last holder ended, by SIGKILL/TerminateProcess and by normal exit: {kill-earlierExits=[exit-kill-2-4{pid=4865, account=genealogy-archive, user=genealogy-archive}: parent exit 137; OS enumeration: pid absent, exit-kill-2-5{pid=4884, account=genealogy-archive, user=genealogy-archive}: parent exit 137; OS enumeration: pid absent], kill={afterAllExited=ACQUIRED, whileOneLives=REFUSED a compatible producer holds the fence, lastExit=parent exit 137; OS enumeration: pid absent}, normal-exit-earlierExits=[exit-normal-exit-3-9{pid=4985, account=genealogy-archive, user=genealogy-archive}: parent exit 0; OS enumeration: pid absent, exit-normal-exit-3-10{pid=5004, account=genealogy-archive, user=genealogy-archive}: parent exit 0; OS enumeration: pid absent], normal-exit={afterAllExited=ACQUIRED, whileOneLives=REFUSED a compatible producer holds the fe [truncated; full text in the artifact]
+P2 | 4 | OBSERVED-PASS | held through GC pressure, shutdown hooks and a partial startup failure: {gc=2026-12-02T05:15:55.037940185Z DONE gc gc pressure applied, 6949232 free, exclusiveAfterGc=REFUSED a compatible producer holds the fence, exclusiveDuringShutdownHook=REFUSED a compatible producer holds the fence, partialStartup=HELD shared=true; exclusive REFUSED a compatible producer holds the fence}
+P2 | 5 | OBSERVED-PASS | NEGATIVE CONTROL (outside supported conditions), control run and recorded: RELEASE OBSERVED after a second channel was opened and closed in the producer JVM (before: REFUSED a compatible producer holds the fence; after: ACQUIRED). PASS here means only that the control was run validly; it changes no supported-path criterion
+P2 | 7 | OBSERVED-PASS | missing, replaced and re-created objects refused by producer startup and maintenance (anchor identity): {missing={maintenance=REFUSED fence object unreadable: NoSuchFileException, producerStartup=REFUSED fence object unreadable: NoSuchFileException}, replaced={maintenance=REFUSED fence object replaced or re-created: not the provisioned object, producerStartup=REFUSED fence object replaced or re-created: not the provisioned object}, re-created={maintenance=REFUSED fence object replaced or re-created: not the provisioned object, producerStartup=REFUSED fence object replaced or re-created: not the provisioned object}, replacedWhileHeld=REFUSED fence object replaced or re-created: not the provisioned object}
+P2 | 8 | OBSERVED-PASS | a child of the producer did not hold the fence after the producer died (child alive): ACQUIRED
+P2 | 9 | OBSERVED-PASS | symbolic link and directory symlink refused: {/tmp/gateb-work-87dc2658/filelink-12/fence=REFUSED symbolic link in path: /tmp/gateb-work-87dc2658/filelink-12/fence, /tmp/gateb-work-87dc2658/dirlink-12/fence-12=REFUSED symbolic link in path: /tmp/gateb-work-87dc2658/dirlink-12}
+V-H | 1 | OBSERVED-PASS | 3 reads by [runner (as runner), genealogy-archive (as genealogy-archive), root (as root)] all VALID and equal; values recorded as SHA-256 prefixes: {runner=VALID /etc/machine-id sha256:00e3730e407e8ed7, genealogy-archive=VALID /etc/machine-id sha256:00e3730e407e8ed7, root=VALID /etc/machine-id sha256:00e3730e407e8ed7}
+V-H | 2 | OBSERVED-NOT_RUN | Windows-only test point (reg.exe read path); not applicable on Linux
+V-H | 3 | OBSERVED-PASS | format validation: the well-formed value is accepted; real /etc/machine-id VALID sha256:00e3730e407e8ed7
+```
+- notice — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE L16 (3/5):
+
+```
+P1 | 1 | OBSERVED-PASS | [service user observes same user: live present=true, service user observes same user: after confirmed exit present=false class=ABSENT, root observes service user: live present=true, root observes service user: after confirmed exit present=false class=ABSENT, service user observes elevated (root): live present=true, service user observes elevated (root): after confirmed exit present=false class=ABSENT]
+P1 | 2 | OBSERVED-PASS | [service user observes same user: startInstant present, SAME, root observes service user: startInstant present, SAME, service user observes elevated (root): startInstant present, SAME] (an EMPTY start instant must refuse: safe, an availability finding)
+P1 | 3 | OBSERVED-PASS | [service user observes same user: dead -> ABSENT (no_process_with_pid_3801); live -> SAME (start_instants_equal), root observes service user: dead -> ABSENT (no_process_with_pid_3861); live -> SAME (start_instants_equal), service user observes elevated (root): dead -> ABSENT (no_process_with_pid_3920); live -> SAME (start_instants_equal)]; query errors refuse (classifier rule, self-checked)
+P1 | 4 | OBSERVED-PASS | java 2026-12-02T04:57:37.450Z -> canonical 2026-12-02T04:57:37.450Z -> timestamptz 2026-12-02T04:57:37.450Z exact; OS source /proc/3978/stat field 22 raw 75945 (derived 2026-12-02T04:57:37.450Z)
+P1 | 5 | OBSERVED-FAIL | repeated reads over 180 s (22 samples) and across a +90 s / -90 s clock step: [after the clock step the live process was classified DIFFERENT]; [t+0: SAME start=2026-12-02T04:57:37.580Z, t+1: SAME start=2026-12-02T04:57:37.580Z, t+2: SAME start=2026-12-02T04:57:37.580Z, after +90 s step: DIFFERENT start=2026-12-02T04:59:07.580Z, after stepping back: SAME, t+3: SAME start=2026-12-02T04:57:37.580Z, t+4: SAME start=2026-12-02T04:57:37.580Z, t+5: SAME start=2026-12-02T04:57:37.580Z, t+6: SAME start=2026-12-02T04:57:37.580Z, t+7: SAME start=2026-12-02T04:57:37.580Z, t+8: SAME start=2026-12-02T04:57:37.580Z, t+9: SAME start=2026-12-02T04:57:37.580Z, t+10: SAME start=2026-12-02T04:57:37.580Z, t+11: SAME start=2026-12-02T04:57:37.580Z, t+12: SAME start=2026-12-02T04:57:37.580Z, t+13: SAME start=2026-12-02T04:57:37.580Z, t+14: SAME start=2026-12-02T04:57:37.580Z, t+15: SA [truncated; full text in the artifact]
+P1 | 6 | OBSERVED-INCONCLUSIVE | SIMULATED reuse (live pid, recorded start - 1 s): DIFFERENT; same record: SAME; reuse was achieved but the reusing process ended before the observation; REAL reuse NOT ACHIEVED for pid 4506 within the bound (reported; simulated reuse stands)
+P2 | 1 | OBSERVED-PASS | shared lock from 3 JVMs under [Account[kind=sudo-user, name=genealogy-archive], Account[kind=sudo-user, name=genealogy-archive], Account[kind=sudo-user, name=genealogy-archive]]: [holder-1-0{pid=4760, account=genealogy-archive, user=genealogy-archive} HELD shared=true, holder-1-1{pid=4780, account=genealogy-archive, user=genealogy-archive} HELD shared=true, holder-1-2{pid=4800, account=genealogy-archive, user=genealogy-archive} HELD shared=true]
+P2 | 2 | OBSERVED-PASS | exclusive attempt while every holder lives: REFUSED a compatible producer holds the fence
+P2 | 6 | OBSERVED-PASS | no silent upgrade (every lock reported shared) and no serialisation (all 3 held at once; each holder's own wait from start to lock [13, 13, 11] ms; launches took 310 ms); OS view: inode 4732985: 2: POSIX  ADVISORY  READ 4780 08:01:4732985 0 EOF | 3: POSIX  ADVISORY  READ 4800 08:01:4732985 0 EOF | 4: POSIX  ADVISORY  READ 4760 08:01:4732985 0 EOF | 
+```
+- notice — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE L16 (2/5):
+
+```
+F-O | renewal | OBSERVED-NOT_RUN | runner not implemented
+F-O | stale-cas | OBSERVED-NOT_RUN | runner not implemented
+F-O | late | OBSERVED-NOT_RUN | runner not implemented
+V-R | 1 | OBSERVED-PASS | schema owner gateb_adm_eb9b642dba, history installed_by gateb_adm_eb9b642dba, 28 migrations, admin rolsuper false
+V-R | 2 | OBSERVED-PASS | installation_state update Attempt[ok=true, sqlState=null, detail=ok]; receipt insert Attempt[ok=true, sqlState=null, detail=ok] (both rolled back)
+V-R | 3 | OBSERVED-PASS | LOGIN Attempt[ok=true, sqlState=null, detail=ok], NOLOGIN Attempt[ok=true, sqlState=null, detail=ok], LOGIN Attempt[ok=true, sqlState=null, detail=ok]; rolcanlogin true
+V-R | 4 | OBSERVED-PASS | pid, backend_start, role and state of runtime, runtime (same role) and second-installation backends: 3785 full; 3786 full; 3788 full; 
+V-R | 5 | OBSERVED-PASS | own runtime backend terminated: Attempt[ok=true, sqlState=null, detail=true]; other installation's backend: Attempt[ok=false, sqlState=42501, detail=ERROR: permission denied to terminate process]; observer backend: Attempt[ok=false, sqlState=42501, detail=ERROR: permission denied to cancel query]
+V-R | N | OBSERVED-PASS | forbidden runtime capabilities all refused; pg_signal_backend member false; same-role signalling recorded: Attempt[ok=true, sqlState=null, detail=true]
+F-T | nested-tx | OBSERVED-PASS | T-1, T-4, T-6 each refused with no SQL issued, no file_operation lock, token unchanged after the outer transaction committed
+F-T | nested-edt | OBSERVED-PASS | T-1, T-4, T-6 each refused with no SQL issued, no file_operation lock, token unchanged after the outer transaction committed
+F-T | outermost | OBSERVED-PASS | T-1, T-4, T-6 each committed independently and were visible to the observer at once; T-6 on a changed interval and T-1 on a set token changed nothing
+Proof 1 | (c) | OBSERVED-PASS | orphan backend 5808 drained true, confirmed absent true; its update never committed true; runtime login refused during OFFLINE true; READY restored with ENTER_OFFLINE and READY receipts (OD-5 stand-in)
+Proof 1 | (d) | OBSERVED-PASS | M-5: M-5 refused: prepared transaction present (never resolved automatically); prepared transaction still present afterwards (never resolved automatically): true
+Proof 1 | (l) | OBSERVED-PASS | runtime refused: {M-6 CAS on installation_state=Attempt[ok=false, sqlState=42501, detail=ERROR: permission denied for table installation_state], receipt insert=Attempt[ok=false, sqlState=42501, detail=ERROR: permission denied for table gateb_maintenance_receipt], migration DDL=Attempt[ok=false, sqlState=42501, detail=ERROR: permission denied for schema gas], M-3 NOLOGIN of itself=Attempt[ok=false, sqlState=42501, detail=ERROR: permission denied to alter role]}; non-superuser admin completed M-1..M-6, X-1..X-3: true
+Proof 1 | (m) | OBSERVED-PASS | wrong archive and host refused at M-1, missing and replaced fence object at M-4, each before migration, termination (a runtime canary survived) or binding change
+Proof 1 | (a) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (b) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (e) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (f) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (g) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (h) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (i) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (j) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (k) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (n) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | (o) | OBSERVED-NOT_RUN | runner not implemented
+Proof 1 | NAS | OBSERVED-NOT_RUN | D4-37 AU-7 (NFS deferred)
+```
+- notice — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE L16 (1/5):
+
+```
+Proof 2 | (a) | OBSERVED-PASS | W1 blocked mid-write (Java seam); its advisory backend(s) [5952] terminated by the admin role; W2: process lockHeld=true refusal=01a2352e-ca9f-7746-a2de-cf1d895039ab:_former_writer_not_excluded:_SAME:_start_instants_equal state=PROMOTING null; W2 changed nothing (interval, state, target bytes) while W1 lived: true; W1 then completed on new connections (T-d): COMPLETED, bytes 3158073:acdac2094041508e expected 3158073:acdac2094041508e
+Proof 2 | (c) | OBSERVED-PASS | W1 killed mid-write (exit parent exit 137; OS enumeration: pid absent); W2 reclaim events 1; final COMPLETED; bytes 3158073:64c36ad79543e47c expected 3158073:64c36ad79543e47c; operations with a File: 1
+Proof 2 | (h) | OBSERVED-PASS | same JVM, second pass while the first's effect runs: process lockHeld=true refusal=01a2352e-dca0-713a-9751-014c37555a69:_interval_active_in_this_JVM state=PROMOTING null; interval unchanged and no E-1 attempt against itself: true; first pass then process lockHeld=true refusal=none state=COMPLETED null
+Proof 2 | (i) | OBSERVED-PASS | token naming another host: W2 process lockHeld=true refusal=01a2352e-e1f6-774f-9f98-721f1a3bf34d:_token_names_another_host_(gateb-other-host);_administrative_resolution_only state=STAGED null; again after 3 s: process lockHeld=true refusal=01a2352e-e1f6-774f-9f98-721f1a3bf34d:_token_names_another_host_(gateb-other-host);_administrative_resolution_only state=STAGED null; token unchanged, no reclaim, state STAGED. Unreadable-identity variant: see P1 (REFUSE classification) — not exercised here
+Proof 2 | (j) | OBSERVED-PASS | 55P03 refusals while the surviving former backend held O; no termination; its stale EDT rolled back; reclaim committed once after it ended; lock_timeout 55P03 under a table lock: process lockHeld=true refusal=01a2352f-04da-79cd-900a-9dc8472d7736:_operation_row_busy_(55P03);_retried_later,_nothing_inferred state=PROMOTING null
+Proof 2 | (k) | OBSERVED-INVALID | unknown own acquire with its backend still present: W1 process lockHeld=true refusal=01a2352f-1914-7f6b-9b1e-07c8b25d4d61:_installation_not_READY_for_this_binding,_or_the_operation_does_not_exist state=STAGED null; no effect (state STAGED, token null); the exact backend [] was still present after the bound and was not signalled; after it ended: token null; next pass: process lockHeld=true refusal=none state=COMPLETED null
+Proof 2 | (o) | OBSERVED-PASS | an unrelated live backend with W1's label was not terminated (alive true) and the reclaim proceeded: COMPLETED
+Proof 2 | (q) | OBSERVED-PASS | persistent 55P03 from a live holder of O: subject stayed refused (PROMOTING), holder not terminated (alive true); after the holder ended: COMPLETED
+Proof 2 | (b) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (d) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (e) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (f) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (g) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (l) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (m) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (n) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (p) | OBSERVED-NOT_RUN | runner not implemented
+Proof 2 | (b)-NFS | OBSERVED-NOT_RUN | D4-37 AU-7 (NFS deferred)
+Proof 2 | (g)-NFS | OBSERVED-NOT_RUN | D4-37 AU-7 (NFS deferred)
+F-O | paths | OBSERVED-INCONCLUSIVE | 6 EDTs; prefix-first/order violations 0; unclassified O writes 13; classes {token transaction (T-1 / T-4 / T-6, outermost)=9, EDT with O prefix (1 row)=4, re-assertion of an operation already in the prefix=2, EDT with O prefix (2 rows)=2, single-row receiver renewal (terminal)=2}; paths not exercised: [U release]
+F-O | opposite | OBSERVED-NOT_RUN | runner not implemented
+```
+
+**Builder's classification (sd-20261202-06, commit `b18a2a6`).**
+- **Corrections confirmed:** Proof 2 (j) observed PASS on the cells that ran (bounded T-1 reaches the reclaim's 55P03
+  refusal; no termination; stale EDT rolled back; one reclaim afterwards). WinSW exit confirmation works (P2 8 observed
+  PASS on Windows). On L16 every implemented case other than P1 5, P1 6 and Proof 2 (k) was observed PASS, including
+  P2 1-9, Proof 1 (c), (d), (l), (m), Proof 2 (a), (c), (h), (i), (j), (o), (q), §12.1 B, F-T, V-R and V-H 1-4.
+- **Substantive observations confirmed:** P1 1-3 Windows now reported FAIL (cross-virtual-account ABSENT;
+  GAS-GB-PREP-009 item 7); P1 5 Linux FAIL (clock step; item 6).
+- *Infrastructure:* L18 could not download the Maven wrapper distribution from Maven Central (no observation).
+- *Harness:* Proof 2 (k): the bounded T-1 `lock_timeout` also bounded the barrier's advisory wait, so the server
+  aborted before the client's socket timeout and the unknown-outcome condition did not arise (INVALID); the case now
+  sets the subject's acquire bound above the socket timeout (disclosed). P1 6 Linux: the reusing `sleep` held the
+  harness's output pipe (fixed). Proof 1 on Windows: 8.3 temp path (fixed in `7c473a5`, after this run).
+- F-O paths observed INCONCLUSIVE: **no prefix-first or ordering violation** in 6 EDTs after the analyzer refinement;
+  13 writes of `gas.file_operation` outside the recognised classes and U release not exercised. The records now name
+  examples of the unclassified writes.
+

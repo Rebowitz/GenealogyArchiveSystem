@@ -33,8 +33,8 @@ def main():
     chunks, cur = [], ""
     for line in lines:
         item = line.replace("\t", " | ")
-        if len(item) > 900:
-            item = item[:900] + " [truncated; full text in the artifact]"
+        if len(item) > 1800:
+            item = item[:1800] + " [truncated; full text in the artifact]"
         if len(cur) + len(item) + 1 > LIMIT:
             chunks.append(cur)
             cur = ""

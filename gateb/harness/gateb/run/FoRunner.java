@@ -123,7 +123,8 @@ public final class FoRunner implements ItemRunner {
                 o = Outcome.INCONCLUSIVE;
             }
             ctx.cases().record(item(), "paths", o, v.edts() + " EDTs; prefix-first/order violations " + v.violations().size()
-                    + (v.violations().isEmpty() ? "" : " " + v.violations()) + "; unclassified O writes " + v.unclassified().size()
+                    + (v.violations().isEmpty() ? "" : " " + v.violations()) + "; unclassified O writes " + v.unclassified().size() + (v.unclassified().isEmpty() ? "" : " e.g. "
+                    + v.unclassified().stream().limit(3).map(u -> u.length() > 300 ? u.substring(0, 300) + "..." : u).toList())
                     + "; classes " + v.classes() + "; paths not exercised: " + (missing.isEmpty() ? "none" : missing));
         } finally {
             for (Launched s : subjects) {
