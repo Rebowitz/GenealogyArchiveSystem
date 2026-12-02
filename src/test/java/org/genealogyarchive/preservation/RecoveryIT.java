@@ -4,6 +4,7 @@ import org.genealogyarchive.config.InstallationConfig.FileSettings;
 import org.genealogyarchive.files.PortableRelativePath;
 import org.genealogyarchive.platform.SafeFiles;
 import org.genealogyarchive.testsupport.PreservationFixture;
+import org.genealogyarchive.testsupport.ReceiverHandOff;
 import org.genealogyarchive.testsupport.ScriptedFaults;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -328,8 +329,46 @@ class RecoveryIT {
         recovery.get(10, TimeUnit.SECONDS);
 
         assertThat(abandonedByRecovery[0]).isZero();
-        assertThat(op.state()).isEqualTo(OperationState.STAGED);
-        assertThat(op.expectedSize()).isEqualTo(24);
+        // GAS-P4-006: the recovery loop above may legitimately start promoting the upload between the receiver's
+        // STAGED commit and receive's re-read, so the returned state is STAGED or a later promotion state. The
+        // receiver's own RECEIVING → STAGED event and the absence of any ABANDONED event are what must hold.
+        ReceiverHandOff.assertStagedByReceiver(fx, op, 24);
+    }
+
+    /**
+     * GAS-P4-006, deterministic: the interleaving that made the test above fail intermittently (recovery promotes
+     * the upload after the receiver's STAGED commit, before receive returns) is produced here in a fixed order, and
+     * the hand-off check must accept it. It must reject an upload its receiver did not stage.
+     */
+    @Test
+    void gasP4_006_recoveryAdvancingAStagedUploadIsALegitimateHandOffButAnUnstagedUploadIsNot() throws Exception {
+        UUID batch = fx.newBatch(fx.editor);
+        FileOperation returned = fx.receive(fx.editor, batch, "a", "a.txt", content("advanced"), Restriction.NORMAL,
+                null, null);
+        assertThat(returned.state()).isEqualTo(OperationState.STAGED);
+        assertThat(fx.preservation().recovery().runOnce().abandoned()).isZero();
+        FileOperation advanced = fx.operation(returned.operationId());
+        assertThat(advanced.state()).as("recovery advanced the staged upload").isNotEqualTo(OperationState.STAGED);
+        // Exactly what receive returns when recovery wins the race: a snapshot already past STAGED.
+        ReceiverHandOff.assertStagedByReceiver(fx, advanced, content("advanced").length);
+        ReceiverHandOff.assertStagedByReceiver(fx, returned, content("advanced").length);
+
+        // Negative control 1: the receiver failed after writing staging and abandoned the upload itself.
+        fx.faults.ioFailureAt(FaultPoints.Point.AFTER_STAGING_WRITE);
+        FileOperation abandoned = fx.receive(fx.editor, batch, "b", "b.txt", content("abandoned"), Restriction.NORMAL,
+                null, null);
+        assertThat(abandoned.state()).isEqualTo(OperationState.ABANDONED);
+        assertThatThrownBy(() -> ReceiverHandOff.assertStagedByReceiver(fx, abandoned, content("abandoned").length))
+                .isInstanceOf(AssertionError.class);
+
+        // Negative control 2: the receiver died before staging; the upload is still RECEIVING, never handed off.
+        fx.faults.crashAt(FaultPoints.Point.AFTER_STAGING_WRITE);
+        assertThatThrownBy(() -> fx.receive(fx.editor, batch, "c", "c.txt", content("dead"), Restriction.NORMAL, null,
+                null)).isInstanceOf(ScriptedFaults.SimulatedCrash.class);
+        FileOperation dead = fx.operation(
+                fx.preservation().context().operations().findByBatchItem(batch, "c").orElseThrow().operationId());
+        assertThatThrownBy(() -> ReceiverHandOff.assertStagedByReceiver(fx, dead, content("dead").length))
+                .isInstanceOf(AssertionError.class);
     }
 
     // The former "stalled upload is abandoned" test asserted the behaviour the independent audit found

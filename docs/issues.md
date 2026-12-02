@@ -233,13 +233,13 @@ only; it does not change an older process that is already running. Status unchan
 **[D4-31, 2026-11-17]** The 3.9 note above describes a superseded direction. Old-executable exclusion is now governed
 by Rule C-08 and remains open proof obligation 1 (`PHASE-4-DECISIONS.md`, D4-31). Status unchanged: OPEN.
 
-## GAS-P4-006: MINOR. Two accepted Phase 2 integration tests assert a state that concurrent recovery may legitimately advance (intermittent CI failure)
+## GAS-P4-006: MINOR. Two accepted Phase 2 integration tests assert a state that concurrent recovery may legitimately advance (intermittent CI failure) — CORRECTED (feasibility branch; pending independent verification)
 
 | | |
 |---|---|
 | Found | 2026-11-27, investigating the regular CI failure on `phase-4-gate-b-feasibility` at `b73b00f` (run 45939635813, job `ubuntu-24.04 / PostgreSQL 18`) |
 | Phase | Accepted Phase 2 test code; found during Phase 4 WP1 Gate B preparation. **Not** part of the Gate B prototype. |
-| Status | **OPEN: test-assumption defect, root cause reproduced; correction needs owner authorization** (it changes accepted test code). No test, production or prototype code was changed for it. |
+| Status | **CORRECTED on the feasibility branch, pending independent verification** (owner authorization D4-38 part B, 2026-12-01). Test code only; no production or prototype code changed. Transfer to the governing application branch is separately controlled. |
 | Related | GAS-P2-001 (the requirement these tests protect) |
 
 **Observed.** `RecoveryIT.requirement1_aSlowButActiveUploadIsNeverDiscardedByRecovery` failed at `RecoveryIT.java:331`:
@@ -293,6 +293,40 @@ only the snapshot assertion with one that does not depend on scheduling:
 
 Neither change touches production code or weakens what the tests protect (GAS-P2-001). Suppression, retries or a
 longer sleep are **not** recommended: they would hide the interleaving instead of removing the false assumption.
+
+**Correction (2026-12-01, D4-38 part B; separate commit on `phase-4-gate-b-feasibility`).**
+- New test support `testsupport/ReceiverHandOff.assertStagedByReceiver` checks scheduling-independent facts: the
+  returned and the current state are STAGED or a later state of the promotion sequence (PROMOTING, PROMOTED,
+  COMMITTED, COMPLETED); exactly one transition out of RECEIVING, to STAGED, with the receiver's own detail
+  `received <n> bytes`; no ABANDONED event; every later event stays in the promotion sequence and never goes
+  backwards. Anything else (BLOCKED, WAITING_FOR_VOLUME, CANCELLED, REJECTED, cleanup states) fails, with the
+  operation's whole event history in the message.
+- `RecoveryIT.requirement1_aSlowButActiveUploadIsNeverDiscardedByRecovery`: the `abandonedByRecovery == 0`
+  requirement assertion is unchanged; the snapshot `STAGED` and size assertions are replaced by the check above.
+- `Phase2AuditCorrectionsIT.gasP2_001_aLiveReceiverBlockedLongerThanTheTimeoutKeepsItsUpload`: `abandoned == 0`
+  unchanged; the hand-off check runs on what `receive` returned; the worker side is then driven to a final state with
+  a **bounded** wait (30 s) **while recovery keeps running**. Each attempt calls `process`; when recovery holds the
+  operation's lock, `process` returns false and the loop yields 20 ms. When `process` held the lock and the state is
+  still not final, the loop stops (no progress possible) and the assertion fails with the history. The final state
+  must be COMPLETED. No assertion is retried.
+- Deterministic coverage, `RecoveryIT.gasP4_006_recoveryAdvancingAStagedUploadIsALegitimateHandOffButAnUnstagedUploadIsNot`:
+  the formerly failing interleaving in fixed order (receive → STAGED, then a recovery pass advances it, so the
+  snapshot is past STAGED), which the check must accept; and two negative controls it must reject: an upload its
+  receiver abandoned itself (I/O failure injected after the staging write) and an upload whose receiver died before
+  staging (still RECEIVING, never handed off). No sleeps.
+
+**Validation (local, 2026-12-01).** Windows 10, JDK 21.0.13, scratch PostgreSQL 18.4 on 127.0.0.1:
+`RecoveryIT` 16 run, 0 failed (including the new test); `Phase2AuditCorrectionsIT` 129 run, 0 failed. CI on the
+four cells: see the D4-38 continuation report (`docs/PHASE-4-WP1-GATE-B-PREPARATION-REPORT.md`).
+
+**Residual limitations.**
+- The deterministic test reproduces the *outcome* of the race (a snapshot past STAGED) in fixed order; it does not
+  force the exact interleaving inside `receive` (between its STAGED commit and its re-read). Forcing that would need
+  a new production fault point, which this correction does not add (no production change).
+- The concurrent tests remain timing-dependent in *which* path occurs; both paths are now accepted by an assertion
+  that rejects every illegitimate state.
+- **Not independently verified.** Incorporation into an accepted application baseline needs independent
+  verification (D4-38 part B).
 
 
 ## Gate B execution preparation (D4-37), feasibility branch only

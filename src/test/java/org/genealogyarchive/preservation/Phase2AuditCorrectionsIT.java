@@ -15,6 +15,7 @@ import org.genealogyarchive.platform.SafeFiles;
 import org.genealogyarchive.service.NotFoundException;
 import org.genealogyarchive.service.RuleViolationException;
 import org.genealogyarchive.testsupport.PreservationFixture;
+import org.genealogyarchive.testsupport.ReceiverHandOff;
 import org.genealogyarchive.testsupport.ScriptedFaults;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -635,12 +636,39 @@ class Phase2AuditCorrectionsIT {
         FileOperation op = fx.preservation().ingestion().receive(fx.editor,
                 new IngestionService.Upload(batch, "blocked", "blocked.txt", null, null, null, null, null), 10,
                 blocking(10, 4500));
+        // GAS-P4-006: the recovery loop may legitimately start promoting the upload between the receiver's STAGED
+        // commit and receive's re-read, and may still hold the operation's lock now. The worker side is therefore
+        // driven to completion with a bounded wait while recovery keeps running; whichever of them advances it, the
+        // receiver's own hand-off and the absence of abandonment must hold.
+        ReceiverHandOff.assertStagedByReceiver(fx, op, 10);
+        FileOperation done = processUntilFinal(op.operationId(), Duration.ofSeconds(30));
         running.set(false);
         recovery.get(10, TimeUnit.SECONDS);
 
         assertThat(abandoned.get()).isZero();
-        assertThat(op.state()).isEqualTo(OperationState.STAGED);
-        assertThat(fx.process(op.operationId()).state()).isEqualTo(OperationState.COMPLETED);
+        ReceiverHandOff.assertStagedByReceiver(fx, done, 10);
+        assertThat(done.state()).as("%s: %s", done.state(), done.message()).isEqualTo(OperationState.COMPLETED);
+    }
+
+    /**
+     * Runs the worker side until the operation is final or the bound passes. {@code process} returns false without
+     * doing anything while another actor (here: recovery) holds the operation's lock; each attempt then yields
+     * briefly. The loop never retries a failed assertion: it only waits for a legitimate actor to finish.
+     */
+    private FileOperation processUntilFinal(UUID id, Duration bound) throws InterruptedException {
+        long deadline = System.nanoTime() + bound.toNanos();
+        FileOperation now = fx.operation(id);
+        while (!now.state().isFinal() && System.nanoTime() - deadline < 0) {
+            boolean held = fx.preservation().processor().process(id, () -> { });
+            now = fx.operation(id);
+            if (held) {
+                break; // this call advanced it as far as it can go now; not final means stopped (BLOCKED etc.)
+            }
+            Thread.sleep(20);
+        }
+        assertThat(now.state().isFinal()).as("operation %s still %s (%s) after %s; history: %s", id, now.state(),
+                now.message(), bound, fx.preservation().context().operations().events(id)).isTrue();
+        return now;
     }
 
     @Test
