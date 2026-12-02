@@ -217,6 +217,14 @@ public final class SelfCheck {
                 "6\tt\t2\tCOMMIT\t");
         check(gateb.fo.FoAnalyzer.evaluate(bare).outcome().equals("INCONCLUSIVE"), "F-O: unprefixed unclassified O write -> INCONCLUSIVE");
         check(gateb.fo.FoAnalyzer.evaluate(List.of()).outcome().equals("INVALID"), "F-O: no EDT observed -> INVALID");
+        List<String> reassert = List.of("1\tt\t1\tBEGIN\t", "2\tt\t1\tEXEC\t" + pre + a + ", i1]",
+                "3\tt\t1\tEXEC\tUPDATE gas.file_operation SET state = ? WHERE operation_id = ? || [BLOCKED, " + a + "]",
+                "4\tt\t1\tEXEC\t" + pre + a + ", i1]", "5\tt\t1\tCOMMIT\t");
+        check(gateb.fo.FoAnalyzer.evaluate(reassert).outcome().equals("PASS"), "F-O: re-asserting an operation already in the prefix is no new lock");
+        List<String> appended = List.of("1\tt\t1\tBEGIN\t", "2\tt\t1\tEXEC\t" + pre + a + ", i1]",
+                "3\tt\t1\tEXEC\tUPDATE gas.file_operation SET state = ? WHERE operation_id = ? || [BLOCKED, " + a + "]",
+                "4\tt\t1\tEXEC\t" + pre + hi + ", i2]", "5\tt\t1\tCOMMIT\t");
+        check(gateb.fo.FoAnalyzer.evaluate(appended).outcome().equals("FAIL"), "F-O: a new operation locked after other statements -> FAIL");
     }
 
     static void startInstants() {

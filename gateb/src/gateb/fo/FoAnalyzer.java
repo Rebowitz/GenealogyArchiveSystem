@@ -100,16 +100,30 @@ public final class FoAnalyzer {
             if (!prefixIdx.isEmpty()) {
                 edts++;
                 checked += tx.statements().size();
-                for (int k = 0; k < prefixIdx.size(); k++) {
-                    if (prefixIdx.get(k) != k) {
-                        violations.add("conn " + tx.conn() + " (" + tx.thread() + "): prefix statement " + k
-                                + " is not among the first statements: " + tx.statements().subList(0, prefixIdx.get(k) + 1));
-                        break;
+                // The leading run of prefix statements is the acquired prefix. A later prefix statement for an
+                // operation already in it re-asserts a lock the transaction holds (no new acquisition: counted);
+                // one for a NEW operation after another statement appends an operation-row lock out of order.
+                int lead = 0;
+                while (lead < prefixIdx.size() && prefixIdx.get(lead) == lead) {
+                    lead++;
+                }
+                List<UUID> acquired = prefixOps.subList(0, lead);
+                for (int k = lead; k < prefixIdx.size(); k++) {
+                    if (acquired.contains(prefixOps.get(k))) {
+                        classes.merge("re-assertion of an operation already in the prefix", 1, Integer::sum);
+                    } else {
+                        violations.add("conn " + tx.conn() + " (" + tx.thread() + "): operation " + prefixOps.get(k)
+                                + " locked after other statements (not in the leading prefix " + acquired + "): "
+                                + tx.statements().subList(0, Math.min(tx.statements().size(), prefixIdx.get(k) + 1)));
                     }
                 }
-                for (int k = 1; k < prefixOps.size(); k++) {
-                    if (compare(prefixOps.get(k - 1), prefixOps.get(k)) >= 0) {
-                        violations.add("conn " + tx.conn() + " (" + tx.thread() + "): prefix not in ascending uuid order: " + prefixOps);
+                if (lead == 0) {
+                    violations.add("conn " + tx.conn() + " (" + tx.thread() + "): EDT does not begin with its prefix: "
+                            + tx.statements().subList(0, prefixIdx.get(0) + 1));
+                }
+                for (int k = 1; k < acquired.size(); k++) {
+                    if (compare(acquired.get(k - 1), acquired.get(k)) >= 0) {
+                        violations.add("conn " + tx.conn() + " (" + tx.thread() + "): prefix not in ascending uuid order: " + acquired);
                         break;
                     }
                 }

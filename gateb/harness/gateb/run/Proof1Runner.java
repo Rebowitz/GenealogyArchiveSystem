@@ -313,7 +313,14 @@ public final class Proof1Runner implements ItemRunner {
                     boolean canaryAlive = presentByObserver(r.w(), canaryPid);
                     String versionAfter = VrRunner.scalar(admin, "SELECT max(version) FROM gas.flyway_schema_history WHERE success");
                     String bindingAfter = VrRunner.scalar(admin, "SELECT installation_id || '/' || host_id || '/' || mode FROM gas.installation_state");
-                    t.x3Reopen();
+                    try {
+                        t.x3Reopen();
+                    } catch (ServiceFreeze.RestorationFailedException noSnapshot) {
+                        // Refused before M-2: nothing was frozen; the harness restores admission directly.
+                        try (Statement st = admin.createStatement()) {
+                            st.execute("ALTER ROLE \"" + r.w().runtime().name() + "\" LOGIN");
+                        }
+                    }
                     t.close();
                     String expectedStep = variant.endsWith("fence") ? "M-4" : "M-1";
                     boolean ok = refusal.startsWith(expectedStep) && canaryAlive && versionBefore.equals(versionAfter)

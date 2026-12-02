@@ -648,5 +648,19 @@ and implemented); shakedown findings are tracked in GAS-GB-PREP-009.
    code plus OS enumeration); P2 point 6 measured launch time instead of each holder's lock wait; runner aborts hid
    their cause (now recorded in the case basis, and each case is guarded).
 
+9. **Prototype liveness defect, corrected (sd-20261202-04, Proof 2 (j)).** With a surviving former backend holding O
+   (held at a server-side barrier after W1's death), W2's **T-1 acquire CAS waited without bound** on the row lock,
+   so the worker never reached the reclaim and its 55P03 refusal (the run's call timed out after 2 minutes). Safety was
+   unaffected (W2 waited; nothing was written), but liveness was not as the contract describes ("waits, or hits
+   `lock_timeout` and retries, reporting busy", §5.4 residual). **Corrected** in `EffectOwnerTokens.acquire`: a
+   transaction-local `lock_timeout` (2 s, as T-6) bounds the row wait; 55P03 rolls the attempt back and is reported as
+   not acquired (a known outcome, never T-2); the caller then reads the token and proceeds to T-6 or refuses.
+10. **Harness defects found in sd-20261202-04, fixed:** the shared work directory was sticky (1777), so subjects under
+    the service account could not consume the harness's command files (P2 4, 5, 8 and the normal-exit part of 3);
+    Proof 1 (m) called X-3 unfreeze after a refusal that preceded M-2; P1 6 failed on killing an already ended
+    reusing process. The F-O analyzer now distinguishes a re-assertion of an operation already in the leading prefix
+    (no new lock) from a new operation locked after other statements (a violation); the four sd-04 F-O findings are
+    re-judged on the next run, not dismissed.
+
 Shakedown results are never credited toward Gate B. Further runs are appended to
 `test-evidence/gate-b-shakedown/RUNS.md`.

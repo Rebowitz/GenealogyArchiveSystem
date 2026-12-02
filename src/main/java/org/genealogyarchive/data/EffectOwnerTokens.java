@@ -143,16 +143,38 @@ public final class EffectOwnerTokens {
                 .param("installation", installationId).param("hostid", hostId);
     }
 
-    /** T-1: compare-and-set acquisition; commits before any effect. Zero rows: in progress elsewhere or not ready. */
+    /**
+     * TEST-ONLY bound on T-1's wait for the operation row (contract §5.4 residual: a new owner that needs a lock held by
+     * a surviving backend "waits, or hits lock_timeout and retries, reporting busy"). D4-38 shakedown sd-20261202-04:
+     * without it, T-1 waited without bound on a surviving former backend that held O, so the worker never reached the
+     * reclaim's refusal.
+     */
+    public static volatile long acquireLockTimeoutMillis = 2000;
+
+    /**
+     * T-1: compare-and-set acquisition; commits before any effect. Zero rows: in progress elsewhere or not ready. A
+     * 55P03 from the bounded row wait rolls the whole attempt back (a known outcome, not T-2) and is reported as not
+     * acquired; the caller then reads the token and decides (T-6 or refusal).
+     */
     public Attempt acquire(UUID operationId, Owner owner, UUID interval) {
         clearLastAttempt();
-        return outermost.run("T-1 acquire", () -> {
-            Backend b = backendInTransaction();
-            int n = mine(jdbc.sql("UPDATE gas.file_operation SET " + SET_MINE
-                    + " WHERE operation_id = :op AND effect_interval_id IS NULL AND " + READY_AND_BOUND), owner, interval)
-                    .param("op", operationId).update();
-            return new Attempt(n == 1, b);
-        });
+        Backend[] backend = new Backend[1];
+        try {
+            return outermost.run("T-1 acquire", () -> {
+                backend[0] = backendInTransaction();
+                jdbc.sql("SELECT set_config('lock_timeout', :t, true)").param("t", acquireLockTimeoutMillis + "ms")
+                        .query(String.class).single();
+                int n = mine(jdbc.sql("UPDATE gas.file_operation SET " + SET_MINE
+                        + " WHERE operation_id = :op AND effect_interval_id IS NULL AND " + READY_AND_BOUND), owner, interval)
+                        .param("op", operationId).update();
+                return new Attempt(n == 1, backend[0]);
+            });
+        } catch (DataAccessException e) {
+            if ("55P03".equals(sqlState(e))) {
+                return new Attempt(false, backend[0]);
+            }
+            throw e;
+        }
     }
 
     /**

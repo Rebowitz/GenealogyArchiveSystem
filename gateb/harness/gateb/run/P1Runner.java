@@ -292,14 +292,22 @@ public final class P1Runner implements ItemRunner {
         long pid = live.pid;
         Optional<Long> reused = cyclePid(pid, Duration.ofMinutes(Long.parseLong(System.getenv().getOrDefault("GATEB_P1_REUSE_MINUTES", "20"))));
         String real;
+        if (reused.isPresent() && gateb.harness.ProcessOracle.identity(pid).isEmpty()) {
+            reused = Optional.empty();
+            results.add("reuse was achieved but the reusing process ended before the observation");
+        }
         if (reused.isPresent()) {
             Matcher m = observe(Account.SELF, pid, rec);
             real = "REAL reuse achieved for pid " + pid + ": recorded (dead) process classified " + m.group(3);
             if (m.group(3).equals("SAME")) {
                 fails.add("a reused PID was classified SAME as the dead recorded process");
             }
-            Launcher.runChecked(host.windows() ? List.of("taskkill.exe", "/F", "/PID", Long.toString(reused.get()))
-                    : List.of("kill", "-KILL", Long.toString(reused.get())));
+            try {
+                Launcher.runChecked(host.windows() ? List.of("taskkill.exe", "/F", "/PID", Long.toString(reused.get()))
+                        : List.of("kill", "-KILL", Long.toString(reused.get())));
+            } catch (java.io.IOException alreadyGone) {
+                // cleanup only
+            }
         } else {
             real = "REAL reuse NOT ACHIEVED for pid " + pid + " within the bound (reported; simulated reuse stands)";
         }

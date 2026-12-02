@@ -65,7 +65,8 @@ public final class HostSetup {
         }
         Path d = Path.of("/tmp/gateb-work-" + suffix);
         Files.createDirectories(d);
-        Launcher.run(List.of("chmod", "1777", d.toString()));
+        // Not sticky: subjects under other accounts must rename command files the harness created (sd-04 finding).
+        Launcher.run(List.of("chmod", "0777", d.toString()));
         created.add(d);
         return d;
     }
