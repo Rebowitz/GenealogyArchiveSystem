@@ -379,6 +379,20 @@ A–C, the V-H evaluator, the client-death launcher, the filesystem-block seam a
 `GateBRunner --readiness` lists each. The dispatcher exits 5 while any is missing, so no proof job can look complete.
 Prototype limits recorded in GAS-GB-PREP-007.
 
+**Update (2026-12-01, D4-38 continuation): PARTIALLY RESOLVED; runner implementation in progress.** Added on the
+feasibility branch (commits from `5b493fd`): the case-level proof matrix (`gateb/src/gateb/run/Matrix.java`; the
+single readiness record, printed by `GateBRunner --readiness`); a dispatcher shared by the AU-9 and D4-38 entry points
+that records every case (run, NOT RUN with reason, or INVALID when a runner ends without recording it); the scratch
+world (`ScratchWorld`: scratch database, the candidate roles executed as written, the authentic Flyway chain run by
+the administrative role, effective identities recorded, server-side barrier and barrier-hook seams); the runtime-role
+application (`ScratchApp`) and the application subject JVM (`AppSubject`, with the filesystem-block seam at accepted
+fault points); the generic subject JVM and launcher (self, sudo root, sudo service user, Windows virtual service
+accounts through the SHA-256-pinned WinSW; exit confirmed by parent status and OS enumeration); host setup
+(protected directory, service user, OS lock views). Runners implemented: V-H points 1-4 (5-6 need the VMs), V-R 1-5
+and N, P1 1-6, P2 1-9, F-T (nested-tx, nested-edt, outermost), F-R, Proof 2 (a), (c), (h), (i), (j), (k), (o), (q).
+**Not yet implemented:** Proof 1 (a)-(o); Proof 2 (b), (d), (e), (f), (g) local, (l), (m), (n), (p); §12.1 A-C;
+F-O; the V-H VM procedure's evaluator wiring. The dispatcher still exits 5 under AU-9 while any case is missing.
+
 ### GAS-GB-PREP-002 — MAJOR (reassessed from MINOR) — F-R t0 selection rule is a harness choice
 
 **Original text (2026-11-26).** With fixed-rate renewal at exactly the 5 s interval (OD-R10), the result depends on
@@ -473,6 +487,13 @@ files, no lock, no protected directory, no service account; not P2 evidence).**
 - A component self-check of the primitive runs in the `prepare` job on Ubuntu and Windows.
 - No new dependency; no JNA.
 
+**Update (2026-12-01).** The P2 runner (plan §5.2 points 1-9) now exercises the anchor-hard-link identity on the
+cells under the real service accounts: producer startup and maintenance against missing, replaced and re-created
+objects and an object replaced while held (point 7); a symbolic link and a directory link or junction (point 9); the
+protected directory's ownership and service-account write access checked first (INVALID otherwise). The temporary-file
+component checks are not treated as P2 evidence. Shakedown observations are in
+`test-evidence/gate-b-shakedown/RUNS.md`. Status unchanged: RESOLVED in the prototype; P2 under AU-9 decides.
+
 ### GAS-GB-PREP-005 — MINOR — Sysinternals Handle not yet pinned
 
 **Original text (2026-11-26).** D4-37 authorizes Handle with version and SHA-256 pinned. The pin is recorded when the
@@ -484,6 +505,12 @@ tool is first downloaded for the Windows cells (from `download.sysinternals.com`
 (status Valid when recorded). `gateb/tools/Get-PinnedHandle.ps1` downloads into a new directory and refuses, deleting
 the download, on any mismatch of archive hash, executable hash, version or signer. Checked on the workstation: the
 genuine download verifies; a tampered pin fails closed. The tool was not run.
+
+**Update (2026-12-01).** The fail-closed fetch is now verified in the applicable Windows environment on every push:
+the Windows `prepare` job downloads Handle 5.0 through `Get-PinnedHandle.ps1` (archive SHA-256, executable SHA-256,
+version, Microsoft signer) and then runs the script against a tampered copy of the pin, which must refuse with exit 1
+and leave no files. Shakedown jobs fetch the verified tool for the P2 Windows lock view (`GATEB_HANDLE`). The tool is
+never run except as that lock view. Status: FIXED (pin unchanged).
 
 ### GAS-GB-PREP-006 — MINOR — Windows real-kernel stall method not identified
 
@@ -499,6 +526,14 @@ has been identified. The rule for the Proof 2 (b) runner, when written, is fixed
   loop device, suspended with `dmsetup suspend`, which blocks writes and `fsync` in the kernel. It is a candidate only;
   the runner must confirm the block in the kernel (for example the thread's `/proc/<pid>/stack` or `wchan`), or the run
   is INVALID (plan §5.7 (b) "Block not confirmed in the kernel").
+
+**Update (2026-12-01).** OD-R5 retained. The filesystem-block seam used by Proof 2 is the application subject's
+`block <POINT>` command at accepted fault points: a **Java seam**, labelled as such in every record and never credited
+as a real-kernel or NAS stall. Proof 2 (b) is not yet implemented: on Windows it will run as the labelled Java-seam
+test with the real-kernel claim reported NOT RUN or INCONCLUSIVE; on Linux the device-mapper candidate (a disposable
+loop device with `dmsetup suspend` on the GitHub cell, never on the owner's workstation) must show the writer's thread
+in uninterruptible kernel wait (`/proc/<pid>/task/<tid>/stat` state `D` and its `wchan`), else the run is INVALID.
+Status: OPEN.
 
 ### GAS-GB-PREP-007 — MAJOR — Prototype limits that a proof run must respect or close first
 
@@ -525,6 +560,18 @@ has been identified. The rule for the Proof 2 (b) runner, when written, is fixed
 6. **ServiceFreeze unfreeze on Windows** restores a fixed restart policy rather than the recorded pre-freeze one; the
    run records both states for comparison.
 
+**Update (2026-12-01, D4-38 continuation): per-limitation dispositions.** The item stays **OPEN** while any material
+contract departure or unverified obligation remains.
+
+| # | Limitation | Disposition |
+|---|---|---|
+| 1 | Quarantine settlement prefix incomplete | **CORRECTED in the prototype** (`8744bba`). `SettlementOwnership` determines the complete set (the Q operation and every claimant whose claim `releaseTargetsAt` touches, including final ones), holds or acquires every member's interval before any physical effect, takes the complete prefix in PostgreSQL UUID order as the settlement EDT's first statements, re-reads the claimant set without locking and rolls back on a late discovery (bounded rediscovery, then refusal), and restricts the claim release to the prefix. The move's intent is an EDT under the Q operation's prefix. **Not yet exercised** by a runner (F-O and the settlement schedules of Proof 2 are not implemented). |
+| 2 | Cross-operation settlement by a repair | **CORRECTED in the prototype** (`8744bba`): a caller holding another operation's interval (repair retirement, destruction) never settles on that token; the Q operation's own interval is acquired or reclaimed first, or the settlement refuses. Bounded proof coverage is not claimed: no runner exercises it yet, and `DestructionProcessor` and repair paths are otherwise outside the prototype's wired path list. |
+| 3 | Receiver STAGED hand-off | **VERIFIED by source, not yet by a run.** The receiver commits STAGED and enqueues the ingest job inside its interval, then releases (T-4). A worker reaching the operation before the release is refused ("interval active in this JVM" or E-1 not established for the live receiver), takes no effect and retries; the receiver's release always follows (or C-1 leaves the interval open for recovery after a failure). Progress is therefore delayed only for the duration of the receiver's own last step, which is the contract's ownership rule, not a runner exemption. No runner treats such a refusal as success; Proof 2 (e) (not yet implemented) will observe it. |
+| 4 | T-2 and database connection closure | **Proof obligation kept; Proof 2 (k) implemented.** The prototype never relies on pool eviction for backend absence: T-2 records the exact `(pid, backend_start)` inside the token transaction before its CAS and then checks that exact tuple's absence from a fresh connection, bounded. Proof 2 (k) holds the acquire statement at a server-side barrier while the writer's client times out, and requires "own token transaction outcome unknown; backend still present", no effect and no signal. |
+| 5 | F-R workload and database role | **CORRECTED** (`5b493fd`): the measured renewal runs as the scratch world's runtime role (V-R candidate grants), readbacks and xid samples as the independent observer role; the harness superuser only builds the world. Blocked bodies are kept: they make the renewer the only writer of the measured rows, which the transaction-attribution rules need, and they do not change the plan's load (100 concurrent RECEIVING uploads, I = 5 s, ≥ 60 intervals, zero misses, D4-35). Disclosed in the run's evidence. Shakedown: OBSERVED-PASS on L18, W16 and W18. |
+| 6 | Windows service restoration | **CORRECTED** (`8744bba`): `ServiceFreeze` records each service's configuration durably before any change (Windows start type and delayed flag, failure reset period, actions with delays, non-crash flag; systemd enablement state), reuses an unrestored snapshot after a crash, restores exactly the recorded values, reads them back and fails visibly on any difference; it refuses before any change when a configuration cannot be recorded exactly (a failure command line or reboot message). Self-checked with a fake service manager; not yet exercised against real services (Proof 1 is not implemented). |
+
 ### GAS-GB-PREP-008 — MAJOR — Owner decision: prototype mechanics are unexercised against PostgreSQL before AU-9
 
 | | |
@@ -545,3 +592,31 @@ and repeated cycles under AU-9.
 Authorize, separately and before AU-9, **non-evidentiary shakedown runs** on the disposable GitHub cells only, whose
 outputs are labelled "harness shakedown — not Gate B evidence", are never credited, and are kept separate from
 `test-evidence/gate-b/`. The builder recommends (b): it keeps the evidentiary runs clean.
+
+**Update (2026-12-01): DECIDED — Option B approved (D4-38 part A).** Implemented as a separate, fail-closed shakedown
+authorization (`gateb/AU-9-GUARD.md`, "D4-38 shakedown authorization"): a committed request record plus a variable
+that only the workflow's shakedown job sets, and only when the pushed head commit itself changes the record; it cannot
+satisfy the AU-9 guard; shakedown records go to `test-evidence/gate-b-shakedown/`, labelled, with `OBSERVED-…`
+results only. Runs, observations and corrections: `test-evidence/gate-b-shakedown/RUNS.md`. Status: CLOSED (decided
+and implemented); shakedown findings are tracked in GAS-GB-PREP-009.
+
+### GAS-GB-PREP-009 — MAJOR — Findings from D4-38 harness shakedowns
+
+| | |
+|---|---|
+| Found | 2026-12-01, shakedown sd-20261201-01 (non-evidentiary; not Gate B evidence) |
+| Status | **OPEN** (each finding below has its own disposition) |
+
+1. **V-R 4 candidate grant (substantive, candidate).** The administrative role could not see `backend_start` and
+   `state` of a backend of a role it is not a member of (all cells that ran). Plan §5.4 had left this "to be
+   established". **Corrected:** `pg_read_all_stats` added to `gateb_roles_candidate.sql` (read-only statistics; no
+   signalling). Re-verification pending (sd-20261201-03). V-R 5 keeps measuring the termination reach.
+2. **V-R N probe (harness defect).** The same-role signalling probe cancelled its own statement. Fixed.
+3. **F-T matrix state (harness defect).** F-T was reported NOT RUN. Fixed.
+4. **Workflow (harness defect).** The PREP-005 check's expected refusal propagated exit status 1, skipping
+   sd-20261201-02. Fixed.
+5. **Infrastructure.** L16's harness build failed once in sd-20261201-01 while it passed elsewhere; the workflow now
+   publishes failing steps' error lines as annotations.
+
+Shakedown results are never credited toward Gate B. Further runs are appended to
+`test-evidence/gate-b-shakedown/RUNS.md`.
