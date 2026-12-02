@@ -69,14 +69,17 @@ public final class AppSubject {
                 ? "?socketTimeout=" + env.get("GATEB_SOCKET_TIMEOUT") : "");
         HikariDataSource ds = DataSources.create(new DatabaseSettings(url, env.get("GATEB_DB_USER"),
                 Secret.of(env.get("GATEB_DB_PASSWORD")), 6), "gateb-" + name, 6);
+        // F-O / §12.1 instrumentation: every statement and transaction boundary of this subject, when requested.
+        javax.sql.DataSource used = env.containsKey("GATEB_TIMELINE")
+                ? new gateb.app.SqlTimeline(ds, Path.of(env.get("GATEB_TIMELINE"))) : ds;
         UUID volumeId = UUID.fromString(env.get("GATEB_VOLUME_ID"));
         ScriptedFaults faults = new ScriptedFaults();
         FileSettings settings = new FileSettings(Optional.of(Path.of(env.get("GATEB_STAGING"))),
                 Optional.of(Path.of(env.get("GATEB_CACHE"))), FileSettings.DEFAULT_MAX_UPLOAD_BYTES,
                 Duration.ofSeconds(Long.parseLong(env.getOrDefault("GATEB_RECEIVING_TIMEOUT_SECONDS", "900"))));
-        CoreServices services = CoreServices.create(ds, new VolumeRoots(Map.of(volumeId, Path.of(env.get("GATEB_VOLUME_ROOT")))),
+        CoreServices services = CoreServices.create(used, new VolumeRoots(Map.of(volumeId, Path.of(env.get("GATEB_VOLUME_ROOT")))),
                 Clock.systemUTC(), new PasswordHasher(4), settings, faults);
-        EffectOwnerTokens tokens = new EffectOwnerTokens(ds, services.preservation().context().operations(),
+        EffectOwnerTokens tokens = new EffectOwnerTokens(used, services.preservation().context().operations(),
                 UUID.fromString(env.get("GATEB_INSTALLATION_ID")), env.get("GATEB_HOST_ID"));
         Instant start = ProcessHandle.current().info().startInstant().orElseThrow();
         Owner self = new Owner(UUID.randomUUID(), env.get("GATEB_HOST_ID"), ProcessHandle.current().pid(),

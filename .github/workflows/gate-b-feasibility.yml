@@ -83,7 +83,15 @@ jobs:
           java-version: "21"
       - name: Build and checksum the authorized commits
         shell: bash
-        run: bash gateb/legacy/build-legacy-artifacts.sh "$RUNNER_TEMP/legacy" | tee legacy-artifacts.txt
+        run: |
+          bash gateb/legacy/build-legacy-artifacts.sh "$RUNNER_TEMP/legacy" | tee legacy-artifacts.txt
+          # Public record of the built identities (compared with gateb/legacy/AU-6-artifacts.txt).
+          grep '^AU-6 ' legacy-artifacts.txt | while read -r line; do echo "::notice title=AU-6 legacy artifact::$line"; done
+          if diff <(grep -o 'sha256=[0-9a-f]*' legacy-artifacts.txt) <(grep -o 'sha256=[0-9a-f]*' gateb/legacy/AU-6-artifacts.txt) >/dev/null; then
+            echo "::notice title=AU-6 legacy artifact::CI-built SHA-256 identities equal the recorded ones"
+          else
+            echo "::warning title=AU-6 legacy artifact::CI-built SHA-256 identities DIFFER from gateb/legacy/AU-6-artifacts.txt (investigate; not assumed identical)"
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: gateb-legacy-artifacts
@@ -171,7 +179,7 @@ jobs:
 
   shakedown:
     name: Shakedown / ${{ matrix.cell }} (NOT GATE B EVIDENCE)
-    needs: [prepare, shakedown-guard]
+    needs: [prepare, shakedown-guard, legacy-artifacts]
     if: needs.shakedown-guard.outputs.invoked == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
@@ -200,6 +208,19 @@ jobs:
           mkdir -p "$RUNNER_TEMP/sg"
           javac --release 21 -d "$RUNNER_TEMP/sg" gateb/src/gateb/guard/*.java
           java -cp "$RUNNER_TEMP/sg" gateb.guard.ShakedownGuardMain "$GITHUB_WORKSPACE"
+      - name: Fetch this run's AU-6 legacy artifacts (the same binaries in every cell) and verify their SHA-256
+        uses: actions/download-artifact@v4
+        with:
+          name: gateb-legacy-artifacts
+          path: ${{ runner.temp }}/gateb-legacy
+      - name: Verify the AU-6 artifacts against the run's SHA256SUMS
+        shell: bash
+        run: |
+          sums="$(find "$RUNNER_TEMP/gateb-legacy" -name SHA256SUMS | head -1)"
+          [ -n "$sums" ] || { echo "::error::AU-6 SHA256SUMS not found in the downloaded artifact"; exit 1; }
+          d="$(dirname "$sums")"
+          (cd "$d" && sha256sum -c SHA256SUMS)
+          echo "GATEB_LEGACY_DIR=$d" >> "$GITHUB_ENV"
       - name: Install PostgreSQL ${{ matrix.postgres }} (Linux scratch cluster)
         if: runner.os == 'Linux'
         shell: bash
@@ -254,7 +275,7 @@ jobs:
 
   proofs:
     name: Proofs / ${{ matrix.cell }}
-    needs: [prepare, au9-guard]
+    needs: [prepare, au9-guard, legacy-artifacts]
     if: needs.au9-guard.outputs.authorized == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 340
@@ -280,6 +301,19 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gateb-guard"
           javac --release 21 -d "$RUNNER_TEMP/gateb-guard" gateb/src/gateb/guard/Au9Guard.java gateb/src/gateb/guard/Au9GuardMain.java
           java -cp "$RUNNER_TEMP/gateb-guard" gateb.guard.Au9GuardMain "$GITHUB_WORKSPACE"
+      - name: Fetch this run's AU-6 legacy artifacts (the same binaries in every cell) and verify their SHA-256
+        uses: actions/download-artifact@v4
+        with:
+          name: gateb-legacy-artifacts
+          path: ${{ runner.temp }}/gateb-legacy
+      - name: Verify the AU-6 artifacts against the run's SHA256SUMS
+        shell: bash
+        run: |
+          sums="$(find "$RUNNER_TEMP/gateb-legacy" -name SHA256SUMS | head -1)"
+          [ -n "$sums" ] || { echo "::error::AU-6 SHA256SUMS not found in the downloaded artifact"; exit 1; }
+          d="$(dirname "$sums")"
+          (cd "$d" && sha256sum -c SHA256SUMS)
+          echo "GATEB_LEGACY_DIR=$d" >> "$GITHUB_ENV"
       - name: Install PostgreSQL ${{ matrix.postgres }} (Linux scratch cluster)
         if: runner.os == 'Linux'
         shell: bash

@@ -119,6 +119,56 @@ Checkpoints are enabled (Standard), stored beside each VM. Neither VM starts aut
 Run `.\04-Status.ps1` and send its output and `F:\GAS-GateB\Evidence\media-verification.txt`. They contain no
 credentials. Then stop: V-H points (5)–(6) (reboots, OS update, tampering, clone or sysprep) wait for AU-9.
 
+## Step 7 — V-H points (5) and (6): run procedure (ONLY after AU-9; not authorized now)
+
+Added 2026-12-01 (D4-38 continuation) so that the VMs can be requested with a complete procedure. **Do not run any
+of this before the owner records AU-9.** Each command below is guarded: `VmVhRecord` exits with status 3 unless
+AU-9 is recorded in the clone and `GAS_GATEB_AU9` is set in that shell.
+
+Records: one file per VM, inside the VM, `vh-records.txt` (Linux: `~/gas-evidence/`; Windows:
+`C:\gas-evidence\`). Each line records an event, an account and the identifier's SHA-256 prefix (never the
+identifier). One VM runs at a time.
+
+**Linux VM (`GAS-GateB-Linux`).** In `~/gas` after `git pull` and `gateb/build.sh`:
+```bash
+export GAS_GATEB_AU9=D4-nn   # the owner's AU-9 decision; the committed record must name the same
+R=~/gas-evidence/vh-records.txt; mkdir -p ~/gas-evidence
+java -cp gateb/target/classes gateb.identity.VmVhRecord ~/gas initial "$R"
+sudo systemctl restart systemd-journald && java -cp gateb/target/classes gateb.identity.VmVhRecord ~/gas after-service-restart "$R"
+sudo reboot            # then, after logging in again:
+java -cp gateb/target/classes gateb.identity.VmVhRecord ~/gas after-reboot "$R"
+sudo apt-get update && sudo apt-get -y full-upgrade && sudo reboot   # then:
+java -cp gateb/target/classes gateb.identity.VmVhRecord ~/gas after-os-update "$R"
+java -cp gateb/target/classes gateb.identity.VhEvaluatorMain "$R" initial after-service-restart after-reboot after-os-update
+```
+The service-restart event restarts a system service while the probe accounts' processes are re-created; the
+recorder always uses fresh JVMs.
+
+**Windows VM (`GAS-GateB-Windows`).** In an elevated PowerShell in `C:\gas` after `git pull` and `build.ps1`; the
+virtual-account probes use the pinned WinSW (`deploy\windows\WinSW-x64.exe.sha256`): download
+`https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe` and check `Get-FileHash` against that file
+before use, then `$env:GATEB_WINSW = '<path>'`. Events: `initial`, `after-service-restart`
+(`Restart-Service W32Time`), `after-reboot`, `after-os-update` (Windows Update to completion, reboot), each recorded with
+`java -cp gateb	arget\classes gateb.identity.VmVhRecord C:\gas <event> C:\gas-evidenceh-records.txt`, then
+`VhEvaluatorMain` as on Linux.
+
+**Point (6), clone characterisation (one clone at a time; counts against the 140 GB budget).** On the host, with the
+VM shut down: `Export-VM -Name <vm> -Path F:\GAS-GateB\<Linux|Windows>\export`, then
+`Import-VM -Path <exported .vmcx> -Copy -GenerateNewId -VhdDestinationPath F:\GAS-GateB\<..>\clone -VirtualMachinePath F:\GAS-GateB\<..>\clone`,
+rename the clone `<vm>-clone`, start **only the clone**, record event `clone` (and on Windows, separately, a second
+clone after `sysprep /generalize /oobe /shutdown`, event `clone-sysprep`), copy its records out, then delete the clone
+and the export (`Remove-VM` and the folders) before starting anything else. Evaluate with
+`VhEvaluatorMain <records> initial after-service-restart after-reboot after-os-update --clone clone`.
+
+**Getting evidence out (no host shared folders).** Windows: PowerShell Direct from the host,
+`$s = New-PSSession -VMName GAS-GateB-Windows; Copy-Item -FromSession $s C:\gas-evidence\* F:\GAS-GateB\Evidence\windows\`.
+Linux: `scp` over the Default Switch if OpenSSH was installed (Step 4), otherwise `cat` the file in the console and
+save it on the host. Then on the host `Get-FileHash F:\GAS-GateB\Evidence\*\*` and send the files and hashes; they
+are committed under `test-evidence/gate-b/V-H/` after review (AU-10).
+
+**Memory and order.** Linux 4 GB and Windows 6 GB are never running together; a clone runs only while its source is
+off. `04-Status.ps1` before each start.
+
 ## Final cleanup (only after results review, owner acceptance and "no further runs")
 
 1. Confirm the Gate B evidence is committed on `phase-4-gate-b-feasibility` and note that commit's SHA.

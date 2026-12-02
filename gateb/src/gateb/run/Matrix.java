@@ -76,7 +76,7 @@ public final class Matrix {
         add(ft, "outermost", "each outermost invocation commits or rolls back independently", State.IMPLEMENTED, "FtRunner");
 
         String fo = "F-O";
-        add(fo, "paths", "O prefix first in UUID order on every prototype path", State.NOT_IMPLEMENTED, "");
+        add(fo, "paths", "O prefix first in UUID order on every prototype path", State.IMPLEMENTED, "FoRunner (timeline)");
         add(fo, "opposite", "two EDTs on overlapping sets in opposite discovery order", State.NOT_IMPLEMENTED, "");
         add(fo, "renewal", "EDT versus renewal", State.NOT_IMPLEMENTED, "");
         add(fo, "stale-cas", "EDT versus stale CAS", State.NOT_IMPLEMENTED, "");
@@ -84,7 +84,9 @@ public final class Matrix {
 
         String p1f = "Proof 1";
         for (String c : "abcdefghijklmno".split("")) {
-            add(p1f, "(" + c + ")", "contract §12 Proof 1 case (" + c + ")", State.NOT_IMPLEMENTED, "");
+            boolean done = "cdlm".contains(c);
+            add(p1f, "(" + c + ")", "contract §12 Proof 1 case (" + c + ")", done ? State.IMPLEMENTED : State.NOT_IMPLEMENTED,
+                    done ? "Proof1Runner" : "");
         }
         add(p1f, "NAS", "NAS-labelled Proof 1 cases", State.DEFERRED_AU7, "NFS deferred (AU-7)");
 

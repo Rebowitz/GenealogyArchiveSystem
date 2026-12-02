@@ -49,6 +49,7 @@ public final class SelfCheck {
         shakedownSeparation();
         serviceFreeze();
         vhEvaluator();
+        foAnalyzer();
         startInstants();
         classifier();
         machineId();
@@ -193,6 +194,29 @@ public final class SelfCheck {
                 "V-H: a change after a routine event fails");
         check(gateb.identity.VhEvaluator.stability(List.of(init), List.of("initial", "after-reboot")).outcome().equals("INVALID"),
                 "V-H: a missing event observation is INVALID");
+    }
+
+    /** F-O evaluator decisions on synthetic timelines. */
+    static void foAnalyzer() {
+        String a = "00000000-0000-0000-0000-00000000000a";
+        String b = "00000000-0000-0000-0000-00000000000b";
+        String hi = "f0000000-0000-0000-0000-000000000001"; // sorts after a and b unsigned; before them signed
+        String pre = "SELECT operation_id FROM gas.file_operation WHERE operation_id = ? AND effect_interval_id = ? FOR NO KEY UPDATE || [";
+        List<String> good = List.of("1\tt\t1\tBEGIN\t", "2\tt\t1\tEXEC\t" + pre + a + ", i1]", "3\tt\t1\tEXEC\t" + pre + hi + ", i2]",
+                "4\tt\t1\tEXEC\tUPDATE gas.file_operation SET state = ? WHERE operation_id = ? || [PROMOTING, " + a + "]",
+                "5\tt\t1\tCOMMIT\t");
+        check(gateb.fo.FoAnalyzer.evaluate(good).outcome().equals("PASS"), "F-O: prefix first, ascending unsigned uuid order -> PASS");
+        List<String> late = List.of("1\tt\t1\tBEGIN\t", "2\tt\t1\tEXEC\tSELECT 1 FROM gas.file_content WHERE content_id = ? FOR SHARE || [x]",
+                "3\tt\t1\tEXEC\t" + pre + a + ", i1]", "4\tt\t1\tCOMMIT\t");
+        check(gateb.fo.FoAnalyzer.evaluate(late).outcome().equals("FAIL"), "F-O: a lock before the prefix -> FAIL");
+        List<String> desc = List.of("1\tt\t1\tBEGIN\t", "2\tt\t1\tEXEC\t" + pre + hi + ", i1]", "3\tt\t1\tEXEC\t" + pre + b + ", i2]",
+                "4\tt\t1\tCOMMIT\t");
+        check(gateb.fo.FoAnalyzer.evaluate(desc).outcome().equals("FAIL"), "F-O: descending (signed-order) prefix -> FAIL");
+        List<String> bare = List.of("1\tt\t1\tBEGIN\t", "2\tt\t1\tEXEC\t" + pre + a + ", i1]", "3\tt\t1\tCOMMIT\t",
+                "4\tt\t2\tBEGIN\t", "5\tt\t2\tEXEC\tUPDATE gas.file_operation SET state = ? WHERE operation_id = ? || [BLOCKED, " + b + "]",
+                "6\tt\t2\tCOMMIT\t");
+        check(gateb.fo.FoAnalyzer.evaluate(bare).outcome().equals("INCONCLUSIVE"), "F-O: unprefixed unclassified O write -> INCONCLUSIVE");
+        check(gateb.fo.FoAnalyzer.evaluate(List.of()).outcome().equals("INVALID"), "F-O: no EDT observed -> INVALID");
     }
 
     static void startInstants() {
