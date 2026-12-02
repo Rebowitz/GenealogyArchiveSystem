@@ -60,7 +60,7 @@ public final class Proof1Runner implements ItemRunner {
     }
 
     private Rig rig(String label) throws Exception {
-        Path dir = Files.createTempDirectory("gateb-p1-" + label);
+        Path dir = Files.createTempDirectory("gateb-p1-" + label).toRealPath(); // canonical (Windows 8.3 temp paths)
         ScratchWorld w = ScratchWorld.create(ctx.repositoryRoot(), ctx.cases().evidence());
         ScratchApp app = ScratchApp.create(w, dir, 2);
         UUID archive;
