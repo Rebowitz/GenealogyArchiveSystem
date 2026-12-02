@@ -25,7 +25,9 @@ No feasibility proof was executed. Nothing in this report is Gate B evidence. Sh
 | `83f8377` | V-H, Proof 2, §12.1 B runners; application subject; barrier hooks |
 | `af26885` | Issue dispositions; shakedown records |
 | `1fc492f` | F-O paths and Proof 1 (c), (d), (l), (m) runners; V-H VM procedure; AU-6 per-run binaries |
-| final commits | Shakedown records, this report, readiness documentation (ending SHA in the chat report) |
+| `5951d95`, `e3523d1`, `f4a3548`, `7c473a5`, `1518a63` | Shakedown-driven corrections (harness; and the prototype's bounded T-1 row wait), shakedown records |
+| `ff72537`, `8cfb22f`, `b18a2a6`, `3579473` | Shakedown requests sd-04 … sd-07 |
+| final commit | This report's final state (ending SHA in the chat report) |
 
 All commits were published to `origin/phase-4-gate-b-feasibility` by ordinary fast-forward pushes (D4-38 part C).
 `phase-4` (`776af970c506a22314938f1a5397341709d1574f`) and `main` were not touched. No merge, pull request, tag,
@@ -71,7 +73,7 @@ D4-38 is recorded in `docs/PHASE-4-DECISIONS.md` on the feasibility branch (Deci
 | GAS-GB-PREP-006 Windows real-kernel stall | MINOR | OPEN; Java seam labelled; Proof 2 (b) not yet implemented |
 | GAS-GB-PREP-007 Prototype limits | MAJOR | OPEN; per-limitation dispositions in §5 |
 | GAS-GB-PREP-008 Shakedown before AU-9 | MAJOR | CLOSED: decided (D4-38 A) and implemented |
-| GAS-GB-PREP-009 Shakedown findings | MAJOR | OPEN (new); see §10 |
+| GAS-GB-PREP-009 Shakedown findings | MAJOR | OPEN (new): two substantive observations for the owner (P1 Linux clock step; P1 Windows cross-account ABSENT), one prototype liveness defect corrected (bounded T-1), harness defects corrected; see §10 |
 
 ## 5. GAS-GB-PREP-007 limitations
 
@@ -100,7 +102,10 @@ limitations in `docs/issues.md`. Not independently verified.
 | `6c60038` | 46789958787 | pass | pass | cancelled (superseded by a newer push) | cancelled |
 | `d9d76a3` | 46791959746 | cancelled | cancelled | cancelled | cancelled |
 | `fb9fa9a` (includes GAS-P4-006 and PREP-007 corrections) | 46794028561 | pass | pass | pass | pass |
-| later heads | see the chat report | | | | |
+| `ccb0511` | 46797799678 | pass | pass | pass | pass |
+| `8cfb22f` | 46806546229 | pass | pass | pass | pass |
+| `b18a2a6` (includes the bounded T-1 prototype change) | 46810309892 | pass | pass | pass | pass |
+| `3579473` and the final commit | see the chat report | | | | |
 
 `ci.yml` cancels an in-progress run when a newer commit is pushed; the complete runs above are the record.
 
@@ -138,7 +143,37 @@ shakedown invoked"; the `proofs` job was skipped on every run.
 ## 10. Shakedown runs, observations, defects and corrections
 
 Full record: `test-evidence/gate-b-shakedown/RUNS.md` (built from the runs' public annotations and job results; raw
-artifacts stay on GitHub because the session could not use repository credentials to download them).
+artifacts stay on GitHub because the session could not use repository credentials to download them). All runs are
+kept, including failed and superseded ones.
+
+| Request | Run | Head | Outcome of the run |
+|---|---|---|---|
+| sd-20261201-01 | 46791959764 | `d9d76a3` | V-R, F-T, F-R; L16 build failed (infrastructure); V-R 4 candidate-grant finding; 2 harness defects |
+| sd-20261201-02 | 46794028337 | `fb9fa9a` | Skipped: workflow defect in the PREP-005 step |
+| sd-20261201-03 | 46797799951 | `ccb0511` | First P1, P2, V-H, Proof 2, §12.1 runs; both substantive P1 observations; several harness defects |
+| sd-20261202-04 | 46803483057 | `ff72537` | First F-O and Proof 1; prototype T-1 liveness defect; harness defects |
+| sd-20261202-05 | 46806546204 | `8cfb22f` | Superseded before it started (a newer request replaced it in the queue) |
+| sd-20261202-06 | 46810309897 | `b18a2a6` | Corrections confirmed (Proof 2 (j) PASS); L18 Maven download failed (infrastructure); (k) timing interaction |
+| sd-20261202-07 | 46821231227 | `3579473` | See the chat report |
+
+**Substantive observations (owner attention; not corrected, plan §8.6):**
+1. *P1 on Linux, clock step* (L16, L18, every run): after a +90 s wall-clock step a fresh JVM derives a live
+   process's `ProcessHandle` start instant 90 s later and classifies it DIFFERENT. Under AU-9 this is a P1 FAIL and
+   would let E-1 authorize an unsafe reclaim after a clock step.
+2. *P1 on Windows, cross virtual account* (W16, W18, every run): an observer under one virtual service account gets
+   `ProcessHandle.of(pid)` empty for a live process of the other, so it classifies it ABSENT (access denial conflated
+   with absence). Under AU-9 this is a P1 FAIL for the Web/Worker account arrangement.
+Both point at the E-1 process-identity mechanism (the D4-34-era hypothesis that Java 21 `ProcessHandle` suffices),
+not at the token protocol. Candidate directions exist (a clock-independent Linux identity; an OS query that separates
+denial from absence; one account for both producers), each needs an owner decision after the formal P1 run.
+
+**Prototype defect found and corrected:** T-1's row wait was unbounded behind a surviving former backend (Proof 2
+(j)); now bounded by a transaction-local `lock_timeout`, 55P03 reported as not acquired (`f4a3548`).
+
+**Observed PASS on at least one cell (non-evidentiary):** V-H 1-4; V-R 1-5, N; F-T all; P1 4 (and 1-3 on Linux);
+P2 1-9 (Linux), 1, 2, 5, 6, 7, 8, 9 (Windows); Proof 1 (c), (d), (l), (m); Proof 2 (a), (c), (h), (i), (j), (o),
+(q), and (k) on Linux in sd-04; §12.1 B; F-R. F-O paths: no ordering violation in 6 EDTs, INCONCLUSIVE because of
+unclassified writes and the unexercised U release path.
 
 ## 11. AU-6 legacy artifacts
 
@@ -168,7 +203,8 @@ categories below.
 - **Incomplete implementation:** the cases in §8 "Not implemented"; V-H 5-6 need the VMs.
 - **Approved limitations:** OD-R5 (Windows Java-seam for Proof 2 (b)); AU-7 (NFS cases NOT RUN); AU-5 (OD-5 stand-in:
   Proof 1 receipt results are representation-dependent).
-- **Unverified assumptions:** PREP-007 limitations 1, 2, 3, 6 corrected but not yet exercised; the Proof 1 fence
+- **Unverified assumptions:** PREP-007 limitations 1, 2, 3, 6 corrected but not yet exercised by a passing run (the
+  settlement prefix does run inside the F-O paths flow, where no ordering violation was found); the Proof 1 fence
   object for (c)/(d)/(l)/(m) lives in a per-run directory (the protected-directory property is P2's subject); P1 point
   5 and real PID reuse run at shakedown scale in shakedowns (full durations under AU-9 by default).
 - **Disclosed harness choices:** blocked F-R bodies; the filesystem-block seam is a Java seam; Proof 2 subjects run
@@ -176,7 +212,11 @@ categories below.
 
 ## 14. Outstanding blockers and genuine owner decisions
 
-- No blocker that needs a new architectural decision was found.
+- **Owner attention (not yet a decision point):** the two substantive P1 observations above. Under the plan they are
+  decided by the formal P1 run after AU-9; if confirmed, E-1 cannot authorize automatic reclaim on those platform and
+  account arrangements, the reclaim refuses and recovery is administrative (plan §5.1 safety implications), and the
+  owner decides whether to pursue an alternative identity mechanism. Raising them now lets the owner consider whether
+  AU-9 should wait for that decision.
 - Owner decision (optional): authorize the V-H VM installation now (Step 0-6), so points 5-6 are not on the critical
   path.
 - Owner action (optional): download the shakedown artifacts (credentials needed) if raw records are wanted in the
