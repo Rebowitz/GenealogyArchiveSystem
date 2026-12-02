@@ -48,6 +48,7 @@ public final class SelfCheck {
         guard();
         shakedownSeparation();
         serviceFreeze();
+        vhEvaluator();
         startInstants();
         classifier();
         machineId();
@@ -172,6 +173,26 @@ public final class SelfCheck {
             mismatchRefused = true;
         }
         check(mismatchRefused && f.recorded().isPresent(), "service freeze: a restored state that differs fails visibly and keeps the snapshot");
+    }
+
+    /** V-H evaluator decisions on synthetic observations (plan §5.5). */
+    static void vhEvaluator() {
+        var a = new gateb.identity.VhEvaluator.Observation("cell", "svc", true, "v1", "src");
+        var b = new gateb.identity.VhEvaluator.Observation("cell", "admin", true, "v1", "src");
+        var c = new gateb.identity.VhEvaluator.Observation("cell", "other", true, "v2", "src");
+        var r = new gateb.identity.VhEvaluator.Observation("cell", "denied", false, null, "unreadable");
+        check(gateb.identity.VhEvaluator.accounts(List.of(a, b)).outcome().equals("PASS"), "V-H: equal values across accounts pass");
+        check(gateb.identity.VhEvaluator.accounts(List.of(a, c)).outcome().equals("FAIL"), "V-H: a different value fails");
+        check(gateb.identity.VhEvaluator.accounts(List.of(a, r)).outcome().equals("FAIL"), "V-H: an account that cannot read fails point 1");
+        var boot = new gateb.identity.VhEvaluator.Observation("after-reboot", "svc", true, "v1", "src");
+        var bootChanged = new gateb.identity.VhEvaluator.Observation("after-reboot", "svc", true, "v2", "src");
+        var init = new gateb.identity.VhEvaluator.Observation("initial", "svc", true, "v1", "src");
+        check(gateb.identity.VhEvaluator.stability(List.of(init, boot), List.of("initial", "after-reboot")).outcome().equals("PASS"),
+                "V-H: stable across a routine event passes");
+        check(gateb.identity.VhEvaluator.stability(List.of(init, bootChanged), List.of("initial", "after-reboot")).outcome().equals("FAIL"),
+                "V-H: a change after a routine event fails");
+        check(gateb.identity.VhEvaluator.stability(List.of(init), List.of("initial", "after-reboot")).outcome().equals("INVALID"),
+                "V-H: a missing event observation is INVALID");
     }
 
     static void startInstants() {
@@ -322,6 +343,19 @@ public final class SelfCheck {
         var late = FrEvaluator.evaluate(synth(3, 60, fixedRate(60, I - 5_000_000L), 1_000_000L, 1_000_000L,
                 10_000_000L, 5000));
         check(late.outcome() == Outcome.INCONCLUSIVE, "F-R late-only readbacks -> INCONCLUSIVE (" + late.summary() + ")");
+
+        // GAS-GB-PREP-002/003 (D4-38 continuation): incomplete evidence never yields PASS. One readback is removed: the
+        // renewal it identified has no credit, so the result is not PASS (INCONCLUSIVE).
+        Run full = synth(3, 60, fixedRate(60, 100_000_000L), 2_000_000L, 1_000_000L, 2_000_000L, 5000);
+        List<Readback> missingOne = new ArrayList<>(full.readbacks());
+        missingOne.remove(30);
+        var incomplete = FrEvaluator.evaluate(with(full, full.renewals(), missingOne, full.t0Ns(), List.of()));
+        check(incomplete.outcome() != Outcome.PASS, "F-R one missing readback -> not PASS (" + incomplete.summary() + ")");
+        // Delayed scheduling: one cycle starts after its interval's deadline (a skipped interval): never PASS.
+        long[] delayed = fixedRate(60, 100_000_000L);
+        delayed[20] = delayed[20] + I;
+        var skipped = FrEvaluator.evaluate(synth(3, 60, delayed, 2_000_000L, 1_000_000L, 2_000_000L, 5000));
+        check(skipped.outcome() != Outcome.PASS, "F-R delayed cycle skipping an interval -> not PASS (" + skipped.summary() + ")");
 
         // xid advance not below 2^31: INVALID.
         var wrap = FrEvaluator.evaluate(synth(3, 60, fixedRate(60, 100_000_000L), 2_000_000L, 1_000_000L, 2_000_000L,

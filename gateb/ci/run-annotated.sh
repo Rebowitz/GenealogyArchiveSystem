@@ -16,6 +16,8 @@ if [ "$status" -ne 0 ]; then
   } > "${log}.excerpt"
   python - "$label" "${log}.excerpt" "$status" <<'PY'
 import sys
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
 label, path, status = sys.argv[1], sys.argv[2], sys.argv[3]
 text = open(path, encoding="utf-8", errors="replace").read()
 chunks = [text[i:i + 3500] for i in range(0, len(text), 3500)][:5]

@@ -82,15 +82,22 @@ public final class MachineIdentifier {
     }
 
     public static Result readWindows() {
-        String src = "HKLM\\SOFTWARE\\Microsoft\\Cryptography\\MachineGuid (64-bit view)";
+        return readWindows("HKLM\\SOFTWARE\\Microsoft\\Cryptography", "MachineGuid");
+    }
+
+    /**
+     * The same read path for another key and value: used only by the V-H runner to exercise reg.exe's own failure modes
+     * (an absent key or value) without touching the real source, which is only ever read.
+     */
+    public static Result readWindows(String key, String valueName) {
+        String src = key + "\\" + valueName + " (64-bit view)";
         String systemRoot = System.getenv("SystemRoot");
         if (systemRoot == null || systemRoot.isBlank()) {
             return new Refused(src, "SystemRoot not set");
         }
         // Absolute path to the system reg.exe: never resolved through PATH.
         Path reg = Path.of(systemRoot, "System32", "reg.exe");
-        List<String> cmd = List.of(reg.toString(), "query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography",
-                "/v", "MachineGuid", "/reg:64");
+        List<String> cmd = List.of(reg.toString(), "query", key, "/v", valueName, "/reg:64");
         try {
             Process p = new ProcessBuilder(cmd).redirectErrorStream(true).start();
             p.getOutputStream().close();

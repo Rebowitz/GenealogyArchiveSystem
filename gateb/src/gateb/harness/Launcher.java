@@ -137,6 +137,22 @@ public final class Launcher {
         return new Launched(name, account, parent, pid, m.group(2), m.group(3), ProcessOracle.identity(pid), work);
     }
 
+    /**
+     * An application subject ({@code gateb.subject.AppSubject}) as a direct child under the harness account, with the
+     * harness JVM's own class path and the given environment (database credentials are passed only by environment and
+     * are never written to a record).
+     */
+    public Launched launchApp(String name, java.util.Map<String, String> env) throws IOException, InterruptedException {
+        List<String> cmd = List.of(javaExe.toString(), "-cp", System.getProperty("java.class.path"), "gateb.subject.AppSubject",
+                work.toString(), name);
+        ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(work.resolve(name + ".console").toFile());
+        pb.environment().putAll(env);
+        Process parent = pb.start();
+        Matcher m = awaitLine(name, READY, Duration.ofSeconds(120));
+        long pid = Long.parseLong(m.group(1));
+        return new Launched(name, Account.SELF, parent, pid, m.group(2), m.group(3), ProcessOracle.identity(pid), work);
+    }
+
     /** Writes a command for the subject and waits for its DONE line. */
     public String command(Launched s, String command, Duration timeout) throws IOException, InterruptedException {
         long before = lines(s.name).size();

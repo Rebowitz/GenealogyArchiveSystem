@@ -90,14 +90,16 @@ public final class Matrix {
 
         String p2f = "Proof 2";
         for (String c : "abcdefghijklmnopq".split("")) {
-            add(p2f, "(" + c + ")", "contract §12 Proof 2 case (" + c + ")", State.NOT_IMPLEMENTED, "");
+            boolean done = "achijkoq".contains(c);
+            add(p2f, "(" + c + ")", "contract §12 Proof 2 case (" + c + ")", done ? State.IMPLEMENTED : State.NOT_IMPLEMENTED,
+                    done ? "Proof2Runner" : "");
         }
         add(p2f, "(b)-NFS", "Proof 2 (b) NFS variant", State.DEFERRED_AU7, "NFS deferred (AU-7)");
         add(p2f, "(g)-NFS", "Proof 2 (g) NFS variant", State.DEFERRED_AU7, "NFS deferred (AU-7)");
 
         String s121 = "12.1";
         add(s121, "A", "variant A: actual post-reclaim overlap (corrected path)", State.NOT_IMPLEMENTED, "");
-        add(s121, "B", "variant B: busy reclaim and refusal", State.NOT_IMPLEMENTED, "");
+        add(s121, "B", "variant B: busy reclaim and refusal", State.IMPLEMENTED, "S121Runner");
         add(s121, "C", "variant C: superseded multi-row renewal (characterisation only)", State.NOT_IMPLEMENTED, "");
 
         add("F-R", "acceptance", "100 uploads, I = 5 s, >= 60 intervals, zero missed deadlines", State.IMPLEMENTED, "FrRunner");

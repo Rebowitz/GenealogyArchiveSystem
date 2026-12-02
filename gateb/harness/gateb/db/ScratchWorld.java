@@ -129,15 +129,71 @@ public final class ScratchWorld implements AutoCloseable {
             }
         }
         try (Connection c = superConnection(database); Statement s = c.createStatement()) {
-            for (String sql : SqlScript.statements(Files.readString(harness.resolve("gateb_barrier.sql"),
-                    StandardCharsets.UTF_8), Map.of())) {
-                s.execute(sql);
+            for (String file : List.of("gateb_barrier.sql", "gateb_barrier_hooks.sql")) {
+                for (String sql : SqlScript.statements(Files.readString(harness.resolve(file), StandardCharsets.UTF_8), Map.of())) {
+                    s.execute(sql);
+                }
             }
         }
     }
 
     public String database() {
         return database;
+    }
+
+    /** Harness seam: arms the server-side barrier hook for one subject (application_name), operation and kind. */
+    public void arm(String app, UUID op, String kind, String barrier) throws SQLException {
+        try (Connection c = superConnection(database);
+             var p = c.prepareStatement("INSERT INTO gateb_harness.armed (app, op, kind, barrier) VALUES (?, ?, ?, ?)")) {
+            p.setString(1, app);
+            p.setObject(2, op);
+            p.setString(3, kind);
+            p.setString(4, barrier);
+            p.executeUpdate();
+        }
+        try {
+            evidence.event("barrier-armed", Map.of("app", app, "op", op.toString(), "kind", kind, "barrier", barrier));
+        } catch (IOException e) {
+            throw new SQLException(e);
+        }
+    }
+
+    /** Holds the named barrier closed (exclusive advisory lock on a harness connection) until the returned connection closes. */
+    public Connection holdBarrier(String barrier) throws SQLException {
+        Connection c = superConnection(database);
+        try (Statement s = c.createStatement()) {
+            s.execute("SELECT pg_advisory_lock(gateb_harness.gateb_barrier_key('" + barrier.replace("'", "") + "'))");
+        }
+        return c;
+    }
+
+    /** Backends of {@code app} waiting at a barrier (the hook placement is exact: armed per app, operation and kind). */
+    public List<Integer> waitingAtBarrier(String app) throws SQLException {
+        return waitingAtBarrier(app, null);
+    }
+
+    /**
+     * Plan §5.8 evidence rule (a), live: backends of {@code app} whose not-granted advisory lock is on exactly
+     * {@code gateb_barrier_key(barrier)} (any barrier when null), with pid and backend_start.
+     */
+    public List<Integer> waitingAtBarrier(String app, String barrier) throws SQLException {
+        List<Integer> out = new ArrayList<>();
+        try (Connection c = superConnection(database); var p = c.prepareStatement("""
+                SELECT a.pid FROM pg_stat_activity a JOIN pg_locks l ON l.pid = a.pid
+                 WHERE a.application_name = ? AND l.locktype = 'advisory' AND NOT l.granted
+                   AND (?::text IS NULL OR (l.classid = ((gateb_harness.gateb_barrier_key(?) >> 32) & 4294967295)::oid
+                        AND l.objid = (gateb_harness.gateb_barrier_key(?) & 4294967295)::oid))""")) {
+            p.setString(1, app);
+            p.setString(2, barrier);
+            p.setString(3, barrier);
+            p.setString(4, barrier);
+            try (ResultSet rs = p.executeQuery()) {
+                while (rs.next()) {
+                    out.add(rs.getInt(1));
+                }
+            }
+        }
+        return out;
     }
 
     public Role admin() {

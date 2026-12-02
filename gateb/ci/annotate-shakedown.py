@@ -16,6 +16,8 @@ def esc(s):
 
 
 def main():
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")  # Windows runners default to a legacy code page
     cell, root = sys.argv[1], sys.argv[2]
     lines = []
     for dirpath, _, files in os.walk(root):

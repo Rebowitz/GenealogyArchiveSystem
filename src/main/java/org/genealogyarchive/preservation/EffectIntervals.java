@@ -95,6 +95,7 @@ public final class EffectIntervals {
         if (!active()) {
             return new Entry(operationId, null, null);
         }
+        LAST_REFUSAL.remove();
         UUID mine = GlobalIds.newId();
         Boolean acquired = attempt(() -> tokens.acquire(operationId, self, mine).changed(), operationId, mine);
         if (acquired == null) {
@@ -209,7 +210,15 @@ public final class EffectIntervals {
         return tokens.token(operationId).map(t -> t.intervalId().equals(mine)).orElse(false);
     }
 
+    /** TEST-ONLY harness visibility: the calling thread's most recent refusal reason (cleared by a held entry). */
+    private static final ThreadLocal<String> LAST_REFUSAL = new ThreadLocal<>();
+
+    public static Optional<String> lastRefusal() {
+        return Optional.ofNullable(LAST_REFUSAL.get());
+    }
+
     private static Entry refused(UUID operationId, String reason) {
+        LAST_REFUSAL.set(operationId + ": " + reason);
         log.warn("TEST-ONLY Gate B: no interval for operation {}: {}", operationId, reason);
         return new Entry(operationId, null, reason);
     }
