@@ -618,5 +618,19 @@ and implemented); shakedown findings are tracked in GAS-GB-PREP-009.
 5. **Infrastructure.** L16's harness build failed once in sd-20261201-01 while it passed elsewhere; the workflow now
    publishes failing steps' error lines as annotations.
 
+6. **P1 point 5 on Linux: clock step (substantive observation; owner attention).** Shakedown sd-20261201-03, cells
+   L16 and L18 (Ubuntu 24.04): a live subject process was observed SAME before a +90 s wall-clock step; a **fresh JVM**
+   after the step derived its `ProcessHandle` start instant **exactly 90 s later** and classified it **DIFFERENT**;
+   after stepping back it was SAME again. Under AU-9 this is plan §5.1's FAIL criterion ("any live recorded process
+   classified absent or different"): E-1 would then authorize an unsafe reclaim of a live writer's interval after a
+   clock step. **Mechanism (consistent with the data; not yet confirmed from JDK source in this session):** on Linux,
+   Java derives the start instant from the process's start time in clock ticks since boot plus a boot time that is
+   itself derived from the current wall clock, so a step moves the derived instant for any JVM that reads the boot
+   time after the step. **Not a harness defect, and not corrected:** plan §8.6 forbids an ad hoc replacement
+   mechanism; candidate directions (a clock-independent identity such as start ticks plus the kernel boot ID, or
+   refusing E-1 after a detected step) change the contract's E-1 representation and need an owner decision after the
+   formal P1 run. Windows: see the W16/W18 records (FILETIME creation time is not derived from the current clock).
+   The shakedown is non-evidentiary; P1 under AU-9 decides.
+
 Shakedown results are never credited toward Gate B. Further runs are appended to
 `test-evidence/gate-b-shakedown/RUNS.md`.

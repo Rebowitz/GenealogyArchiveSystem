@@ -45,10 +45,10 @@ public final class Proof1Runner implements ItemRunner {
     @Override
     public void run(Context context) throws Exception {
         ctx = context;
-        caseC();
-        caseD();
-        caseL();
-        caseM();
+        ItemRunner.guarded(ctx, item(), List.of("(c)"), this::caseC);
+        ItemRunner.guarded(ctx, item(), List.of("(d)"), this::caseD);
+        ItemRunner.guarded(ctx, item(), List.of("(l)"), this::caseL);
+        ItemRunner.guarded(ctx, item(), List.of("(m)"), this::caseM);
     }
 
     private record Rig(ScratchWorld w, ScratchApp app, Path dir, MaintenanceTool.Config cfg, UUID archive) implements AutoCloseable {

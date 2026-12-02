@@ -74,14 +74,14 @@ public final class Proof2Runner implements ItemRunner {
             ev.event("settings", Map.copyOf(w.settings()));
             ev.event("seam", Map.of("filesystemBlock", "Java seam at accepted fault points (labelled; never credited as a "
                     + "real-kernel or NAS stall)"));
-            caseA();
-            caseC();
-            caseH();
-            caseI();
-            caseJ();
-            caseK();
-            caseO();
-            caseQ();
+            ItemRunner.guarded(ctx, item(), List.of("(a)"), this::caseA);
+            ItemRunner.guarded(ctx, item(), List.of("(c)"), this::caseC);
+            ItemRunner.guarded(ctx, item(), List.of("(h)"), this::caseH);
+            ItemRunner.guarded(ctx, item(), List.of("(i)"), this::caseI);
+            ItemRunner.guarded(ctx, item(), List.of("(j)"), this::caseJ);
+            ItemRunner.guarded(ctx, item(), List.of("(k)"), this::caseK);
+            ItemRunner.guarded(ctx, item(), List.of("(o)"), this::caseO);
+            ItemRunner.guarded(ctx, item(), List.of("(q)"), this::caseQ);
         } finally {
             for (Launched s : subjects) {
                 try {

@@ -24,14 +24,23 @@ Representation-dependent results (OD-5 dedicated-table stand-in, D4-37 AU-5) wil
 
 ## Runner readiness (preparation status, not an outcome)
 
-Recorded 2026-11-27 from `GateBRunner --readiness`. This is **not** a result: every item above remains NOT RUN.
+Updated 2026-12-02 (D4-38 continuation) from `GateBRunner --readiness` (`gateb/src/gateb/run/Matrix.java`, the single
+record). This is **not** a result: every item above remains NOT RUN until AU-9. D4-38 shakedown observations are not
+results either; they are kept separately in `test-evidence/gate-b-shakedown/` and never appear in this file.
 
-| Item | Runner | Note |
-|---|---|---|
-| F-R | Implemented | `FrRunner`: 100 uploads, PT1M (5 s interval), 60 intervals, t0 rule and warm-up conditions disclosed (GAS-GB-PREP-002/003) |
-| V-H | Partial | `VhProbe` per account; VM procedure and evaluator outstanding |
-| V-R, P1, P2, F-T, F-O, Proof 1, Proof 2, §12.1 | Not implemented | Prototype mechanisms exist (GAS-GB-PREP-001); case runners outstanding |
-| P3, NFS variants | Deferred | D4-37 AU-7 |
+| Item | Cases with a runner | Cases without a runner | Other |
+|---|---|---|---|
+| V-H | 1, 2, 3, 4 | — | 5, 6: owner VMs (procedure `gateb/vm/README.md` Step 7; installation not authorized) |
+| V-R | 1-5, N | — | |
+| P1 | 1-6 | — | |
+| P2 | 1-9 | — | |
+| F-T | nested-tx, nested-edt, outermost | — | |
+| F-O | paths | opposite, renewal, stale-cas, late | |
+| Proof 1 | (c), (d), (l), (m) | (a), (b), (e)-(k), (n), (o) | NAS-labelled: AU-7 |
+| Proof 2 | (a), (c), (h), (i), (j), (k), (o), (q) | (b), (d), (e), (f), (g) local, (l), (m), (n), (p) | (b)/(g) NFS: AU-7 |
+| §12.1 | B | A, C | |
+| F-R | acceptance | — | |
+| P3 | — | — | AU-7 |
 
-The dispatcher exits non-zero while any required runner is missing. Prototype limits that constrain specific runs are
-in `docs/issues.md` GAS-GB-PREP-007.
+Under AU-9 the dispatcher would record every case without a runner as NOT RUN and exit 5. Prototype limits and their
+dispositions: `docs/issues.md` GAS-GB-PREP-007.

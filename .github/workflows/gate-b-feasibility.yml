@@ -182,7 +182,7 @@ jobs:
     needs: [prepare, shakedown-guard, legacy-artifacts]
     if: needs.shakedown-guard.outputs.invoked == 'true'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:

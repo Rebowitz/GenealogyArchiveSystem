@@ -83,9 +83,9 @@ public final class P1Runner implements ItemRunner {
             if (!host.windows()) {
                 host.linuxServiceUser();
             }
-            points1to4();
-            point5();
-            point6();
+            ItemRunner.guarded(ctx, item(), List.of("1", "2", "3", "4"), this::points1to4);
+            ItemRunner.guarded(ctx, item(), List.of("5"), this::point5);
+            ItemRunner.guarded(ctx, item(), List.of("6"), this::point6);
         } finally {
             for (Launched l : launched) {
                 try {

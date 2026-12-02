@@ -49,11 +49,13 @@ public final class Dispatcher {
                 ev.event("environment", environment(cell));
                 ItemRunner runner = runners.get(item.getKey());
                 boolean anyImplemented = item.getValue().stream().anyMatch(c -> c.state() == Matrix.State.IMPLEMENTED);
+                String aborted = null;
                 if (runner != null && anyImplemented) {
                     try {
                         runner.run(new ItemRunner.Context(mode, cell, repositoryRoot, cases));
                     } catch (Exception | Error e) {
-                        ev.event("runner-aborted", Map.of("item", item.getKey(), "error", String.valueOf(e)));
+                        aborted = describe(e);
+                        ev.event("runner-aborted", Map.of("item", item.getKey(), "error", aborted));
                         e.printStackTrace();
                     }
                 }
@@ -64,7 +66,8 @@ public final class Dispatcher {
                         case IMPLEMENTED -> {
                             if (!recorded.contains(c.id()) && !recorded.contains("*")) {
                                 cases.record(item.getKey(), c.id(), Outcome.INVALID,
-                                        "harness defect: the runner ended without recording this case");
+                                        "harness defect: the runner ended without recording this case"
+                                                + (aborted == null ? "" : " (runner aborted: " + aborted + ")"));
                             }
                         }
                         case NOT_IMPLEMENTED -> {
@@ -79,6 +82,22 @@ public final class Dispatcher {
             }
         }
         return missing;
+    }
+
+    /** The exception and the harness frames where it arose (for the record; no secret is ever in a message here). */
+    static String describe(Throwable e) {
+        StringBuilder b = new StringBuilder(String.valueOf(e));
+        int n = 0;
+        for (StackTraceElement f : e.getStackTrace()) {
+            if (f.getClassName().startsWith("gateb.") && n++ < 4) {
+                b.append(" at ").append(f.getClassName().substring(f.getClassName().lastIndexOf('.') + 1)).append('.')
+                        .append(f.getMethodName()).append(':').append(f.getLineNumber());
+            }
+        }
+        if (e.getCause() != null) {
+            b.append(" caused by ").append(e.getCause());
+        }
+        return b.toString();
     }
 
     static Map<String, Object> environment(String cell) {

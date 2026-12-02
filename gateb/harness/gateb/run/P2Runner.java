@@ -73,13 +73,13 @@ public final class P2Runner implements ItemRunner {
                 }
                 return;
             }
-            point1and2and6();
-            point3();
-            point4();
-            point5();
-            point7();
-            point8();
-            point9();
+            ItemRunner.guarded(ctx, item(), java.util.List.of("1", "2", "6"), this::point1and2and6);
+            ItemRunner.guarded(ctx, item(), java.util.List.of("3"), this::point3);
+            ItemRunner.guarded(ctx, item(), java.util.List.of("4"), this::point4);
+            ItemRunner.guarded(ctx, item(), java.util.List.of("5"), this::point5);
+            ItemRunner.guarded(ctx, item(), java.util.List.of("7"), this::point7);
+            ItemRunner.guarded(ctx, item(), java.util.List.of("8"), this::point8);
+            ItemRunner.guarded(ctx, item(), java.util.List.of("9"), this::point9);
         } finally {
             for (Launched l : launched) {
                 try {
@@ -202,10 +202,15 @@ public final class P2Runner implements ItemRunner {
                 holders.add(h);
             }
             // Ending all but one: the fence must still be held.
+            List<String> exits = new ArrayList<>();
             for (int i = 0; i < holders.size() - 1; i++) {
                 end(holders.get(i), how);
-                invalid |= launcher.confirmExit(holders.get(i), T).isEmpty();
+                var x = launcher.confirmExit(holders.get(i), T);
+                exits.add(holders.get(i) + ": " + x.orElse("NOT CONFIRMED (parent alive=" + (holders.get(i).parent != null
+                        && holders.get(i).parent.isAlive()) + ", aliveByOs=" + launcher.aliveByOs(holders.get(i)) + ")"));
+                invalid |= x.isEmpty();
             }
+            e.put(how + "-earlierExits", exits);
             Launched last = holders.get(holders.size() - 1);
             boolean lastAlive = launcher.aliveByOs(last);
             String whileOne = exclusive(fence);
@@ -223,7 +228,7 @@ public final class P2Runner implements ItemRunner {
         }
         ctx.cases().evidence().event("P2 point 3", e);
         ctx.cases().record(item(), "3", invalid ? Outcome.INVALID : fails.isEmpty() ? Outcome.PASS : Outcome.FAIL,
-                invalid ? "exit not confirmed by the parent and the OS" : fails.isEmpty()
+                invalid ? "exit not confirmed by the parent and the OS: " + e : fails.isEmpty()
                         ? "released only after the last holder ended, by SIGKILL/TerminateProcess and by normal exit: " + e
                         : String.join("; ", fails));
     }
