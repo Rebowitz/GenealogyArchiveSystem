@@ -86,14 +86,30 @@ final class QuarantineMoves {
                 throw new UnexplainedObjectException("the object at " + source.value() + " is not the object identified "
                         + "earlier (size and SHA-256 differ); it was not moved");
             }
-            entry = ctx.quarantine().intend(volume.volumeId(), operationId, contentId, source.value(), q.value(), reason,
-                    trusted.size(), seen.lastModifiedTime().to(TimeUnit.MICROSECONDS), trusted.sha256(), trusted.basis());
+            long seenMicros = seen.lastModifiedTime().to(TimeUnit.MICROSECONDS);
+            entry = intendUnderPrefix(operationId, () -> ctx.quarantine().intend(volume.volumeId(), operationId, contentId,
+                    source.value(), q.value(), reason, trusted.size(), seenMicros, trusted.sha256(), trusted.basis()));
         } else {
-            entry = ctx.quarantine().intend(volume.volumeId(), operationId, contentId, source.value(), q.value(), reason,
-                    null, null, null, trusted.basis());
+            entry = intendUnderPrefix(operationId, () -> ctx.quarantine().intend(volume.volumeId(), operationId, contentId,
+                    source.value(), q.value(), reason, null, null, null, trusted.basis()));
         }
         ctx.faults().reach(FaultPoints.Point.AFTER_QUARANTINE_INTENT, operationId);
         return settle(volume, entry);
+    }
+
+    /**
+     * TEST-ONLY Gate B prototype (contract §5.4.2): the intent is an EDT under the Q operation's interval, which the
+     * calling thread must already hold; its O prefix comes first. Inactive prototype: the accepted autocommit insert.
+     */
+    private QuarantineRepository.Entry intendUnderPrefix(UUID operationId,
+                                                         java.util.function.Supplier<QuarantineRepository.Entry> intend) {
+        if (!EffectIntervals.active()) {
+            return intend.get();
+        }
+        return ctx.tx().execute(status -> {
+            GatebPrototypeHooks.prefixComplete(java.util.List.of(operationId));
+            return intend.get();
+        });
     }
 
     /** Thrown when the object at a move's source or destination is not the one the move was recorded for. */
@@ -169,6 +185,39 @@ final class QuarantineMoves {
         if (entry.state() != QuarantineRepository.State.INTENDED) {
             return entry;
         }
+        if (!EffectIntervals.active()) {
+            return settle(volume, entry, SettlementOwnership.establish(ctx, entry.operationId(), entry.volumeId(),
+                    entry.sourcePath()));
+        }
+        // TEST-ONLY Gate B prototype (GAS-GB-PREP-007 1 and 2): the complete operation set's intervals are established
+        // before any effect; a late-discovered claimant rolls the EDT back and the settlement is rediscovered from the
+        // state on disk (bounded; afterwards it is left for a later attempt).
+        for (int attempt = 1; ; attempt++) {
+            SettlementOwnership.Ownership ownership = SettlementOwnership.establish(ctx, entry.operationId(),
+                    entry.volumeId(), entry.sourcePath());
+            try {
+                QuarantineRepository.Entry result = settle(volume, entry, ownership);
+                SettlementOwnership.end(ownership);
+                return result;
+            } catch (SettlementOwnership.LateDiscoveryException e) {
+                SettlementOwnership.end(ownership); // rolled back before any business lock or mutation (T-3)
+                if (attempt == 3) {
+                    throw new SettlementOwnership.NotOwnedException(e.getMessage() + "; still changing after " + attempt
+                            + " attempts, left for a later attempt");
+                }
+                entry = ctx.quarantine().find(entry.volumeId(), entry.quarantinePath()).orElseThrow();
+                if (entry.state() != QuarantineRepository.State.INTENDED) {
+                    return entry;
+                }
+            } catch (IOException | RuntimeException | Error e) {
+                SettlementOwnership.leaveOpen(ownership, e); // C-1
+                throw e;
+            }
+        }
+    }
+
+    private QuarantineRepository.Entry settle(ManagedVolume volume, QuarantineRepository.Entry entry,
+                                              SettlementOwnership.Ownership ownership) throws IOException {
         PortableRelativePath sourceRel = PortableRelativePath.of(entry.sourcePath());
         // V0019 audit: neither end is "absent" unless verified; an inaccessible end leaves the move unsettled.
         boolean sourcePresent = Presence.exists(ctx, volume, entry.sourcePath());
@@ -237,11 +286,15 @@ final class QuarantineMoves {
         // GAS-P2-IV01: in the same transaction, the source location becomes historical for every record that
         // claimed it - every operation's ownership and a superseded generation's storage location.
         ctx.tx().executeWithoutResult(status -> {
-            // TEST-ONLY Gate B (T-3): the Q operation's O prefix first; no-op when inactive. PROTOTYPE LIMIT: other
-            // claimant operations touched by releaseTargetsAt are not yet in the prefix (contract §5.4.2 obligation).
-            GatebPrototypeHooks.prefix(entry.operationId());
+            // TEST-ONLY Gate B (T-3, contract §5.4.2): the complete O prefix (the Q operation and every claimant the
+            // release touches) first, then the late-discovery check; no-op when inactive.
+            SettlementOwnership.prefixAndRevalidate(ctx, ownership, entry.volumeId(), entry.sourcePath());
             if (ctx.quarantine().setState(entry.quarantineId(), QuarantineRepository.State.INTENDED, settled, detail)) {
-                ctx.operations().releaseTargetsAt(entry.volumeId(), entry.sourcePath());
+                if (ownership.active()) {
+                    ctx.operations().releaseTargetsAtAmong(entry.volumeId(), entry.sourcePath(), ownership.members());
+                } else {
+                    ctx.operations().releaseTargetsAt(entry.volumeId(), entry.sourcePath());
+                }
                 // V0019: an unresolved record at the source closes with the move: the object it described was
                 // identified by trusted evidence and is now in quarantine, or nothing is there any more.
                 ctx.unresolved().openAt(entry.volumeId(), entry.sourcePath()).ifPresent(u -> ctx.unresolved().resolve(

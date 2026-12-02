@@ -16,6 +16,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import javax.sql.DataSource;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -426,6 +427,28 @@ public final class FileOperationRepository {
                 UPDATE gas.file_operation SET target_created = false, updated_at = clock_timestamp()
                  WHERE volume_id = :v AND target_path = :path AND target_created
                 """).param("v", volumeId).param("path", path).update();
+    }
+
+    /**
+     * TEST-ONLY Gate B prototype (contract §5.4.2): the operations whose claim {@link #releaseTargetsAt} would release.
+     * A plain read: it takes no lock.
+     */
+    public List<UUID> targetClaimantsAt(UUID volumeId, String path) {
+        return jdbc.sql("""
+                SELECT operation_id FROM gas.file_operation
+                 WHERE volume_id = :v AND target_path = :path AND target_created
+                """).param("v", volumeId).param("path", path).query(UUID.class).list();
+    }
+
+    /**
+     * TEST-ONLY Gate B prototype: {@link #releaseTargetsAt} restricted to the settlement's O prefix, so the statement
+     * never touches an operation row outside it (T-3: no operation-row lock appended out of order).
+     */
+    public void releaseTargetsAtAmong(UUID volumeId, String path, Collection<UUID> prefix) {
+        jdbc.sql("""
+                UPDATE gas.file_operation SET target_created = false, updated_at = clock_timestamp()
+                 WHERE volume_id = :v AND target_path = :path AND target_created AND operation_id IN (:ops)
+                """).param("v", volumeId).param("path", path).param("ops", List.copyOf(prefix)).update();
     }
 
     /** Portable target paths planned by unfinished operations on a volume (not yet content generations). */

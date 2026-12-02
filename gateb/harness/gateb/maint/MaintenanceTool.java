@@ -373,7 +373,8 @@ public final class MaintenanceTool implements AutoCloseable {
     public String actualState() throws SQLException, IOException {
         return "installation_state=" + singleton().map(s -> String.join("/", s)).orElse("none")
                 + " schema=" + currentVersion() + " runtimeRole=" + roleFacts(cfg.runtimeRole())
-                + " services=" + freeze.states(cfg.services());
+                + " services=" + freeze.states(cfg.services())
+                + " freezeSnapshotPendingRestoration=" + freeze.recorded().isPresent();
     }
 
     /**

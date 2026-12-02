@@ -98,6 +98,26 @@ public final class GatebPrototypeHooks {
     }
 
     /**
+     * T-3 complete O prefix (contract §5.4.2): every listed operation must be held by this thread, otherwise the EDT
+     * refuses before any lock ({@link EffectOwnerTokens.OwnershipLostException} with a null interval) and rolls back.
+     * No-op when the prototype is inactive.
+     */
+    public static void prefixComplete(java.util.Collection<UUID> operationIds) {
+        if (!active()) {
+            return;
+        }
+        Map<UUID, UUID> held = new HashMap<>();
+        for (UUID op : operationIds) {
+            UUID interval = BOUND.get().get(op);
+            if (interval == null) {
+                throw new EffectOwnerTokens.OwnershipLostException(op, null);
+            }
+            held.put(op, interval);
+        }
+        tokens().prefix(held);
+    }
+
+    /**
      * T-3 O prefix for the listed operations that this thread holds, as the first statement of the current EDT.
      * No-op when the prototype is inactive or nothing is bound.
      */
