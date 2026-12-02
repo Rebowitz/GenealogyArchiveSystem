@@ -1,7 +1,8 @@
 # TEST-ONLY Gate B feasibility workflow (D4-37 AU-3). Exists only on branch phase-4-gate-b-feasibility.
 # FAIL CLOSED: a push runs only non-proof preparation checks. Proof jobs run only when AU-9 is recorded
 # (gateb/AU-9.authorization) AND the owner-set repository variable GAS_GATEB_AU9 names the same decision.
-# See gateb/AU-9-GUARD.md.
+# D4-38 shakedowns (non-evidentiary) run only when the pushed head commit itself changes
+# gateb/shakedown/SHAKEDOWN.request; their guard is separate and cannot satisfy AU-9. See gateb/AU-9-GUARD.md.
 name: Gate B feasibility (guarded)
 
 on:
@@ -98,6 +99,115 @@ jobs:
             echo "authorized=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Gate B proof execution NOT AUTHORIZED (AU-9). Proof jobs are skipped."
           fi
+
+  shakedown-guard:
+    # D4-38 part A: NON-EVIDENTIARY harness shakedown. Invoked ONLY when the pushed head commit itself changes
+    # gateb/shakedown/SHAKEDOWN.request (a deliberate request commit); every other push records "not invoked".
+    # The shakedown authorization is a different record, variable and decision from AU-9 and never satisfies it.
+    name: Shakedown guard (D4-38; non-evidentiary)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      invoked: ${{ steps.sg.outputs.invoked }}
+      request: ${{ steps.sg.outputs.request }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Evaluate the shakedown request and re-validate the AU-9 separation (non-destructive)
+        id: sg
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          set -uo pipefail
+          mkdir -p /tmp/sg
+          javac --release 21 -d /tmp/sg gateb/src/gateb/guard/*.java
+          REC=gateb/shakedown/SHAKEDOWN.request
+          # The AU-9 guard must refuse in a shakedown context, whatever values are offered.
+          if GAS_GATEB_AU9=D4-38 GAS_GATEB_SHAKEDOWN=probe java -cp /tmp/sg gateb.guard.Au9GuardMain "$GITHUB_WORKSPACE"; then
+            echo "::error::AU-9 guard accepted a shakedown context"; exit 1
+          fi
+          # Without its variable the shakedown guard refuses (an ordinary push never invokes a shakedown).
+          if java -cp /tmp/sg gateb.guard.ShakedownGuardMain "$GITHUB_WORKSPACE"; then
+            echo "::error::shakedown guard accepted without its variable"; exit 1
+          fi
+          invoked=false
+          if [ "$EVENT" = "push" ] && git diff --name-only HEAD~1 HEAD | grep -qx "$REC"; then
+            req="$(sed -n 's/^request=//p' "$REC" | head -1)"
+            if GAS_GATEB_SHAKEDOWN="$req" java -cp /tmp/sg gateb.guard.ShakedownGuardMain "$GITHUB_WORKSPACE"; then
+              invoked=true
+              echo "request=$req" >> "$GITHUB_OUTPUT"
+              echo "::notice title=HARNESS SHAKEDOWN — NOT GATE B EVIDENCE::shakedown $req invoked by head commit $GITHUB_SHA"
+            else
+              echo "::error::the head commit changes $REC but the request is not valid"; exit 1
+            fi
+          else
+            echo "::notice::No shakedown invoked (the head commit does not change $REC)"
+          fi
+          echo "invoked=$invoked" >> "$GITHUB_OUTPUT"
+
+  shakedown:
+    name: Shakedown / ${{ matrix.cell }} (NOT GATE B EVIDENCE)
+    needs: [prepare, shakedown-guard]
+    if: needs.shakedown-guard.outputs.invoked == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { cell: L16, os: ubuntu-24.04, postgres: "16" }
+          - { cell: L18, os: ubuntu-24.04, postgres: "18" }
+          - { cell: W16, os: windows-2025, postgres: "16" }
+          - { cell: W18, os: windows-2025, postgres: "18" }
+    env:
+      GAS_GATEB_SHAKEDOWN: ${{ needs.shakedown-guard.outputs.request }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Re-check the shakedown guard inside the job (defence in depth)
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/sg"
+          javac --release 21 -d "$RUNNER_TEMP/sg" gateb/src/gateb/guard/*.java
+          java -cp "$RUNNER_TEMP/sg" gateb.guard.ShakedownGuardMain "$GITHUB_WORKSPACE"
+      - name: Install PostgreSQL ${{ matrix.postgres }} (Linux scratch cluster)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: bash scripts/ci/setup-postgres-linux.sh ${{ matrix.postgres }}
+      - name: Install PostgreSQL ${{ matrix.postgres }} (Windows scratch cluster)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/ci/setup-postgres-windows.ps1 -Version ${{ matrix.postgres }}
+      - name: Enable track_commit_timestamp
+        shell: bash
+        run: bash gateb/ci/enable-commit-timestamps.sh
+      - name: Build harness (profile gateb)
+        shell: bash
+        run: ./mvnw -B -ntp -Pgateb -DskipTests test-compile
+      - name: Run the shakedown (observations only; records under test-evidence/gate-b-shakedown)
+        shell: bash
+        run: |
+          ./mvnw -B -q -ntp dependency:build-classpath -Dmdep.outputFile=gateb-cp.txt -Dmdep.includeScope=test
+          SEP=":"; [ "$RUNNER_OS" = "Windows" ] && SEP=";"
+          java -cp "target/test-classes${SEP}target/classes${SEP}$(cat gateb-cp.txt)" gateb.run.ShakedownRunner ${{ matrix.cell }}
+      - name: Publish the observations as annotations (sanitized summaries only)
+        if: always()
+        shell: bash
+        run: python gateb/ci/annotate-shakedown.py ${{ matrix.cell }} test-evidence/gate-b-shakedown
+      - name: Upload shakedown records (transport only)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gateb-shakedown-${{ matrix.cell }}
+          path: test-evidence/gate-b-shakedown/
 
   proofs:
     name: Proofs / ${{ matrix.cell }}

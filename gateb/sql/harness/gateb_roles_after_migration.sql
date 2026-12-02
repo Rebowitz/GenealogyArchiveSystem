@@ -10,4 +10,5 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON :"schema".installation_state, :"schem
     FROM :"runtime";
 GRANT SELECT ON :"schema".installation_state TO :"runtime";
 -- The observer reads only the named test tables it needs (plan §4.4).
-GRANT SELECT ON :"schema".file_operation, :"schema".installation_state, :"schema".gateb_maintenance_receipt TO :"observer";
+GRANT SELECT ON :"schema".file_operation, :"schema".file_operation_event, :"schema".installation_state,
+    :"schema".gateb_maintenance_receipt TO :"observer";

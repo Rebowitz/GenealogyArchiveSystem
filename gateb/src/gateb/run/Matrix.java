@@ -1,0 +1,133 @@
+package gateb.run;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * TEST-ONLY. The Gate B proof matrix (plan Revision 6 §3.1, §5; D4-37 AU-7) at case granularity, with the
+ * implementation state of each case's runner. This is the single readiness record: the dispatcher reports every case
+ * that is not {@link State#IMPLEMENTED} as NOT RUN and, under AU-9, exits 5 so a proof job can never look complete.
+ * Changing a state here does not change any acceptance criterion; the criteria are the plan's.
+ */
+public final class Matrix {
+
+    public enum State {
+        /** Runner implemented; executed by the dispatcher. */
+        IMPLEMENTED,
+        /** Not yet implemented. */
+        NOT_IMPLEMENTED,
+        /** Runs only in the owner-hosted V-H VMs (D4-37 AU-4 OD-R3 A); installation not yet authorized. */
+        OWNER_VM,
+        /** NOT RUN by authorization (D4-37 AU-7, NFS deferred). */
+        DEFERRED_AU7
+    }
+
+    public record Case(String item, String id, String claim, State state, String note) {
+    }
+
+    private static final Map<String, List<Case>> ITEMS = new LinkedHashMap<>();
+
+    private static void add(String item, String id, String claim, State state, String note) {
+        ITEMS.computeIfAbsent(item, k -> new ArrayList<>()).add(new Case(item, id, claim, state, note));
+    }
+
+    static {
+        String vh = "V-H";
+        add(vh, "1", "each service account and the admin account read the same value", State.IMPLEMENTED,
+                "VhRunner launches the probe under each account available on the cell; persistent accounts in the VMs");
+        add(vh, "2", "dependency-free Windows read path (reg query) and its failure modes", State.IMPLEMENTED, "VhRunner");
+        add(vh, "3", "format validation", State.IMPLEMENTED, "VhRunner (evaluator over the parsers)");
+        add(vh, "4", "missing, empty, uninitialized, unreadable, malformed each refuse", State.IMPLEMENTED,
+                "VhRunner: synthetic files on disposable hosts; the real source is never modified");
+        add(vh, "5", "stability across reboot, service restart and OS update", State.OWNER_VM, "gateb/vm procedure + VhEvaluator");
+        add(vh, "6", "clone behaviour recorded (characterisation)", State.OWNER_VM, "gateb/vm procedure + VhEvaluator");
+
+        String vr = "V-R";
+        add(vr, "1", "admin owns the schema and runs the full Flyway chain", State.IMPLEMENTED, "VrRunner");
+        add(vr, "2", "admin writes installation_state and receipts", State.IMPLEMENTED, "VrRunner");
+        add(vr, "3", "admin changes the runtime role's LOGIN/NOLOGIN", State.IMPLEMENTED, "VrRunner");
+        add(vr, "4", "admin enumerates every backend of the database", State.IMPLEMENTED, "VrRunner");
+        add(vr, "5", "admin terminates this installation's runtime backends; reach measured", State.IMPLEMENTED, "VrRunner");
+        add(vr, "N", "runtime negatives (DDL, state/receipt writes, role admin, signalling)", State.IMPLEMENTED, "VrRunner");
+
+        String p1 = "P1";
+        add(p1, "1", "ProcessHandle.of(pid) empty versus present", State.NOT_IMPLEMENTED, "");
+        add(p1, "2", "startInstant same, cross-account, elevated", State.NOT_IMPLEMENTED, "");
+        add(p1, "3", "no such process versus access or query error", State.NOT_IMPLEMENTED, "");
+        add(p1, "4", "start instant round trip through timestamptz", State.NOT_IMPLEMENTED, "");
+        add(p1, "5", "repeated reads over hours and across a clock step", State.NOT_IMPLEMENTED, "");
+        add(p1, "6", "PID reuse, real and simulated", State.NOT_IMPLEMENTED, "");
+
+        String p2 = "P2";
+        for (String[] c : new String[][] {{"1", "shared lock from several JVMs and accounts"},
+                {"2", "exclusive refused while any shared holder lives"}, {"3", "release on JVM exit (kill and normal)"},
+                {"4", "no release while the JVM lives (GC, hooks, partial startup)"},
+                {"5", "negative control: second channel in the same JVM"}, {"6", "no silent upgrade or serialisation"},
+                {"7", "missing, replaced or re-created object refused (file identity)"},
+                {"8", "child processes do not hold or release the fence"}, {"9", "symlink or junction refused"}}) {
+            add(p2, c[0], c[1], State.NOT_IMPLEMENTED, "");
+        }
+
+        String ft = "F-T";
+        add(ft, "nested-tx", "T-1, T-4, T-6 inside an outer transaction refuse before SQL", State.NOT_IMPLEMENTED, "");
+        add(ft, "nested-edt", "T-1, T-4, T-6 inside an outer EDT holding Ct refuse before SQL", State.NOT_IMPLEMENTED, "");
+        add(ft, "outermost", "each outermost invocation commits or rolls back independently", State.NOT_IMPLEMENTED, "");
+
+        String fo = "F-O";
+        add(fo, "paths", "O prefix first in UUID order on every prototype path", State.NOT_IMPLEMENTED, "");
+        add(fo, "opposite", "two EDTs on overlapping sets in opposite discovery order", State.NOT_IMPLEMENTED, "");
+        add(fo, "renewal", "EDT versus renewal", State.NOT_IMPLEMENTED, "");
+        add(fo, "stale-cas", "EDT versus stale CAS", State.NOT_IMPLEMENTED, "");
+        add(fo, "late", "forced late discovery rolls back and rediscovers", State.NOT_IMPLEMENTED, "");
+
+        String p1f = "Proof 1";
+        for (String c : "abcdefghijklmno".split("")) {
+            add(p1f, "(" + c + ")", "contract §12 Proof 1 case (" + c + ")", State.NOT_IMPLEMENTED, "");
+        }
+        add(p1f, "NAS", "NAS-labelled Proof 1 cases", State.DEFERRED_AU7, "NFS deferred (AU-7)");
+
+        String p2f = "Proof 2";
+        for (String c : "abcdefghijklmnopq".split("")) {
+            add(p2f, "(" + c + ")", "contract §12 Proof 2 case (" + c + ")", State.NOT_IMPLEMENTED, "");
+        }
+        add(p2f, "(b)-NFS", "Proof 2 (b) NFS variant", State.DEFERRED_AU7, "NFS deferred (AU-7)");
+        add(p2f, "(g)-NFS", "Proof 2 (g) NFS variant", State.DEFERRED_AU7, "NFS deferred (AU-7)");
+
+        String s121 = "12.1";
+        add(s121, "A", "variant A: actual post-reclaim overlap (corrected path)", State.NOT_IMPLEMENTED, "");
+        add(s121, "B", "variant B: busy reclaim and refusal", State.NOT_IMPLEMENTED, "");
+        add(s121, "C", "variant C: superseded multi-row renewal (characterisation only)", State.NOT_IMPLEMENTED, "");
+
+        add("F-R", "acceptance", "100 uploads, I = 5 s, >= 60 intervals, zero missed deadlines", State.IMPLEMENTED, "FrRunner");
+        add("P3", "all", "NAS data and namespace completion on NFS", State.DEFERRED_AU7, "NFS deferred (AU-7)");
+    }
+
+    private Matrix() {
+    }
+
+    public static Map<String, List<Case>> items() {
+        return ITEMS;
+    }
+
+    public static List<Case> cases(String item) {
+        return ITEMS.getOrDefault(item, List.of());
+    }
+
+    /** True when every case of every item is implemented, deferred by AU-7, or VM-only. */
+    public static boolean completeExceptVmAndDeferred() {
+        return ITEMS.values().stream().flatMap(List::stream).allMatch(c -> c.state() != State.NOT_IMPLEMENTED);
+    }
+
+    public static String table() {
+        StringBuilder b = new StringBuilder();
+        for (List<Case> cs : ITEMS.values()) {
+            for (Case c : cs) {
+                b.append(String.format("%-8s %-11s %-16s %s%s%n", c.item(), c.id(), c.state(), c.claim(),
+                        c.note().isEmpty() ? "" : " [" + c.note() + "]"));
+            }
+        }
+        return b.toString();
+    }
+}

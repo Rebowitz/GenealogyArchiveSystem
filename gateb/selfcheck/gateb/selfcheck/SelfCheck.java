@@ -13,11 +13,15 @@ import gateb.fr.FrRecords.XidSample;
 import gateb.fr.FrT0Rule;
 import gateb.fr.PerOperationRenewer;
 import gateb.guard.Au9Guard;
+import gateb.guard.ShakedownGuard;
+import gateb.run.RunMode;
 import gateb.harness.ProcessOracle;
 import gateb.identity.MachineIdentifier;
 import gateb.identity.ProcessIdentityClassifier;
 import gateb.identity.ProcessIdentityClassifier.Classification;
 import gateb.identity.StartInstants;
+import gateb.maint.ServiceConfig;
+import gateb.maint.ServiceFreeze;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -42,6 +46,8 @@ public final class SelfCheck {
 
     public static void main(String[] args) throws Exception {
         guard();
+        shakedownSeparation();
+        serviceFreeze();
         startInstants();
         classifier();
         machineId();
@@ -73,6 +79,99 @@ public final class SelfCheck {
         check(!Au9Guard.evaluate("decision=D4-38\n", "AUTHORIZED").authorized(), "guard: non-ID env refuses");
         check(Au9Guard.evaluate("# AU-9\ndecision=D4-38\n", "D4-38").authorized(), "guard: matching record and env authorize");
         check(!Au9Guard.evaluate(Path.of(".")).authorized(), "guard: this checkout has no AU-9 record");
+    }
+
+    /** D4-38: the shakedown authorization is separate from AU-9 and cannot satisfy it. */
+    static void shakedownSeparation() {
+        String ok = "authorization=D4-38\nlabel=" + ShakedownGuard.LABEL + "\nrequest=sd-0001\n";
+        check(ShakedownGuard.evaluate(ok, "sd-0001").authorized(), "shakedown: well-formed request with matching variable invoked");
+        check(!ShakedownGuard.evaluate(ok, null).authorized(), "shakedown: refused without the workflow variable (ordinary push)");
+        check(!ShakedownGuard.evaluate(ok, "sd-0002").authorized(), "shakedown: refused on a mismatching request");
+        check(!ShakedownGuard.evaluate(null, "sd-0001").authorized(), "shakedown: refused without the record");
+        check(!ShakedownGuard.evaluate(ok.replace("D4-38", "D4-37"), "sd-0001").authorized(), "shakedown: refused under another decision");
+        check(!ShakedownGuard.evaluate(ok.replace("label=", "label=x"), "sd-0001").authorized(), "shakedown: refused without the exact label");
+        check(!ShakedownGuard.evaluate(ok + "request=sd-0003\n", "sd-0001").authorized(), "shakedown: refused with two requests");
+        check(!ShakedownGuard.evaluate("decision=D4-38\n" + ok, "sd-0001").authorized(), "shakedown: refused when the record carries an AU-9 decision line");
+        // The shakedown record and variable can never satisfy AU-9, whatever value the AU-9 variable holds.
+        check(!Au9Guard.evaluate(ok, "D4-38").authorized(), "AU-9 refuses the shakedown record (decision D4-38 in variable)");
+        check(!Au9Guard.evaluate(ok, "sd-0001").authorized(), "AU-9 refuses the shakedown record (request in variable)");
+        check(!Au9Guard.RECORD.equals(ShakedownGuard.RECORD) && !Au9Guard.ENV.equals(ShakedownGuard.ENV),
+                "AU-9 and shakedown use different records and variables");
+        check(!ShakedownGuard.evaluate(Path.of(".")).authorized(), "shakedown: this checkout with no variable is not invoked");
+        for (RunMode.Outcome o : RunMode.Outcome.values()) {
+            String w = RunMode.wording(RunMode.Kind.SHAKEDOWN, o);
+            check(w.startsWith("OBSERVED-") && !w.equals(o.name()), "shakedown wording is an observation: " + w);
+        }
+        check(RunMode.evidenceRoot(RunMode.Kind.SHAKEDOWN).equals("test-evidence/gate-b-shakedown")
+                && !RunMode.evidenceRoot(RunMode.Kind.SHAKEDOWN).startsWith(RunMode.PROOF_ROOT + "/"),
+                "shakedown records are kept outside test-evidence/gate-b/");
+    }
+
+    /** GAS-GB-PREP-007 limitation 6: the recorded pre-freeze configuration is restored and verified, never a substitute. */
+    static void serviceFreeze() throws Exception {
+        String qc = "SERVICE_NAME: W\n        TYPE               : 10  WIN32_OWN_PROCESS\n"
+                + "        START_TYPE         : 2   AUTO_START  (DELAYED)\n";
+        String qf = "SERVICE_NAME: W\n        RESET_PERIOD (in seconds)    : 3600\n        REBOOT_MESSAGE               :\n"
+                + "        COMMAND_LINE                 :\n        FAILURE_ACTIONS              : RESTART -- Delay = 5000 milliseconds.\n"
+                + "                                       RESTART -- Delay = 60000 milliseconds.\n";
+        String qff = "SERVICE_NAME: W\n        FAILURE_ACTIONS_ON_NONCRASH_FAILURES: TRUE\n";
+        ServiceConfig.Parsed w = ServiceConfig.parseWindows("W", qc, qf, qff, "        STATE              : 4  RUNNING\n");
+        check(w.ok() && w.config().values().get("start").equals("delayed-auto") && w.config().values().get("reset").equals("3600")
+                && w.config().actions().equals(List.of("restart/5000", "restart/60000"))
+                && w.config().values().get("failureflag").equals("1"), "service config: Windows parse");
+        check(w.config().restoreCommands().get(1).equals(List.of("sc.exe", "failure", "W", "reset=", "3600", "actions=",
+                "restart/5000/restart/60000")), "service config: Windows restore re-applies the recorded actions");
+        check(ServiceConfig.decode(w.config().encode()).equals(w.config()), "service config: encode/decode round trip");
+        check(!ServiceConfig.parseWindows("W", qc, qf.replace("COMMAND_LINE                 :",
+                "COMMAND_LINE                 : C:\\x.cmd"), qff, "").ok(), "service config: a failure command line refuses");
+        check(!ServiceConfig.parseWindows("W", "garbage", qf, qff, "").ok(), "service config: unparseable start type refuses");
+        ServiceConfig.Parsed l = ServiceConfig.parseSystemd("u.service", "UnitFileState=disabled\nRestart=on-failure\nActiveState=inactive\n");
+        check(l.ok() && l.config().restoreCommands().equals(List.of(List.of("systemctl", "unmask", "u.service"),
+                List.of("systemctl", "disable", "u.service"))), "service config: a disabled unit is restored disabled, not enabled");
+        check(!ServiceConfig.parseSystemd("u.service", "Restart=no\n").ok(), "service config: missing UnitFileState refuses");
+
+        // A fake service manager: freeze changes state; restore puts back whatever the commands say.
+        Path dir = Files.createTempDirectory("gateb-selfcheck-freeze");
+        java.util.Map<String, String> unit = new java.util.HashMap<>(java.util.Map.of("UnitFileState", "disabled"));
+        boolean[] sabotage = {false};
+        ServiceFreeze.Shell shell = (allowFailure, cmd) -> {
+            if (cmd.get(0).equals("systemctl") && cmd.get(1).equals("show")) {
+                return "UnitFileState=" + unit.get("UnitFileState") + "\nRestart=on-failure\nActiveState=inactive\n";
+            }
+            switch (cmd.get(1)) {
+                case "mask" -> unit.put("UnitFileState", "masked");
+                case "unmask" -> unit.put("UnitFileState", "disabled");
+                case "enable" -> unit.put("UnitFileState", sabotage[0] ? "disabled" : "enabled");
+                case "disable" -> unit.put("UnitFileState", sabotage[0] ? "enabled" : "disabled");
+                default -> { }
+            }
+            return "";
+        };
+        ServiceFreeze f = new ServiceFreeze(ServiceConfig.Platform.SYSTEMD, shell, dir);
+        f.freeze(List.of("u.service"));
+        check(unit.get("UnitFileState").equals("masked") && f.recorded().isPresent(), "service freeze: frozen with a durable snapshot");
+        f.freeze(List.of("u.service"));
+        check(f.recorded().get().get(0).values().get("UnitFileState").equals("disabled"),
+                "service freeze: a repeated M-2 keeps the original snapshot, never the frozen state");
+        f.unfreeze(List.of("u.service"));
+        check(unit.get("UnitFileState").equals("disabled") && f.recorded().isEmpty(),
+                "service freeze: restored to the recorded 'disabled' and verified");
+        boolean noSnapshotRefused = false;
+        try {
+            f.unfreeze(List.of("u.service"));
+        } catch (ServiceFreeze.RestorationFailedException e) {
+            noSnapshotRefused = true;
+        }
+        check(noSnapshotRefused, "service freeze: restoration without a recorded snapshot fails visibly");
+        f.freeze(List.of("u.service"));
+        sabotage[0] = true;
+        boolean mismatchRefused = false;
+        try {
+            f.unfreeze(List.of("u.service"));
+        } catch (ServiceFreeze.RestorationFailedException e) {
+            mismatchRefused = true;
+        }
+        check(mismatchRefused && f.recorded().isPresent(), "service freeze: a restored state that differs fails visibly and keeps the snapshot");
     }
 
     static void startInstants() {

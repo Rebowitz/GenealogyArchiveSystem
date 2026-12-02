@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
  * {@link #requireAuthorized(Path)} before doing anything. Proof execution needs BOTH:
  * <ol>
  *   <li>a committed record {@code gateb/AU-9.authorization} containing {@code decision=<ID>} (for example
- *       {@code decision=D4-38}), which can only arrive by a reviewed commit after the owner grants AU-9; and</li>
+ *       {@code decision=D4-nn}), which can only arrive by a reviewed commit after the owner grants AU-9; and</li>
  *   <li>the environment variable {@code GAS_GATEB_AU9} equal to the same decision ID, supplied by the
  *       workflow from a repository variable that only the owner can set in the repository settings.</li>
  * </ol>

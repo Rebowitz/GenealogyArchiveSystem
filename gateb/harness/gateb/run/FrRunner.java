@@ -11,18 +11,17 @@ import gateb.fr.FrT0Rule;
 import gateb.fr.PerOperationRenewer;
 import gateb.fr.ReadbackDispatcher;
 import gateb.fr.ReadbackProbe;
-import gateb.guard.Au9Guard;
+import gateb.db.ScratchWorld;
+import gateb.app.ScratchApp;
 import org.genealogyarchive.config.InstallationConfig.FileSettings;
 import org.genealogyarchive.data.GatebPrototypeHooks;
 import org.genealogyarchive.preservation.IngestionService;
-import org.genealogyarchive.testsupport.PreservationFixture;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.Statement;
 import java.time.Duration;
@@ -56,8 +55,11 @@ import java.util.concurrent.atomic.AtomicLong;
  * final xid8 sample; verdict by {@link FrEvaluator}; evidence and SHA-256 manifest.
  * <p>
  * Disclosures for the results review: the t0 rule (GAS-GB-PREP-002); the warm-up reading and its conditions
- * (GAS-GB-PREP-003); the database role is the scratch test role, not a production runtime role (renewal throughput does
- * not depend on the role's privileges; recorded).
+ * (GAS-GB-PREP-003); the roles (GAS-GB-PREP-007 limitation 5): the renewal under measurement runs as the scratch
+ * world's runtime role (the candidate grant of V-R), readbacks and xid samples as the independent observer role, and the
+ * harness superuser only builds the world. Upload bodies block before their first byte, so no receiver heartbeat writes
+ * the measured rows and the renewer is their only writer (which the transaction-attribution rules need); the load is
+ * the plan's: 100 concurrent RECEIVING uploads in one process.
  * <p>
  * Arguments: cell, upload count, receiving timeout seconds, intervals, readback connections, acceptance|diagnostic.
  * Environment: {@code GAS_TEST_DB_URL/USER/PASSWORD} (scratch cluster), repository root as working directory.
@@ -66,7 +68,7 @@ public final class FrRunner {
 
     public static void main(String[] args) throws Exception {
         Path repo = Path.of("").toAbsolutePath();
-        Au9Guard.requireAuthorized(repo);
+        RunMode mode = RunMode.proof(repo);
         String cell = args[0];
         int uploads = Integer.parseInt(args[1]);
         long timeoutSeconds = Long.parseLong(args[2]);
@@ -74,57 +76,51 @@ public final class FrRunner {
         int readbackConnections = Integer.parseInt(args[4]);
         boolean acceptance = "acceptance".equals(args[5]);
         String runId = "fr-" + cell + "-" + uploads + "-" + System.currentTimeMillis();
-        Path dir = repo.resolve("test-evidence/gate-b/F-R").resolve(cell).resolve(runId);
+        Path dir = mode.runDir("F-R", cell, runId);
         Files.createDirectories(dir);
-        int code = run(dir, runId, uploads, timeoutSeconds, intervals, readbackConnections, acceptance);
-        System.exit(code);
+        FrEvaluator.Verdict v = run(dir, repo, runId, uploads, timeoutSeconds, intervals, readbackConnections, acceptance);
+        System.out.println("F-R " + mode.wording(RunMode.Outcome.valueOf(v.outcome().name())) + ": " + v.summary());
+        System.exit(0);
     }
 
-    static int run(Path dir, String runId, int uploads, long timeoutSeconds, int intervals, int readbackConnections,
+    static FrEvaluator.Verdict run(Path dir, Path repo, String runId, int uploads, long timeoutSeconds, int intervals, int readbackConnections,
                    boolean acceptance) throws Exception {
         List<Renewal> renewals = new CopyOnWriteArrayList<>();
         List<Readback> readbacks = new CopyOnWriteArrayList<>();
         List<String> defects = new CopyOnWriteArrayList<>();
         Path temp = Files.createTempDirectory("gateb-fr");
-        try (EvidenceWriter ev = new EvidenceWriter(dir); PreservationFixture fx = PreservationFixture.create(temp)) {
-            var db = fx.db.settings();
-            ev.registerSecret(db.password().reveal());
+        try (EvidenceWriter ev = new EvidenceWriter(dir); ScratchWorld w = ScratchWorld.create(repo, ev);
+             ScratchApp fx = ScratchApp.create(w, temp, 10)) {
             ev.event("run", Map.of("runId", runId, "acceptance", acceptance, "uploads", uploads,
                     "receivingTimeoutSeconds", timeoutSeconds, "intervals", intervals, "jvmPid", ProcessHandle.current().pid(),
                     "javaVersion", System.getProperty("java.version"), "os", System.getProperty("os.name") + " "
                             + System.getProperty("os.version")));
             fx.withSettings(new FileSettings(Optional.of(fx.staging), Optional.of(fx.cache), 1L << 30,
                     Duration.ofSeconds(timeoutSeconds)));
+            // GAS-GB-PREP-007 limitation 5: the measured renewal runs as the RUNTIME role; readbacks and xid samples as
+            // the independent OBSERVER role; uploads are received through the accepted path as the runtime role. The
+            // harness superuser only builds the scratch world (plan §4.4).
+            ev.event("roles", Map.of("renewer", w.runtime().name(), "readbacks", w.observer().name(),
+                    "receivers", w.runtime().name(), "setupOnly", "harness superuser"));
             long periodMillis = PerOperationRenewer.acceptedIntervalMillis(timeoutSeconds * 1000);
             long intervalNs = periodMillis * 1_000_000L;
             boolean trackCommit;
-            Map<String, String> settings = new LinkedHashMap<>();
-            try (Connection c = DriverManager.getConnection(db.jdbcUrl(), db.username(), db.password().reveal());
-                 Statement s = c.createStatement()) {
-                for (String name : List.of("server_version", "track_commit_timestamp", "lock_timeout", "deadlock_timeout",
-                        "statement_timeout", "idle_in_transaction_session_timeout", "client_connection_check_interval",
-                        "tcp_keepalives_idle", "max_prepared_transactions", "log_lock_waits", "synchronous_commit")) {
-                    try (ResultSet rs = s.executeQuery("SHOW " + name)) {
-                        rs.next();
-                        settings.put(name, rs.getString(1));
-                    }
-                }
-                trackCommit = "on".equals(settings.get("track_commit_timestamp"));
-            }
+            Map<String, String> settings = new LinkedHashMap<>(w.settings());
+            trackCommit = "on".equals(settings.get("track_commit_timestamp"));
             ev.event("settings", Map.copyOf(settings));
 
             AtomicLong seq = new AtomicLong();
             List<Connection> conns = new ArrayList<>();
-            Connection sampler = DriverManager.getConnection(db.jdbcUrl(), db.username(), db.password().reveal());
+            Connection sampler = w.connect(w.observer(), w.database(), "xid-sampler");
             conns.add(sampler);
             ReadbackProbe samplerProbe = new ReadbackProbe(sampler, seq);
             List<ReadbackProbe> probes = new ArrayList<>();
             for (int i = 0; i < readbackConnections; i++) {
-                Connection c = DriverManager.getConnection(db.jdbcUrl(), db.username(), db.password().reveal());
+                Connection c = w.connect(w.observer(), w.database(), "readback");
                 conns.add(c);
                 probes.add(new ReadbackProbe(c, seq));
             }
-            Connection renewConn = DriverManager.getConnection(db.jdbcUrl(), db.username(), db.password().reveal());
+            Connection renewConn = w.connect(w.runtime(), w.database(), "renewer-under-test");
             conns.add(renewConn);
 
             // (d) initial sample before any renewal that may earn credit, including warm-up renewals.
@@ -150,7 +146,7 @@ public final class FrRunner {
 
             CountDownLatch release = new CountDownLatch(1);
             ExecutorService receivers = Executors.newFixedThreadPool(uploads);
-            UUID batch = fx.newBatch(fx.editor);
+            UUID batch = fx.newBatch();
             for (int i = 0; i < uploads; i++) {
                 String key = "fr" + i;
                 receivers.submit(() -> fx.preservation().ingestion().receive(fx.editor,
@@ -202,8 +198,8 @@ public final class FrRunner {
                 c.close();
             }
 
-            for (Renewal w : renewals) {
-                ev.event("renewal", recordMap(w));
+            for (Renewal rn : renewals) {
+                ev.event("renewal", recordMap(rn));
             }
             for (Readback r : readbacks) {
                 ev.event("readback", recordMap(r));
@@ -213,9 +209,11 @@ public final class FrRunner {
             FrEvaluator.Verdict v = FrEvaluator.evaluate(run);
             ev.event("verdict", Map.of("outcome", v.outcome().name(), "summary", v.summary(),
                     "invalidReasons", v.invalidReasons().toString(), "gaps", v.gaps().size(),
-                    "disclosures", "t0 rule GAS-GB-PREP-002; warm-up reading GAS-GB-PREP-003; scratch test role"));
+                    "disclosures", "t0 rule GAS-GB-PREP-002; warm-up reading GAS-GB-PREP-003; renewal as runtime role, readbacks as "
+                            + "observer (GAS-GB-PREP-007 5); upload bodies block before their first byte, so the renewer is "
+                            + "the only writer of the measured rows"));
             System.out.println("F-R " + (acceptance ? "ACCEPTANCE" : "DIAGNOSTIC") + " " + v.summary());
-            return 0;
+            return v;
         } finally {
             Manifest.write(dir);
         }

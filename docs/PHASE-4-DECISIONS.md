@@ -412,6 +412,40 @@ decisions within this authorization need no further owner approval.
 
 ---
 
+## Approved decision (owner, 2026-12-01): D4-38 WP1 Gate B preparation continuation and shakedown authorization
+
+**Status: APPROVED by the owner on 2026-12-01.** Recorded on branch `phase-4-gate-b-feasibility` only. The
+corresponding administrative update of `phase-4` is **deferred** (the owner's instruction: `phase-4` and `main` are
+not modified by this assignment).
+
+**Basis.** The Gate B preparation report of 2026-11-27
+([`PHASE-4-WP1-GATE-B-PREPARATION-REPORT.md`](PHASE-4-WP1-GATE-B-PREPARATION-REPORT.md)) and the owner's
+continuation assignment of 2026-12-01. D4-37 remains in force; this decision adds to it and changes no accepted
+requirement.
+
+| Part | Decision |
+|---|---|
+| **A: GAS-GB-PREP-008** | **Option B APPROVED.** Separately authorized, **non-evidentiary shakedown** testing before AU-9, solely to exercise and debug prototype mechanics, runners, infrastructure and evidence collection. Disposable GitHub-hosted cells only (Ubuntu 24.04, Windows Server 2025, PostgreSQL 16 and 18), scratch databases and manufactured data; never the owner's workstation or persistent local VMs. A distinct, explicit, fail-closed shakedown authorization that does **not** satisfy the AU-9 guard; ordinary publication must not start a shakedown; formal proof entry points keep requiring AU-9. Every run and output labelled **HARNESS SHAKEDOWN — NOT GATE B EVIDENCE**, kept apart from `test-evidence/gate-b/` (in `test-evidence/gate-b-shakedown/`), unsuccessful runs retained; no shakedown result is credited toward Gate B. Previously approved destructive actions only within the disposable GitHub environment and the D4-37 and plan safety boundaries; no new destructive operation or environment. No paid GitHub Actions capacity. |
+| **B: GAS-P4-006** | **APPROVED.** Correct `RecoveryIT.requirement1_aSlowButActiveUploadIsNeverDiscardedByRecovery` and `Phase2AuditCorrectionsIT.gasP2_001_aLiveReceiverBlockedLongerThanTheTimeoutKeepsItsUpload` (accepted Phase 2 test code), preserving GAS-P2-001; separate commit; subject to independent verification before incorporation into an accepted application baseline. Transfer into the governing application branch remains separately controlled. |
+| **C: Publication** | **APPROVED.** Publish the five recovered commits (`ac3a971`…`13e0c74`) to `origin/phase-4-gate-b-feasibility`, and subsequent commits of this assignment to that branch for authorized CI and shakedown activity. Fast-forward only. No merge, integration pull request, acceptance tag or change to `phase-4` or `main`. |
+
+**Still NOT AUTHORIZED:** AU-9 proof execution; `gateb/AU-9.authorization`; setting `GAS_GATEB_AU9`; formal Gate B
+dispositions from shakedowns; Gate B acceptance; Gate C; WP2; changes to `main` or `phase-4`; merging the feasibility
+branch; force-push or history rewrite; acceptance tags; genealogy or archival data; destructive testing on the owner's
+workstation; local Hyper-V VM installation or manipulation; new external dependencies; NFS execution (AU-7 deferral);
+any incremental expenditure.
+
+**Gate boundaries:**
+
+| Gate | Status |
+|---|---|
+| **A: architectural contract** | **ACCEPTED, 2026-11-18** (D4-33) |
+| **B: feasibility** | Plan ACCEPTED (D4-36). Execution preparation AUTHORIZED (D4-37), continued with non-evidentiary shakedown (this entry). Proof execution (AU-9) **NOT AUTHORIZED**. Gate B **NOT ACCEPTED**. |
+| **C: implementation** | **NOT AUTHORIZED** |
+| **WP2** | **HOLD** |
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 
