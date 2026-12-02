@@ -130,6 +130,7 @@ public final class P1Runner implements ItemRunner {
         List<String> p3 = new ArrayList<>();
         List<String> fails = new ArrayList<>();
         boolean invalid = false;
+        List<String> deadUnconfirmed = new ArrayList<>();
         Map<String, Object> e = new LinkedHashMap<>();
         for (Pair pair : pairs()) {
             Launched s = subject(pair.subject());
@@ -152,7 +153,14 @@ public final class P1Runner implements ItemRunner {
             p1.add(pair.label() + ": after confirmed exit present=" + dead.group(1) + " class=" + dead.group(3));
             p3.add(pair.label() + ": dead -> " + dead.group(3) + " (" + dead.group(4) + "); live -> " + liveClass + " ("
                     + live.group(4) + ")");
-            invalid |= !stillAlive || exit.isEmpty();
+            // A live misclassification is established by OS-confirmed liveness before and after the observation; it
+            // does not depend on the later exit confirmation, which only governs the dead-side checks.
+            if (!stillAlive) {
+                invalid = true;
+            }
+            if (exit.isEmpty()) {
+                deadUnconfirmed.add(pair.label());
+            }
             if (dead.group(3).equals("SAME")) {
                 fails.add(pair.label() + ": exited process classified SAME");
             }
@@ -160,7 +168,12 @@ public final class P1Runner implements ItemRunner {
                     "dead", dead.group(0), "exit", exit.orElse("NOT CONFIRMED")));
         }
         ctx.cases().evidence().event("P1 points 1-3", e);
-        Outcome o = invalid ? Outcome.INVALID : fails.isEmpty() ? Outcome.PASS : Outcome.FAIL;
+        boolean liveFail = fails.stream().anyMatch(f -> f.contains("LIVE recorded process"));
+        Outcome o = liveFail ? Outcome.FAIL : invalid || !deadUnconfirmed.isEmpty() ? Outcome.INVALID
+                : fails.isEmpty() ? Outcome.PASS : Outcome.FAIL;
+        if (!deadUnconfirmed.isEmpty()) {
+            fails.add("exit not confirmed for " + deadUnconfirmed + " (dead-side checks invalid)");
+        }
         ctx.cases().record(item(), "1", o, (fails.isEmpty() ? "" : "FAILS: " + fails + "; ") + p1);
         ctx.cases().record(item(), "2", o, (fails.isEmpty() ? "" : "FAILS: " + fails + "; ") + p2
                 + " (an EMPTY start instant must refuse: safe, an availability finding)");

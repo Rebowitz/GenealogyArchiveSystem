@@ -278,21 +278,23 @@ public final class Launcher {
     }
 
     /** The WinSW wrapper's record of the child's exit, if present. */
+    /**
+     * For a service-launched subject the supervising parent is the Service Control Manager (through WinSW): its record
+     * of the service as STOPPED, with the exit code, is the parent-side exit evidence (shakedown sd-20261201-03: the
+     * WinSW log wording differs by version, so the log is not relied on).
+     */
     Optional<String> winswExit(Launched s) throws IOException {
-        Path dir = work.resolve("svc-" + s.account.serviceId());
-        if (!Files.isDirectory(dir)) {
+        String q;
+        try {
+            q = run(List.of("sc.exe", "queryex", s.account.serviceId()));
+        } catch (IOException e) {
             return Optional.empty();
         }
-        try (var files = Files.list(dir)) {
-            for (Path f : files.filter(p -> p.getFileName().toString().endsWith(".wrapper.log")).toList()) {
-                for (String line : Files.readAllLines(f, StandardCharsets.UTF_8)) {
-                    if (line.contains("exited with code") || line.contains("Child process")) {
-                        return Optional.of("WinSW: " + line.strip());
-                    }
-                }
-            }
+        if (!q.matches("(?s).*STATE\\s*:\\s*1\\s+STOPPED.*")) {
+            return Optional.empty();
         }
-        return Optional.empty();
+        Matcher m = Pattern.compile("WIN32_EXIT_CODE\\s*:\\s*(\\d+)").matcher(q);
+        return Optional.of("SCM: service " + s.account.serviceId() + " STOPPED, WIN32_EXIT_CODE " + (m.find() ? m.group(1) : "?"));
     }
 
     /** Stops and removes a virtual-account subject's service (cleanup; the subject is already confirmed gone). */

@@ -160,7 +160,12 @@ public final class P2Runner implements ItemRunner {
         for (Launched h : holders) {
             results.add(h + " " + fenceResult(h));
         }
-        long acquiredNs = System.nanoTime() - t0;
+        long acquiredNs = System.nanoTime() - t0; // includes launches (WinSW service installation): diagnostic only
+        List<Long> waits = new ArrayList<>();
+        for (Launched h : holders) {
+            waits.add(lockWaitMillis(h));
+        }
+        long maxWait = waits.stream().mapToLong(Long::longValue).max().orElse(-1);
         e.put("holders", results);
         e.put("lockView", host.lockView(fence));
         boolean alive = allAlive(holders);
@@ -169,6 +174,7 @@ public final class P2Runner implements ItemRunner {
         e.put("holdersAliveByOs", alive && allAlive(holders));
         ctx.cases().evidence().event("P2 points 1, 2, 6", e);
         boolean allHeldShared = results.stream().allMatch(r -> r.contains(" HELD shared=true"));
+        boolean noSerialisation = maxWait >= 0 && maxWait < 5000;
         if (!alive || !allAlive(holders)) {
             for (String id : List.of("1", "2", "6")) {
                 ctx.cases().record(item(), id, Outcome.INVALID, "producer liveness not independently confirmed");
@@ -179,14 +185,30 @@ public final class P2Runner implements ItemRunner {
             ctx.cases().record(item(), "2", excl.startsWith("REFUSED") ? Outcome.PASS : Outcome.FAIL,
                     "exclusive attempt while every holder lives: " + excl);
             boolean upgraded = results.stream().anyMatch(r -> r.contains("upgraded"));
-            ctx.cases().record(item(), "6", allHeldShared && !upgraded ? Outcome.PASS : Outcome.FAIL,
+            ctx.cases().record(item(), "6", allHeldShared && !upgraded && noSerialisation ? Outcome.PASS : Outcome.FAIL,
                     "no silent upgrade (every lock reported shared) and no serialisation (all " + holders.size()
-                            + " held concurrently, acquired within " + acquiredNs / 1_000_000 + " ms); OS view: " + e.get("lockView"));
+                            + " held at once; each holder's own wait from start to lock " + waits + " ms; launches took "
+                            + acquiredNs / 1_000_000 + " ms); OS view: " + e.get("lockView"));
         }
         for (Launched h : holders) {
             launcher.kill(h);
             launcher.confirmExit(h, T);
         }
+    }
+
+    /** A holder's own wait from its READY record to its FENCE record (subject clock; serialisation would show here). */
+    private long lockWaitMillis(Launched h) throws Exception {
+        java.time.Instant ready = null;
+        java.time.Instant fence = null;
+        for (String l : launcher.lines(h.name)) {
+            String ts = l.substring(0, l.indexOf(' '));
+            if (l.contains(" READY ") && ready == null) {
+                ready = java.time.Instant.parse(ts);
+            } else if (l.contains(" FENCE ") && fence == null) {
+                fence = java.time.Instant.parse(ts);
+            }
+        }
+        return ready == null || fence == null ? -1 : java.time.Duration.between(ready, fence).toMillis();
     }
 
     private void point3() throws Exception {

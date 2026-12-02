@@ -632,5 +632,21 @@ and implemented); shakedown findings are tracked in GAS-GB-PREP-009.
    formal P1 run. Windows: see the W16/W18 records (FILETIME creation time is not derived from the current clock).
    The shakedown is non-evidentiary; P1 under AU-9 decides.
 
+7. **P1 points 1-3 on Windows: cross-virtual-account ABSENT (substantive observation; owner attention).**
+   Shakedown sd-20261201-03, cell W18 (Windows Server 2025): an observer running as `NT SERVICE\GasGatebP1Web…`
+   classified a **live** subject running as `NT SERVICE\GasGatebP1Worker…` (alive by an independent OS enumeration
+   before and after the observation) as **ABSENT**: `ProcessHandle.of(pid)` returned empty, so an access denial was
+   conflated with "no such process" (plan §5.1 test point 3); the reverse pair likewise; the administrator observing
+   the same process got SAME. Under AU-9 this is P1's FAIL criterion and would let E-1 authorize an unsafe reclaim
+   between the Web and Worker services. P1 point 5's Windows "ABSENT" samples are the same effect (its observer pair
+   is Web observing Worker), not a clock effect. **Not corrected** (plan §8.6): candidate directions (an OS query that
+   distinguishes access denial from absence, as the harness oracle does, or running both producers under one
+   account) change the E-1 mechanism or the accepted service-account arrangement and need an owner decision after the
+   formal P1 run. The runner had labelled the case INVALID because WinSW exit confirmation failed; that labelling was
+   a harness defect (a live misclassification does not depend on exit confirmation) and is fixed.
+8. **Harness defects found in sd-20261201-03, fixed:** WinSW exit confirmation (now the SCM's STOPPED state and exit
+   code plus OS enumeration); P2 point 6 measured launch time instead of each holder's lock wait; runner aborts hid
+   their cause (now recorded in the case basis, and each case is guarded).
+
 Shakedown results are never credited toward Gate B. Further runs are appended to
 `test-evidence/gate-b-shakedown/RUNS.md`.
