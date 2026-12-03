@@ -115,6 +115,18 @@ public final class ServiceFreeze {
                 shell.run(false, List.of("sc.exe", "config", s, "start=", "disabled"));
                 shell.run(false, List.of("sc.exe", "failure", s, "reset=", "0", "actions=", ""));
                 shell.run(true, List.of("sc.exe", "stop", s));
+                // "Stop services" (§6.4): wait, bounded, until the SCM reports the service STOPPED; M-4 verifies.
+                for (int i = 0; i < 120; i++) {
+                    if (shell.run(true, List.of("sc.exe", "query", s)).matches("(?s).*STATE\\s*:\\s*1\\s+STOPPED.*")) {
+                        break;
+                    }
+                    try {
+                        Thread.sleep(500);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException("interrupted while stopping " + s);
+                    }
+                }
             }
         }
         List<String> out = new ArrayList<>();

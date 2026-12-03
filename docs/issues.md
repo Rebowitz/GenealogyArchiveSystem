@@ -344,6 +344,21 @@ race, or a read before the completion became visible) is not established; the jo
 (authenticated access) were not examined further in this assignment. Recorded so a repetition is recognised;
 investigation belongs with the accepted jobs component, outside D4-38.
 
+## GAS-P4-008: MINOR. Concurrent first uploads can race the staging directory's creation (accepted Phase 2 code) — OPEN
+
+| | |
+|---|---|
+| Found | 2026-12-03, shakedown sd-20261203-11 (non-evidentiary), §12.1 C on L16 and L18 |
+| Status | **OPEN** (not corrected; accepted code outside D4-38) |
+
+`StagingArea.verify` creates a missing staging directory with `Files.createDirectory` (default permissions) and only
+then restricts it to the owner. Two uploads starting together in a fresh process: one saw the directory between the two
+steps and refused with "the staging directory is accessible to other users"; a second concurrent `createDirectory` would
+also fail ("cannot be used"). The failure is safe (an upload is refused, nothing is written), and it needs a staging
+directory that does not yet exist. Direction: create with owner-only permissions atomically
+(`PosixFilePermissions.asFileAttribute`) and tolerate an existing directory. The §12.1 C harness now creates staging
+before its two concurrent uploads.
+
 ## Gate B execution preparation (D4-37), feasibility branch only
 
 These entries exist only on `phase-4-gate-b-feasibility`. They concern test-only preparation material, not
@@ -407,6 +422,15 @@ accounts through the SHA-256-pinned WinSW; exit confirmed by parent status and O
 and N, P1 1-6, P2 1-9, F-T (nested-tx, nested-edt, outermost), F-R, Proof 2 (a), (c), (h), (i), (j), (k), (o), (q).
 **Not yet implemented:** Proof 1 (a)-(o); Proof 2 (b), (d), (e), (f), (g) local, (l), (m), (n), (p); §12.1 A-C;
 F-O; the V-H VM procedure's evaluator wiring. The dispatcher still exits 5 under AU-9 while any case is missing.
+
+**Update (2026-12-03, D4-38 continuation, second part): RESOLVED for every case that can run on the GitHub cells.**
+Runners now exist for Proof 1 (a)-(o) (`Proof1Runner`, `Proof1Recovery` with a COMMIT-time barrier for unknown-COMMIT
+cases, `Proof1Services` with real producers, systemd/WinSW services and the AU-6 legacy builds), Proof 2 (a)-(q) on local
+volumes (`Proof2Runner`, `Proof2Extra`: device-mapper kernel stall on Linux, labelled Java seam on Windows), §12.1 A-C
+(pre-acquisition row-security barrier, per-operation acquisition instrumentation) and F-O opposite, renewal, stale-cas
+and late. `Matrix` lists no NOT_IMPLEMENTED case; only V-H 5-6 (owner VMs) and the AU-7 NFS cases remain NOT RUN by
+design. Remaining open work is harness or prototype correction found by shakedowns (GAS-GB-PREP-009 to -011), not missing
+runners.
 
 ### GAS-GB-PREP-002 — MAJOR (reassessed from MINOR) — F-R t0 selection rule is a harness choice
 
@@ -550,6 +574,13 @@ loop device with `dmsetup suspend` on the GitHub cell, never on the owner's work
 in uninterruptible kernel wait (`/proc/<pid>/task/<tid>/stat` state `D` and its `wchan`), else the run is INVALID.
 Status: OPEN.
 
+**Update (2026-12-03): Proof 2 (b) and (g) implemented.** Linux: a device-mapper linear device over a loop file is the
+stall volume; `dmsetup suspend` froze it and the writer's thread was confirmed in uninterruptible kernel wait
+(`/proc/<pid>/task/<tid>/stat` state D, wchan e.g. `percpu_rwsem_wait`) before W2's attempts (shakedown sd-20261203-10).
+Windows: the labelled Java-seam test runs and the case is recorded INCONCLUSIVE (OD-R5); the real-kernel claim is never
+credited. Proof 2 (g) on Windows uses the same labelled seam and is likewise INCONCLUSIVE: no local real-stall method was
+identified there either (owner attention: OD-R5 names (b) only). Status: OPEN only for the absent Windows method.
+
 ### GAS-GB-PREP-007 — MAJOR — Prototype limits that a proof run must respect or close first
 
 | | |
@@ -680,6 +711,43 @@ and implemented); shakedown findings are tracked in GAS-GB-PREP-009.
 Shakedown results are never credited toward Gate B. Further runs are appended to
 `test-evidence/gate-b-shakedown/RUNS.md`.
 
+**Update (2026-12-03, D4-38 continuation): preservation and further findings.**
+
+*Items 6 and 7 preserved as substantive observations (owner direction 2026-12-03: not corrected, not reclassified,
+not treated as authorization to reclaim; adverse scenarios only on disposable cells).*
+- **Environments.** GitHub-hosted cells: L16/L18 = Ubuntu 24.04 runner with PostgreSQL 16/18; W16/W18 = Windows
+  Server 2025 runner with PostgreSQL 16/18; Temurin JDK 21 (`actions/setup-java`, `java-version: "21"`). Exact image,
+  PostgreSQL and JDK patch versions are recorded in each run's raw artifact (settings and environment events), which
+  needs the owner's GitHub sign-in to download (`test-evidence/gate-b-shakedown/ARTIFACTS.md`).
+- **Source identities.** First observed in sd-20261201-03 (run 46797799951, commit `ccb0511`); unchanged in every later
+  run that included P1, latest sd-20261203-10 (run 47056132940, commit `229b7d4`). Classifier:
+  `gateb/src/gateb/identity/ProcessIdentityClassifier.java` with `StartInstants.canonical`; runner
+  `gateb/harness/gateb/run/P1Runner.java` points 1-3 and 5.
+- **Reproduction, item 6 (Linux clock step).** Launch a subject JVM; from a fresh JVM read
+  `ProcessHandle.of(pid).info().startInstant()` (SAME); `sudo date -s "+90 seconds"`; read again from a **new** JVM
+  (start instant 90 s later: DIFFERENT); `sudo date -s "-90 seconds"` (SAME again). P1Runner point 5 does exactly this.
+- **Reproduction, item 7 (Windows cross virtual account).** Install two WinSW services under `NT SERVICE\<Web>` and
+  `NT SERVICE\<Worker>` running subject JVMs; from the Web subject call `ProcessHandle.of(<Worker pid>)`: empty (ABSENT)
+  although the Worker lives (confirmed by the administrator's enumeration); the reverse pair likewise. P1Runner points
+  1-3 do this. sd-20261203-10 W18 also shows point 5's samples ABSENT for the same reason ("no-handle").
+- **Isolation.** Proof 2 (f) (E-1 inside the token flow across accounts) is the only other case that exercises these
+  classifications; it runs on the disposable cells only and records a reclaim while the owner lives as a FAIL. No other
+  shakedown scenario depends on a cross-account or post-clock-step classification.
+
+11. **P2 points 3 and 4 on Windows (harness defect, fixed).** Normal and shutdown-hook exits of WinSW-launched subjects
+    were not confirmed because the SCM keeps the wrapper RUNNING after its child exits normally. Exit is now also
+    confirmed by the wrapper's child list (CIM `ParentProcessId`) as parent-side evidence plus OS enumeration, with
+    diagnostics recorded on any unconfirmed exit. sd-20261203-10: P2 3 and 4 observed PASS on W16 and W18.
+12. **P1 point 6 on Windows (incomplete harness, not a platform limitation).** The harness kept the dead subject's
+    `Process` object (an open OS handle), and Windows never reuses a PID while a handle to the exited process is open;
+    the cycling loop also orphaned `ping` children. Corrected: the handle is released after confirmed exit and the
+    cycle spawns short-lived processes only. sd-20261203-10: real reuse achieved on W16 and W18 (and Linux); the dead
+    record was classified DIFFERENT.
+13. **Harness defects found in sd-20261203-08 to -10, fixed:** see `RUNS.md` classifications (COMMIT barrier on the
+    receipt table; command delivery; fixtures' search path and BLOCKED reason; writer key precedence; census revoke
+    scope; quarantine table name; application-subject command protocol; stall-volume hashes; held-body completion;
+    legacy output parsing; analyzer re-assertion within the prefix).
+
 ### GAS-GB-PREP-010 — MAJOR — Flyway history row commits separately from its migration (E-5, SEED atomicity)
 
 | | |
@@ -712,3 +780,29 @@ from a fresh connection (visible), terminate the backend, then classify (`Proof1
 **Not corrected** (plan §8.6). Candidate directions for the owner (each changes accepted configuration or the
 contract's evidence rule): Flyway's non-transactional lock mode (single connection), or E-5 reading migration effects
 as well as history. Proof 1 (e) and the SEED branches record OBSERVED-FAIL with this explanation until decided.
+
+### GAS-GB-PREP-011 — MAJOR — Maintenance-tool and token prototype observations from Proof 1 (g) and Proof 2 (p)
+
+| | |
+|---|---|
+| Found | 2026-12-03, shakedown sd-20261203-10 (non-evidentiary; not Gate B evidence) |
+| Status | **OPEN** (items 1 and 3 need an owner decision; item 2 corrected in the harness and prototype wait) |
+
+1. **M-2 cannot mask the accepted Linux units (substantive; owner decision).** The accepted installer
+   (`deploy/linux/install.sh`) writes `genealogy-archive-{web,worker}.service` into `/etc/systemd/system`. `systemctl
+   mask` refuses such a unit ("File … already exists"), so the prototype's M-2 freeze ("disable and mask", contract
+   §6.4; persistent across reboots, C-08) fails before entry. Proof 1 (g) on L16/L18 recorded the refusal of the freeze
+   (no unsafe effect); the negative control still refused at M-4. The supported path is also exercised with the unit in
+   a vendor directory (`/usr/local/lib/systemd/system`), which systemd can mask. Directions (each an owner decision):
+   install units in a vendor unit directory, or freeze by a persistent drop-in rather than a mask. Not corrected.
+2. **Windows: a frozen service reports STOPPED while its producer process still holds the fence.** M-4 refused (the
+   fence did its job: safe). The prototype's freeze does not wait for the service's processes to end; Proof 1 (g)'s
+   supported path now waits (bounded) for the recorded producer process to end and enters again, recording both
+   attempts. Whether M-2 itself should wait is a tool detail for Gate C; recorded here.
+3. **Token transactions read the own backend's `pg_stat_activity` row (substantive; owner attention).** T-2 records
+   the backend's `(pid, backend_start)` with `SELECT … backend_start FROM pg_stat_activity WHERE pid =
+   pg_backend_pid()`. With `pg_stat_activity` unreadable by the runtime role (Proof 2 (p)), no token transaction ran, so
+   after the writer's confirmed exit the reclaim never completed. Safety held (nothing was written), but the contract's
+   (p) expectation is "no effect on reclaim authority, because the census is not an input". The own-row read is an
+   input of T-2's own-backend record. Directions: the backend-start function (`pg_stat_get_backend_start`) or another
+   source of the own backend's start; an owner decision whether the own-row read counts as "the census". Not corrected.

@@ -766,7 +766,7 @@ final class Proof2Extra {
             String reuse = p.call(f, "reclaim " + op);
             e.put("simulated PID reuse (live unrelated process, other start)", reuse);
             notes.add("simulated PID reuse: " + reuse);
-            if (!reuse.startsWith("HELD")) {
+            if (!reuse.contains("HELD interval")) {
                 fails.add("simulated PID reuse not reclaimed: " + reuse);
             }
             halt(f);

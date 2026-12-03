@@ -333,14 +333,14 @@ final class Proof1Services {
             }
             svc = Service.install("gateb-p1g", cmd, HostSetup.LINUX_SERVICE_USER, true, true, l, work);
             l.awaitLine("P1g", Pattern.compile("FENCE HELD"), T);
-            long pid1 = svc.pid();
+            long pid1 = lastReadyPid(l, "P1g"); // the producer process itself (on Windows not the WinSW wrapper)
             app.ds.close();
             UUID archive = archiveOf(w);
             // Negative control: the restart policy left in place (the freeze list misses the service; M-4 verifies it).
             svc.kill(pid1);
             MaintenanceTool t = tool(w, dir, archive, fence, List.of(), List.of(svc.name), List.of(), log);
             String negative = tryEntry(t);
-            long restartedPid = svc.awaitRestart(pid1, 30);
+            long restartedPid = awaitNewReady(l, "P1g", pid1, 60);
             reopenAfterRefusal(t);
             e.put("negativeControl", Map.of("killedPid", pid1, "entry", negative, "restartedPid", restartedPid));
             // Supported path: frozen at M-2, entry completes, exact restoration at X-3 (d), restart (X-4 analogue).
@@ -428,6 +428,19 @@ final class Proof1Services {
         m.put("ok", "ENTERED".equals(entered) && !restored.startsWith("RESTORATION FAILED") && !restored.equals("not reached")
                 && before.replaceAll("\\|running=\\S*", "").equals(after.replaceAll("\\|running=\\S*", "")) && pid != 0);
         return m;
+    }
+
+    /** A READY record with a PID other than {@code old} within the bound (the manager restarted the producer), or 0. */
+    private static long awaitNewReady(Launcher l, String subject, long old, int seconds) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
+        while (System.nanoTime() - deadline < 0) {
+            long p = lastReadyPid(l, subject);
+            if (p != 0 && p != old) {
+                return p;
+            }
+            Thread.sleep(250);
+        }
+        return 0;
     }
 
     /** The PID in the subject's most recent READY record (the current service process), or 0. */
@@ -711,8 +724,20 @@ final class Proof1Services {
             String java = Path.of(System.getProperty("java.home"), "bin", ProcessOracle.windows() ? "java.exe" : "java").toString();
             String user = System.getProperty("user.name");
             Path envWrap = writeEnvWrapper(work, pw);
-            services.add(Service.install("gateb-legacy-web", legacyServiceCmd(envWrap, java, jar, cfg, "serve"), user, true, false, l, work));
-            services.add(Service.install("gateb-legacy-worker", legacyServiceCmd(envWrap, java, jar, cfg, "worker"), user, true, false, l, work));
+            // Linux units in a vendor unit directory: the accepted /etc layout cannot be masked by M-2 (GAS-GB-PREP-011 1,
+            // shown by Proof 1 (g)); this case is about excluding legacy actors.
+            String unitDir = "/usr/local/lib/systemd/system";
+            if (ProcessOracle.windows()) {
+                // java itself is the WinSW executable (a cmd.exe shell between WinSW and java does not stop with it).
+                for (String[] c : List.of(new String[] {"gateb-legacy-web", "serve"}, new String[] {"gateb-legacy-worker", "worker"})) {
+                    String id = c[0] + UUID.randomUUID().toString().substring(0, 6);
+                    l.installService(id, List.of(java, "-jar", jar.toString(), c[1], "--config=" + cfg), true, false, Map.of("GAS_DB_PASSWORD", pw));
+                    services.add(new Service(id, true, l));
+                }
+            } else {
+                services.add(Service.install("gateb-legacy-web", legacyServiceCmd(envWrap, java, jar, cfg, "serve"), user, true, false, l, work, unitDir));
+                services.add(Service.install("gateb-legacy-worker", legacyServiceCmd(envWrap, java, jar, cfg, "worker"), user, true, false, l, work, unitDir));
+            }
             boolean webUp = awaitHttp(port, 120);
             // An upload in flight to the legacy web (form sign-in, batch, raw-body PUT whose body stops after 64 KiB).
             Upload upload = webUp ? Upload.start(port) : null;

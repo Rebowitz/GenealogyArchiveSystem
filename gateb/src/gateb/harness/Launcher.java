@@ -424,6 +424,12 @@ public final class Launcher {
      * default (LocalSystem). Started at once. Removal: {@link #removeService}.
      */
     public void installService(String id, List<String> cmd, boolean restartOnFailure, boolean virtualAccount) throws IOException {
+        installService(id, cmd, restartOnFailure, virtualAccount, java.util.Map.of());
+    }
+
+    /** As above, with environment variables for the service's process (WinSW {@code <env>}; scratch values only). */
+    public void installService(String id, List<String> cmd, boolean restartOnFailure, boolean virtualAccount,
+                               java.util.Map<String, String> env) throws IOException {
         if (winsw == null) {
             throw new IOException("no pinned WinSW executable for a service");
         }
@@ -439,13 +445,20 @@ public final class Launcher {
                 + "  <executable>" + cmd.get(0) + "</executable>\n  <arguments>" + args.toString().strip() + "</arguments>\n"
                 + "  <startmode>Automatic</startmode>\n  <stoptimeout>5 sec</stoptimeout>\n  <logpath>" + dir + "</logpath>\n"
                 + (restartOnFailure ? "  <onfailure action=\"restart\" delay=\"2 sec\"/>\n  <resetfailure>1 hour</resetfailure>\n" : "")
-                + "  <log mode=\"append\"/>\n</service>\n";
+                + envXml(env) + "  <log mode=\"append\"/>\n</service>\n";
         Files.writeString(dir.resolve(id + ".xml"), xml, StandardCharsets.UTF_8);
         run(List.of(exe.toString(), "install"));
         if (virtualAccount) {
             run(List.of("sc.exe", "config", id, "obj=", "NT SERVICE\\" + id));
         }
         run(List.of("sc.exe", "start", id));
+    }
+
+    private static String envXml(java.util.Map<String, String> env) {
+        StringBuilder b = new StringBuilder();
+        env.forEach((k, v) -> b.append("  <env name=\"").append(k).append("\" value=\"").append(v.replace("&", "&amp;")
+                .replace("\"", "&quot;").replace("<", "&lt;")).append("\"/>\n"));
+        return b.toString();
     }
 
     /** The SCM's current PID of a service (0 when not running). */
