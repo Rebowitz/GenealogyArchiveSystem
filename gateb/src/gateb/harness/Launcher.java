@@ -54,7 +54,7 @@ public final class Launcher {
     public static final class Launched {
         public final String name;
         public final Account account;
-        public final Process parent; // null for WinSW-launched subjects
+        public Process parent; // null for WinSW-launched subjects, and after releaseParent
         public final long pid;
         public final String javaStart;
         public final String reportedUser;
@@ -274,7 +274,7 @@ public final class Launcher {
                 parentStatus = "parent exit " + s.parent.exitValue();
             }
             if (s.parent == null && parentStatus == null) {
-                parentStatus = winswExit(s).orElse(null);
+                parentStatus = winswExit(s).or(() -> winswChildGone(s)).orElse(null);
             }
             Optional<ProcessOracle.OsIdentity> now = ProcessOracle.identity(s.pid);
             boolean gone = now.isEmpty() || (s.osIdentityAtLaunch.isPresent()
@@ -285,6 +285,76 @@ public final class Launcher {
             Thread.sleep(100);
         }
         return Optional.empty();
+    }
+
+    /**
+     * Parent-side evidence for a WinSW subject that ended normally while its wrapper keeps the service RUNNING
+     * (GAS-GB-PREP-009 harness defect, P2 points 3 and 4): the SCM's wrapper process is alive and its child list (CIM
+     * {@code ParentProcessId}) no longer contains the subject's PID.
+     */
+    Optional<String> winswChildGone(Launched s) {
+        if (!ProcessOracle.windows() || !s.account.kind().equals("winsw-virtual")) {
+            return Optional.empty();
+        }
+        try {
+            long wrapper = servicePid(s.account.serviceId());
+            if (wrapper == 0) {
+                return Optional.empty();
+            }
+            String children = run(List.of("powershell", "-NoProfile", "-NonInteractive", "-Command",
+                    "(Get-CimInstance Win32_Process -Filter 'ParentProcessId=" + wrapper + "' | ForEach-Object { $_.ProcessId }) -join ','"));
+            for (String c : children.strip().split(",")) {
+                if (c.strip().equals(Long.toString(s.pid))) {
+                    return Optional.empty();
+                }
+            }
+            return Optional.of("SCM wrapper pid " + wrapper + " alive; its children [" + children.strip() + "] no longer include "
+                    + s.pid + " (CIM parent enumeration)");
+        } catch (IOException e) {
+            return Optional.empty();
+        }
+    }
+
+    /** Diagnostics for an unconfirmed exit: the subject's READY records, the SCM view and the CIM view of the PID. */
+    public String diagnoseExit(Launched s) {
+        StringBuilder b = new StringBuilder();
+        try {
+            b.append("READY lines ").append(lines(s.name).stream().filter(l -> l.contains("READY")).toList());
+        } catch (IOException e) {
+            b.append("READY lines unreadable");
+        }
+        b.append("; osIdentityAtLaunch ").append(s.osIdentityAtLaunch.map(Object::toString).orElse("none"));
+        try {
+            b.append("; identity now ").append(ProcessOracle.identity(s.pid).map(Object::toString).orElse("none"));
+        } catch (IOException e) {
+            b.append("; identity now unreadable");
+        }
+        if (ProcessOracle.windows()) {
+            try {
+                if (s.account.kind().equals("winsw-virtual")) {
+                    b.append("; sc queryex ").append(run(List.of("sc.exe", "queryex", s.account.serviceId())).replaceAll("\s+", " "));
+                }
+                b.append("; CIM ").append(run(List.of("powershell", "-NoProfile", "-NonInteractive", "-Command",
+                        "Get-CimInstance Win32_Process -Filter 'ProcessId=" + s.pid + "' | ForEach-Object { \"$($_.Name) parent=$($_.ParentProcessId) created=$($_.CreationDate)\" }"))
+                        .strip());
+            } catch (IOException e) {
+                b.append("; diagnostics failed: ").append(e.getMessage());
+            }
+        }
+        return b.toString();
+    }
+
+    /**
+     * P1 point 6 (Windows): after the subject's exit is confirmed, drops the harness's {@link Process} for it so its OS
+     * handle is closed (by the JDK's cleaner once unreachable). Windows does not reuse a PID while any handle to the
+     * exited process is open, so a held handle would make real PID reuse impossible (a harness artefact).
+     */
+    public void releaseParent(Launched s) throws InterruptedException {
+        s.parent = null;
+        for (int i = 0; i < 3; i++) {
+            System.gc();
+            Thread.sleep(300);
+        }
     }
 
     /** Independent liveness: the OS still shows the subject with its launch start time. */
@@ -317,6 +387,54 @@ public final class Launcher {
         run(List.of(exe.toString(), "install"));
         run(List.of("sc.exe", "config", id, "obj=", "NT SERVICE\\" + id));
         run(List.of("sc.exe", "start", id));
+    }
+
+    /**
+     * Proof 1 (a), (g): a real Windows service through the pinned WinSW: automatic start, optional SCM restart-on-failure
+     * actions, under a virtual account ({@code NT SERVICE\<id>}) or, when {@code virtualAccount} is false, the WinSW
+     * default (LocalSystem). Started at once. Removal: {@link #removeService}.
+     */
+    public void installService(String id, List<String> cmd, boolean restartOnFailure, boolean virtualAccount) throws IOException {
+        if (winsw == null) {
+            throw new IOException("no pinned WinSW executable for a service");
+        }
+        Path dir = Files.createDirectories(work.resolve("svc-" + id));
+        Path exe = dir.resolve(id + ".exe");
+        Files.copy(winsw, exe, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        StringBuilder args = new StringBuilder();
+        for (String a : cmd.subList(1, cmd.size())) {
+            args.append('"').append(a).append("\" ");
+        }
+        String xml = "<service>\n  <id>" + id + "</id>\n  <name>" + id + " (TEST-ONLY Gate B service)</name>\n"
+                + "  <description>TEST-ONLY Gate B service; disposable host only</description>\n"
+                + "  <executable>" + cmd.get(0) + "</executable>\n  <arguments>" + args.toString().strip() + "</arguments>\n"
+                + "  <startmode>Automatic</startmode>\n  <stoptimeout>5 sec</stoptimeout>\n  <logpath>" + dir + "</logpath>\n"
+                + (restartOnFailure ? "  <onfailure action=\"restart\" delay=\"2 sec\"/>\n  <resetfailure>1 hour</resetfailure>\n" : "")
+                + "  <log mode=\"append\"/>\n</service>\n";
+        Files.writeString(dir.resolve(id + ".xml"), xml, StandardCharsets.UTF_8);
+        run(List.of(exe.toString(), "install"));
+        if (virtualAccount) {
+            run(List.of("sc.exe", "config", id, "obj=", "NT SERVICE\\" + id));
+        }
+        run(List.of("sc.exe", "start", id));
+    }
+
+    /** The SCM's current PID of a service (0 when not running). */
+    public static long servicePid(String id) throws IOException {
+        Matcher m = Pattern.compile("PID\\s*:\\s*(\\d+)").matcher(run(List.of("sc.exe", "queryex", id)));
+        return m.find() ? Long.parseLong(m.group(1)) : 0;
+    }
+
+    /** Stops and removes a service installed by {@link #installService} (cleanup). */
+    public void removeService(String id) {
+        Path exe = work.resolve("svc-" + id).resolve(id + ".exe");
+        for (String verb : List.of("stop", "uninstall")) {
+            try {
+                run(List.of(exe.toString(), verb));
+            } catch (IOException e) {
+                System.err.println("cleanup: " + id + " " + verb + ": " + e.getMessage());
+            }
+        }
     }
 
     /** The WinSW wrapper's record of the child's exit, if present. */

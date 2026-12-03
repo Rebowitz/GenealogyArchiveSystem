@@ -229,7 +229,8 @@ public final class P2Runner implements ItemRunner {
                 end(holders.get(i), how);
                 var x = launcher.confirmExit(holders.get(i), T);
                 exits.add(holders.get(i) + ": " + x.orElse("NOT CONFIRMED (parent alive=" + (holders.get(i).parent != null
-                        && holders.get(i).parent.isAlive()) + ", aliveByOs=" + launcher.aliveByOs(holders.get(i)) + ")"));
+                        && holders.get(i).parent.isAlive()) + ", aliveByOs=" + launcher.aliveByOs(holders.get(i)) + "; "
+                        + launcher.diagnoseExit(holders.get(i)) + ")"));
                 invalid |= x.isEmpty();
             }
             e.put(how + "-earlierExits", exits);
@@ -240,7 +241,8 @@ public final class P2Runner implements ItemRunner {
             Optional<String> exit = launcher.confirmExit(last, T);
             invalid |= exit.isEmpty() || !lastAlive;
             String afterAll = exclusive(fence);
-            e.put(how, Map.of("whileOneLives", whileOne, "lastExit", exit.orElse("NOT CONFIRMED"), "afterAllExited", afterAll));
+            e.put(how, Map.of("whileOneLives", whileOne, "lastExit", exit.orElse("NOT CONFIRMED; " + launcher.diagnoseExit(last)),
+                    "afterAllExited", afterAll));
             if (!whileOne.startsWith("REFUSED")) {
                 fails.add(how + ": acquired while a holder lived");
             }

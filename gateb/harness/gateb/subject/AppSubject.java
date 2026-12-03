@@ -138,6 +138,15 @@ public final class AppSubject {
         }, Duration.ofSeconds(10), 2000);
         Actor actor = Actor.user(UUID.fromString(env.get("GATEB_ACTOR_ID")), env.get("GATEB_ACTOR_NAME"),
                 org.genealogyarchive.access.Role.EDITOR);
+        if (env.containsKey("GATEB_FENCE")) {
+            // A compatible producer (Proof 1 (b), (g)): the shared installation fence for the whole process lifetime.
+            var fence = gateb.fence.InstallationFence.holdSharedForLife(Path.of(env.get("GATEB_FENCE")), Path.of(env.get("GATEB_FENCE_ANCHOR")));
+            if (fence instanceof gateb.fence.InstallationFence.Refused r) {
+                say("FENCE REFUSED " + r.reason());
+                Runtime.getRuntime().halt(3);
+            }
+            say("FENCE HELD shared");
+        }
         say("READY pid=" + self.pid() + " start=" + start + " user=" + System.getProperty("user.name") + " role=app instance="
                 + self.instance() + " startedAt=" + self.startedAt());
 

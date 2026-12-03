@@ -84,9 +84,9 @@ public final class Matrix {
 
         String p1f = "Proof 1";
         for (String c : "abcdefghijklmno".split("")) {
-            boolean done = "cdefhijlmno".contains(c);
+            boolean done = true;
             add(p1f, "(" + c + ")", "contract §12 Proof 1 case (" + c + ")", done ? State.IMPLEMENTED : State.NOT_IMPLEMENTED,
-                    done ? ("efhijno".contains(c) ? "Proof1Recovery (commit barrier)" : "Proof1Runner") : "");
+                    "efhijno".contains(c) ? "Proof1Recovery (commit barrier)" : "abgk".contains(c) ? "Proof1Services (real producers, services, AU-6 legacy builds)" : "Proof1Runner");
         }
         add(p1f, "NAS", "NAS-labelled Proof 1 cases", State.DEFERRED_AU7, "NFS deferred (AU-7)");
 

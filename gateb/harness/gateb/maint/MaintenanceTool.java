@@ -49,9 +49,20 @@ public final class MaintenanceTool implements AutoCloseable {
     public record Backend(int pid, String backendStart) {
     }
 
+    /**
+     * @param services        frozen at M-2 and restored at X-3 (d)
+     * @param verifyServices  additionally VERIFIED frozen at M-4 (a service the freeze list misses is refused, Proof 1 (g))
+     * @param legacyMarkers   command-line fragments identifying legacy launch artifacts: a live process carrying one, or a
+     *                        Java process whose command line cannot be read, refuses M-4 (contract §6.4, §7.7)
+     */
     public record Config(UUID installationId, String hostId, UUID expectedArchiveId, String runtimeRole,
                          Path fenceObject, Path fenceAnchor, Path repositoryRoot, String operatorPrincipal,
-                         List<String> services) {
+                         List<String> services, List<String> verifyServices, List<String> legacyMarkers) {
+        public Config(UUID installationId, String hostId, UUID expectedArchiveId, String runtimeRole, Path fenceObject,
+                      Path fenceAnchor, Path repositoryRoot, String operatorPrincipal, List<String> services) {
+            this(installationId, hostId, expectedArchiveId, runtimeRole, fenceObject, fenceAnchor, repositoryRoot,
+                    operatorPrincipal, services, List.of(), List.of());
+        }
     }
 
     /** A refusal: the tool stops and the state stays as found. */
@@ -197,6 +208,24 @@ public final class MaintenanceTool implements AutoCloseable {
     }
 
     public void m4ExcludeProducers() {
+        List<String> notFrozen = new ArrayList<>();
+        for (String s : java.util.stream.Stream.concat(cfg.services().stream(), cfg.verifyServices().stream()).distinct().toList()) {
+            try {
+                freeze.notFrozen(s).ifPresent(notFrozen::add);
+            } catch (IOException e) {
+                notFrozen.add(s + ": state unreadable (" + e.getMessage() + ")");
+            }
+        }
+        if (!notFrozen.isEmpty()) {
+            throw new Refused("M-4", "producer service(s) able to run or restart: " + notFrozen);
+        }
+        if (!cfg.legacyMarkers().isEmpty()) {
+            List<String> legacy = LegacyProcesses.scan(cfg.legacyMarkers());
+            localLog.accept("M-4 legacy process scan " + legacy);
+            if (!legacy.isEmpty()) {
+                throw new Refused("M-4", "legacy or unverifiable process(es): " + legacy);
+            }
+        }
         InstallationFence.Outcome o = InstallationFence.tryExclusive(cfg.fenceObject(), cfg.fenceAnchor());
         if (o instanceof InstallationFence.Exclusive ex) {
             fence = ex;

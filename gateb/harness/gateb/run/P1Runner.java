@@ -288,6 +288,7 @@ public final class P1Runner implements ItemRunner {
         }
         launcher.kill(live);
         launcher.confirmExit(live, T);
+        launcher.releaseParent(live); // no harness handle may keep the dead PID from reuse (Windows)
         // Real reuse: cycle PIDs until the dead subject's PID belongs to a new process (bounded).
         long pid = live.pid;
         Optional<Long> reused = cyclePid(pid, Duration.ofMinutes(Long.parseLong(System.getenv().getOrDefault("GATEB_P1_REUSE_MINUTES", "20"))));
@@ -320,14 +321,23 @@ public final class P1Runner implements ItemRunner {
     /** Starts short-lived processes until one gets {@code pid}; returns that live process's pid, kept alive. */
     private Optional<Long> cyclePid(long pid, Duration bound) throws Exception {
         if (host.windows()) {
+            // A process that holds its PID until told to end (it reads standard input); every other one ends at once and
+            // its Process object is dropped, so no handle of this harness keeps any PID from being reused (Windows reuses
+            // freed PIDs only once every handle is closed). No orphaned children (sd-20261202-07: ping children of
+            // destroyed cmd.exe shells kept PIDs and were never ended).
             long deadline = System.nanoTime() + bound.toNanos();
+            int n = 0;
             while (System.nanoTime() - deadline < 0) {
-                Process p = new ProcessBuilder("cmd.exe", "/c", "ping", "-n", "600", "127.0.0.1").start();
+                Process p = new ProcessBuilder("cmd.exe", "/c", "set /p x=").start();
                 if (p.pid() == pid) {
-                    return Optional.of(pid);
+                    return Optional.of(pid); // stays alive (waiting on stdin) for the observation; ended by the caller
                 }
-                p.destroyForcibly();
+                p.getOutputStream().close();
                 p.waitFor();
+                p = null;
+                if (++n % 200 == 0) {
+                    System.gc();
+                }
             }
             return Optional.empty();
         }

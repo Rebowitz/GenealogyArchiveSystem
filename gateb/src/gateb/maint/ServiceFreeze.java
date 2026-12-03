@@ -160,6 +160,28 @@ public final class ServiceFreeze {
         return out;
     }
 
+    /**
+     * M-4 verification (contract §6.4: "anything unverifiable means refuse"): empty when the service is frozen — systemd:
+     * masked and not active; Windows: start disabled, no failure (restart) actions, STOPPED — otherwise the reason it
+     * could still run or be restarted.
+     */
+    public Optional<String> notFrozen(String service) throws IOException {
+        ServiceConfig.Parsed p = capture(service);
+        if (!p.ok()) {
+            return Optional.of(p.refusal());
+        }
+        ServiceConfig c = p.config();
+        if (platform == ServiceConfig.Platform.SYSTEMD) {
+            String state = c.values().get("UnitFileState");
+            boolean inactive = c.runningState().equals("inactive") || c.runningState().equals("failed");
+            return "masked".equals(state) && inactive ? Optional.empty()
+                    : Optional.of(service + " UnitFileState=" + state + " ActiveState=" + c.runningState() + " Restart=" + c.values().get("Restart"));
+        }
+        boolean ok = "disabled".equals(c.values().get("start")) && c.actions().isEmpty() && "STOPPED".equals(c.runningState());
+        return ok ? Optional.empty() : Optional.of(service + " start=" + c.values().get("start") + " failureActions=" + c.actions()
+                + " state=" + c.runningState());
+    }
+
     /** Current state of each service, read-only (§6.6 actual-state recovery). */
     public List<String> states(List<String> services) throws IOException {
         List<String> out = new ArrayList<>();
@@ -181,6 +203,13 @@ public final class ServiceFreeze {
 
     /** Runs a command; returns its combined output; throws on a non-zero exit unless {@code allowFailure}. */
     static String exec(boolean allowFailure, List<String> command) throws IOException {
+        if (!command.isEmpty() && command.get(0).equals("systemctl") && command.size() > 1 && !command.get(1).equals("show")
+                && !"root".equals(System.getProperty("user.name"))) {
+            // The tool runs with administrative OS rights (contract §6.4); a non-root harness account obtains them by sudo.
+            List<String> elevated = new ArrayList<>(List.of("sudo", "-n"));
+            elevated.addAll(command);
+            command = elevated;
+        }
         Process p = new ProcessBuilder(command).redirectErrorStream(true).start();
         try {
             if (!p.waitFor(60, TimeUnit.SECONDS)) {
