@@ -411,7 +411,9 @@ public final class S121Runner implements ItemRunner {
                 Thread.sleep(50);
             }
             if (o1 == null || o2 == null) {
-                ctx.cases().record(item(), "C", Outcome.INVALID, "the two RECEIVING operations were not established");
+                List<String> out = r.launcher.lines(w1.name);
+                ctx.cases().record(item(), "C", Outcome.INVALID, "the two RECEIVING operations were not established (" + o1 + ", "
+                        + o2 + "); subject record tail: " + out.subList(Math.max(0, out.size() - 6), out.size()));
                 return;
             }
             UUID a = UUID_ORDER.compare(o1, o2) < 0 ? o1 : o2;

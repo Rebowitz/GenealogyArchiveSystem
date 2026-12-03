@@ -117,7 +117,7 @@ public final class Proof2Runner implements ItemRunner {
     }
 
     Launched writer(String label, Map<String, String> extra) throws Exception {
-        Map<String, String> env = new LinkedHashMap<>(extra);
+        Map<String, String> env = new LinkedHashMap<>();
         env.put("GATEB_DB_URL", w.jdbcUrl(w.database()));
         env.put("GATEB_DB_USER", w.runtime().name());
         env.put("GATEB_DB_PASSWORD", w.runtime().password());
@@ -129,6 +129,7 @@ public final class Proof2Runner implements ItemRunner {
         env.put("GATEB_CACHE", app.cache.toString());
         env.put("GATEB_ACTOR_ID", app.editor.userId().toString());
         env.put("GATEB_ACTOR_NAME", app.editor.label());
+        env.putAll(extra); // the caller's keys win (sd-20261203-09: the stall volume was overwritten)
         Launched s = launcher.launchApp(label + "-" + (++n), env);
         subjects.add(s);
         ctx.cases().evidence().event("subject", Map.of("name", s.name, "pid", s.pid, "javaStart", s.javaStart,

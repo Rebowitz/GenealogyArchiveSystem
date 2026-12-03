@@ -366,6 +366,11 @@ final class Proof1Recovery {
                         r.installation = newInst;
                         r.host = newHost;
                         second = "retried once";
+                        // The rest of this attempt runs as the rebound installation (its configuration names the new pair).
+                        t3.close();
+                        t3 = r.tool();
+                        entry(t3);
+                        a3 = t3.m6Offline();
                     } else {
                         try {
                             String[] old = d.freshRead().split("/", 3);

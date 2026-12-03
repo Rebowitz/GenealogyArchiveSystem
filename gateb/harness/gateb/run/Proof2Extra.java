@@ -91,7 +91,7 @@ final class Proof2Extra {
     private String snapshot(UUID op) throws Exception {
         return sq("SELECT state || '/' || coalesce(effect_interval_id::text, '-') || '/' || target_created || '/' || staging_cleaned "
                 + "FROM gas.file_operation WHERE operation_id = '" + op + "'")
-                + " Q=" + sq("SELECT count(*) FROM gas.quarantine WHERE operation_id = '" + op + "'")
+                + " Q=" + sq("SELECT count(*) FROM gas.quarantine_object WHERE operation_id = '" + op + "'")
                 + " U=" + sq("SELECT count(*) FROM gas.unresolved_object WHERE operation_id = '" + op + "' AND status = 'OPEN'")
                 + " staging=" + stagingPresent(op) + " target=" + p.targetHash(op);
     }
@@ -272,13 +272,13 @@ final class Proof2Extra {
             String w5During = p.call(w5, "process " + op2);
             v.resume();
             var w4Exit = p.launcher.confirmExit(w4, T);
-            String q = sq("SELECT string_agg(state || ':' || source_path || '->' || quarantine_path, ',') FROM gas.quarantine WHERE operation_id = '" + op2 + "'");
+            String q = sq("SELECT string_agg(state || ':' || source_path || '->' || quarantine_path, ',') FROM gas.quarantine_object WHERE operation_id = '" + op2 + "'");
             String r2 = "";
             for (int i = 0; i < 20 && !"COMPLETED".equals(p.row(op2).state()); i++) {
                 r2 = p.call(w5, "process " + op2);
                 Thread.sleep(500);
             }
-            String q2 = sq("SELECT string_agg(state, ',') FROM gas.quarantine WHERE operation_id = '" + op2 + "'");
+            String q2 = sq("SELECT string_agg(state, ',') FROM gas.quarantine_object WHERE operation_id = '" + op2 + "'");
             e.put("g2 kernel (rename)", k2);
             e.put("g2 exit confirmed during the stall", w4ExitDuring.orElse("no (process still present)"));
             e.put("g2 W5 during the stall", w5During);
@@ -571,6 +571,8 @@ final class Proof2Extra {
             if (branch.equals("ABSENT")) {
                 String rel = sq("SELECT target_path FROM gas.file_operation WHERE operation_id = '" + op + "'");
                 Files.deleteIfExists(p.app.volumeRoot.resolve(rel));
+            } else if (branch.equals("UNVERIFIED")) {
+                FoRunner.foreignObjectAtTarget(p.w, p.app, op); // not shown to be the operation's copy
             }
             for (int pid : p.advisoryBackends(w1)) {
                 p.adminTerminate(pid);
@@ -587,7 +589,7 @@ final class Proof2Extra {
             Thread.sleep(500);
             FoAnalyzer.Verdict v = FoAnalyzer.evaluate(Files.readAllLines(tl, StandardCharsets.UTF_8));
             Files.copy(tl, p.ctx.cases().runDir().resolve("Proof2-m-" + branch + "-W2-timeline.tsv"));
-            String qStates = sq("SELECT coalesce(string_agg(state, ','), '') FROM gas.quarantine WHERE operation_id = '" + op + "'");
+            String qStates = sq("SELECT coalesce(string_agg(state, ','), '') FROM gas.quarantine_object WHERE operation_id = '" + op + "'");
             String got = s2.contains(" U=1") ? "UNVERIFIED" : qStates.contains("QUARANTINED") ? "CANCELLED_COPY" : "ABSENT";
             reached.add(branch + "->" + got);
             Map<String, Object> m = new LinkedHashMap<>();
@@ -629,15 +631,16 @@ final class Proof2Extra {
         p.call(w1, "block DURING_COPY");
         p.start(w1, "process " + op);
         p.launcher.awaitLine(w1.name, Pattern.compile("BLOCKED DURING_COPY op=" + op), T);
-        sx("REVOKE SELECT ON pg_catalog.pg_stat_activity FROM PUBLIC");
         String census;
-        try (Connection rt = p.w.connect(p.w.runtime(), p.w.database(), "census-probe")) {
-            census = VrRunner.attempt(rt, "SELECT count(*) FROM pg_stat_activity").toString();
-        }
         String whileAlive;
         String after = "";
         Proof2Runner.Row during;
+        sx("REVOKE SELECT ON pg_catalog.pg_stat_activity FROM PUBLIC");
         try {
+            // A plain runtime connection (the harness's recording connect reads pg_stat_activity itself).
+            try (Connection rt = p.w.dataSource(p.w.runtime()).getConnection()) {
+                census = VrRunner.attempt(rt, "SELECT count(*) FROM pg_stat_activity").toString();
+            }
             whileAlive = p.call(w2, "process " + op);
             during = p.row(op);
             p.launcher.kill(w1);
@@ -958,12 +961,12 @@ final class Proof2Extra {
                 r = p.call(w2, "process " + op);
                 Thread.sleep(500);
             }
-            String q1 = sq("SELECT string_agg(state, ',') FROM gas.quarantine WHERE operation_id = '" + op + "'");
+            String q1 = sq("SELECT string_agg(state, ',') FROM gas.quarantine_object WHERE operation_id = '" + op + "'");
             bar.close();
             for (int i = 0; i < 200 && at != null && present(at); i++) {
                 Thread.sleep(50);
             }
-            String q2 = sq("SELECT string_agg(state, ',') FROM gas.quarantine WHERE operation_id = '" + op + "'");
+            String q2 = sq("SELECT string_agg(state, ',') FROM gas.quarantine_object WHERE operation_id = '" + op + "'");
             e.put("d5 Q EDT", Map.of("settlementHeldBeforeOCheck", at == null ? "no" : at[0], "w1Exit", exit.orElse("NOT CONFIRMED"),
                     "w2", r, "quarantineAfterW2", q1, "quarantineAfterStaleBackendEnded", q2, "final", p.row(op).toString()));
             if (at == null || exit.isEmpty()) {
@@ -984,6 +987,7 @@ final class Proof2Extra {
             p.launcher.awaitLine(w0.name, Pattern.compile("BLOCKED DURING_COPY op=" + op), T);
             p.launcher.kill(w0);
             p.launcher.confirmExit(w0, T);
+            FoRunner.foreignObjectAtTarget(p.w, p.app, op);
             sx("UPDATE gas.file_operation SET state = 'BLOCKED', blocked_reason = 'STATE_UNKNOWN', message = 'Gate B fixture: blocked for cancellation' WHERE operation_id = '" + op + "'");
             String cancel = p.call(w1, "perform-cancel " + op);
             UUID u = FoRunner.openUnresolved(p.w, op);

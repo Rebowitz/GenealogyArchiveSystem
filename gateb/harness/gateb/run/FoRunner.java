@@ -168,6 +168,7 @@ public final class FoRunner implements ItemRunner {
             r.launcher.awaitLine(w3.name, Pattern.compile("BLOCKED DURING_COPY op=" + op3), T);
             r.launcher.kill(w3);
             e.put("w3Exit", r.launcher.confirmExit(w3, T).orElse("NOT CONFIRMED"));
+            foreignObjectAtTarget(r.w, r.app, op3);
             fixtureBlocked(r.w, op3);
             e.put("cancel", call(r.launcher, w2, "perform-cancel " + op3));
             UUID u = openUnresolved(r.w, op3);
@@ -203,7 +204,8 @@ public final class FoRunner implements ItemRunner {
             paths.put("cleanStaging", all.toLowerCase().contains("staging_cleaned"));
             paths.put("destruction-shaped multi-operation prefix", v.classes().keySet().stream().anyMatch(k -> k.startsWith("EDT with O prefix (2 rows")));
             List<String> missing = paths.entrySet().stream().filter(x -> !x.getValue()).map(Map.Entry::getKey).toList();
-            e.put("fixtures", "op " + op3 + " set BLOCKED by the harness before the cancellation (precondition of performCancel)");
+            e.put("fixtures", "op " + op3 + ": a foreign object written at its planned target and the operation set BLOCKED by the "
+                    + "harness before the cancellation (UNVERIFIED branch; performCancel precondition)");
             e.put("timelineLines", lines.size());
             e.put("edts", v.edts());
             e.put("classes", v.classes());
@@ -428,7 +430,7 @@ public final class FoRunner implements ItemRunner {
             }
             Files.writeString(r.work.resolve(w2.name + ".release-BEFORE_QUARANTINE_RENAME"), "release");
             String result = await(r.launcher, w2, p);
-            String q = scalar(r.w, "SELECT string_agg(state, ',') FROM gas.quarantine WHERE operation_id = '" + op + "'");
+            String q = scalar(r.w, "SELECT string_agg(state, ',') FROM gas.quarantine_object WHERE operation_id = '" + op + "'");
             String lateClaim = scalar(r.w, "SELECT target_created::text FROM gas.file_operation WHERE operation_id = '" + late + "'");
             r.launcher.send(w2, "halt");
             List<String> lines = Files.readAllLines(r.timeline(w2), StandardCharsets.UTF_8);
@@ -481,6 +483,14 @@ public final class FoRunner implements ItemRunner {
     }
 
     // ---- helpers -------------------------------------------------------------------------------------------------------
+
+    /** Fixture: an object not shown to be the operation's copy is at its planned target (the UNVERIFIED branch). */
+    static void foreignObjectAtTarget(ScratchWorld w, ScratchApp app, UUID op) throws Exception {
+        String rel = scalar(w, "SELECT target_path FROM gas.file_operation WHERE operation_id = '" + op + "'");
+        Path target = app.volumeRoot.resolve(rel);
+        Files.createDirectories(target.getParent());
+        Files.writeString(target, "foreign object placed by the Gate B harness (fixture)", StandardCharsets.UTF_8);
+    }
 
     private static void fixtureBlocked(ScratchWorld w, UUID op) throws SQLException {
         try (Connection s = w.superConnection(w.database()); Statement st = s.createStatement()) {
