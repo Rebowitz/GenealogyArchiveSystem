@@ -87,7 +87,7 @@ public final class ScratchWorld implements AutoCloseable {
     public static ScratchWorld create(Path repositoryRoot, EvidenceWriter evidence) throws SQLException, IOException {
         ScratchWorld w = new ScratchWorld(repositoryRoot, evidence);
         try {
-            w.build();
+            w.build(null);
         } catch (SQLException | IOException | RuntimeException e) {
             w.close();
             throw e;
@@ -95,7 +95,24 @@ public final class ScratchWorld implements AutoCloseable {
         return w;
     }
 
-    private void build() throws SQLException, IOException {
+    /**
+     * Proof 1 (h) and (o) SEED: a PRISTINE scratch database (contract §7.5 B-1): roles created, the accepted chain
+     * migrated only to {@code throughVersion} by the administrative role, no Architecture C control migration, no
+     * {@code installation_state}, no archive row. The barrier seams are installed; no runtime grants yet.
+     */
+    public static ScratchWorld createPristine(Path repositoryRoot, EvidenceWriter evidence, String throughVersion)
+            throws SQLException, IOException {
+        ScratchWorld w = new ScratchWorld(repositoryRoot, evidence);
+        try {
+            w.build(throughVersion);
+        } catch (SQLException | IOException | RuntimeException e) {
+            w.close();
+            throw e;
+        }
+        return w;
+    }
+
+    private void build(String pristineThrough) throws SQLException, IOException {
         Path harness = repositoryRoot.resolve("gateb/sql/harness");
         try (Connection c = superConnection("postgres"); Statement s = c.createStatement()) {
             s.execute("CREATE DATABASE " + SqlScript.quoteIdent(database));
@@ -119,9 +136,19 @@ public final class ScratchWorld implements AutoCloseable {
         }
         evidence.event("scratch-world", Map.of("database", database, "admin", admin.name(), "runtime", runtime.name(),
                 "observer", observer.name(), "runtime2", runtime2.name(), "candidate", "gateb/sql/harness/gateb_roles_candidate.sql"));
-        var migrated = GatebFlyway.migrate(dataSource(admin), repositoryRoot, seed, null);
+        var migrated = GatebFlyway.migrate(dataSource(admin), repositoryRoot, seed, pristineThrough);
         evidence.event("migrated", Map.of("by", admin.name(), "executed", migrated.migrationsExecuted,
-                "target", String.valueOf(migrated.targetSchemaVersion)));
+                "target", String.valueOf(migrated.targetSchemaVersion), "pristine", pristineThrough != null));
+        if (pristineThrough != null) {
+            try (Connection c = superConnection(database); Statement s = c.createStatement()) {
+                for (String file : List.of("gateb_barrier.sql", "gateb_commit_barrier.sql")) {
+                    for (String sql : SqlScript.statements(Files.readString(harness.resolve(file), StandardCharsets.UTF_8), Map.of())) {
+                        s.execute(sql);
+                    }
+                }
+            }
+            return;
+        }
         try (Connection c = connect(admin); Statement s = c.createStatement()) {
             for (String sql : SqlScript.statements(Files.readString(harness.resolve("gateb_roles_after_migration.sql"),
                     StandardCharsets.UTF_8), Map.of("schema", "gas", "runtime", runtime.name(), "observer", observer.name()))) {
@@ -129,7 +156,7 @@ public final class ScratchWorld implements AutoCloseable {
             }
         }
         try (Connection c = superConnection(database); Statement s = c.createStatement()) {
-            for (String file : List.of("gateb_barrier.sql", "gateb_barrier_hooks.sql")) {
+            for (String file : List.of("gateb_barrier.sql", "gateb_barrier_hooks.sql", "gateb_commit_barrier.sql")) {
                 for (String sql : SqlScript.statements(Files.readString(harness.resolve(file), StandardCharsets.UTF_8), Map.of())) {
                     s.execute(sql);
                 }
@@ -156,6 +183,62 @@ public final class ScratchWorld implements AutoCloseable {
         } catch (IOException e) {
             throw new SQLException(e);
         }
+    }
+
+    /**
+     * Installs the COMMIT-time barrier (gateb_commit_barrier.sql) on {@code gas.<table>}; {@code matchColumn} names the
+     * column whose value an arming matches (or null: any row).
+     */
+    public void installCommitBarrier(String table, String matchColumn) throws SQLException {
+        try (Connection c = superConnection(database); Statement s = c.createStatement()) {
+            s.execute("CREATE CONSTRAINT TRIGGER " + SqlScript.quoteIdent("gateb_commit_hook_" + table) + " AFTER INSERT OR UPDATE ON gas."
+                    + SqlScript.quoteIdent(table) + " DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION gateb_harness.commit_hook("
+                    + (matchColumn == null ? "" : "'" + matchColumn.replace("'", "") + "'") + ")");
+        }
+    }
+
+    /** Arms the COMMIT-time barrier once for (table, match). */
+    public void armCommit(String table, String match, String barrier) throws SQLException {
+        try (Connection c = superConnection(database);
+             var p = c.prepareStatement("INSERT INTO gateb_harness.commit_armed (tbl, match, barrier) VALUES (?, ?, ?)")) {
+            p.setString(1, table);
+            p.setString(2, match);
+            p.setString(3, barrier);
+            p.executeUpdate();
+        }
+        try {
+            evidence.event("commit-barrier-armed", Map.of("table", table, "match", match, "barrier", barrier));
+        } catch (IOException e) {
+            throw new SQLException(e);
+        }
+    }
+
+    public void disarmCommits() throws SQLException {
+        try (Connection c = superConnection(database); Statement s = c.createStatement()) {
+            s.execute("DELETE FROM gateb_harness.commit_armed");
+        }
+    }
+
+    /**
+     * Plan §5.8 evidence rule (a), live, for any application: {pid, backend_start, application_name, usename} of each
+     * backend whose not-granted advisory lock is on exactly {@code gateb_barrier_key(barrier)}.
+     */
+    public List<String[]> backendsAtBarrier(String barrier) throws SQLException {
+        List<String[]> out = new ArrayList<>();
+        try (Connection c = superConnection(database); var p = c.prepareStatement("""
+                SELECT a.pid, a.backend_start::text, a.application_name, a.usename FROM pg_stat_activity a JOIN pg_locks l ON l.pid = a.pid
+                 WHERE l.locktype = 'advisory' AND NOT l.granted
+                   AND l.classid = ((gateb_harness.gateb_barrier_key(?) >> 32) & 4294967295)::oid
+                   AND l.objid = (gateb_harness.gateb_barrier_key(?) & 4294967295)::oid""")) {
+            p.setString(1, barrier);
+            p.setString(2, barrier);
+            try (ResultSet rs = p.executeQuery()) {
+                while (rs.next()) {
+                    out.add(new String[] {rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)});
+                }
+            }
+        }
+        return out;
     }
 
     /** Holds the named barrier closed (exclusive advisory lock on a harness connection) until the returned connection closes. */

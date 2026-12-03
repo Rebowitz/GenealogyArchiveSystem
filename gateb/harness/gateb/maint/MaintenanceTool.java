@@ -21,7 +21,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -62,17 +64,21 @@ public final class MaintenanceTool implements AutoCloseable {
     }
 
     private final Connection admin;
-    private final DataSource adminDataSource;
+    private final Tracked adminDataSource;
     private final Config cfg;
     private final ServiceFreeze freeze;
     private final Consumer<String> localLog;
     private final Backend own;
     private InstallationFence.Exclusive fence;
+    private List<Path> extraLocations = List.of();
+    private boolean terminateToConfirm = true;
+    private Path artifactPin;
+    private Path credentialConfig;
 
     public MaintenanceTool(Connection admin, DataSource adminDataSource, Config cfg, ServiceFreeze freeze,
                            Consumer<String> localLog) throws SQLException {
         this.admin = admin;
-        this.adminDataSource = adminDataSource;
+        this.adminDataSource = new Tracked(adminDataSource, localLog);
         this.cfg = cfg;
         this.freeze = freeze;
         this.localLog = localLog;
@@ -83,6 +89,53 @@ public final class MaintenanceTool implements AutoCloseable {
 
     public Backend ownBackend() {
         return own;
+    }
+
+    /** Proof 1 (e), (n): the additional TEST-ONLY migration location of that case's chain. */
+    public void extraLocations(List<Path> extra) {
+        this.extraLocations = List.copyOf(extra);
+    }
+
+    /**
+     * Harness switch for the classification rule demonstration: when false, §7.4 step 2 only OBSERVES the attempting
+     * backend (it never terminates it), so a decision requested while it lives must come back UNDECIDED.
+     */
+    public void terminateToConfirm(boolean terminate) {
+        this.terminateToConfirm = terminate;
+    }
+
+    /** X-3 (a) and (b) external file actions (contract §6.5): the launch-artifact pin and the credential configuration. */
+    public void reopenFiles(Path artifactPin, Path credentialConfig) {
+        this.artifactPin = artifactPin;
+        this.credentialConfig = credentialConfig;
+    }
+
+    /** The administrative data source the tool uses for Flyway and B-4 (every connection's backend is logged). */
+    public DataSource dataSource() {
+        return adminDataSource;
+    }
+
+    /** Every backend of a connection the tool's data source handed out (Flyway, B-4), recorded before use (§7.4 step 1). */
+    public List<Backend> dataSourceBackends() {
+        return List.copyOf(adminDataSource.backends);
+    }
+
+    /**
+     * TEST-ONLY crash simulation: the tool's client side is lost (its connections' sockets are closed) while whatever
+     * the server is doing continues; the fence is released as on process exit.
+     */
+    public void crashForTest() {
+        try {
+            admin.abort(Runnable::run);
+        } catch (SQLException ignored) {
+            // already closed
+        }
+        adminDataSource.abortAll();
+        try {
+            close();
+        } catch (IOException ignored) {
+            // released
+        }
     }
 
     static Backend backendOf(Connection c) throws SQLException {
@@ -118,6 +171,15 @@ public final class MaintenanceTool implements AutoCloseable {
                     + " is not this installation and host (rebind is a separate step, §7.6)");
         }
         localLog.accept("M-1 " + state + " database=" + databaseIdentity() + " binding=" + binding.map(b -> b[0] + "/" + b[3]).orElse("none"));
+        if (!Files.exists(entryFile())) {
+            // §6.6: the attempt found at entry (or "none"), so a later re-entry can tell "before M-6" from "after X-2".
+            try {
+                Files.createDirectories(entryFile().getParent());
+                Files.writeString(entryFile(), binding.map(b -> b[0] + " " + b[3]).orElse("none"), StandardCharsets.UTF_8);
+            } catch (IOException e) {
+                throw new Refused("M-1", "entry record not written: " + e.getMessage());
+            }
+        }
         return state;
     }
 
@@ -269,11 +331,11 @@ public final class MaintenanceTool implements AutoCloseable {
 
     /** E-1/E-2 then migrate to {@code target} (null: all). Native Flyway history is the evidence (E-5). */
     public String migrate(GatebFlyway.Seed seed, String target) {
-        ValidateResult v = GatebFlyway.validatePrefix(adminDataSource, cfg.repositoryRoot(), seed);
+        ValidateResult v = GatebFlyway.validatePrefix(adminDataSource, cfg.repositoryRoot(), seed, extraLocations);
         if (!v.validationSuccessful) {
             throw new Refused("migrate", "history is not a validated prefix of the target chain: " + v.getAllErrorMessages());
         }
-        var r = GatebFlyway.migrate(adminDataSource, cfg.repositoryRoot(), seed, target);
+        var r = GatebFlyway.migrate(adminDataSource, cfg.repositoryRoot(), seed, target, extraLocations);
         localLog.accept("migrate executed=" + r.migrationsExecuted + " target=" + r.targetSchemaVersion);
         return r.targetSchemaVersion;
     }
@@ -289,8 +351,8 @@ public final class MaintenanceTool implements AutoCloseable {
 
     public String currentVersion() {
         MigrationInfo c = GatebFlyway.configure(adminDataSource, cfg.repositoryRoot(),
-                new GatebFlyway.Seed(cfg.installationId(), cfg.hostId(), UUID.randomUUID(), UUID.randomUUID(), "-"), null)
-                .info().current();
+                new GatebFlyway.Seed(cfg.installationId(), cfg.hostId(), UUID.randomUUID(), UUID.randomUUID(), "-"), null,
+                extraLocations).info().current();
         return c == null || c.getVersion() == null ? null : c.getVersion().getVersion();
     }
 
@@ -339,7 +401,7 @@ public final class MaintenanceTool implements AutoCloseable {
     /** X-1: read-only validation; the report is written to {@code reportFile}; its SHA-256 is returned. */
     public byte[] x1Validate(Path reportFile, GatebFlyway.Seed seed) throws Exception {
         List<String> lines = new ArrayList<>();
-        ValidateResult v = GatebFlyway.validate(adminDataSource, cfg.repositoryRoot(), seed);
+        ValidateResult v = GatebFlyway.validate(adminDataSource, cfg.repositoryRoot(), seed, extraLocations);
         lines.add("schema validation: " + (v.validationSuccessful ? "OK" : v.getAllErrorMessages()));
         lines.add("schema version: " + currentVersion());
         List<UUID> archives = uuids("SELECT archive_id FROM gas.archive_instance", true);
@@ -438,7 +500,7 @@ public final class MaintenanceTool implements AutoCloseable {
 
     /** §7.4 step 2: confirm the attempting backend is gone, terminating it if needed (administrative path only). */
     public boolean confirmAbsent(Backend b, long confirmMillis) throws SQLException {
-        if (present(b)) {
+        if (present(b) && terminateToConfirm) {
             try (PreparedStatement ps = admin.prepareStatement(
                     "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE pid = ? AND backend_start::text = ?")) {
                 ps.setInt(1, b.pid());
@@ -455,6 +517,289 @@ public final class MaintenanceTool implements AutoCloseable {
             sleep(100);
         }
         return true;
+    }
+
+    /**
+     * §7.4 Flyway branch (E-5): decide a migration step only after every attempting backend is confirmed gone; then
+     * the history alone decides (the version present and successful: committed; absent: not committed), followed by
+     * the prefix validation (E-1, E-2). No receipt is consulted.
+     */
+    public Decision classifyMigrationStep(List<Backend> attempting, String version, GatebFlyway.Seed seed, long confirmMillis)
+            throws SQLException {
+        for (Backend b : attempting) {
+            if (!confirmAbsent(b, confirmMillis)) {
+                return Decision.UNDECIDED_BACKEND_PRESENT;
+            }
+        }
+        boolean present = exists("SELECT 1 FROM gas.flyway_schema_history WHERE version = ? AND success", version);
+        boolean failed = exists("SELECT 1 FROM gas.flyway_schema_history WHERE version = ? AND NOT success", version);
+        ValidateResult v = GatebFlyway.validatePrefix(adminDataSource, cfg.repositoryRoot(), seed, extraLocations);
+        localLog.accept("§7.4 migration " + version + ": history present=" + present + " failed=" + failed
+                + " prefix valid=" + v.validationSuccessful);
+        if (failed || !v.validationSuccessful) {
+            return Decision.REFUSE;
+        }
+        return present ? Decision.COMMITTED : Decision.NOT_COMMITTED;
+    }
+
+    /**
+     * §7.3 "history committed, MIGRATED receipt missing" and §7.4 MIGRATED: a MIGRATED receipt of this attempt is
+     * accepted only when its final version equals the actual validated history; otherwise it is listed as NOT accepted
+     * and a {@code reconciled} receipt is written from the history. The history, not the receipt, is the evidence.
+     */
+    public String reconcileMigrated(UUID attempt, String startVersion, GatebFlyway.Seed seed) throws SQLException {
+        ValidateResult v = GatebFlyway.validatePrefix(adminDataSource, cfg.repositoryRoot(), seed, extraLocations);
+        if (!v.validationSuccessful) {
+            throw new Refused("MIGRATED", "history is not a validated prefix: " + v.getAllErrorMessages());
+        }
+        String actual = currentVersion();
+        List<String> notAccepted = new ArrayList<>();
+        String reused = null;
+        try (PreparedStatement ps = admin.prepareStatement(
+                "SELECT receipt_id::text, final_version FROM gas.gateb_maintenance_receipt WHERE attempt_id = ?::uuid AND kind = 'MIGRATED'")) {
+            ps.setString(1, attempt.toString());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    if (rs.getString(2).equals(actual)) {
+                        reused = rs.getString(1);
+                    } else {
+                        notAccepted.add(rs.getString(1) + " (final " + rs.getString(2) + " != history " + actual + ")");
+                    }
+                }
+            }
+        }
+        String out;
+        if (reused != null) {
+            out = "reused " + reused;
+        } else {
+            migratedReceipt(attempt, startVersion, true);
+            out = "written reconciled at " + actual;
+        }
+        localLog.accept("MIGRATED reconciliation: " + out + "; not accepted as evidence: " + notAccepted);
+        return out + "; not accepted: " + notAccepted;
+    }
+
+    /** B-5: writes {@code archive.expectedId} into the configuration file (a separate, non-atomic write). */
+    public void b5WriteExpectedId(Path configFile, UUID archiveId) throws IOException {
+        Files.writeString(configFile, "archive.expectedId=" + archiveId + "\n", StandardCharsets.UTF_8);
+        localLog.accept("B-5 wrote archive.expectedId=" + archiveId);
+    }
+
+    /** The configured expected Archive ID, if the configuration file holds a well-formed one. */
+    public static Optional<UUID> configuredExpectedId(Path configFile) throws IOException {
+        if (!Files.isRegularFile(configFile)) {
+            return Optional.empty();
+        }
+        for (String line : Files.readAllLines(configFile, StandardCharsets.UTF_8)) {
+            if (line.startsWith("archive.expectedId=")) {
+                try {
+                    return Optional.of(UUID.fromString(line.substring("archive.expectedId=".length()).strip()));
+                } catch (IllegalArgumentException malformed) {
+                    return Optional.empty();
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * §7.5 "crash at B-5": still OFFLINE in the current attempt, the configuration lacks the expected ID, one archive
+     * row exists with this attempt's ARCHIVE_INITIALIZED receipt naming this installation: the expected ID is written
+     * from that receipt. Anything else refuses (a row without such a receipt is not a bootstrap).
+     */
+    public UUID b5Recover(Path configFile, UUID attempt) throws SQLException, IOException {
+        if (configuredExpectedId(configFile).isPresent()) {
+            throw new Refused("B-5", "the configuration already has an expected Archive ID");
+        }
+        String[] s = singleton().orElseThrow(() -> new Refused("B-5", "no installation_state"));
+        if (!"OFFLINE".equals(s[0]) || !s[3].equals(attempt.toString())) {
+            throw new Refused("B-5", "not OFFLINE in the current attempt: " + String.join("/", s));
+        }
+        List<UUID> rows = uuids("SELECT archive_id FROM gas.archive_instance", true);
+        List<UUID> receipts = new ArrayList<>();
+        try (PreparedStatement ps = admin.prepareStatement("""
+                SELECT archive_id FROM gas.gateb_maintenance_receipt
+                 WHERE attempt_id = ?::uuid AND kind = 'ARCHIVE_INITIALIZED' AND new_installation_id = ?::uuid""")) {
+            ps.setString(1, attempt.toString());
+            ps.setString(2, cfg.installationId().toString());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    receipts.add(rs.getObject(1, UUID.class));
+                }
+            }
+        }
+        if (rows.size() != 1 || receipts.size() != 1 || !rows.get(0).equals(receipts.get(0))) {
+            throw new Refused("B-5", "not a bootstrap of this attempt: rows " + rows + ", receipts " + receipts);
+        }
+        b5WriteExpectedId(configFile, rows.get(0));
+        return rows.get(0);
+    }
+
+    /** X-3 (a): pin the launch artifact (external file action; idempotent). */
+    public void x3a() throws IOException {
+        Files.writeString(artifactPin, "pinned target build\n", StandardCharsets.UTF_8);
+        localLog.accept("X-3 (a) artifact pinned");
+    }
+
+    /** X-3 (b): point the configuration at the runtime credential (external file action; idempotent). */
+    public void x3b() throws IOException {
+        Files.writeString(credentialConfig, "database.user=" + cfg.runtimeRole() + "\n", StandardCharsets.UTF_8);
+        localLog.accept("X-3 (b) configuration points at the runtime credential");
+    }
+
+    /** X-3 (c): runtime LOGIN. */
+    public void x3c() throws SQLException {
+        exec("ALTER ROLE " + quoteIdent(cfg.runtimeRole()) + " LOGIN");
+        localLog.accept("X-3 (c) runtime LOGIN");
+    }
+
+    /** X-3 (d): restore the recorded service configuration; then the entry record is closed. */
+    public List<String> x3d() throws IOException {
+        if (freeze.recorded().isEmpty() && Files.isRegularFile(entryFile())) {
+            // §6.6 crash during X-3 (d): restoration already established (the snapshot was moved to .restored-*).
+            try (var restored = Files.list(freeze.snapshotFile().getParent())) {
+                if (restored.anyMatch(f -> f.getFileName().toString().startsWith(ServiceFreeze.SNAPSHOT + ".restored-"))) {
+                    Files.delete(entryFile());
+                    localLog.accept("X-3 (d) restoration already established before the crash; entry record closed");
+                    return List.of("already restored");
+                }
+            }
+        }
+        List<String> states = freeze.unfreeze(cfg.services());
+        Files.deleteIfExists(entryFile());
+        localLog.accept("X-3 (d) services " + states);
+        return states;
+    }
+
+    /** The actual state of each X-3 action (§6.6: read, never assumed). */
+    public Map<String, Boolean> x3State() throws SQLException, IOException {
+        Map<String, Boolean> m = new LinkedHashMap<>();
+        m.put("a", artifactPin != null && Files.isRegularFile(artifactPin));
+        m.put("b", credentialConfig != null && Files.isRegularFile(credentialConfig)
+                && Files.readString(credentialConfig, StandardCharsets.UTF_8).contains("database.user=" + cfg.runtimeRole()));
+        m.put("c", roleFacts(cfg.runtimeRole()).startsWith("login=true"));
+        m.put("d", freeze.recorded().isEmpty());
+        return m;
+    }
+
+    /** §6.6 recovery paths, chosen from the actual state only. */
+    public enum Recovery {
+        /** No installation_state: M-1 to M-5 from the start, then bootstrap or transition. */
+        PRE_TABLE,
+        /** Entered (M-1/M-2) but admission still open: repeat M-2, then M-3 onwards. */
+        AFTER_M2,
+        /** NOLOGIN set, row READY in the entry attempt: repeat M-4 and M-5, then M-6 with a NEW attempt. */
+        AFTER_M3,
+        /** Row OFFLINE in attempt A: repeat M-2 to M-5 and REUSE A. */
+        INSIDE_ATTEMPT,
+        /** Row READY in a later attempt with its READY receipt: do not replay X-2; complete X-3 from its actual state. */
+        AFTER_X2,
+        /** Nothing pending. */
+        COMPLETED,
+        /** A state the table does not predict: refuse with diagnostics. */
+        REFUSE
+    }
+
+    public Recovery recovery() throws SQLException, IOException {
+        Optional<String[]> row = singleton();
+        Optional<String> entry = Files.isRegularFile(entryFile())
+                ? Optional.of(Files.readString(entryFile(), StandardCharsets.UTF_8).strip()) : Optional.empty();
+        boolean login = roleFacts(cfg.runtimeRole()).startsWith("login=true");
+        Recovery r;
+        if (row.isEmpty()) {
+            r = Recovery.PRE_TABLE;
+        } else if ("OFFLINE".equals(row.get()[0])) {
+            r = Recovery.INSIDE_ATTEMPT;
+        } else if (entry.isPresent() && entry.get().endsWith(" " + row.get()[3])) {
+            r = login ? Recovery.AFTER_M2 : Recovery.AFTER_M3;
+        } else if (entry.isPresent() && exists("SELECT 1 FROM gas.gateb_maintenance_receipt WHERE attempt_id = ?::uuid AND kind = 'READY'",
+                row.get()[3])) {
+            r = Recovery.AFTER_X2;
+        } else if (entry.isEmpty() && login && freeze.recorded().isEmpty()) {
+            r = Recovery.COMPLETED;
+        } else {
+            r = Recovery.REFUSE;
+        }
+        localLog.accept("§6.6 actual state " + row.map(x -> String.join("/", x)).orElse("none") + " entry=" + entry.orElse("none")
+                + " login=" + login + " snapshotPending=" + freeze.recorded().isPresent() + " -> " + r);
+        return r;
+    }
+
+    private Path entryFile() {
+        return freeze.snapshotFile().resolveSibling("maintenance-entry.attempt");
+    }
+
+    /** A DataSource whose every connection's backend is recorded before use, and which can drop them all (crash). */
+    private static final class Tracked implements DataSource {
+        private final DataSource d;
+        private final Consumer<String> log;
+        final List<Backend> backends = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final List<Connection> handedOut = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        Tracked(DataSource d, Consumer<String> log) {
+            this.d = d;
+            this.log = log;
+        }
+
+        @Override
+        public Connection getConnection() throws SQLException {
+            Connection c = d.getConnection();
+            Backend b = backendOf(c);
+            backends.add(b);
+            handedOut.add(c);
+            log.accept("tool data-source connection backend " + b);
+            return c;
+        }
+
+        @Override
+        public Connection getConnection(String u, String p) throws SQLException {
+            throw new SQLException("not supported");
+        }
+
+        void abortAll() {
+            for (Connection c : handedOut) {
+                try {
+                    c.abort(Runnable::run);
+                } catch (SQLException ignored) {
+                    // closed
+                }
+            }
+        }
+
+        @Override
+        public java.io.PrintWriter getLogWriter() throws SQLException {
+            return d.getLogWriter();
+        }
+
+        @Override
+        public void setLogWriter(java.io.PrintWriter out) throws SQLException {
+            d.setLogWriter(out);
+        }
+
+        @Override
+        public void setLoginTimeout(int seconds) throws SQLException {
+            d.setLoginTimeout(seconds);
+        }
+
+        @Override
+        public int getLoginTimeout() throws SQLException {
+            return d.getLoginTimeout();
+        }
+
+        @Override
+        public java.util.logging.Logger getParentLogger() throws java.sql.SQLFeatureNotSupportedException {
+            return d.getParentLogger();
+        }
+
+        @Override
+        public <T> T unwrap(Class<T> iface) throws SQLException {
+            return d.unwrap(iface);
+        }
+
+        @Override
+        public boolean isWrapperFor(Class<?> iface) throws SQLException {
+            return d.isWrapperFor(iface);
+        }
     }
 
     // ---- helpers ----------------------------------------------------------------------------------------------

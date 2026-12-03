@@ -1,0 +1,953 @@
+package gateb.run;
+
+import gateb.app.ScratchApp;
+import gateb.db.GatebFlyway;
+import gateb.db.ScratchWorld;
+import gateb.fence.FileIdentity;
+import gateb.maint.MaintenanceTool;
+import gateb.maint.MaintenanceTool.Backend;
+import gateb.maint.MaintenanceTool.Decision;
+import gateb.maint.MaintenanceTool.Recovery;
+import gateb.maint.ServiceFreeze;
+import gateb.run.RunMode.Outcome;
+import org.genealogyarchive.security.PasswordHasher;
+import org.genealogyarchive.boot.CoreServices;
+import org.genealogyarchive.files.VolumeRoots;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * TEST-ONLY Proof 1 recovery cases (plan §5.6; contract §6.6, §7.1–§7.6, §12 Proof 1 (e), (f), (h), (i), (j), (n), (o)),
+ * driven through the maintenance-tool prototype as the administrative role.
+ * <p>
+ * <b>Unknown COMMIT with the original backend held alive</b> uses the COMMIT-time barrier
+ * ({@code gateb/sql/harness/gateb_commit_barrier.sql}): a deferred constraint trigger holds the committing backend at
+ * COMMIT, with its transaction still in progress, so a fresh snapshot sees the old state. The tool's client is then lost
+ * ({@link MaintenanceTool#crashForTest}: its sockets are closed in-process; the server statement is untouched). Each
+ * kind runs twice: once the classification terminates the held backend (the transaction aborts: NOT COMMITTED, then a
+ * retry from freshly read preconditions); once the barrier is released first (the commit completes without a client:
+ * COMMITTED, reused, never repeated). In both, a decision requested while the backend lives, with termination switched
+ * off, must come back UNDECIDED. "Backend held alive" is established live from the backend's not-granted advisory lock
+ * on exactly the barrier key, with its {@code (pid, backend_start)}; a run where it is not established is INVALID.
+ * <p>
+ * Disclosed: the tool's crash is simulated in-process (sockets closed; fence released as on exit), not by killing a
+ * tool process; receipts use the OD-5 dedicated-table stand-in (representation-dependent); no services are frozen in
+ * these cases (the freeze list is empty: real services are Proof 1 (g)).
+ */
+final class Proof1Recovery {
+
+    private static final long CONFIRM_MS = 15_000;
+    private static final Pattern RECEIPT = Pattern.compile("receipt=([0-9a-f-]{36})");
+    private static final Pattern NEW_ATTEMPT = Pattern.compile("new=OFFLINE/([0-9a-f-]{36})");
+
+    private final ItemRunner.Context ctx;
+    private final String item;
+    private final ExecutorService exec = Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "gateb-p1-step");
+        t.setDaemon(true);
+        return t;
+    });
+
+    Proof1Recovery(ItemRunner.Context ctx, String item) {
+        this.ctx = ctx;
+        this.item = item;
+    }
+
+    void run() throws Exception {
+        ItemRunner.guarded(ctx, item, List.of("(e)"), this::caseE);
+        ItemRunner.guarded(ctx, item, List.of("(f)"), this::caseF);
+        ItemRunner.guarded(ctx, item, List.of("(h)"), this::caseH);
+        ItemRunner.guarded(ctx, item, List.of("(i)"), this::caseI);
+        ItemRunner.guarded(ctx, item, List.of("(j)"), this::caseJ);
+        ItemRunner.guarded(ctx, item, List.of("(n)"), this::caseN);
+        ItemRunner.guarded(ctx, item, List.of("(o)"), this::caseO);
+        exec.shutdownNow();
+    }
+
+    // ---- rig ------------------------------------------------------------------------------------------------------
+
+    /** One scratch world and the tool's per-run files. {@code app} is null for a pristine world. */
+    private final class Rig implements AutoCloseable {
+        final ScratchWorld w;
+        final ScratchApp app;
+        final Path dir;
+        final Path fence;
+        final Path anchor;
+        final Path state;
+        final List<String> log = new CopyOnWriteArrayList<>();
+        UUID installation;
+        String host;
+        UUID expected;
+        List<Path> extra = List.of();
+
+        Rig(String label, boolean pristine, String pristineThrough) throws Exception {
+            dir = Files.createTempDirectory("gateb-p1-" + label).toRealPath();
+            if (pristine) {
+                w = ScratchWorld.createPristine(ctx.repositoryRoot(), ctx.cases().evidence(), pristineThrough);
+                app = null;
+                expected = null;
+            } else {
+                w = ScratchWorld.create(ctx.repositoryRoot(), ctx.cases().evidence());
+                app = ScratchApp.create(w, dir, 2);
+                app.ds.close(); // the harness's runtime pool is not a producer in these cases
+                try (Connection c = w.connect(w.admin(), w.database(), "harness-reads-archive");
+                     Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT archive_id FROM gas.archive_instance")) {
+                    rs.next();
+                    expected = rs.getObject(1, UUID.class);
+                }
+            }
+            installation = w.seed().installationId();
+            host = w.seed().hostId();
+            fence = Files.createDirectories(dir.resolve("fence")).resolve("installation.fence");
+            FileIdentity.provision(fence);
+            anchor = FileIdentity.anchorFor(fence);
+            state = dir.resolve("tool-state");
+        }
+
+        MaintenanceTool tool() throws SQLException {
+            Connection admin = w.connect(w.admin(), w.database(), "maintenance-tool");
+            MaintenanceTool t = new MaintenanceTool(admin, w.dataSource(w.admin()), new MaintenanceTool.Config(installation, host,
+                    expected, w.runtime().name(), fence, anchor, ctx.repositoryRoot(), "gateb-proof1-operator", List.of()),
+                    ServiceFreeze.forThisHost(state), log::add);
+            t.extraLocations(extra);
+            t.reopenFiles(dir.resolve("launch-artifact.pin"), dir.resolve("runtime-credential.conf"));
+            return t;
+        }
+
+        String read(String sql) throws SQLException {
+            try (Connection c = w.connect(w.admin(), w.database(), "harness-fresh-read"); Statement s = c.createStatement();
+                 ResultSet rs = s.executeQuery(sql)) {
+                return rs.next() ? String.valueOf(rs.getString(1)) : "none";
+            } catch (SQLException e) {
+                if ("42P01".equals(e.getSQLState())) {
+                    return "relation absent";
+                }
+                throw e;
+            }
+        }
+
+        int count(String sql) throws SQLException {
+            String v = read(sql);
+            return "relation absent".equals(v) || "none".equals(v) ? 0 : Integer.parseInt(v);
+        }
+
+        @Override
+        public void close() {
+            if (app != null) {
+                app.close();
+            }
+            w.close();
+        }
+    }
+
+    private static void entry(MaintenanceTool t) throws Exception {
+        t.m1Bind();
+        t.m2Freeze();
+        t.m3CloseAdmission();
+        t.m4ExcludeProducers();
+        t.m5Drain(t.dataSourceBackends(), 10_000);
+    }
+
+    private static void exit(MaintenanceTool t, Rig r, UUID attempt, GatebFlyway.Seed seed, List<String> digests) throws Exception {
+        byte[] d = t.x1Validate(r.dir.resolve("x1-" + UUID.randomUUID() + ".txt"), seed);
+        digests.add(HexFormat.of().formatHex(d));
+        t.x2Ready(attempt, d);
+        t.x3a();
+        t.x3b();
+        t.x3c();
+        t.x3d();
+        t.close();
+    }
+
+    private static String lastMatch(List<String> log, Pattern p) {
+        String out = null;
+        for (String l : log) {
+            Matcher m = p.matcher(l);
+            if (m.find()) {
+                out = m.group(1);
+            }
+        }
+        return out;
+    }
+
+    // ---- the in-doubt mechanism -----------------------------------------------------------------------------------
+
+    /** The held backend, what a fresh read saw while it lived, and the barrier connection (open = held). */
+    private record InDoubt(Backend backend, String app, String freshRead, Connection hold, String clientSaw, boolean established) {
+    }
+
+    @FunctionalInterface
+    private interface Work {
+        Object run() throws Exception;
+    }
+
+    /**
+     * Arms the COMMIT barrier, runs {@code step} on a worker thread, waits until a backend waits at the barrier, takes
+     * the fresh read, crashes the tool's client, and confirms the original backend is still alive at the barrier.
+     */
+    private InDoubt inDoubt(Rig r, MaintenanceTool t, String table, String match, Work step, String freshSql) throws Exception {
+        String barrier = "p1-commit-" + UUID.randomUUID();
+        r.w.armCommit(table, match, barrier);
+        Connection hold = r.w.holdBarrier(barrier);
+        Future<Object> f = exec.submit(step::run);
+        List<String[]> at = List.of();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(90);
+        while (at.isEmpty() && !f.isDone() && System.nanoTime() - deadline < 0) {
+            at = r.w.backendsAtBarrier(barrier); // bounded wait only to observe the named state
+            Thread.sleep(50);
+        }
+        if (at.size() != 1) {
+            String why = f.isDone() ? "step finished without reaching the barrier: " + outcome(f) : "no single backend at the barrier: " + at.size();
+            hold.close();
+            r.w.disarmCommits();
+            return new InDoubt(null, null, why, null, why, false);
+        }
+        Backend b = new Backend(Integer.parseInt(at.get(0)[0]), at.get(0)[1]);
+        String fresh = r.read(freshSql);
+        t.crashForTest();
+        String clientSaw = outcome(f);
+        List<String[]> still = r.w.backendsAtBarrier(barrier);
+        boolean alive = still.size() == 1 && still.get(0)[0].equals(String.valueOf(b.pid())) && still.get(0)[1].equals(b.backendStart());
+        ctx.cases().evidence().event("Proof 1 in-doubt", Map.of("table", table, "match", match, "barrier", barrier,
+                "backend", b.toString(), "application", at.get(0)[2], "user", at.get(0)[3], "freshReadWhileAlive", fresh,
+                "clientSaw", clientSaw, "backendAliveAtBarrierAfterClientLoss", alive));
+        return new InDoubt(b, at.get(0)[2], fresh, hold, clientSaw, alive);
+    }
+
+    private static String outcome(Future<Object> f) {
+        try {
+            return "returned " + f.get(30, TimeUnit.SECONDS);
+        } catch (java.util.concurrent.ExecutionException e) {
+            return "error: " + Dispatcher.describe(e.getCause());
+        } catch (Exception e) {
+            return "no outcome: " + e;
+        }
+    }
+
+    /** Releases the barrier: the held transaction commits without a client; waits (bounded) for the backend to end. */
+    private boolean releaseAndAwaitEnd(Rig r, InDoubt d) throws Exception {
+        d.hold().close();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+        while (System.nanoTime() - deadline < 0) {
+            if (r.count("SELECT count(*) FROM pg_stat_activity WHERE pid = " + d.backend().pid() + " AND backend_start::text = '"
+                    + d.backend().backendStart() + "'") == 0) {
+                return true;
+            }
+            Thread.sleep(50);
+        }
+        return false;
+    }
+
+    /** One branch's record. */
+    private record Branch(String kind, String branch, boolean established, String freshRead, Decision whileAlive,
+                          Decision decided, String after, boolean ok, String detail) {
+        String line() {
+            return kind + "/" + branch + ": " + (established ? "" : "NOT ESTABLISHED ") + "fresh read while alive [" + freshRead
+                    + "], decision requested while alive " + whileAlive + ", decided " + decided + "; " + after + (ok ? "" : " <" + detail + ">");
+        }
+    }
+
+    // ---- state-transition kinds: ENTER_OFFLINE, READY, REBIND -------------------------------------------------------
+
+    /**
+     * One kind and one branch ("terminate" or "release") on a fresh READY world. Returns the branch record; the case
+     * criteria are: established; UNDECIDED while alive; the expected decision; exactly one receipt of the kind for the
+     * attempt afterwards; and READY restored through validation.
+     */
+    private Branch stateTransition(String kind, String branch) throws Exception {
+        try (Rig r = new Rig(kind.toLowerCase() + "-" + branch, false, null)) {
+            List<String> digests = new ArrayList<>();
+            MaintenanceTool t = r.tool();
+            entry(t);
+            UUID attempt;
+            byte[] digest = null;
+            UUID newInst = UUID.randomUUID();
+            String newHost = r.host + "-rebound";
+            Work step;
+            String fresh;
+            String oldMode;
+            String newMode;
+            if ("ENTER_OFFLINE".equals(kind)) {
+                attempt = null;
+                step = t::m6Offline;
+                fresh = "SELECT mode || '/' || maintenance_attempt_id FROM gas.installation_state";
+                oldMode = "READY";
+                newMode = "OFFLINE";
+            } else {
+                attempt = t.m6Offline();
+                if ("READY".equals(kind)) {
+                    digest = t.x1Validate(r.dir.resolve("x1-first.txt"), r.w.seed());
+                    digests.add(HexFormat.of().formatHex(digest));
+                    byte[] dg = digest;
+                    step = () -> {
+                        t.x2Ready(attempt, dg);
+                        return "x2";
+                    };
+                    oldMode = "OFFLINE";
+                    newMode = "READY";
+                } else {
+                    step = () -> {
+                        t.rebind(attempt, r.installation, r.host, newInst, newHost, "former host verified isolated (scratch); credentials retired; freeze on new host");
+                        return "rebind";
+                    };
+                    oldMode = "OFFLINE";
+                    newMode = "OFFLINE";
+                }
+                fresh = "SELECT mode || '/' || installation_id || '/' || host_id FROM gas.installation_state";
+            }
+            InDoubt d = inDoubt(r, t, "gateb_maintenance_receipt", kind, step, fresh);
+            if (!d.established()) {
+                return new Branch(kind, branch, false, d.freshRead(), null, null, "", false, d.clientSaw());
+            }
+            String receipt = lastMatch(r.log, RECEIPT);
+            UUID att = attempt != null ? attempt : UUID.fromString(lastMatch(r.log, NEW_ATTEMPT));
+            MaintenanceTool t2 = r.tool();
+            t2.terminateToConfirm(false);
+            Decision whileAlive = t2.classifyStateTransition(d.backend(), UUID.fromString(receipt), kind, att, oldMode, newMode, 2_000);
+            Decision decided;
+            if ("release".equals(branch)) {
+                boolean ended = releaseAndAwaitEnd(r, d);
+                decided = classify(t2, r, kind, d.backend(), receipt, att, oldMode, newMode, newInst, newHost);
+                r.log.add("harness: barrier released; held backend ended " + ended);
+            } else {
+                t2.terminateToConfirm(true);
+                decided = classify(t2, r, kind, d.backend(), receipt, att, oldMode, newMode, newInst, newHost);
+                d.hold().close();
+            }
+            r.w.disarmCommits();
+            // Continue from the decision, re-proving exclusion first (§6.6, §7.4).
+            String after;
+            Decision expected = "release".equals(branch) ? Decision.COMMITTED : Decision.NOT_COMMITTED;
+            if ("REBIND".equals(kind) && decided == Decision.COMMITTED) {
+                r.installation = newInst;
+                r.host = newHost;
+            }
+            t2.close();
+            MaintenanceTool t3 = r.tool();
+            Recovery rec = t3.recovery();
+            if (rec == Recovery.AFTER_X2) {
+                // X-2 was decided committed: never replayed; only the X-3 actions remain (§6.6).
+                t3.m4ExcludeProducers();
+                t3.x3a();
+                t3.x3b();
+                t3.x3c();
+                t3.x3d();
+                t3.close();
+            } else {
+                entry(t3);
+                UUID a3 = t3.m6Offline();
+                if ("REBIND".equals(kind)) {
+                    String second;
+                    if (decided == Decision.NOT_COMMITTED) {
+                        t3.rebind(a3, r.installation, r.host, newInst, newHost, "retry from freshly read preconditions");
+                        r.installation = newInst;
+                        r.host = newHost;
+                        second = "retried once";
+                    } else {
+                        try {
+                            String[] old = d.freshRead().split("/", 3);
+                            t3.rebind(a3, UUID.fromString(old[1]), old[2], newInst, newHost, "second rebind");
+                            second = "SECOND REBIND COMMITTED";
+                        } catch (MaintenanceTool.Refused refused) {
+                            second = "second rebind refused (" + refused.getMessage() + ")";
+                        }
+                    }
+                    r.log.add("harness: " + second);
+                }
+                exit(t3, r, a3, r.w.seed(), digests);
+            }
+            int receipts = r.count("SELECT count(*) FROM gas.gateb_maintenance_receipt WHERE kind = '" + kind + "' AND attempt_id = '" + att + "'");
+            int totalKind = r.count("SELECT count(*) FROM gas.gateb_maintenance_receipt WHERE kind = '" + kind + "'"
+                    + ("READY".equals(kind) ? " AND recorded_statements NOT LIKE 'harness setup%'" : ""));
+            String finalState = r.read("SELECT mode || '/' || installation_id || '/' || host_id FROM gas.installation_state");
+            boolean readyReceiptsValidated = readyDigestsValidated(r, digests);
+            after = "recovery read " + rec + "; receipts of the kind for the in-doubt attempt " + receipts + " (all attempts " + totalKind
+                    + "); final " + finalState + "; every READY digest from a validation report " + readyReceiptsValidated;
+            int expectedForAttempt = "ENTER_OFFLINE".equals(kind) && decided == Decision.NOT_COMMITTED ? 0 : 1;
+            boolean ok = whileAlive == Decision.UNDECIDED_BACKEND_PRESENT && decided == expected && receipts == expectedForAttempt
+                    && finalState.startsWith("READY/") && readyReceiptsValidated
+                    && (!"REBIND".equals(kind) || (totalKind == 1 && finalState.contains(newHost)));
+            ctx.cases().evidence().event("Proof 1 " + kind + " " + branch, Map.of("toolLog", r.log, "after", after));
+            return new Branch(kind, branch, true, d.freshRead(), whileAlive, decided, after, ok,
+                    "expected " + expected + ", receipts for attempt " + expectedForAttempt);
+        }
+    }
+
+    private Decision classify(MaintenanceTool t, Rig r, String kind, Backend b, String receipt, UUID att, String oldMode,
+                              String newMode, UUID newInst, String newHost) throws SQLException {
+        return t.classifyStateTransition(b, UUID.fromString(receipt), kind, att, oldMode, newMode, CONFIRM_MS);
+    }
+
+    /** Every non-harness READY receipt's digest equals the SHA-256 of a validation report this run wrote. */
+    private boolean readyDigestsValidated(Rig r, List<String> digests) throws SQLException {
+        try (Connection c = r.w.connect(r.w.admin(), r.w.database(), "harness-fresh-read"); Statement s = c.createStatement();
+             ResultSet rs = s.executeQuery("SELECT encode(ready_report_digest, 'hex') FROM gas.gateb_maintenance_receipt "
+                     + "WHERE kind = 'READY' AND recorded_statements NOT LIKE 'harness setup%'")) {
+            while (rs.next()) {
+                if (!digests.contains(rs.getString(1))) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    // ---- migration step (e) ---------------------------------------------------------------------------------------
+
+    private Branch migrationStep(String branch) throws Exception {
+        try (Rig r = new Rig("e-" + branch, false, null)) {
+            r.extra = List.of(GatebFlyway.proof1eLocation(ctx.repositoryRoot()));
+            List<String> digests = new ArrayList<>();
+            r.w.installCommitBarrier("flyway_schema_history", "version");
+            MaintenanceTool t = r.tool();
+            entry(t);
+            UUID attempt = t.m6Offline();
+            String start = t.currentVersion();
+            t.migrate(r.w.seed(), "9004");
+            String afterTwo = r.read("SELECT max(version) FROM gas.flyway_schema_history WHERE success");
+            t.crashForTest(); // fault after step 2 commits
+            MaintenanceTool t2 = r.tool();
+            Recovery rec = t2.recovery();
+            entry(t2);
+            UUID reused = t2.m6Offline();
+            InDoubt d = inDoubt(r, t2, "flyway_schema_history", "9005", () -> t2.migrate(r.w.seed(), null),
+                    "SELECT string_agg(version, ',' ORDER BY installed_rank) FROM gas.flyway_schema_history WHERE version LIKE '900%'");
+            if (!d.established()) {
+                return new Branch("migration V9005", branch, false, d.freshRead(), null, null, "", false, d.clientSaw());
+            }
+            List<Backend> attempting = t2.dataSourceBackends();
+            MaintenanceTool t3 = r.tool();
+            t3.terminateToConfirm(false);
+            Decision whileAlive = t3.classifyMigrationStep(attempting, "9005", r.w.seed(), 2_000);
+            Decision decided;
+            if ("release".equals(branch)) {
+                releaseAndAwaitEnd(r, d);
+                decided = t3.classifyMigrationStep(attempting, "9005", r.w.seed(), CONFIRM_MS);
+            } else {
+                t3.terminateToConfirm(true);
+                decided = t3.classifyMigrationStep(attempting, "9005", r.w.seed(), CONFIRM_MS);
+                d.hold().close();
+            }
+            r.w.disarmCommits();
+            t3.close();
+            MaintenanceTool t4 = r.tool();
+            entry(t4);
+            UUID a4 = t4.m6Offline();
+            if (decided == Decision.NOT_COMMITTED) {
+                t4.migrate(r.w.seed(), null); // continue from the validated prefix
+            }
+            String reconciliation = t4.reconcileMigrated(a4, start, r.w.seed());
+            exit(t4, r, a4, r.w.seed(), digests);
+            String history = r.read("SELECT string_agg(version || ':' || success, ',' ORDER BY installed_rank) FROM gas.flyway_schema_history WHERE version LIKE '900%'");
+            Decision expected = "release".equals(branch) ? Decision.COMMITTED : Decision.NOT_COMMITTED;
+            boolean ok = whileAlive == Decision.UNDECIDED_BACKEND_PRESENT && decided == expected && rec == Recovery.INSIDE_ATTEMPT
+                    && reused.equals(attempt) && a4.equals(attempt) && "9004".equals(afterTwo)
+                    && history.equals("9001:true,9002:true,9003:true,9004:true,9005:true")
+                    && r.read("SELECT mode FROM gas.installation_state").equals("READY");
+            String after = "after step 2 history top " + afterTwo + "; re-entry read " + rec + " and reused attempt " + reused.equals(attempt)
+                    + "; history " + history + "; " + reconciliation;
+            ctx.cases().evidence().event("Proof 1 (e) " + branch, Map.of("toolLog", r.log, "after", after));
+            return new Branch("migration V9005", branch, true, d.freshRead(), whileAlive, decided, after, ok, "expected " + expected);
+        }
+    }
+
+    private void caseE() throws Exception {
+        List<Branch> b = List.of(migrationStep("terminate"), migrationStep("release"));
+        record("(e)", b, "3-step chain V9003..V9005 (test-only location); fault after step 2; step 3 COMMIT held at the barrier "
+                + "with the original Flyway backend alive; classification by the history only after that backend is confirmed gone");
+    }
+
+    private void caseF() throws Exception {
+        List<Branch> b = new ArrayList<>(List.of(stateTransition("REBIND", "terminate"), stateTransition("REBIND", "release")));
+        b.add(rebindCrashBeforeReady());
+        record("(f)", b, "REBIND unknown COMMIT with the backend alive (both outcomes), and a crash after the rebind transaction before READY");
+    }
+
+    /** (f) second part: the rebind commits, the tool crashes before READY; re-entry decides COMMITTED and never rebinds twice. */
+    private Branch rebindCrashBeforeReady() throws Exception {
+        try (Rig r = new Rig("f-crash", false, null)) {
+            List<String> digests = new ArrayList<>();
+            MaintenanceTool t = r.tool();
+            entry(t);
+            UUID attempt = t.m6Offline();
+            UUID oldInst = r.installation;
+            String oldHost = r.host;
+            UUID newInst = UUID.randomUUID();
+            String newHost = r.host + "-rebound";
+            Backend b = t.ownBackend();
+            t.rebind(attempt, oldInst, oldHost, newInst, newHost, "former host verified isolated (scratch)");
+            String receipt = lastMatch(r.log, RECEIPT);
+            t.crashForTest();
+            r.installation = newInst;
+            r.host = newHost;
+            MaintenanceTool t2 = r.tool();
+            Recovery rec = t2.recovery();
+            Decision decided = t2.classifyStateTransition(b, UUID.fromString(receipt), "REBIND", attempt, "OFFLINE", "OFFLINE", CONFIRM_MS);
+            entry(t2);
+            UUID a2 = t2.m6Offline();
+            String second;
+            try {
+                t2.rebind(a2, oldInst, oldHost, newInst, newHost, "second rebind");
+                second = "SECOND REBIND COMMITTED";
+            } catch (MaintenanceTool.Refused refused) {
+                second = "second rebind refused";
+            }
+            exit(t2, r, a2, r.w.seed(), digests);
+            int rebinds = r.count("SELECT count(*) FROM gas.gateb_maintenance_receipt WHERE kind = 'REBIND'");
+            String fin = r.read("SELECT mode || '/' || host_id FROM gas.installation_state");
+            boolean ok = decided == Decision.COMMITTED && rec == Recovery.INSIDE_ATTEMPT && rebinds == 1 && fin.equals("READY/" + newHost)
+                    && second.equals("second rebind refused");
+            return new Branch("REBIND", "crash-before-READY", true, "n/a (committed before the crash)", null, decided,
+                    "re-entry read " + rec + "; " + second + "; REBIND receipts " + rebinds + "; final " + fin, ok, "");
+        }
+    }
+
+    private void caseJ() throws Exception {
+        record("(j)", List.of(stateTransition("READY", "terminate"), stateTransition("READY", "release")),
+                "unknown READY COMMIT with the backend alive; exact-receipt classification only after the backend is gone");
+    }
+
+    // ---- (h) bootstrap ------------------------------------------------------------------------------------------------
+
+    private void caseH() throws Exception {
+        List<Branch> out = new ArrayList<>();
+        out.add(bootstrapPath());
+        out.add(seedInDoubt("terminate"));
+        out.add(seedInDoubt("release"));
+        out.add(archiveInitializedInDoubt("terminate"));
+        out.add(archiveInitializedInDoubt("release"));
+        record("(h)", out, "bootstrap from a pristine database: crash during B-3, crash after B-4, interrupted B-5, unknown COMMITs at "
+                + "B-3 (SEED) and B-4 (ARCHIVE_INITIALIZED) with the backend alive; one Archive ID or refusal");
+    }
+
+    private GatebFlyway.Seed seedFor(Rig r, UUID attempt) {
+        return new GatebFlyway.Seed(r.installation, r.host, attempt, UUID.randomUUID(), "TEST-ONLY bootstrap control migration (Proof 1)");
+    }
+
+    private CoreServices core(MaintenanceTool t) {
+        return CoreServices.create(t.dataSource(), new VolumeRoots(Map.of()), Clock.systemUTC(), new PasswordHasher(4));
+    }
+
+    /** B-1..B-6 with a crash during B-3, a crash after B-4 and an interrupted B-5 write. */
+    private Branch bootstrapPath() throws Exception {
+        try (Rig r = new Rig("h-path", true, "0020")) {
+            List<String> notes = new ArrayList<>();
+            Path config = r.dir.resolve("installation.conf");
+            UUID attempt = UUID.randomUUID();
+            GatebFlyway.Seed seed = seedFor(r, attempt);
+            MaintenanceTool t = r.tool();
+            notes.add("M-1 " + t.m1Bind());
+            t.m2Freeze();
+            t.m3CloseAdmission();
+            t.m4ExcludeProducers();
+            t.m5Drain(t.dataSourceBackends(), 10_000);
+            t.migrate(seed, "0022");
+            t.crashForTest(); // crash during B-3 with some migrations committed
+            MaintenanceTool t2 = r.tool();
+            notes.add("re-entry " + t2.recovery() + " M-1 " + t2.m1Bind());
+            t2.m2Freeze();
+            t2.m3CloseAdmission();
+            t2.m4ExcludeProducers();
+            t2.m5Drain(t2.dataSourceBackends(), 10_000);
+            t2.migrate(seed, null); // validated prefix, then the control migration with SEED (attempt A)
+            UUID archive = t2.bootstrapInitialize(attempt, core(t2), "Gate B bootstrap (manufactured)");
+            t2.crashForTest(); // crash after B-4, before B-5
+            Files.writeString(config, "archive.expectedId=" + archive.toString().substring(0, 13), StandardCharsets.UTF_8); // interrupted B-5
+            MaintenanceTool t3 = r.tool();
+            notes.add("re-entry " + t3.recovery() + "; configured expected ID readable " + MaintenanceTool.configuredExpectedId(config).isPresent());
+            t3.m1Bind();
+            t3.m2Freeze();
+            t3.m3CloseAdmission();
+            t3.m4ExcludeProducers();
+            t3.m5Drain(t3.dataSourceBackends(), 10_000);
+            UUID written = t3.b5Recover(config, attempt);
+            String secondB4;
+            try {
+                t3.bootstrapInitialize(attempt, core(t3), "second initialization");
+                secondB4 = "SECOND ARCHIVE ID MINTED";
+            } catch (RuntimeException refused) {
+                secondB4 = "second B-4 refused (" + refused.getMessage() + ")";
+            }
+            t3.close();
+            r.expected = MaintenanceTool.configuredExpectedId(config).orElse(null);
+            MaintenanceTool t4 = r.tool();
+            notes.add("B-6 M-1 " + t4.m1Bind());
+            t4.m2Freeze();
+            t4.m3CloseAdmission();
+            t4.m4ExcludeProducers();
+            t4.m5Drain(t4.dataSourceBackends(), 10_000);
+            UUID a4 = t4.m6Offline();
+            exit(t4, r, a4, seed, new ArrayList<>());
+            int archives = r.count("SELECT count(*) FROM gas.archive_instance");
+            int initReceipts = r.count("SELECT count(*) FROM gas.gateb_maintenance_receipt WHERE kind = 'ARCHIVE_INITIALIZED'");
+            int seeds = r.count("SELECT count(*) FROM gas.gateb_maintenance_receipt WHERE kind = 'SEED'");
+            String mode = r.read("SELECT mode FROM gas.installation_state");
+            boolean ok = archives == 1 && initReceipts == 1 && seeds == 1 && written.equals(archive) && a4.equals(attempt)
+                    && "READY".equals(mode) && secondB4.startsWith("second B-4 refused") && archive.equals(r.expected);
+            String after = String.join("; ", notes) + "; B-5 recovered from the receipt " + written.equals(archive) + "; " + secondB4
+                    + "; archive rows " + archives + ", ARCHIVE_INITIALIZED " + initReceipts + ", SEED " + seeds + "; final " + mode;
+            ctx.cases().evidence().event("Proof 1 (h) path", Map.of("toolLog", r.log, "after", after));
+            return new Branch("bootstrap", "path", true, "n/a", null, null, after, ok, "");
+        }
+    }
+
+    /** B-3 control migration COMMIT unknown, backend alive (SEED kind). */
+    private Branch seedInDoubt(String branch) throws Exception {
+        try (Rig r = new Rig("seed-" + branch, true, "0025")) {
+            r.w.installCommitBarrier("flyway_schema_history", "version");
+            UUID attempt = UUID.randomUUID();
+            GatebFlyway.Seed seed = seedFor(r, attempt);
+            MaintenanceTool t = r.tool();
+            t.m1Bind();
+            t.m2Freeze();
+            t.m3CloseAdmission();
+            t.m4ExcludeProducers();
+            t.m5Drain(t.dataSourceBackends(), 10_000);
+            InDoubt d2 = inDoubt(r, t, "flyway_schema_history", "9002", () -> t.migrate(seed, null),
+                    "SELECT (SELECT count(*) FROM pg_tables WHERE schemaname = 'gas' AND tablename = 'installation_state') || ' installation_state tables'");
+            if (!d2.established()) {
+                return new Branch("SEED", branch, false, d2.freshRead(), null, null, "", false, d2.clientSaw());
+            }
+            MaintenanceTool t1 = t;
+            Backend held = d2.backend();
+            MaintenanceTool t2 = r.tool();
+            t2.terminateToConfirm(false);
+            for (Backend b : t1.dataSourceBackends()) {
+                if (!b.equals(held)) {
+                    t2.confirmAbsent(b, 2_000);
+                }
+            }
+            Decision whileAlive = t2.classifySeed(held, attempt, "9002", 2_000);
+            Decision decided;
+            if ("release".equals(branch)) {
+                releaseAndAwaitEnd(r, d2);
+                decided = t2.classifySeed(held, attempt, "9002", CONFIRM_MS);
+            } else {
+                t2.terminateToConfirm(true);
+                decided = t2.classifySeed(held, attempt, "9002", CONFIRM_MS);
+                d2.hold().close();
+            }
+            r.w.disarmCommits();
+            t2.close();
+            MaintenanceTool t3 = r.tool();
+            Recovery rec = t3.recovery();
+            t3.m1Bind();
+            t3.m2Freeze();
+            t3.m3CloseAdmission();
+            t3.m4ExcludeProducers();
+            t3.m5Drain(t3.dataSourceBackends(), 10_000);
+            if (decided == Decision.NOT_COMMITTED) {
+                t3.migrate(seed, null); // rerun
+            }
+            t3.close();
+            int seeds = r.count("SELECT count(*) FROM gas.gateb_maintenance_receipt WHERE kind = 'SEED'");
+            String row = r.read("SELECT mode || '/' || maintenance_attempt_id FROM gas.installation_state");
+            Decision expected = "release".equals(branch) ? Decision.COMMITTED : Decision.NOT_COMMITTED;
+            Recovery expectedRec = decided == Decision.COMMITTED ? Recovery.INSIDE_ATTEMPT : Recovery.PRE_TABLE;
+            boolean ok = whileAlive == Decision.UNDECIDED_BACKEND_PRESENT && decided == expected && seeds == 1
+                    && row.equals("OFFLINE/" + attempt) && rec == expectedRec;
+            String after = "re-entry read " + rec + "; SEED receipts " + seeds + "; installation_state " + row;
+            ctx.cases().evidence().event("Proof 1 SEED " + branch, Map.of("toolLog", r.log, "after", after));
+            return new Branch("SEED", branch, true, d2.freshRead(), whileAlive, decided, after, ok, "expected " + expected);
+        }
+    }
+
+    /** B-4 COMMIT unknown, backend alive (ARCHIVE_INITIALIZED kind). */
+    private Branch archiveInitializedInDoubt(String branch) throws Exception {
+        try (Rig r = new Rig("init-" + branch, true, "0025")) {
+            UUID attempt = UUID.randomUUID();
+            GatebFlyway.Seed seed = seedFor(r, attempt);
+            MaintenanceTool t = r.tool();
+            t.m1Bind();
+            t.m2Freeze();
+            t.m3CloseAdmission();
+            t.m4ExcludeProducers();
+            t.m5Drain(t.dataSourceBackends(), 10_000);
+            t.migrate(seed, null);
+            r.w.installCommitBarrier("gateb_maintenance_receipt", "kind");
+            CoreServices core = core(t);
+            InDoubt d = inDoubt(r, t, "gateb_maintenance_receipt", "ARCHIVE_INITIALIZED",
+                    () -> t.bootstrapInitialize(attempt, core, "Gate B bootstrap (manufactured)"),
+                    "SELECT count(*) || ' archive rows' FROM gas.archive_instance");
+            if (!d.established()) {
+                return new Branch("ARCHIVE_INITIALIZED", branch, false, d.freshRead(), null, null, "", false, d.clientSaw());
+            }
+            MaintenanceTool t2 = r.tool();
+            t2.terminateToConfirm(false);
+            Decision whileAlive = t2.classifyArchiveInitialized(d.backend(), attempt, 2_000);
+            Decision decided;
+            if ("release".equals(branch)) {
+                releaseAndAwaitEnd(r, d);
+                decided = t2.classifyArchiveInitialized(d.backend(), attempt, CONFIRM_MS);
+            } else {
+                t2.terminateToConfirm(true);
+                decided = t2.classifyArchiveInitialized(d.backend(), attempt, CONFIRM_MS);
+                d.hold().close();
+            }
+            r.w.disarmCommits();
+            t2.close();
+            MaintenanceTool t3 = r.tool();
+            t3.m1Bind();
+            t3.m2Freeze();
+            t3.m3CloseAdmission();
+            t3.m4ExcludeProducers();
+            t3.m5Drain(t3.dataSourceBackends(), 10_000);
+            String retry;
+            if (decided == Decision.NOT_COMMITTED) {
+                t3.bootstrapInitialize(attempt, core(t3), "Gate B bootstrap (manufactured, retry)");
+                retry = "B-4 retried once";
+            } else {
+                try {
+                    t3.bootstrapInitialize(attempt, core(t3), "second initialization");
+                    retry = "SECOND ARCHIVE ID MINTED";
+                } catch (RuntimeException refused) {
+                    retry = "B-4 not repeated (refused: " + refused.getMessage() + ")";
+                }
+            }
+            t3.close();
+            int archives = r.count("SELECT count(*) FROM gas.archive_instance");
+            int receipts = r.count("SELECT count(*) FROM gas.gateb_maintenance_receipt WHERE kind = 'ARCHIVE_INITIALIZED'");
+            Decision expected = "release".equals(branch) ? Decision.COMMITTED : Decision.NOT_COMMITTED;
+            boolean ok = whileAlive == Decision.UNDECIDED_BACKEND_PRESENT && decided == expected && archives == 1 && receipts == 1
+                    && !retry.startsWith("SECOND");
+            String after = retry + "; archive rows " + archives + ", ARCHIVE_INITIALIZED receipts " + receipts;
+            ctx.cases().evidence().event("Proof 1 ARCHIVE_INITIALIZED " + branch, Map.of("toolLog", r.log, "after", after));
+            return new Branch("ARCHIVE_INITIALIZED", branch, true, d.freshRead(), whileAlive, decided, after, ok, "expected " + expected);
+        }
+    }
+
+    // ---- (i) crash points ------------------------------------------------------------------------------------------
+
+    private void caseI() throws Exception {
+        List<Branch> out = new ArrayList<>();
+        for (String point : List.of("after M-2", "after M-3", "after M-6", "after X-2", "during X-3 after (a)",
+                "during X-3 after (b)", "during X-3 after (c)", "during X-3 (d) before the entry record closes")) {
+            out.add(crashAt(point));
+        }
+        record("(i)", out, "crashes after M-2, M-3, M-6, X-2 and during each X-3 action; recovery reads the actual state (§6.6)");
+    }
+
+    private Branch crashAt(String point) throws Exception {
+        try (Rig r = new Rig("i", false, null)) {
+            List<String> digests = new ArrayList<>();
+            String before = r.read("SELECT maintenance_attempt_id FROM gas.installation_state");
+            MaintenanceTool t = r.tool();
+            t.m1Bind();
+            t.m2Freeze();
+            Recovery expected = Recovery.AFTER_M2;
+            UUID attempt = null;
+            if (!point.equals("after M-2")) {
+                t.m3CloseAdmission();
+                expected = Recovery.AFTER_M3;
+                if (!point.equals("after M-3")) {
+                    t.m4ExcludeProducers();
+                    t.m5Drain(List.of(), 10_000);
+                    attempt = t.m6Offline();
+                    expected = Recovery.INSIDE_ATTEMPT;
+                    if (!point.equals("after M-6")) {
+                        byte[] dg = t.x1Validate(r.dir.resolve("x1.txt"), r.w.seed());
+                        digests.add(HexFormat.of().formatHex(dg));
+                        t.x2Ready(attempt, dg);
+                        expected = Recovery.AFTER_X2;
+                        if (point.contains("(a)") || point.contains("(b)") || point.contains("(c)") || point.contains("(d)")) {
+                            t.x3a();
+                        }
+                        if (point.contains("(b)") || point.contains("(c)") || point.contains("(d)")) {
+                            t.x3b();
+                        }
+                        if (point.contains("(c)") || point.contains("(d)")) {
+                            t.x3c();
+                        }
+                        if (point.contains("(d)")) {
+                            ServiceFreeze.forThisHost(r.state).unfreeze(List.of()); // restoration done; entry record not yet closed
+                        }
+                    }
+                }
+            }
+            t.crashForTest();
+            MaintenanceTool t2 = r.tool();
+            Map<String, Boolean> x3Before = t2.x3State();
+            Recovery rec = t2.recovery();
+            UUID used = null;
+            switch (rec) {
+                case AFTER_M2, INSIDE_ATTEMPT -> {
+                    entry(t2);
+                    used = t2.m6Offline();
+                    exit(t2, r, used, r.w.seed(), digests);
+                }
+                case AFTER_M3 -> {
+                    t2.m1Bind();
+                    t2.m4ExcludeProducers();
+                    t2.m5Drain(List.of(), 10_000);
+                    used = t2.m6Offline();
+                    exit(t2, r, used, r.w.seed(), digests);
+                }
+                case AFTER_X2 -> {
+                    t2.m4ExcludeProducers();
+                    Map<String, Boolean> s = t2.x3State();
+                    if (!s.get("a")) {
+                        t2.x3a();
+                    }
+                    if (!s.get("b")) {
+                        t2.x3b();
+                    }
+                    if (!s.get("c")) {
+                        t2.x3c();
+                    }
+                    t2.x3d();
+                    t2.close();
+                }
+                default -> t2.close();
+            }
+            Map<String, Boolean> x3After = r.tool().x3State();
+            int readyForAttempt = attempt == null ? 0 : r.count("SELECT count(*) FROM gas.gateb_maintenance_receipt WHERE kind = 'READY' AND attempt_id = '" + attempt + "'");
+            int enterOffline = r.count("SELECT count(*) FROM gas.gateb_maintenance_receipt WHERE kind = 'ENTER_OFFLINE'");
+            String fin = r.read("SELECT mode || '/' || maintenance_attempt_id FROM gas.installation_state");
+            boolean validated = readyDigestsValidated(r, digests);
+            boolean newAttemptAfterM3 = rec != Recovery.AFTER_M3 || (used != null && !used.toString().equals(before));
+            boolean reusedInside = rec != Recovery.INSIDE_ATTEMPT || (used != null && used.equals(attempt));
+            boolean notReplayed = rec != Recovery.AFTER_X2 || readyForAttempt == 1;
+            boolean ok = rec == expected && fin.startsWith("READY/") && validated && newAttemptAfterM3 && reusedInside && notReplayed
+                    && !x3After.containsValue(false) && enterOffline == 1;
+            String after = "re-entry read " + rec + " (X-3 state " + x3Before + "); attempt " + (used == null ? "unchanged" : used)
+                    + "; ENTER_OFFLINE receipts " + enterOffline + "; READY receipts for the crashed attempt " + readyForAttempt
+                    + "; final " + fin + " X-3 " + x3After + "; every READY digest validated " + validated;
+            ctx.cases().evidence().event("Proof 1 (i) " + point, Map.of("toolLog", r.log, "after", after));
+            return new Branch("crash", point, true, "n/a", null, null, after, ok, "expected " + expected);
+        }
+    }
+
+    // ---- (n) MIGRATED receipt absent ---------------------------------------------------------------------------------
+
+    private void caseN() throws Exception {
+        List<Branch> out = new ArrayList<>();
+        for (String variant : List.of("after the last migration commit", "after an intermediate commit", "mismatching MIGRATED receipt")) {
+            try (Rig r = new Rig("n", false, null)) {
+                r.extra = List.of(GatebFlyway.proof1eLocation(ctx.repositoryRoot()));
+                MaintenanceTool t = r.tool();
+                entry(t);
+                UUID attempt = t.m6Offline();
+                String start = t.currentVersion();
+                t.migrate(r.w.seed(), variant.startsWith("after an intermediate") ? "9004" : null);
+                List<Backend> attempting = t.dataSourceBackends();
+                t.crashForTest(); // before the aggregate MIGRATED receipt
+                if (variant.startsWith("mismatching")) {
+                    try (Connection a = r.w.connect(r.w.admin(), r.w.database(), "harness-forges-receipt"); PreparedStatement p = a.prepareStatement("""
+                            INSERT INTO gas.gateb_maintenance_receipt (receipt_id, attempt_id, kind, reconciled, start_version, final_version,
+                                database_identity, operator_principal, recorded_statements)
+                            VALUES (gen_random_uuid(), ?, 'MIGRATED', false, ?, '9006', 'x', 'harness', 'TEST-ONLY mismatching receipt (negative)')""")) {
+                        p.setObject(1, attempt);
+                        p.setString(2, start);
+                        p.executeUpdate();
+                    }
+                }
+                MaintenanceTool t2 = r.tool();
+                boolean gone = true;
+                for (Backend b : attempting) {
+                    gone &= t2.confirmAbsent(b, CONFIRM_MS);
+                }
+                entry(t2);
+                UUID a2 = t2.m6Offline();
+                String rec1 = t2.reconcileMigrated(a2, start, r.w.seed());
+                String continued = "none";
+                if (variant.startsWith("after an intermediate")) {
+                    t2.migrate(r.w.seed(), null);
+                    t2.migratedReceipt(a2, start, false);
+                    continued = "continued to " + t2.currentVersion() + " and wrote the ordinary MIGRATED receipt";
+                }
+                exit(t2, r, a2, r.w.seed(), new ArrayList<>());
+                String receipts = r.read("SELECT string_agg(final_version || ':' || reconciled, ',' ORDER BY at) FROM gas.gateb_maintenance_receipt WHERE kind = 'MIGRATED'");
+                String top = r.read("SELECT max(version) FROM gas.flyway_schema_history WHERE success");
+                boolean ok = gone && a2.equals(attempt) && "9005".equals(top) && switch (variant) {
+                    case "after the last migration commit" -> receipts.equals("9005:true");
+                    case "after an intermediate commit" -> receipts.equals("9004:true,9005:false");
+                    default -> receipts.equals("9006:false,9005:true") && rec1.contains("not accepted: [") && rec1.contains("9006");
+                };
+                String after = "attempting backends confirmed gone " + gone + "; " + rec1 + "; " + continued + "; MIGRATED receipts " + receipts
+                        + "; history top " + top;
+                ctx.cases().evidence().event("Proof 1 (n) " + variant, Map.of("toolLog", r.log, "after", after));
+                out.add(new Branch("MIGRATED", variant, true, "n/a", null, null, after, ok, ""));
+            }
+        }
+        record("(n)", out, "history committed, MIGRATED receipt absent: reconciled from the validated history; a mismatching receipt is not accepted");
+    }
+
+    // ---- (o) by kind --------------------------------------------------------------------------------------------------
+
+    private void caseO() throws Exception {
+        List<Branch> out = new ArrayList<>();
+        out.add(seedInDoubt("terminate"));
+        out.add(seedInDoubt("release"));
+        out.add(archiveInitializedInDoubt("terminate"));
+        out.add(archiveInitializedInDoubt("release"));
+        for (String kind : List.of("ENTER_OFFLINE", "REBIND", "READY")) {
+            out.add(stateTransition(kind, "terminate"));
+            out.add(stateTransition(kind, "release"));
+        }
+        out.add(modeAloneIsNotSuccess());
+        record("(o)", out, "unknown COMMIT by kind: SEED and ARCHIVE_INITIALIZED all-or-none; ENTER_OFFLINE, REBIND and READY by the exact "
+                + "receipt; success never identified from the mode alone");
+    }
+
+    /** Negative: the singleton shows the new mode but the exact receipt is absent, or another attempt's receipt exists: REFUSE. */
+    private Branch modeAloneIsNotSuccess() throws Exception {
+        try (Rig r = new Rig("o-neg", false, null)) {
+            UUID forgedAttempt = UUID.randomUUID();
+            try (Connection a = r.w.connect(r.w.admin(), r.w.database(), "harness-sets-mode"); Statement s = a.createStatement()) {
+                s.execute("UPDATE gas.installation_state SET mode = 'OFFLINE', maintenance_attempt_id = '" + forgedAttempt + "'");
+            }
+            MaintenanceTool t = r.tool();
+            Backend gone = new Backend(-1, "1970-01-01 00:00:00+00");
+            Decision modeOnly = t.classifyStateTransition(gone, UUID.randomUUID(), "ENTER_OFFLINE", forgedAttempt, "READY", "OFFLINE", 1_000);
+            try (Connection a = r.w.connect(r.w.admin(), r.w.database(), "harness-other-receipt"); Statement s = a.createStatement()) {
+                s.execute("INSERT INTO gas.gateb_maintenance_receipt (receipt_id, attempt_id, kind, old_mode, new_mode, old_attempt_id, "
+                        + "database_identity, operator_principal, recorded_statements) VALUES (gen_random_uuid(), '" + forgedAttempt
+                        + "', 'ENTER_OFFLINE', 'READY', 'OFFLINE', gen_random_uuid(), 'x', 'harness', 'TEST-ONLY other receipt (negative)')");
+            }
+            Decision otherReceipt = t.classifyStateTransition(gone, UUID.randomUUID(), "ENTER_OFFLINE", forgedAttempt, "READY", "OFFLINE", 1_000);
+            t.close();
+            boolean ok = modeOnly == Decision.REFUSE && otherReceipt == Decision.REFUSE;
+            return new Branch("negative", "mode alone / another receipt", true, "n/a", null, null,
+                    "new mode without the exact receipt: " + modeOnly + "; another receipt of the attempt: " + otherReceipt, ok, "expected REFUSE twice");
+        }
+    }
+
+    // ---- recording ----------------------------------------------------------------------------------------------------
+
+    private void record(String id, List<Branch> branches, String what) throws Exception {
+        boolean invalid = branches.stream().anyMatch(b -> !b.established());
+        boolean fail = branches.stream().anyMatch(b -> b.established() && !b.ok());
+        List<String> lines = branches.stream().map(Branch::line).toList();
+        ctx.cases().evidence().event("Proof 1 " + id, Map.of("branches", lines));
+        Outcome o = fail ? Outcome.FAIL : invalid ? Outcome.INVALID : Outcome.PASS;
+        ctx.cases().record(item, id, o, what + (invalid ? " [INVALID: backend held alive not established in "
+                + branches.stream().filter(b -> !b.established()).map(b -> b.kind() + "/" + b.branch()).toList() + "]" : "")
+                + " :: " + String.join(" | ", lines) + " (receipts: OD-5 dedicated-table stand-in)");
+    }
+
+    static String sha256(Path p) throws Exception {
+        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(p)));
+    }
+}

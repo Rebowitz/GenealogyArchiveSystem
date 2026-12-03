@@ -9,6 +9,8 @@ import org.genealogyarchive.migration.SchemaMigrator;
 import javax.sql.DataSource;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -45,18 +47,30 @@ public final class GatebFlyway {
      * @param target the highest version to apply, or null for all (Proof 1 (e) and (n) stop at intermediate versions)
      */
     public static Flyway configure(DataSource dataSource, Path repositoryRoot, Seed seed, String target) {
-        return configure(dataSource, repositoryRoot, seed, target, new String[0]);
+        return configure(dataSource, repositoryRoot, seed, target, new String[0], List.of());
+    }
+
+    /** As above, with additional TEST-ONLY locations (Proof 1 (e) and (n): {@link #proof1eLocation}). */
+    public static Flyway configure(DataSource dataSource, Path repositoryRoot, Seed seed, String target, List<Path> extra) {
+        return configure(dataSource, repositoryRoot, seed, target, new String[0], extra);
+    }
+
+    /** The 3-step chain V9003..V9005 used only by Proof 1 (e) and (n) scratch databases. */
+    public static Path proof1eLocation(Path repositoryRoot) {
+        return repositoryRoot.resolve("gateb").resolve("sql").resolve("migration-proof1e").toAbsolutePath().normalize();
     }
 
     private static Flyway configure(DataSource dataSource, Path repositoryRoot, Seed seed, String target,
-                                    String[] ignorePatterns) {
+                                    String[] ignorePatterns, List<Path> extra) {
+        List<String> locations = new ArrayList<>(List.of(SchemaMigrator.DEFAULT_LOCATION, "filesystem:" + testOnlyLocation(repositoryRoot)));
+        extra.forEach(x -> locations.add("filesystem:" + x));
         var c = Flyway.configure()
                 .dataSource(dataSource)
                 .schemas(DataSources.APPLICATION_SCHEMA)
                 .defaultSchema(DataSources.APPLICATION_SCHEMA)
                 .createSchemas(true)
                 .table(SchemaMigrator.HISTORY_TABLE)
-                .locations(SchemaMigrator.DEFAULT_LOCATION, "filesystem:" + testOnlyLocation(repositoryRoot))
+                .locations(locations.toArray(String[]::new))
                 .failOnMissingLocations(true)
                 .validateMigrationNaming(true)
                 .validateOnMigrate(true)
@@ -81,9 +95,17 @@ public final class GatebFlyway {
         return configure(dataSource, repositoryRoot, seed, target).migrate();
     }
 
+    public static MigrateResult migrate(DataSource dataSource, Path repositoryRoot, Seed seed, String target, List<Path> extra) {
+        return configure(dataSource, repositoryRoot, seed, target, extra).migrate();
+    }
+
     /** Contract §7.1 E-1/E-2: the history is a validated prefix of the target chain. */
     public static ValidateResult validate(DataSource dataSource, Path repositoryRoot, Seed seed) {
         return configure(dataSource, repositoryRoot, seed, null).validateWithResult();
+    }
+
+    public static ValidateResult validate(DataSource dataSource, Path repositoryRoot, Seed seed, List<Path> extra) {
+        return configure(dataSource, repositoryRoot, seed, null, extra).validateWithResult();
     }
 
     /**
@@ -92,7 +114,11 @@ public final class GatebFlyway {
      * not.
      */
     public static ValidateResult validatePrefix(DataSource dataSource, Path repositoryRoot, Seed seed) {
-        return configure(dataSource, repositoryRoot, seed, null, new String[] {"*:pending"}).validateWithResult();
+        return validatePrefix(dataSource, repositoryRoot, seed, List.of());
+    }
+
+    public static ValidateResult validatePrefix(DataSource dataSource, Path repositoryRoot, Seed seed, List<Path> extra) {
+        return configure(dataSource, repositoryRoot, seed, null, new String[] {"*:pending"}, extra).validateWithResult();
     }
 
     /** Placeholder values are inserted inside single-quoted SQL literals: quotes are doubled, control characters refused. */
