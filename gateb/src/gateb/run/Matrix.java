@@ -77,10 +77,10 @@ public final class Matrix {
 
         String fo = "F-O";
         add(fo, "paths", "O prefix first in UUID order on every prototype path", State.IMPLEMENTED, "FoRunner (timeline)");
-        add(fo, "opposite", "two EDTs on overlapping sets in opposite discovery order", State.NOT_IMPLEMENTED, "");
-        add(fo, "renewal", "EDT versus renewal", State.NOT_IMPLEMENTED, "");
-        add(fo, "stale-cas", "EDT versus stale CAS", State.NOT_IMPLEMENTED, "");
-        add(fo, "late", "forced late discovery rolls back and rediscovers", State.NOT_IMPLEMENTED, "");
+        add(fo, "opposite", "two EDTs on overlapping sets in opposite discovery order", State.IMPLEMENTED, "FoRunner (timeline)");
+        add(fo, "renewal", "EDT versus renewal", State.IMPLEMENTED, "FoRunner (both orders)");
+        add(fo, "stale-cas", "EDT versus stale CAS", State.IMPLEMENTED, "FoRunner (both orders)");
+        add(fo, "late", "forced late discovery rolls back and rediscovers", State.IMPLEMENTED, "FoRunner (settlement, Java seam)");
 
         String p1f = "Proof 1";
         for (String c : "abcdefghijklmno".split("")) {
@@ -100,9 +100,9 @@ public final class Matrix {
         add(p2f, "(g)-NFS", "Proof 2 (g) NFS variant", State.DEFERRED_AU7, "NFS deferred (AU-7)");
 
         String s121 = "12.1";
-        add(s121, "A", "variant A: actual post-reclaim overlap (corrected path)", State.NOT_IMPLEMENTED, "");
+        add(s121, "A", "variant A: actual post-reclaim overlap (corrected path)", State.IMPLEMENTED, "S121Runner (success and timeout runs)");
         add(s121, "B", "variant B: busy reclaim and refusal", State.IMPLEMENTED, "S121Runner");
-        add(s121, "C", "variant C: superseded multi-row renewal (characterisation only)", State.NOT_IMPLEMENTED, "");
+        add(s121, "C", "variant C: superseded multi-row renewal (characterisation only)", State.IMPLEMENTED, "S121Runner (characterisation)");
 
         add("F-R", "acceptance", "100 uploads, I = 5 s, >= 60 intervals, zero missed deadlines", State.IMPLEMENTED, "FrRunner");
         add("P3", "all", "NAS data and namespace completion on NFS", State.DEFERRED_AU7, "NFS deferred (AU-7)");

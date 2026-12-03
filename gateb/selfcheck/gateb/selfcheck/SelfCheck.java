@@ -209,6 +209,13 @@ public final class SelfCheck {
         List<String> late = List.of("1\tt\t1\tBEGIN\t", "2\tt\t1\tEXEC\tSELECT 1 FROM gas.file_content WHERE content_id = ? FOR SHARE || [x]",
                 "3\tt\t1\tEXEC\t" + pre + a + ", i1]", "4\tt\t1\tCOMMIT\t");
         check(gateb.fo.FoAnalyzer.evaluate(late).outcome().equals("FAIL"), "F-O: a lock before the prefix -> FAIL");
+        List<String> setting = List.of("1	t	1	BEGIN	", "2	t	1	EXEC	SELECT set_config('lock_timeout', ?, true) || [3000ms]",
+                "3	t	1	EXEC	" + pre + a + ", i1]", "4	t	1	EXEC	" + pre + hi + ", i2]", "5	t	1	COMMIT	");
+        check(gateb.fo.FoAnalyzer.evaluate(setting).outcome().equals("PASS"), "F-O: a leading lock_timeout setting, then the prefix -> PASS");
+        List<String> settingThenLock = List.of("1	t	1	BEGIN	", "2	t	1	EXEC	SELECT set_config('lock_timeout', ?, true) || [3000ms]",
+                "3	t	1	EXEC	SELECT 1 FROM gas.file_content WHERE content_id = ? FOR SHARE || [x]",
+                "4	t	1	EXEC	" + pre + a + ", i1]", "5	t	1	COMMIT	");
+        check(gateb.fo.FoAnalyzer.evaluate(settingThenLock).outcome().equals("FAIL"), "F-O: setting, then a lock before the prefix -> FAIL");
         List<String> desc = List.of("1\tt\t1\tBEGIN\t", "2\tt\t1\tEXEC\t" + pre + hi + ", i1]", "3\tt\t1\tEXEC\t" + pre + b + ", i2]",
                 "4\tt\t1\tCOMMIT\t");
         check(gateb.fo.FoAnalyzer.evaluate(desc).outcome().equals("FAIL"), "F-O: descending (signed-order) prefix -> FAIL");

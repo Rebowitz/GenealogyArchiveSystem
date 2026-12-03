@@ -197,6 +197,86 @@ public final class ScratchWorld implements AutoCloseable {
         }
     }
 
+    /** Installs gateb_prelock_hooks.sql (pre-acquisition barrier and per-operation acquisition instrumentation). */
+    public void installPrelockHooks() throws SQLException, IOException {
+        try (Connection c = superConnection(database); Statement s = c.createStatement()) {
+            for (String sql : SqlScript.statements(Files.readString(repositoryRoot.resolve("gateb/sql/harness/gateb_prelock_hooks.sql"),
+                    StandardCharsets.UTF_8), Map.of())) {
+                s.execute(sql);
+            }
+        }
+    }
+
+    /** Arms the pre-acquisition barrier once for (application_name, operation). */
+    public void armPrelock(String app, UUID op, String barrier) throws SQLException {
+        try (Connection c = superConnection(database);
+             var p = c.prepareStatement("INSERT INTO gateb_harness.prelock_armed (app, op, barrier) VALUES (?, ?, ?)")) {
+            p.setString(1, app);
+            p.setObject(2, op);
+            p.setString(3, barrier);
+            p.executeUpdate();
+        }
+        try {
+            evidence.event("prelock-armed", Map.of("app", app, "op", op.toString(), "barrier", barrier));
+        } catch (IOException e) {
+            throw new SQLException(e);
+        }
+    }
+
+    /** Turns the per-operation acquisition instrumentation on for an application name. */
+    public void instrument(String app) throws SQLException {
+        try (Connection c = superConnection(database);
+             var p = c.prepareStatement("INSERT INTO gateb_harness.instrumented (app) VALUES (?) ON CONFLICT DO NOTHING")) {
+            p.setString(1, app);
+            p.executeUpdate();
+        }
+    }
+
+    /**
+     * Plan §5.8 evidence rule (b)/(a): the operations whose acquisition the instrumentation has recorded for backend
+     * {@code pid} so far (its granted shared advisory locks on gateb_acq_key), among {@code candidates}.
+     */
+    public List<UUID> acquiredBy(int pid, List<UUID> candidates) throws SQLException {
+        List<UUID> out = new ArrayList<>();
+        try (Connection c = superConnection(database); var p = c.prepareStatement("""
+                SELECT count(*) FROM pg_locks l WHERE l.pid = ? AND l.locktype = 'advisory' AND l.granted AND l.mode = 'ShareLock'
+                   AND l.classid = ((gateb_harness.gateb_acq_key(?) >> 32) & 4294967295)::oid
+                   AND l.objid = (gateb_harness.gateb_acq_key(?) & 4294967295)::oid""")) {
+            for (UUID op : candidates) {
+                p.setInt(1, pid);
+                p.setObject(2, op);
+                p.setObject(3, op);
+                try (ResultSet rs = p.executeQuery()) {
+                    rs.next();
+                    if (rs.getInt(1) > 0) {
+                        out.add(op);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The after-the-fact firing records of both barrier hooks (visible once the firing transaction committed). */
+    public List<String> firings() throws SQLException {
+        List<String> out = new ArrayList<>();
+        for (String q : List.of(
+                "SELECT 'row ' || kind || ' op=' || op || ' barrier=' || barrier || ' pid=' || pid FROM gateb_harness.fired ORDER BY fired_at",
+                "SELECT 'prelock op=' || op || ' barrier=' || barrier || ' pid=' || pid || ' query=' || coalesce(query, '') "
+                        + "FROM gateb_harness.prelock_fired ORDER BY fired_at")) {
+            try (Connection c = superConnection(database); Statement s = c.createStatement(); ResultSet rs = s.executeQuery(q)) {
+                while (rs.next()) {
+                    out.add(rs.getString(1));
+                }
+            } catch (SQLException e) {
+                if (!"42P01".equals(e.getSQLState())) {
+                    throw e;
+                }
+            }
+        }
+        return out;
+    }
+
     /** Arms the COMMIT-time barrier once for (table, match). */
     public void armCommit(String table, String match, String barrier) throws SQLException {
         try (Connection c = superConnection(database);

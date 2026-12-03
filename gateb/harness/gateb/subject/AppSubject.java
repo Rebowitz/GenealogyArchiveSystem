@@ -30,6 +30,7 @@ import java.nio.file.StandardOpenOption;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -50,12 +51,18 @@ import java.util.concurrent.atomic.AtomicInteger;
  * {@code receive <key> <size>}, {@code process <op>}, {@code recover}, {@code perform-cancel <op>},
  * {@code block <POINT>} (filesystem-block seam: the next arrival at that fault point reports {@code BLOCKED <POINT> op=}
  * and waits until the file {@code <name>.release-<POINT>} exists), {@code crash <POINT>}, {@code token <op>},
- * {@code halt}, {@code ping}.
+ * {@code halt}, {@code ping}, {@code reclaim-hold <op>}, {@code release-held}, {@code edt ...} (see {@link #edt}),
+ * {@code u-release <unresolvedId>} (needs {@code GATEB_ADMIN_ACTOR_ID}/{@code _NAME}). {@code GATEB_NO_RENEWAL} makes
+ * this receiver renew nothing (F-O stale CAS).
  */
 public final class AppSubject {
 
     private static Path work;
     private static String name;
+    private static javax.sql.DataSource dataSource;
+    private static Actor adminActor;
+    /** Intervals entered by {@code reclaim-hold} and kept until {@code release-held}. */
+    private static final Map<UUID, EffectIntervals.Entry> HELD = new java.util.concurrent.ConcurrentHashMap<>();
     private static final AtomicInteger SEQ = new AtomicInteger();
 
     private AppSubject() {
@@ -72,6 +79,24 @@ public final class AppSubject {
         // F-O / §12.1 instrumentation: every statement and transaction boundary of this subject, when requested.
         javax.sql.DataSource used = env.containsKey("GATEB_TIMELINE")
                 ? new gateb.app.SqlTimeline(ds, Path.of(env.get("GATEB_TIMELINE"))) : ds;
+        dataSource = used;
+        if (env.containsKey("GATEB_ADMIN_ACTOR_ID")) {
+            adminActor = Actor.user(UUID.fromString(env.get("GATEB_ADMIN_ACTOR_ID")), env.get("GATEB_ADMIN_ACTOR_NAME"),
+                    org.genealogyarchive.access.Role.ADMINISTRATOR);
+        }
+        if (env.containsKey("GATEB_NO_RENEWAL")) {
+            // F-O stale CAS: this receiver renews nothing, so its RECEIVING lease ages (harness-chosen condition).
+            org.genealogyarchive.data.GatebPrototypeHooks.installRenewalOverride(
+                    new org.genealogyarchive.data.GatebPrototypeHooks.ReceiverRenewalOverride() {
+                        @Override
+                        public void receivingStarted(UUID operationId) {
+                        }
+
+                        @Override
+                        public void receivingEnded(UUID operationId) {
+                        }
+                    });
+        }
         UUID volumeId = UUID.fromString(env.get("GATEB_VOLUME_ID"));
         ScriptedFaults faults = new ScriptedFaults();
         FileSettings settings = new FileSettings(Optional.of(Path.of(env.get("GATEB_STAGING"))),
@@ -148,12 +173,13 @@ public final class AppSubject {
                 return "op=" + op.operationId() + " state=" + op.state();
             }
             case "receive-hold" -> {
-                // A RECEIVING upload whose body delivers nothing until the file <name>.release-BODY exists.
+                // A RECEIVING upload whose body delivers nothing until the file <name>.release-<KEY> exists (KEY: BODY).
                 UUID batch = p.ingestion().startBatch(actor, null).batchId();
+                String bodyKey = c.length > 3 ? c[3] : "BODY";
                 java.io.InputStream held = new java.io.InputStream() {
                     @Override
                     public int read() throws IOException {
-                        Path release = work.resolve(name + ".release-BODY");
+                        Path release = work.resolve(name + ".release-" + bodyKey);
                         while (!Files.exists(release)) {
                             try {
                                 Thread.sleep(20);
@@ -171,6 +197,31 @@ public final class AppSubject {
                         Integer.parseInt(c[2]), held);
                 return "op=" + op.operationId() + " state=" + op.state();
             }
+            case "repair-hold" -> {
+                // A RECEIVING REPAIR of content <id> (needs the administrator actor) whose body is held like receive-hold.
+                if (adminActor == null) {
+                    return "ERROR no administrator actor configured";
+                }
+                String key = c.length > 3 ? c[3] : "BODY";
+                java.io.InputStream held = new java.io.InputStream() {
+                    @Override
+                    public int read() throws IOException {
+                        Path release = work.resolve(name + ".release-" + key);
+                        while (!Files.exists(release)) {
+                            try {
+                                Thread.sleep(20);
+                            } catch (InterruptedException e) {
+                                Thread.currentThread().interrupt();
+                                throw new IOException("interrupted");
+                            }
+                        }
+                        return -1;
+                    }
+                };
+                say("RECEIVING repair of " + c[1]);
+                FileOperation op = p.repair().receive(adminActor, UUID.fromString(c[1]), "replacement.bin", Integer.parseInt(c[2]), held);
+                return "op=" + op.operationId() + " state=" + op.state();
+            }
             case "reclaim" -> {
                 // T-1, else T-6 under E-1 and E-2 (EffectIntervals.enter); released at once when held.
                 UUID op = UUID.fromString(c[1]);
@@ -178,6 +229,35 @@ public final class AppSubject {
                 String r = e.held() ? "HELD interval=" + e.interval() : "REFUSED " + e.refusal().replace(' ', '_');
                 EffectIntervals.exit(e);
                 return r;
+            }
+            case "reclaim-hold" -> {
+                // T-1, else T-6 under E-1 and E-2; the interval is KEPT (for an EDT) until release-held.
+                UUID op = UUID.fromString(c[1]);
+                EffectIntervals.Entry e = EffectIntervals.enter(op);
+                if (!e.held()) {
+                    return "REFUSED " + e.refusal().replace(' ', '_');
+                }
+                HELD.put(op, e);
+                return "HELD interval=" + e.interval();
+            }
+            case "release-held" -> {
+                int n = 0;
+                for (EffectIntervals.Entry e : List.copyOf(HELD.values())) {
+                    EffectIntervals.exit(e);
+                    n++;
+                }
+                HELD.clear();
+                return "released " + n;
+            }
+            case "edt" -> {
+                return edt(c, tokens);
+            }
+            case "u-release" -> {
+                if (adminActor == null) {
+                    return "ERROR no administrator actor configured";
+                }
+                var u = p.unresolved().release(adminActor, UUID.fromString(c[1]), "Gate B harness: manufactured test object");
+                return "resolution=" + u.resolution() + " open=" + u.open();
             }
             case "process" -> {
                 UUID op = UUID.fromString(c[1]);
@@ -226,6 +306,74 @@ public final class AppSubject {
             default -> {
                 return "unknown command";
             }
+        }
+    }
+
+    /**
+     * {@code edt <lockTimeoutMs> <op,op,... in DISCOVERY order> <contentId|-> <hold|go>}: one destruction-shaped EDT of
+     * this owner (F-O, §12.1 A-6): lock_timeout set for the transaction (no lock), then the PROTOTYPE's O prefix
+     * ({@code EffectOwnerTokens.prefix}: every listed operation, sorted into PostgreSQL UUID order, under its exact
+     * interval), then Ct(X) ({@code file_content} row FOR UPDATE) when given, then one note per operation under the
+     * interval predicate. With {@code hold} it waits, inside the transaction, for {@code <name>.release-EDT}. Intervals
+     * come from {@code reclaim-hold}, or from the operation's token when this process owns it (a receiver's own).
+     * Reports COMMITTED, or the SQLSTATE of the failure (40P01 is reported, never retried).
+     */
+    private static String edt(String[] c, EffectOwnerTokens tokens) {
+        long lockTimeout = Long.parseLong(c[1]);
+        List<UUID> discovery = java.util.Arrays.stream(c[2].split(",")).map(UUID::fromString).toList();
+        UUID content = "-".equals(c[3]) ? null : UUID.fromString(c[3]);
+        boolean hold = c.length > 4 && "hold".equals(c[4]);
+        Map<UUID, UUID> intervals = new java.util.LinkedHashMap<>();
+        for (UUID op : discovery) {
+            EffectIntervals.Entry e = HELD.get(op);
+            if (e != null) {
+                intervals.put(op, e.interval());
+                continue;
+            }
+            var t = tokens.token(op);
+            if (t.isPresent() && t.get().owner() != null && EffectIntervals.self().instance().equals(t.get().owner().instance())) {
+                intervals.put(op, t.get().intervalId());
+            } else {
+                return "REFUSED not_held " + op;
+            }
+        }
+        var jdbc = org.springframework.jdbc.core.simple.JdbcClient.create(dataSource);
+        try {
+            org.genealogyarchive.data.Transactions.template(dataSource).executeWithoutResult(status -> {
+                jdbc.sql("SELECT set_config('lock_timeout', :t, true)").param("t", lockTimeout + "ms").query(String.class).single();
+                say("EDT PREFIX REQUESTED discovery=" + discovery);
+                tokens.prefix(intervals);
+                say("EDT PREFIX HELD");
+                if (content != null) {
+                    jdbc.sql("SELECT content_id FROM gas.file_content WHERE content_id = :c FOR UPDATE").param("c", content)
+                            .query(UUID.class).list();
+                    say("EDT Ct HELD " + content);
+                }
+                if (hold) {
+                    say("EDT HOLDING");
+                    Path release = work.resolve(name + ".release-EDT");
+                    while (!Files.exists(release)) {
+                        try {
+                            Thread.sleep(20);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            throw new IllegalStateException("interrupted");
+                        }
+                    }
+                }
+                for (Map.Entry<UUID, UUID> m : intervals.entrySet()) {
+                    jdbc.sql("UPDATE gas.file_operation SET message = :m WHERE operation_id = :op AND effect_interval_id = :i")
+                            .param("m", "Gate B EDT note (manufactured test)").param("op", m.getKey()).param("i", m.getValue()).update();
+                }
+            });
+            return "COMMITTED";
+        } catch (RuntimeException e) {
+            Throwable t = e;
+            while (t != null && !(t instanceof java.sql.SQLException)) {
+                t = t.getCause();
+            }
+            String state = t == null ? "none" : ((java.sql.SQLException) t).getSQLState();
+            return "FAILED sqlstate=" + state + " " + String.valueOf(e.getMessage()).replace('\n', ' ');
         }
     }
 

@@ -14,7 +14,8 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>an <b>EDT</b> is a transaction containing at least one O-prefix statement
  *       ({@code SELECT … FROM gas.file_operation WHERE operation_id = ? AND effect_interval_id = ? FOR NO KEY UPDATE});</li>
- *   <li>its prefix statements must be its <b>first</b> statements (nothing before them takes a lock or writes), and
+ *   <li>its prefix statements must be its <b>first</b> statements (nothing before them takes a lock or writes; a leading
+ *       {@code lock_timeout} setting is the only statement allowed before them), and
  *       their operation IDs must be in strictly ascending PostgreSQL {@code uuid} order (unsigned, byte-wise);</li>
  *   <li>a transaction that changes {@code gas.file_operation} without a prefix must belong to a recognised terminal
  *       class (token CAS T-1/T-4/T-6, the inserting T-1, single-row receiver renewal, a single-statement EDT carrying
@@ -34,6 +35,8 @@ public final class FoAnalyzer {
 
     private static final Pattern PREFIX = Pattern.compile(
             "FROM gas\\.file_operation WHERE operation_id = \\? AND effect_interval_id = \\? FOR NO KEY UPDATE\\s*\\|\\| \\[([0-9a-f-]{36}), ");
+    /** A lock-free setting a transaction may make before its prefix (it takes no lock and writes nothing). */
+    private static final Pattern SETTING = Pattern.compile("(?i)^(SELECT set_config\\('lock_timeout'|SET (LOCAL )?lock_timeout)");
     private static final Pattern WRITES_O = Pattern.compile("(?i)^(UPDATE gas\\.file_operation |INSERT INTO gas\\.file_operation )");
 
     private FoAnalyzer() {
@@ -103,8 +106,12 @@ public final class FoAnalyzer {
                 // The leading run of prefix statements is the acquired prefix. A later prefix statement for an
                 // operation already in it re-asserts a lock the transaction holds (no new acquisition: counted);
                 // one for a NEW operation after another statement appends an operation-row lock out of order.
+                int skip = 0;
+                while (skip < tx.statements().size() && SETTING.matcher(tx.statements().get(skip)).find()) {
+                    skip++;
+                }
                 int lead = 0;
-                while (lead < prefixIdx.size() && prefixIdx.get(lead) == lead) {
+                while (lead < prefixIdx.size() && prefixIdx.get(lead) == lead + skip) {
                     lead++;
                 }
                 List<UUID> acquired = prefixOps.subList(0, lead);

@@ -46,13 +46,38 @@ public final class RepairService {
         List<IntegrityFinding> open = ctx.integrity().openFindingsFor(contentId);
         StagingArea staging = ctx.requireStaging();
         UUID operationId = GlobalIds.newId();
-        ctx.operations().insert(new FileOperationRepository.NewOperation(operationId, OperationKind.REPAIR,
+        var newOperation = new FileOperationRepository.NewOperation(operationId, OperationKind.REPAIR,
                 OperationState.RECEIVING, actor, content.volumeId(), null, null, staging.nameFor(operationId), null,
                 contentId, open.isEmpty() ? null : open.get(0).findingId(),
                 IngestionService.originalFilename(suppliedFilename == null ? "replacement" : suppliedFilename),
-                null, null, null, null, null),
-                "repair of content " + contentId + " started by " + actor.label());
-        receiver.stage(operationId, staging, declaredLength, body, max);
+                null, null, null, null, null);
+        String started = "repair of content " + contentId + " started by " + actor.label();
+        EffectIntervals.Entry interval = null;
+        if (EffectIntervals.active()) {
+            // TEST-ONLY Gate B prototype (T-1), as for an upload: the token is set in the inserting transaction, which
+            // commits before the staging file is created. Inert unless a Gate B harness installed the prototype.
+            UUID mine = GlobalIds.newId();
+            try {
+                org.genealogyarchive.data.GatebPrototypeHooks.tokens().insertWithToken(newOperation, started,
+                        EffectIntervals.self(), mine);
+            } catch (org.genealogyarchive.data.EffectOwnerTokens.InstallationNotReadyException e) {
+                throw new RuleViolationException("Repairs cannot be received right now: " + e.getMessage());
+            }
+            EffectIntervals.adopt(operationId, mine);
+            interval = new EffectIntervals.Entry(operationId, mine, null);
+        } else {
+            ctx.operations().insert(newOperation, started);
+        }
+        try {
+            receiver.stage(operationId, staging, declaredLength, body, max);
+        } catch (IngestionService.UploadTooLargeException e) {
+            EffectIntervals.exit(interval);
+            throw e;
+        } catch (RuntimeException | Error e) {
+            EffectIntervals.leaveOpen(interval, e); // C-1
+            throw e;
+        }
+        EffectIntervals.exit(interval);
         FileOperation op = ctx.operations().find(operationId).orElseThrow();
         return op;
     }
