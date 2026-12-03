@@ -25,13 +25,17 @@ public final class LegacyProcesses {
         if (System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win")) {
             String list;
             try {
-                Process p = new ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-Command",
-                        "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId)`t$($_.Name)`t$($_.CommandLine)\" }")
+                // -EncodedCommand (UTF-16LE, Base64): no argument quoting between Java and PowerShell (sd-20261203-13: the
+                // quoted -Command form failed on the cells, so the scan refused as "unreadable").
+                String script = "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId)`t$($_.Name)`t$($_.CommandLine)\" }";
+                String encoded = java.util.Base64.getEncoder().encodeToString(script.getBytes(StandardCharsets.UTF_16LE));
+                Process p = new ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded)
                         .redirectErrorStream(true).start();
                 p.getOutputStream().close();
                 list = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
                 if (!p.waitFor(60, TimeUnit.SECONDS) || p.exitValue() != 0) {
-                    return List.of("process list unreadable (CIM query failed)");
+                    return List.of("process list unreadable (CIM query failed: " + list.strip().replaceAll("\\s+", " ")
+                            .substring(0, Math.min(300, list.strip().length())) + ")");
                 }
             } catch (IOException | InterruptedException e) {
                 return List.of("process list unreadable: " + e);
