@@ -145,7 +145,7 @@ final class Proof2Extra {
             v.resume();
             String w1Result = p.await(w1, cmd, T);
             Proof2Runner.Row after = p.row(op);
-            String finalTarget = p.targetHash(op);
+            String finalTarget = v.targetHash(op);
             e.put("w2DuringStall", attempts);
             e.put("rowBefore", before.toString());
             e.put("rowDuring", during.toString());
@@ -218,14 +218,14 @@ final class Proof2Extra {
             v.suspend();
             p.release(w1, "DURING_COPY");
             String k1 = v.awaitKernelBlocked(w1.pid, 30);
-            String beforeKill = p.targetHash(op);
+            String beforeKill = v.targetHash(op);
             p.launcher.kill(w1);
             var exitDuringStall = p.launcher.confirmExit(w1, Duration.ofSeconds(8));
             String w2DuringStall = p.call(w2, "process " + op);
             Proof2Runner.Row during = p.row(op);
             v.resume();
             var exit = p.launcher.confirmExit(w1, T);
-            String lateWriteBack = p.targetHash(op);
+            String lateWriteBack = v.targetHash(op);
             String r = "";
             for (int i = 0; i < 20 && !"COMPLETED".equals(p.row(op).state()); i++) {
                 r = p.call(w2, "process " + op);
@@ -239,13 +239,13 @@ final class Proof2Extra {
             e.put("g1 exit after resume", exit.orElse("NOT CONFIRMED"));
             e.put("g1 target after resume (late write-back)", lateWriteBack);
             e.put("g1 W2 after", r);
-            e.put("g1 final", p.row(op).toString() + " " + p.targetHash(op));
+            e.put("g1 final", p.row(op).toString() + " " + v.targetHash(op));
             if (k1 == null || exit.isEmpty()) {
                 invalid = "g1: kernel block " + k1 + ", exit " + exit;
             } else {
                 if (exitDuringStall.isPresent() || p.events(op, "EFFECT_OWNER_RECLAIMED%") > 1 || !"COMPLETED".equals(p.row(op).state())
-                        || !p.expectedHash("case-g1").equals(p.targetHash(op))) {
-                    fails.add("g1: " + p.row(op) + " " + p.targetHash(op) + " exit during stall " + exitDuringStall);
+                        || !p.expectedHash("case-g1").equals(v.targetHash(op))) {
+                    fails.add("g1: " + p.row(op) + " " + v.targetHash(op) + " exit during stall " + exitDuringStall);
                 }
                 if (during.interval() != null && p.events(op, "EFFECT_OWNER_RECLAIMED%") > 0 && w2DuringStall.contains("COMPLETED")) {
                     fails.add("g1: W2 acted while W1 still existed: " + w2DuringStall);
@@ -288,7 +288,7 @@ final class Proof2Extra {
             if (k2 == null || w4Exit.isEmpty()) {
                 invalid = (invalid == null ? "" : invalid + "; ") + "g2: kernel block " + k2 + ", exit " + w4Exit;
             } else if (w4ExitDuring.isPresent() || !"COMPLETED".equals(p.row(op2).state()) || q2.contains("INTENDED")
-                    || !p.expectedHash("case-g2").equals(p.targetHash(op2))) {
+                    || !p.expectedHash("case-g2").equals(v.targetHash(op2))) {
                 fails.add("g2: " + p.row(op2) + " quarantine " + q2);
             }
             halt(w2, w5);
@@ -349,6 +349,20 @@ final class Proof2Extra {
             v.loop = loop;
             v.core = core;
             return v;
+        }
+
+        /** size:sha256-prefix of the operation's target on the stall volume, as Proof2Runner.targetHash. */
+        String targetHash(UUID op) throws Exception {
+            String rel = sqStatic(p, "SELECT target_path FROM gas.file_operation WHERE operation_id = '" + op + "'");
+            if (rel == null) {
+                return "no target";
+            }
+            Path f = mount.resolve(rel);
+            if (!Files.exists(f)) {
+                return "absent";
+            }
+            byte[] b = Files.readAllBytes(f);
+            return b.length + ":" + java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(b)).substring(0, 16);
         }
 
         String describe() {
@@ -441,7 +455,7 @@ final class Proof2Extra {
         Launched rec = p.writer("Rcv", Map.of("GATEB_RECEIVING_TIMEOUT_SECONDS", "60"));
         // e3 starts first: an actively renewing slow upload held across more than the receiving timeout.
         Launched w3 = p.writer("W3e", Map.of("GATEB_RECEIVING_TIMEOUT_SECONDS", "60"));
-        int c3 = p.start(w3, "receive-hold e3 64 BE3");
+        int c3 = p.start(w3, "receive-hold e3 64 BE3 full");
         UUID o3 = opByKey("e3");
         long e3Start = System.nanoTime();
         for (String variant : List.of("e1 receiver closes", "e2 receiver exits")) {
@@ -725,12 +739,12 @@ final class Proof2Extra {
                 Launched follower = l.launchApp("F2f" + n, pair[1], env, cp);
                 launched.add(follower);
                 UUID op = p.received(p.writer("F2r" + n), "case-f-" + n);
-                String held = l.command(owner, "reclaim-hold " + op, T);
-                String whileAlive = l.command(follower, "reclaim " + op, T);
+                String held = l.appCommand(owner, "reclaim-hold " + op, T);
+                String whileAlive = l.appCommand(follower, "reclaim " + op, T);
                 String e1 = l.lines(follower.name).stream().filter(x -> x.contains("E-1 check")).reduce((x, y) -> y).orElse("no E-1 line");
                 l.kill(owner);
                 var exit = l.confirmExit(owner, T);
-                String afterExit = l.command(follower, "reclaim " + op, T);
+                String afterExit = l.appCommand(follower, "reclaim " + op, T);
                 e.put("pair " + n + " " + label, Map.of("owner", held, "followerWhileOwnerLives", whileAlive, "e1", e1,
                         "ownerExit", exit.orElse("NOT CONFIRMED"), "followerAfterExit", afterExit));
                 notes.add(label + ": while alive " + (whileAlive.startsWith("HELD") ? "RECLAIMED (" + e1 + ")" : "refused")
@@ -741,7 +755,7 @@ final class Proof2Extra {
                 if (exit.isPresent() && !afterExit.startsWith("HELD")) {
                     fails.add(label + ": not reclaimed after the owner's confirmed exit: " + afterExit);
                 }
-                l.command(follower, "halt", Duration.ofSeconds(5));
+                l.send(follower, "halt");
             }
             // Simulated PID reuse: the token names a live unrelated process (this harness JVM) with another start instant.
             Launched f = p.writer("F2reuse");

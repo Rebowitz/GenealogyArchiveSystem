@@ -198,9 +198,17 @@ public final class AppSubject {
                 // A RECEIVING upload whose body delivers nothing until the file <name>.release-<KEY> exists (KEY: BODY).
                 UUID batch = p.ingestion().startBatch(actor, null).batchId();
                 String bodyKey = c.length > 3 ? c[3] : "BODY";
+                // "full": after the release the declared bytes are delivered (a slow upload that completes); otherwise EOF.
+                boolean full = c.length > 4 && "full".equals(c[4]);
+                byte[] bytes = full ? manufactured(c[1], Integer.parseInt(c[2])) : new byte[0];
                 java.io.InputStream held = new java.io.InputStream() {
+                    private int pos;
+
                     @Override
                     public int read() throws IOException {
+                        if (pos > 0) {
+                            return pos < bytes.length ? bytes[pos++] & 0xff : -1;
+                        }
                         Path release = work.resolve(name + ".release-" + bodyKey);
                         while (!Files.exists(release)) {
                             try {
@@ -209,6 +217,10 @@ public final class AppSubject {
                                 Thread.currentThread().interrupt();
                                 throw new IOException("interrupted");
                             }
+                        }
+                        if (bytes.length > 0) {
+                            pos = 1;
+                            return bytes[0] & 0xff;
                         }
                         return -1;
                     }

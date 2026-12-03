@@ -329,6 +329,21 @@ four cells: see the D4-38 continuation report (`docs/PHASE-4-WP1-GATE-B-PREPARAT
   verification (D4-38 part B).
 
 
+## GAS-P4-007: MINOR. Accepted BackgroundJobIT lease test failed once on Windows (intermittent CI failure) — OPEN
+
+| | |
+|---|---|
+| Found | 2026-12-03, regular CI run 47056132985 (commit `229b7d4`, feasibility branch), cell windows-2025 / PostgreSQL 18 |
+| Status | **OPEN** (not corrected; observed once) |
+
+`BackgroundJobIT.leaseIsRenewedWhileAHealthyWorkerRunsAHandlerLongerThanTheLease` failed at line 283: after
+`runOne` returned `true`, the job's state was still `RUNNING`, not `SUCCEEDED` (837 tests, 1 failure). The branch has no
+change to `org.genealogyarchive.jobs` or its tests since the D4-38 baseline, so the failure is in accepted Phase 1–3
+code or its test under runner load, not in the Gate B prototype. The cause (a completion write refused after a lease
+race, or a read before the completion became visible) is not established; the job-runner source and the CI log
+(authenticated access) were not examined further in this assignment. Recorded so a repetition is recognised;
+investigation belongs with the accepted jobs component, outside D4-38.
+
 ## Gate B execution preparation (D4-37), feasibility branch only
 
 These entries exist only on `phase-4-gate-b-feasibility`. They concern test-only preparation material, not
@@ -664,3 +679,36 @@ and implemented); shakedown findings are tracked in GAS-GB-PREP-009.
 
 Shakedown results are never credited toward Gate B. Further runs are appended to
 `test-evidence/gate-b-shakedown/RUNS.md`.
+
+### GAS-GB-PREP-010 — MAJOR — Flyway history row commits separately from its migration (E-5, SEED atomicity)
+
+| | |
+|---|---|
+| Found | 2026-12-03, shakedown sd-20261203-08 (non-evidentiary; not Gate B evidence); confirmed in sd-20261203-09 |
+| Status | **OPEN — substantive observation; owner decision** (not corrected) |
+
+**Observation.** Proof 1 (e), (h) and (o) hold a migration's commit with a COMMIT-time barrier (a deferred constraint
+trigger on `flyway_schema_history`) and decide the unknown outcome after the attempting backend is gone. With the
+accepted Flyway configuration (Flyway 12.4.0; PostgreSQL support's `useSingleConnection()` returns
+`!isTransactionalLock()`, and the transactional lock defaults on, so the migration runs on a separate connection from
+the schema-history table):
+- the V9002 control migration's `installation_state` row and SEED receipt were **already committed and visible** while
+  its history row's commit was still held; terminating the held backend left them committed **without** a history
+  row, so the §7.4 SEED classification refused (all-or-none not met);
+- in Proof 1 (e), V9005's table existed while its history row was absent, so the history said "not committed" and the
+  rerun failed ("relation already exists").
+Same on all four cells (L16, L18, W16, W18). Run identifiers and full text: `test-evidence/gate-b-shakedown/RUNS.md`.
+
+**Bearing.** Contract §7.1 E-5 ("native Flyway evidence is authoritative for migration steps"), §7.4 (Flyway branch)
+and §9.2 / §7.5 B-3 (SEED atomic with the control migration's history row) assume the history row is in the
+migration's own transaction. The observation shows a window in which a step is committed without its history row.
+The classification never decided while the attempting backend lived (UNDECIDED in every branch), and the SEED rule
+refused rather than guessed; the unsafe element is the E-5 premise itself (a NOT COMMITTED reading of a committed step).
+
+**Reproduction.** On a scratch database: arm `gateb_harness.commit_armed('flyway_schema_history', '<version>')`,
+hold the barrier, run the maintenance tool's migrate, wait for the backend at the barrier, read the migration's effect
+from a fresh connection (visible), terminate the backend, then classify (`Proof1Recovery.migrationStep`, `seedInDoubt`).
+
+**Not corrected** (plan §8.6). Candidate directions for the owner (each changes accepted configuration or the
+contract's evidence rule): Flyway's non-transactional lock mode (single connection), or E-5 reading migration effects
+as well as history. Proof 1 (e) and the SEED branches record OBSERVED-FAIL with this explanation until decided.

@@ -212,6 +212,12 @@ public final class SelfCheck {
         List<String> setting = List.of("1	t	1	BEGIN	", "2	t	1	EXEC	SELECT set_config('lock_timeout', ?, true) || [3000ms]",
                 "3	t	1	EXEC	" + pre + a + ", i1]", "4	t	1	EXEC	" + pre + hi + ", i2]", "5	t	1	COMMIT	");
         check(gateb.fo.FoAnalyzer.evaluate(setting).outcome().equals("PASS"), "F-O: a leading lock_timeout setting, then the prefix -> PASS");
+        List<String> again = List.of("1\tt\t1\tBEGIN\t", "2\tt\t1\tEXEC\t" + pre + a + ", i1]", "3\tt\t1\tEXEC\t" + pre + a + ", i1]",
+                "4\tt\t1\tEXEC\t" + pre + hi + ", i2]", "5\tt\t1\tCOMMIT\t");
+        check(gateb.fo.FoAnalyzer.evaluate(again).outcome().equals("PASS"), "F-O: the same row locked twice in the prefix (no new lock) -> PASS");
+        List<String> againDesc = List.of("1\tt\t1\tBEGIN\t", "2\tt\t1\tEXEC\t" + pre + hi + ", i1]", "3\tt\t1\tEXEC\t" + pre + hi + ", i1]",
+                "4\tt\t1\tEXEC\t" + pre + b + ", i2]", "5\tt\t1\tCOMMIT\t");
+        check(gateb.fo.FoAnalyzer.evaluate(againDesc).outcome().equals("FAIL"), "F-O: a repeated row then a lower one -> FAIL");
         List<String> settingThenLock = List.of("1	t	1	BEGIN	", "2	t	1	EXEC	SELECT set_config('lock_timeout', ?, true) || [3000ms]",
                 "3	t	1	EXEC	SELECT 1 FROM gas.file_content WHERE content_id = ? FOR SHARE || [x]",
                 "4	t	1	EXEC	" + pre + a + ", i1]", "5	t	1	COMMIT	");

@@ -129,7 +129,13 @@ public final class FoAnalyzer {
                             + tx.statements().subList(0, prefixIdx.get(0) + 1));
                 }
                 for (int k = 1; k < acquired.size(); k++) {
-                    if (compare(acquired.get(k - 1), acquired.get(k)) >= 0) {
+                    int c = compare(acquired.get(k - 1), acquired.get(k));
+                    if (c == 0) {
+                        // The same row locked again by its own transaction: no new lock is acquired.
+                        classes.merge("re-assertion of an operation already in the prefix", 1, Integer::sum);
+                        continue;
+                    }
+                    if (c > 0) {
                         violations.add("conn " + tx.conn() + " (" + tx.thread() + "): prefix not in ascending uuid order: " + acquired);
                         break;
                     }

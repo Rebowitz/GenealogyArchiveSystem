@@ -215,6 +215,35 @@ public final class Launcher {
         throw new IOException("subject " + s.name + " did not answer '" + command + "' within " + timeout);
     }
 
+    /**
+     * An application subject's command ({@code gateb.subject.AppSubject}: {@code STARTED <n> <cmd>} then
+     * {@code DONE <n> <verb> <result>}); returns the result text.
+     */
+    public String appCommand(Launched s, String command, Duration timeout) throws IOException, InterruptedException {
+        int before = lines(s.name).size();
+        send(s, command);
+        long deadline = System.nanoTime() + timeout.toNanos();
+        Pattern started = Pattern.compile("STARTED (\\d+) (.*)$");
+        int n = -1;
+        while (System.nanoTime() - deadline < 0) {
+            List<String> l = lines(s.name);
+            for (int i = before; i < l.size(); i++) {
+                Matcher m = started.matcher(l.get(i));
+                if (n < 0 && m.find() && m.group(2).equals(command)) {
+                    n = Integer.parseInt(m.group(1));
+                }
+                if (n >= 0) {
+                    Matcher d = Pattern.compile("DONE " + n + " \\S+ (.*)$").matcher(l.get(i));
+                    if (d.find()) {
+                        return d.group(1);
+                    }
+                }
+            }
+            Thread.sleep(50);
+        }
+        throw new IOException("subject " + s.name + " did not answer '" + command + "' within " + timeout);
+    }
+
     /** Sends a command without waiting (exit, halt, hook-exit end the subject). */
     public void send(Launched s, String command) throws IOException {
         Path tmp = work.resolve(s.name + ".cmd.tmp");

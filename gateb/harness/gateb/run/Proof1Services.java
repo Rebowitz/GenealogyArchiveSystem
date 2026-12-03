@@ -177,6 +177,12 @@ final class Proof1Services {
 
         static Service install(String base, List<String> cmd, String linuxUser, boolean restart, boolean virtualAccount, Launcher l,
                                Path work) throws IOException {
+            return install(base, cmd, linuxUser, restart, virtualAccount, l, work, "/etc/systemd/system");
+        }
+
+        /** {@code unitDir}: /etc/systemd/system (the accepted installer's layout) or a vendor unit directory. */
+        static Service install(String base, List<String> cmd, String linuxUser, boolean restart, boolean virtualAccount, Launcher l,
+                               Path work, String unitDir) throws IOException {
             String sfx = UUID.randomUUID().toString().substring(0, 6);
             if (ProcessOracle.windows()) {
                 String id = base + sfx;
@@ -193,7 +199,7 @@ final class Proof1Services {
                     + "[Install]\nWantedBy=multi-user.target\n";
             Path src = work.resolve(unit);
             Files.writeString(src, text, StandardCharsets.UTF_8);
-            Launcher.runChecked(List.of("sudo", "-n", "install", "-m", "0644", src.toString(), "/etc/systemd/system/" + unit));
+            Launcher.runChecked(List.of("sudo", "-n", "install", "-D", "-m", "0644", src.toString(), unitDir + "/" + unit));
             Launcher.runChecked(List.of("sudo", "-n", "systemctl", "daemon-reload"));
             Launcher.runChecked(List.of("sudo", "-n", "systemctl", "enable", "--now", unit));
             return new Service(unit, false, l);
@@ -226,6 +232,7 @@ final class Proof1Services {
             }
             for (List<String> c : List.of(List.of("sudo", "-n", "systemctl", "unmask", name),
                     List.of("sudo", "-n", "systemctl", "disable", "--now", name), List.of("sudo", "-n", "rm", "-f", "/etc/systemd/system/" + name),
+                    List.of("sudo", "-n", "rm", "-f", "/usr/local/lib/systemd/system/" + name),
                     List.of("sudo", "-n", "systemctl", "daemon-reload"))) {
                 try {
                     Launcher.runChecked(c);
@@ -262,7 +269,7 @@ final class Proof1Services {
             Launched producer = l.launchApp("P1b", appEnv(w, app, fence));
             boolean fenceHeld = l.lines(producer.name).stream().anyMatch(x -> x.contains("FENCE HELD"));
             var op = app.receive("p1b", gateb.subject.AppSubject.manufactured("p1b", 4096));
-            String interval = l.command(producer, "reclaim-hold " + op.operationId(), T);
+            String interval = l.appCommand(producer, "reclaim-hold " + op.operationId(), T);
             app.ds.close();
             UUID archive = archiveOf(w);
             MaintenanceTool t = tool(w, dir, archive, fence, List.of(), List.of(), List.of(), log);
@@ -337,44 +344,102 @@ final class Proof1Services {
             reopenAfterRefusal(t);
             e.put("negativeControl", Map.of("killedPid", pid1, "entry", negative, "restartedPid", restartedPid));
             // Supported path: frozen at M-2, entry completes, exact restoration at X-3 (d), restart (X-4 analogue).
-            MaintenanceTool t2 = tool(w, dir, archive, fence, List.of(svc.name), List.of(), List.of(), log);
-            String before = String.join(" ", ServiceFreeze.forThisHost(dir.resolve("observer")).states(List.of(svc.name)));
-            String entered = tryEntry(t2);
-            String restored = "not reached";
-            String after = "";
-            long pid3 = 0;
-            if ("ENTERED".equals(entered)) {
-                UUID a = t2.m6Offline();
-                byte[] d = t2.x1Validate(dir.resolve("x1.txt"), w.seed());
-                t2.x2Ready(a, d);
-                t2.x3c();
-                try {
-                    restored = String.join(" || ", t2.x3d());
-                } catch (ServiceFreeze.RestorationFailedException rf) {
-                    restored = "RESTORATION FAILED: " + rf.getMessage();
-                }
-                after = String.join(" ", ServiceFreeze.forThisHost(dir.resolve("observer")).states(List.of(svc.name)));
-                svc.start();
-                pid3 = svc.awaitRestart(0, 60);
+            Map<String, Object> first = supported(w, dir, archive, fence, svc, "P1g", log, l);
+            e.put("supported (" + (ProcessOracle.windows() ? "WinSW" : "accepted layout /etc/systemd/system") + ")", first);
+            Map<String, Object> second = null;
+            if (!ProcessOracle.windows() && String.valueOf(first.get("entry")).contains("mask")) {
+                // GAS-GB-PREP-011: the accepted unit location cannot be masked. The restoration is still exercised on a real
+                // service installed in a vendor unit directory, which systemd can mask.
+                svc.remove();
+                List<String> cmd2 = List.of(java, "-cp", cp, "gateb.subject.AppSubject", work.toString(), "P1g2", envFile.toString());
+                svc = Service.install("gateb-p1g", cmd2, HostSetup.LINUX_SERVICE_USER, true, true, l, work, "/usr/local/lib/systemd/system");
+                l.awaitLine("P1g2", Pattern.compile("FENCE HELD"), T);
+                second = supported(w, dir, archive, fence, svc, "P1g2", log, l);
+                e.put("supported (vendor layout /usr/local/lib/systemd/system)", second);
             }
-            t2.close();
-            e.put("supported", Map.of("configurationBefore", before, "entry", entered, "x3d", restored, "configurationAfter", after,
-                    "startedAgainPid", pid3));
             e.put("toolLog", log);
             ctx.cases().evidence().event("Proof 1 (g)", e);
             boolean negOk = negative.startsWith("M-4 refused") && negative.contains("able to run or restart");
-            boolean posOk = "ENTERED".equals(entered) && !restored.startsWith("RESTORATION FAILED") && !restored.equals("not reached")
-                    && before.replaceAll("\\|running=\\S*", "").equals(after.replaceAll("\\|running=\\S*", "")) && pid3 != 0;
-            ctx.cases().record(item, "(g)", negOk && posOk ? Outcome.PASS : Outcome.FAIL, "service " + svc.name + " with a restart policy: "
+            Map<String, Object> decisive = second != null ? second : first;
+            boolean posOk = Boolean.TRUE.equals(decisive.get("ok"));
+            boolean maskFinding = second != null;
+            ctx.cases().record(item, "(g)", negOk && posOk && !maskFinding ? Outcome.PASS : Outcome.FAIL, "service with a restart policy: "
                     + "NEGATIVE CONTROL (restart policy left enabled; producer killed, manager restarted it as pid " + restartedPid
-                    + "): entry " + negative + "; SUPPORTED PATH: frozen at M-2, entry " + entered + ", X-3 (d) restored " + restored
-                    + "; configuration before " + before + " / after " + after + "; started again (X-4 analogue) pid " + pid3);
+                    + "): entry " + negative + "; SUPPORTED PATH " + first + (second == null ? "" : "; with the accepted unit layout M-2 "
+                    + "could not mask the unit (GAS-GB-PREP-011); SUPPORTED PATH, vendor unit layout: " + second));
         } finally {
             if (svc != null) {
                 svc.remove();
             }
             host.cleanup();
         }
+    }
+
+    /**
+     * The supported path on one real service: M-2 freezes it, entry completes, X-1/X-2, X-3 (d) restores exactly the recorded
+     * configuration, and the service starts again (X-4 analogue). If M-4 refuses because the producer still holds the fence
+     * after its service reported stopped, the tool waits (bounded) for the producer process to end and enters again; both
+     * attempts are recorded.
+     */
+    private Map<String, Object> supported(ScratchWorld w, Path dir, UUID archive, Path fence, Service svc, String subject,
+                                          List<String> log, Launcher l) throws Exception {
+        Map<String, Object> m = new LinkedHashMap<>();
+        String before = String.join(" ", ServiceFreeze.forThisHost(dir.resolve("observer")).states(List.of(svc.name)));
+        MaintenanceTool t = tool(w, dir, archive, fence, List.of(svc.name), List.of(), List.of(), log);
+        String entered = tryEntry(t);
+        m.put("configurationBefore", before);
+        m.put("entry", entered);
+        if (entered.contains("holds the fence")) {
+            t.close();
+            long producer = lastReadyPid(l, subject);
+            boolean gone = false;
+            for (int i = 0; i < 120 && !gone; i++) {
+                gone = producer == 0 || gateb.harness.ProcessOracle.identity(producer).isEmpty();
+                Thread.sleep(500);
+            }
+            m.put("producerProcessAfterServiceStopped", "pid " + producer + " ended " + gone);
+            t = tool(w, dir, archive, fence, List.of(svc.name), List.of(), List.of(), log);
+            entered = tryEntry(t);
+            m.put("entryAfterProducerEnded", entered);
+        }
+        String restored = "not reached";
+        String after = "";
+        long pid = 0;
+        if ("ENTERED".equals(entered)) {
+            UUID a = t.m6Offline();
+            byte[] d = t.x1Validate(dir.resolve("x1-" + svc.name + ".txt"), w.seed());
+            t.x2Ready(a, d);
+            t.x3c();
+            try {
+                restored = String.join(" || ", t.x3d());
+            } catch (ServiceFreeze.RestorationFailedException rf) {
+                restored = "RESTORATION FAILED: " + rf.getMessage();
+            }
+            after = String.join(" ", ServiceFreeze.forThisHost(dir.resolve("observer")).states(List.of(svc.name)));
+            svc.start();
+            pid = svc.awaitRestart(0, 60);
+        } else {
+            reopenAfterRefusal(t);
+        }
+        t.close();
+        m.put("x3d", restored);
+        m.put("configurationAfter", after);
+        m.put("startedAgainPid", pid);
+        m.put("ok", "ENTERED".equals(entered) && !restored.startsWith("RESTORATION FAILED") && !restored.equals("not reached")
+                && before.replaceAll("\\|running=\\S*", "").equals(after.replaceAll("\\|running=\\S*", "")) && pid != 0);
+        return m;
+    }
+
+    /** The PID in the subject's most recent READY record (the current service process), or 0. */
+    private static long lastReadyPid(Launcher l, String subject) throws IOException {
+        long pid = 0;
+        for (String line : l.lines(subject)) {
+            Matcher m = Pattern.compile("READY pid=([0-9]+)").matcher(line);
+            if (m.find()) {
+                pid = Long.parseLong(m.group(1));
+            }
+        }
+        return pid;
     }
 
     // ---- digests -------------------------------------------------------------------------------------------------------
@@ -485,7 +550,7 @@ final class Proof1Services {
                 + UUID.randomUUID() + "'\n" : "");
     }
 
-    private record Ran(int exit, String tail) {
+    private record Ran(int exit, String tail, String full) {
         @Override
         public String toString() {
             return "exit " + exit + ": " + tail;
@@ -511,9 +576,11 @@ final class Proof1Services {
         if (!p.waitFor(bound.toSeconds(), TimeUnit.SECONDS)) {
             p.destroyForcibly();
             p.waitFor(30, TimeUnit.SECONDS);
-            return new Ran(-1, "STILL RUNNING after " + bound.toSeconds() + " s; killed; " + tail(out.getNow("")));
+            String o = out.getNow("");
+            return new Ran(-1, "STILL RUNNING after " + bound.toSeconds() + " s; killed; " + tail(o), o);
         }
-        return new Ran(p.exitValue(), tail(out.get(30, TimeUnit.SECONDS)));
+        String o = out.get(30, TimeUnit.SECONDS);
+        return new Ran(p.exitValue(), tail(o), o);
     }
 
     private static String tail(String s) {
@@ -623,7 +690,7 @@ final class Proof1Services {
             setup.put("create-admin", runLegacy(jar, cfg, pw, T, "create-admin", "--username=gatebadmin").toString());
             Ran reg = runLegacy(jar, cfg, pw, T, "register-volume", "--name=Legacy", "--purpose=primary", "--required=true");
             setup.put("register-volume", reg.toString());
-            Matcher vm = Pattern.compile("([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})").matcher(reg.tail());
+            Matcher vm = Pattern.compile("([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})").matcher(reg.full());
             if (!vm.find()) {
                 ctx.cases().evidence().event("Proof 1 (a) setup", setup);
                 ctx.cases().record(item, "(a)", Outcome.INVALID, "legacy installation not established: " + setup);
