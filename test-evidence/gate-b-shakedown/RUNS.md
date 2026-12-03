@@ -2909,3 +2909,23 @@ Proof 2 | (l) | OBSERVED-PASS | 25 rounds of concurrent EDTs (both discovery ord
   Windows legacy services were started through `cmd.exe`, which does not stop with WinSW (STOP_PENDING); Proof 2 (f)
   checked the simulated-reuse result with the verb prefixed; 12.1 C did not pre-create staging. *Prototype correction:*
   the Windows freeze now waits (bounded) for the SCM's STOPPED state before M-4 verifies.
+
+## sd-20261203-12 — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE
+Workflow run `47068610566` (Gate B feasibility (guarded)), commit `dd34dc3521948c3c395b8de71a4f98f52d3285e4`, created 2026-12-03T08:40:14Z, conclusion **failure**.
+
+### Shakedown guard (D4-38; non-evidentiary): success
+- notice — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE:
+
+```
+shakedown sd-20261203-12 invoked by head commit dd34dc3521948c3c395b8de71a4f98f52d3285e4
+```
+
+### Shakedown / ${{ matrix.cell }} (NOT GATE B EVIDENCE): skipped
+
+**Builder's classification (sd-20261203-12, commit `dd34dc3`): no shakedown cell ran.** On the Ubuntu runner both
+Maven-dependent steps failed with exit code 1 — "Compile the Spring-dependent harness" (Prepare / ubuntu-24.04) and
+"Build and checksum the authorized commits" (AU-6 legacy artifacts) — so the dependent shakedown cells were skipped. The
+same commit compiled in the Windows prepare job and passed the concurrent regular CI on all four cells (run
+47068610750). Only the exit code is public; the step logs need authenticated access. *Probable infrastructure*
+(dependency resolution on that runner; the same step failed the same way once before), not established. Recorded and
+superseded by sd-20261203-13 (a new run, same scope).
