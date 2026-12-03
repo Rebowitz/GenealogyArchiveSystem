@@ -619,7 +619,7 @@ contract departure or unverified obligation remains.
 | 6 | Windows service restoration | **CORRECTED** (`8744bba`): `ServiceFreeze` records each service's configuration durably before any change (Windows start type and delayed flag, failure reset period, actions with delays, non-crash flag; systemd enablement state), reuses an unrestored snapshot after a crash, restores exactly the recorded values, reads them back and fails visibly on any difference; it refuses before any change when a configuration cannot be recorded exactly (a failure command line or reboot message). Self-checked with a fake service manager; not yet exercised against real services (Proof 1 is not implemented). |
 
 **Update (2026-12-03, D4-38 continuation, second part): execution-based validation through shakedowns (non-evidentiary).**
-The item stays **OPEN**: limitation 2 is still not exercised, limitation 6 is not yet observed on Windows, and nothing
+The item stays **OPEN**: limitation 2 is still not exercised, limitation 6 is exact only where systemd can mask the unit, and nothing
 below is Gate B evidence (the formal runs under AU-9 decide).
 
 | # | Limitation | Execution status (shakedowns sd-20261203-08 to -12; `RUNS.md`) |
@@ -629,7 +629,7 @@ below is Gate B evidence (the formal runs under AU-9 decide).
 | 3 | Receiver STAGED hand-off | **Observed.** Operations staged by one JVM and promoted by another after the receiver's release, or reclaimed after its death, progressed in Proof 2 (a), (c), (j), (o), (q) and F-O paths on all cells; Proof 2 (e) e3: an actively renewing slow upload held past the receiving timeout stayed RECEIVING through a recovery pass and then reached STAGED (Linux, sd-11). No refusal stayed stuck. |
 | 4 | T-2 and connection closure | **Exercised.** Proof 2 (k) on all cells (own backend still present: report, no effect, no signal); Proof 2 (d) d2 (unknown acquire COMMIT held at a COMMIT barrier: both outcomes, committed and backend ended, then progress without a reclaim). |
 | 5 | F-R role and workload | Unchanged since the first part (observed PASS on L18, W16, W18); not re-run in this part. |
-| 6 | Exact restoration of the recorded service configuration | **Linux: exercised on a real systemd service** (Proof 1 (g), sd-11, L16 and L18): with the unit in a vendor directory, M-2 froze it, entry completed, X-3 (d) restored exactly the recorded `UnitFileState` and `Restart` (verified by read-back) and the service started again. With the accepted installer's `/etc/systemd/system` layout M-2 cannot mask the unit (GAS-GB-PREP-011 1). **Windows:** pending sd-20261203-12 (the negative control refused correctly in sd-10 and sd-11; the supported path was blocked by harness defects). |
+| 6 | Exact restoration of the recorded service configuration | **Linux: exercised on a real systemd service** (Proof 1 (g), sd-11, L16 and L18): with the unit in a vendor directory, M-2 froze it, entry completed, X-3 (d) restored exactly the recorded `UnitFileState` and `Restart` (verified by read-back) and the service started again. With the accepted installer's `/etc/systemd/system` layout M-2 cannot mask the unit (GAS-GB-PREP-011 1). **Windows: exercised on a real WinSW service** (sd-13 and sd-14, W16 and W18): M-2 froze it, entry completed, X-3 (d) restored exactly the recorded start type, failure reset period, actions and flag (verified by read-back), and the service started again. |
 
 ### GAS-GB-PREP-008 — MAJOR — Owner decision: prototype mechanics are unexercised against PostgreSQL before AU-9
 
@@ -811,7 +811,9 @@ as well as history. Proof 1 (e) and the SEED branches record OBSERVED-FAIL with 
 2. **Windows: a frozen service reports STOPPED while its producer process still holds the fence.** M-4 refused (the
    fence did its job: safe). The prototype's freeze does not wait for the service's processes to end; Proof 1 (g)'s
    supported path now waits (bounded) for the recorded producer process to end and enters again, recording both
-   attempts. Whether M-2 itself should wait is a tool detail for Gate C; recorded here.
+   attempts. Corrected in the prototype: the Windows freeze waits (bounded) for the SCM's STOPPED state (sd-11). The
+   sd-10/sd-11 failure itself was mainly a harness defect (the negative control killed the WinSW wrapper, orphaning
+   the producer). sd-13/sd-14: the supported path completes on W16 and W18.
 3. **Token transactions read the own backend's `pg_stat_activity` row (substantive; owner attention).** T-2 records
    the backend's `(pid, backend_start)` with `SELECT … backend_start FROM pg_stat_activity WHERE pid =
    pg_backend_pid()`. With `pg_stat_activity` unreadable by the runtime role (Proof 2 (p)), no token transaction ran, so

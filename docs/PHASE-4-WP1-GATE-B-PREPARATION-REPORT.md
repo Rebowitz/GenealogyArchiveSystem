@@ -25,7 +25,9 @@ No feasibility proof was executed. Nothing in this report is Gate B evidence. Sh
 | `229b7d4` | sd-09 corrections; request sd-10 |
 | `4cf4a56` | sd-10 corrections; PREP-010, GAS-P4-007; artifact list; request sd-11 |
 | `dd34dc3` | sd-11 corrections; GAS-P4-008, PREP-011; request sd-12 |
-| later commits | sd-12 record and this report (ending SHA in the chat report) |
+| `4d16d5d` | sd-12 record; PREP-007 dispositions; this report; request sd-13 |
+| `43cf6e7` | **Final implementation commit**: legacy-process scan through `-EncodedCommand`; sd-13 record; request sd-14 |
+| final commit | sd-14 record and final documents (ending SHA in the chat report) |
 
 All commits were published to `origin/phase-4-gate-b-feasibility` by ordinary fast-forward pushes. `phase-4`
 (`776af970c506a22314938f1a5397341709d1574f`) and `main` (`20d68c13…`) were not touched. No merge, pull request, tag,
@@ -44,6 +46,11 @@ force-push or history rewrite.
 - **Maintenance-tool prototype additions** — Flyway-step classification (E-5), MIGRATED reconciliation, B-5 recovery, X-3
   actions and the §6.6 recovery choice from the actual state; M-4 verifies every producer service frozen and refuses on
   a live legacy process or an unreadable Java command line (`LegacyProcesses`); Windows freeze waits for STOPPED.
+- **Latest shakedown state (non-evidentiary).** Proof 1: every case observed PASS on all four cells except (e), (h),
+  (o) (PREP-010) and (g) on Linux (PREP-011 1). Proof 2: every case PASS except (f) on Windows (PREP-009 7, unsafe reclaim
+  across virtual accounts), (p) everywhere (PREP-011 3), and (b), (g) on Windows (INCONCLUSIVE, OD-R5). §12.1 A, B PASS
+  and C characterised ("REPRODUCED", 40P01) on all cells. F-O: all five cases PASS on all cells. P1: PREP-009 6 and 7
+  unchanged; P1 6 and P2 3, 4 now PASS on Windows.
 - **Proof 2 (a)-(q) local** — `Proof2Extra`: (b)/(g) Linux kernel stall by device-mapper `suspend` (thread state D
   confirmed), Windows labelled Java seam (OD-R5); (d) durability incl. T-e, T-f and the Q and U EDTs of a dead owner held
   before their O check; (e) receiving M1; (f) E-1 inside the token flow across accounts (account-aware application
@@ -88,7 +95,7 @@ force-push or history rewrite.
 | 3 | Receiver STAGED hand-off | Observed: progress after hand-off and after reclaim; slow upload reached STAGED |
 | 4 | T-2 and connection closure | Exercised: Proof 2 (k), (d) d2 |
 | 5 | F-R role and workload | Corrected; observed earlier; not re-run |
-| 6 | Exact service restoration | Linux real systemd service: exercised and exact (vendor unit layout); accepted `/etc` layout cannot be masked (PREP-011); Windows: see §8 (sd-12) |
+| 6 | Exact service restoration | Exercised and exact on real services: Linux systemd (vendor unit layout; the accepted `/etc` layout cannot be masked, PREP-011) and Windows WinSW (sd-13, sd-14) |
 
 ## 5. PREP-009: process-identity observations (preserved, not corrected)
 
@@ -108,7 +115,9 @@ force-push or history rewrite.
 |---|---|---|---|---|---|
 | `229b7d4` | 47056132985 | pass | pass | pass | **fail**: 837 tests, 1 failure, `BackgroundJobIT` lease test (GAS-P4-007; accepted code) |
 | `4cf4a56` (includes the `RepairService` prototype change) | 47062488739 | pass | pass | pass | pass |
-| final implementation commit | see the chat report | | | | |
+| `dd34dc3` | 47068610750 | pass | pass | pass | pass |
+| `4d16d5d` | 47073705711 | pass | pass | pass | pass |
+| **`43cf6e7` (final implementation commit)** | **47080345200** | **pass** | **pass** | **pass** | **pass** |
 
 Runs for `1201929`, `682fc0c` and `6e60b45` were cancelled by newer pushes (`ci.yml` cancels in-progress runs).
 The last part's `fee11c0` Gate B workflow showed the Ubuntu "compile the Spring-dependent harness" step failing once;
@@ -131,7 +140,9 @@ Full record (public annotations, unedited, and the builder's classification per 
 | sd-20261203-09 | 47052469299 | `682fc0c` | + Proof 2 | 12.1 A, F-O stale-cas, Proof 2 (l), (n) observed PASS; PREP-010 confirmed; harness defects |
 | sd-20261203-10 | 47056132940 | `229b7d4` | + P1, P2 | P2 3, 4 and P1 6 PASS on Windows (harness defects confirmed fixed); 12.1 C reproduced 40P01 (characterisation); PREP-011 |
 | sd-20261203-11 | 47062488713 | `4cf4a56` | Proof 1, Proof 2, 12.1, F-O | F-O all PASS on all cells; Proof 2 (f) Windows reclaimed live owners (PREP-009 7); Linux real-service restoration exact; GAS-P4-008 |
-| sd-20261203-12 | see `RUNS.md` | `dd34dc3` | Proof 1, Proof 2, 12.1 | see `RUNS.md` |
+| sd-20261203-12 | 47068610566 | `dd34dc3` | Proof 1, Proof 2, 12.1 | No cell ran: Ubuntu Maven steps failed (probable infrastructure, not established) |
+| sd-20261203-13 | 47073705733 | `4d16d5d` | Proof 1, Proof 2, 12.1 | L16 build failed (same); Proof 1 (g) PASS on Windows (exact WinSW restoration); Proof 1 (a) PASS on Linux; Windows (a) refused by a tool scan defect (fixed) |
+| sd-20261203-14 | 47080345205 | `43cf6e7` | Proof 1 | All four cells: (a)-(d), (f), (i)-(n) PASS; (g) PASS on Windows; only PREP-010 ((e), (h), (o)) and PREP-011 1 ((g) Linux) remain |
 
 ## 9. Artifact preservation
 
