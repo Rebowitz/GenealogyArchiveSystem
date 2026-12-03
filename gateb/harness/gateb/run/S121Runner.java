@@ -238,8 +238,8 @@ public final class S121Runner implements ItemRunner {
             Launched w1 = r.subject("W1a-" + run, Map.of("GATEB_RECEIVING_TIMEOUT_SECONDS", "60", "GATEB_TIMELINE", tl1.toString()));
             Launched w2 = r.subject("W2a-" + run, Map.of("GATEB_TIMELINE", tl2.toString()));
             // A-1: two RECEIVING REPAIR operations of X, held and renewed one per transaction by W1.
-            r.launcher.send(w1, "repair-hold " + x + " 64 BODY1");
-            r.launcher.send(w1, "repair-hold " + x + " 64 BODY2");
+            start(r.launcher, w1, "repair-hold " + x + " 64 BODY1"); // each command taken before the next is written
+            start(r.launcher, w1, "repair-hold " + x + " 64 BODY2");
             List<UUID> ops = List.of();
             for (int i = 0; i < 400 && ops.size() < 2; i++) {
                 ops = repairsOf(r.observer, x);
@@ -401,8 +401,8 @@ public final class S121Runner implements ItemRunner {
         try (Rig r = new Rig("c")) {
             r.w.installPrelockHooks();
             Launched w1 = r.subject("W1c", Map.of("GATEB_NO_RENEWAL", "1"));
-            r.launcher.send(w1, "receive-hold v121c-1 64");
-            r.launcher.send(w1, "receive-hold v121c-2 64");
+            start(r.launcher, w1, "receive-hold v121c-1 64");
+            start(r.launcher, w1, "receive-hold v121c-2 64");
             UUID o1 = null;
             UUID o2 = null;
             for (int i = 0; i < 400 && (o1 == null || o2 == null); i++) {

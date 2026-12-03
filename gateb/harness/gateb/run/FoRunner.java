@@ -338,8 +338,8 @@ public final class FoRunner implements ItemRunner {
                 UUID op = awaitOp(r.w, "st-1");
                 try (Connection s = r.w.superConnection(r.w.database()); Statement st = s.createStatement()) {
                     // Fixture: the lease is aged past the receiving timeout (instead of waiting a minute).
-                    st.execute("UPDATE gas.file_operation SET receiver_alive_at = clock_timestamp() - interval '10 minutes' "
-                            + "WHERE operation_id = '" + op + "'");
+                    st.execute("UPDATE gas.file_operation SET receiver_alive_at = clock_timestamp() - interval '10 minutes', "
+                            + "last_progress_at = clock_timestamp() - interval '10 minutes' WHERE operation_id = '" + op + "'");
                 }
                 String edtResult;
                 String casResult;
@@ -484,7 +484,7 @@ public final class FoRunner implements ItemRunner {
 
     private static void fixtureBlocked(ScratchWorld w, UUID op) throws SQLException {
         try (Connection s = w.superConnection(w.database()); Statement st = s.createStatement()) {
-            st.execute("UPDATE gas.file_operation SET state = 'BLOCKED', message = 'Gate B fixture: blocked for cancellation' "
+            st.execute("UPDATE gas.file_operation SET state = 'BLOCKED', blocked_reason = 'STATE_UNKNOWN', message = 'Gate B fixture: blocked for cancellation' "
                     + "WHERE operation_id = '" + op + "'");
         }
     }

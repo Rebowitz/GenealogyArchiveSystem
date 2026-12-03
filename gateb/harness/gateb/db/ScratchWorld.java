@@ -209,15 +209,22 @@ public final class ScratchWorld implements AutoCloseable {
 
     /** Arms the pre-acquisition barrier once for (application_name, operation). */
     public void armPrelock(String app, UUID op, String barrier) throws SQLException {
+        armPrelock(app, op, barrier, null);
+    }
+
+    /** As above, firing only for a statement whose text matches {@code queryLike} (SQL LIKE), e.g. an EDT's O check. */
+    public void armPrelock(String app, UUID op, String barrier, String queryLike) throws SQLException {
         try (Connection c = superConnection(database);
-             var p = c.prepareStatement("INSERT INTO gateb_harness.prelock_armed (app, op, barrier) VALUES (?, ?, ?)")) {
+             var p = c.prepareStatement("INSERT INTO gateb_harness.prelock_armed (app, op, barrier, query_like) VALUES (?, ?, ?, ?)")) {
             p.setString(1, app);
             p.setObject(2, op);
             p.setString(3, barrier);
+            p.setString(4, queryLike);
             p.executeUpdate();
         }
         try {
-            evidence.event("prelock-armed", Map.of("app", app, "op", op.toString(), "barrier", barrier));
+            evidence.event("prelock-armed", Map.of("app", app, "op", op.toString(), "barrier", barrier,
+                    "queryLike", String.valueOf(queryLike)));
         } catch (IOException e) {
             throw new SQLException(e);
         }
@@ -423,6 +430,8 @@ public final class ScratchWorld implements AutoCloseable {
         ds.setUser(superUser);
         ds.setPassword(superPassword);
         ds.setApplicationName("gateb-harness-setup");
+        // Harness fixtures fire the accepted triggers, whose functions name gas relations unqualified (sd-20261203-08).
+        ds.setCurrentSchema("gas,public");
         return ds.getConnection();
     }
 

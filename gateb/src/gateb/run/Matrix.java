@@ -92,9 +92,9 @@ public final class Matrix {
 
         String p2f = "Proof 2";
         for (String c : "abcdefghijklmnopq".split("")) {
-            boolean done = "achijkoq".contains(c);
+            boolean done = true;
             add(p2f, "(" + c + ")", "contract §12 Proof 2 case (" + c + ")", done ? State.IMPLEMENTED : State.NOT_IMPLEMENTED,
-                    done ? "Proof2Runner" : "");
+                    "bg".contains(c) ? "Proof2Extra (Linux local kernel stall; Windows labelled Java seam, OD-R5, INCONCLUSIVE)" : "abcdefghijklmnopq".indexOf(c) >= 0 && "acdhijkoq".contains(c) ? "Proof2Runner" : "Proof2Extra");
         }
         add(p2f, "(b)-NFS", "Proof 2 (b) NFS variant", State.DEFERRED_AU7, "NFS deferred (AU-7)");
         add(p2f, "(g)-NFS", "Proof 2 (g) NFS variant", State.DEFERRED_AU7, "NFS deferred (AU-7)");

@@ -112,6 +112,7 @@ final class Proof1Recovery {
                 w = ScratchWorld.create(ctx.repositoryRoot(), ctx.cases().evidence());
                 app = ScratchApp.create(w, dir, 2);
                 app.ds.close(); // the harness's runtime pool is not a producer in these cases
+                w.installCommitBarrier("gateb_maintenance_receipt", "kind"); // ENTER_OFFLINE, REBIND, READY in doubt
                 try (Connection c = w.connect(w.admin(), w.database(), "harness-reads-archive");
                      Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT archive_id FROM gas.archive_instance")) {
                     rs.next();
@@ -452,11 +453,23 @@ final class Proof1Recovery {
             }
             r.w.disarmCommits();
             t3.close();
+            // What the migration itself did, independently of its history row (the observation E-5 rests on).
+            String effect = r.read("SELECT count(*) || ' gateb_p1e_step3 tables' FROM pg_tables WHERE schemaname = 'gas' AND tablename = 'gateb_p1e_step3'");
             MaintenanceTool t4 = r.tool();
             entry(t4);
             UUID a4 = t4.m6Offline();
             if (decided == Decision.NOT_COMMITTED) {
-                t4.migrate(r.w.seed(), null); // continue from the validated prefix
+                try {
+                    t4.migrate(r.w.seed(), null); // continue from the validated prefix
+                } catch (RuntimeException rerun) {
+                    String after = "migration effect at the decision: " + effect + "; history said NOT COMMITTED; the rerun failed: "
+                            + Dispatcher.describe(rerun) + " — the step's transaction had committed without its history row "
+                            + "(Flyway history in a separate transaction; GAS-GB-PREP-010)";
+                    t4.close();
+                    ctx.cases().evidence().event("Proof 1 (e) " + branch, Map.of("toolLog", r.log, "after", after));
+                    return new Branch("migration V9005", branch, true, d.freshRead(), whileAlive, decided, after, false,
+                            "E-5 premise not held");
+                }
             }
             String reconciliation = t4.reconcileMigrated(a4, start, r.w.seed());
             exit(t4, r, a4, r.w.seed(), digests);
@@ -668,7 +681,11 @@ final class Proof1Recovery {
             Recovery expectedRec = decided == Decision.COMMITTED ? Recovery.INSIDE_ATTEMPT : Recovery.PRE_TABLE;
             boolean ok = whileAlive == Decision.UNDECIDED_BACKEND_PRESENT && decided == expected && seeds == 1
                     && row.equals("OFFLINE/" + attempt) && rec == expectedRec;
-            String after = "re-entry read " + rec + "; SEED receipts " + seeds + "; installation_state " + row;
+            String parts = r.read("SELECT (SELECT count(*) FROM gas.flyway_schema_history WHERE version = '9002' AND success) || ' history rows, '"
+                    + " || (SELECT count(*) FROM pg_tables WHERE schemaname = 'gas' AND tablename = 'installation_state') || ' installation_state tables'");
+            String after = "after the decision: " + parts + "; re-entry read " + rec + "; SEED receipts " + seeds + "; installation_state " + row
+                    + (decided == Decision.REFUSE ? " — REFUSE because the SEED transaction committed without its Flyway history row "
+                    + "(history in a separate transaction; GAS-GB-PREP-010)" : "");
             ctx.cases().evidence().event("Proof 1 SEED " + branch, Map.of("toolLog", r.log, "after", after));
             return new Branch("SEED", branch, true, d2.freshRead(), whileAlive, decided, after, ok, "expected " + expected);
         }

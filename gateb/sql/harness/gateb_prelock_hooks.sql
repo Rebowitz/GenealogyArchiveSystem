@@ -16,10 +16,13 @@
 --    locks). It fires before gateb_barrier_hook (trigger order is by name), so a statement held at the barrier hook
 --    for B shows whether it had already locked A.
 
+-- query_like (optional): the arming fires only for a statement whose text matches (e.g. '%FOR NO KEY UPDATE%', the
+-- O check of an EDT), so an earlier UPDATE of the same row (a T-1 acquire) passes.
 CREATE TABLE gateb_harness.prelock_armed (
-    app     text NOT NULL,
-    op      uuid NOT NULL,
-    barrier text NOT NULL,
+    app        text NOT NULL,
+    op         uuid NOT NULL,
+    barrier    text NOT NULL,
+    query_like text,
     PRIMARY KEY (app, op)
 );
 
@@ -43,6 +46,7 @@ DECLARE
     b text;
 BEGIN
     DELETE FROM gateb_harness.prelock_armed a WHERE a.app = current_setting('application_name') AND a.op = target
+       AND (a.query_like IS NULL OR current_query() LIKE a.query_like)
     RETURNING a.barrier INTO b;
     IF b IS NOT NULL THEN
         INSERT INTO gateb_harness.prelock_fired (app, op, barrier, pid, backend_start, query)

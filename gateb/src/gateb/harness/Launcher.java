@@ -153,6 +153,48 @@ public final class Launcher {
         return new Launched(name, Account.SELF, parent, pid, m.group(2), m.group(3), ProcessOracle.identity(pid), work);
     }
 
+    /**
+     * An application subject under another account (Proof 2 (f)): {@code sudo -n [-u user]} on Linux, a WinSW virtual
+     * account on Windows. The class path must be readable by that account ({@code HostSetup.appClasspath}). The
+     * environment is written to {@code <work>/<name>.env} (Java properties), never to a command line: on Linux the file is
+     * then made readable by the target account only; on Windows it inherits the per-run work directory's ACL (Administrators,
+     * SYSTEM, SERVICE, Users; disposable host). Values are scratch credentials of a scratch cluster.
+     */
+    public Launched launchApp(String name, Account account, java.util.Map<String, String> env, String classpath)
+            throws IOException, InterruptedException {
+        Path envFile = work.resolve(name + ".env");
+        java.util.Properties props = new java.util.Properties();
+        props.putAll(env);
+        try (var out = Files.newOutputStream(envFile)) {
+            props.store(out, "TEST-ONLY Gate B subject environment (scratch credentials; disposable host)");
+        }
+        List<String> cmd = new ArrayList<>(List.of(javaExe.toString(), "-cp", classpath, "gateb.subject.AppSubject",
+                work.toString(), name, envFile.toString()));
+        Process parent = null;
+        switch (account.kind()) {
+            case "self" -> parent = new ProcessBuilder(cmd).redirectErrorStream(true)
+                    .redirectOutput(work.resolve(name + ".console").toFile()).start();
+            case "sudo-root", "sudo-user" -> {
+                String owner = account.kind().equals("sudo-user") ? account.name() : "root";
+                run(List.of("sudo", "-n", "chown", owner, envFile.toString()));
+                run(List.of("sudo", "-n", "chmod", "0600", envFile.toString()));
+                List<String> sudo = new ArrayList<>(List.of("sudo", "-n"));
+                if (account.kind().equals("sudo-user")) {
+                    sudo.addAll(List.of("-u", account.name()));
+                }
+                sudo.add("--");
+                sudo.addAll(cmd);
+                parent = new ProcessBuilder(sudo).redirectErrorStream(true)
+                        .redirectOutput(work.resolve(name + ".console").toFile()).start();
+            }
+            case "winsw-virtual" -> installAndStartService(account.serviceId(), cmd);
+            default -> throw new IllegalArgumentException(account.kind());
+        }
+        Matcher m = awaitLine(name, READY, Duration.ofSeconds(120));
+        long pid = Long.parseLong(m.group(1));
+        return new Launched(name, account, parent, pid, m.group(2), m.group(3), ProcessOracle.identity(pid), work);
+    }
+
     /** Writes a command for the subject and waits for its DONE line. */
     public String command(Launched s, String command, Duration timeout) throws IOException, InterruptedException {
         long before = lines(s.name).size();

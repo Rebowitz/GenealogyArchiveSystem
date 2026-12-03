@@ -55,6 +55,38 @@ public final class HostSetup {
         return d;
     }
 
+    /**
+     * Proof 2 (f): the harness JVM's class path, copied (each directory and JAR) under one directory readable by every
+     * account used (never writable by them). Returns the class path of the copies.
+     */
+    public String appClasspath() throws IOException {
+        Path staging = Files.createTempDirectory("gateb-appcp");
+        List<String> names = new ArrayList<>();
+        int i = 0;
+        for (String entry : System.getProperty("java.class.path").split(java.io.File.pathSeparator)) {
+            Path src = Path.of(entry);
+            if (!Files.exists(src)) {
+                continue;
+            }
+            String n = String.format("%03d-%s", i++, src.getFileName());
+            if (Files.isDirectory(src)) {
+                copyTree(src, staging.resolve(n));
+            } else {
+                Files.copy(src, staging.resolve(n));
+            }
+            names.add(n);
+        }
+        Path d = subjectClasses(staging);
+        StringBuilder cp = new StringBuilder();
+        for (String n : names) {
+            if (!cp.isEmpty()) {
+                cp.append(java.io.File.pathSeparator);
+            }
+            cp.append(d.resolve(n));
+        }
+        return cp.toString();
+    }
+
     /** A work directory every account used may write (subject records and commands only). */
     public Path workDirectory() throws IOException {
         if (windows()) {

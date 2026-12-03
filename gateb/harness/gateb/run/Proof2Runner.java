@@ -42,17 +42,18 @@ import java.util.regex.Pattern;
  */
 public final class Proof2Runner implements ItemRunner {
 
-    static final Set<String> IMPLEMENTED = Set.of("(a)", "(c)", "(h)", "(i)", "(j)", "(k)", "(o)", "(q)");
+    static final Set<String> IMPLEMENTED = Set.of("(a)", "(b)", "(c)", "(d)", "(e)", "(f)", "(g)", "(h)", "(i)", "(j)", "(k)",
+            "(l)", "(m)", "(n)", "(o)", "(p)", "(q)");
 
-    private static final Duration T = Duration.ofSeconds(120);
-    private static final int SIZE = 3 * (1 << 20) + 12345; // more than one copy chunk, so DURING_COPY is mid-write
+    static final Duration T = Duration.ofSeconds(120);
+    static final int SIZE = 3 * (1 << 20) + 12345; // more than one copy chunk, so DURING_COPY is mid-write
 
-    private Context ctx;
-    private ScratchWorld w;
-    private ScratchApp app;
-    private Launcher launcher;
-    private Connection observer;
-    private final List<Launched> subjects = new ArrayList<>();
+    Context ctx;
+    ScratchWorld w;
+    ScratchApp app;
+    Launcher launcher;
+    Connection observer;
+    final List<Launched> subjects = new ArrayList<>();
     private int n;
 
     @Override
@@ -82,6 +83,16 @@ public final class Proof2Runner implements ItemRunner {
             ItemRunner.guarded(ctx, item(), List.of("(k)"), this::caseK);
             ItemRunner.guarded(ctx, item(), List.of("(o)"), this::caseO);
             ItemRunner.guarded(ctx, item(), List.of("(q)"), this::caseQ);
+            Proof2Extra extra = new Proof2Extra(this);
+            ItemRunner.guarded(ctx, item(), List.of("(b)"), extra::caseB);
+            ItemRunner.guarded(ctx, item(), List.of("(e)"), extra::caseE);
+            ItemRunner.guarded(ctx, item(), List.of("(l)"), extra::caseL);
+            ItemRunner.guarded(ctx, item(), List.of("(m)"), extra::caseM);
+            ItemRunner.guarded(ctx, item(), List.of("(p)"), extra::caseP);
+            ItemRunner.guarded(ctx, item(), List.of("(g)"), extra::caseG);
+            ItemRunner.guarded(ctx, item(), List.of("(f)"), extra::caseF);
+            // (d) and (n) need the pre-acquisition hook (row security on gas.file_operation): their own world.
+            ItemRunner.guarded(ctx, item(), List.of("(d)", "(n)"), extra::hookedWorldCases);
         } finally {
             for (Launched s : subjects) {
                 try {
@@ -97,15 +108,15 @@ public final class Proof2Runner implements ItemRunner {
 
     // ---- subjects -----------------------------------------------------------------------------------------------
 
-    private Launched writer(String label) throws Exception {
+    Launched writer(String label) throws Exception {
         return writer(label, Map.of());
     }
 
-    private static String app(Launched s) {
+    static String app(Launched s) {
         return "genealogy-archive-gateb-" + s.name;
     }
 
-    private Launched writer(String label, Map<String, String> extra) throws Exception {
+    Launched writer(String label, Map<String, String> extra) throws Exception {
         Map<String, String> env = new LinkedHashMap<>(extra);
         env.put("GATEB_DB_URL", w.jdbcUrl(w.database()));
         env.put("GATEB_DB_USER", w.runtime().name());
@@ -128,7 +139,7 @@ public final class Proof2Runner implements ItemRunner {
     private static final Pattern STARTED = Pattern.compile("STARTED (\\d+) (.*)$");
 
     /** Sends a command and returns its number (from the subject's STARTED line). */
-    private int start(Launched s, String command) throws Exception {
+    int start(Launched s, String command) throws Exception {
         int before = launcher.lines(s.name).size();
         launcher.send(s, command);
         long deadline = System.nanoTime() + T.toNanos();
@@ -145,15 +156,15 @@ public final class Proof2Runner implements ItemRunner {
         throw new IllegalStateException(s.name + " did not start '" + command + "'");
     }
 
-    private String await(Launched s, int cmd, Duration timeout) throws Exception {
+    String await(Launched s, int cmd, Duration timeout) throws Exception {
         return launcher.awaitLine(s.name, Pattern.compile("DONE " + cmd + " (.*)$"), timeout).group(1);
     }
 
-    private String call(Launched s, String command) throws Exception {
+    String call(Launched s, String command) throws Exception {
         return await(s, start(s, command), T);
     }
 
-    private UUID received(Launched s, String key) throws Exception {
+    UUID received(Launched s, String key) throws Exception {
         String r = call(s, "receive " + key + " " + SIZE);
         Matcher m = Pattern.compile("op=(\\S+) state=STAGED").matcher(r);
         if (!m.find()) {
@@ -167,7 +178,7 @@ public final class Proof2Runner implements ItemRunner {
     record Row(String state, UUID interval, String host, long pid, boolean targetCreated, UUID fileId, String message) {
     }
 
-    private Row row(UUID op) throws Exception {
+    Row row(UUID op) throws Exception {
         try (PreparedStatement p = observer.prepareStatement("""
                 SELECT state, effect_interval_id, effect_owner_host, coalesce(effect_owner_pid, 0), target_created, file_id, message
                   FROM gas.file_operation WHERE operation_id = ?""")) {
@@ -180,7 +191,7 @@ public final class Proof2Runner implements ItemRunner {
         }
     }
 
-    private int events(UUID op, String like) throws Exception {
+    int events(UUID op, String like) throws Exception {
         try (PreparedStatement p = observer.prepareStatement(
                 "SELECT count(*) FROM gas.file_operation_event WHERE operation_id = ? AND detail LIKE ?")) {
             p.setObject(1, op);
@@ -193,7 +204,7 @@ public final class Proof2Runner implements ItemRunner {
     }
 
     /** Backends of a subject's pool that hold a granted advisory lock (diagnostic label used only to find them). */
-    private List<Integer> advisoryBackends(Launched s) throws Exception {
+    List<Integer> advisoryBackends(Launched s) throws Exception {
         List<Integer> out = new ArrayList<>();
         try (PreparedStatement p = observer.prepareStatement("""
                 SELECT DISTINCT l.pid FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
@@ -208,7 +219,7 @@ public final class Proof2Runner implements ItemRunner {
         return out;
     }
 
-    private boolean backendPresent(int pid) throws Exception {
+    boolean backendPresent(int pid) throws Exception {
         try (PreparedStatement p = observer.prepareStatement("SELECT count(*) FROM pg_stat_activity WHERE pid = ?")) {
             p.setInt(1, pid);
             try (ResultSet rs = p.executeQuery()) {
@@ -219,13 +230,13 @@ public final class Proof2Runner implements ItemRunner {
     }
 
     /** V-R capability 5: the administrative role terminates a runtime backend (never runtime code). */
-    private void adminTerminate(int pid) throws Exception {
+    void adminTerminate(int pid) throws Exception {
         try (Connection c = w.connect(w.admin(), w.database(), "admin-terminates"); Statement s = c.createStatement()) {
             s.execute("SELECT pg_terminate_backend(" + pid + ")");
         }
     }
 
-    private String targetHash(UUID op) throws Exception {
+    String targetHash(UUID op) throws Exception {
         try (PreparedStatement p = observer.prepareStatement("SELECT target_path FROM gas.file_operation WHERE operation_id = ?")) {
             p.setObject(1, op);
             try (ResultSet rs = p.executeQuery()) {
@@ -244,15 +255,15 @@ public final class Proof2Runner implements ItemRunner {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(b)).substring(0, 16);
     }
 
-    private String expectedHash(String key) throws Exception {
+    String expectedHash(String key) throws Exception {
         return SIZE + ":" + sha(gateb.subject.AppSubject.manufactured(key, SIZE));
     }
 
-    private void release(Launched s, String point) throws Exception {
+    void release(Launched s, String point) throws Exception {
         Files.writeString(launcher.work().resolve(s.name + ".release-" + point), "release");
     }
 
-    private void record(String id, Outcome o, String basis, Map<String, Object> e) throws Exception {
+    void record(String id, Outcome o, String basis, Map<String, Object> e) throws Exception {
         ctx.cases().evidence().event("Proof 2 " + id, e);
         ctx.cases().record(item(), id, o, basis);
     }

@@ -71,14 +71,27 @@ public final class AppSubject {
     public static void main(String[] args) throws Exception {
         work = Path.of(args[0]);
         name = args[1];
-        Map<String, String> env = System.getenv();
+        Map<String, String> env = new java.util.HashMap<>(System.getenv());
+        if (args.length > 2) {
+            // Proof 2 (f): a subject under another account receives its environment as a protected properties file.
+            java.util.Properties props = new java.util.Properties();
+            try (var in = Files.newInputStream(Path.of(args[2]))) {
+                props.load(in);
+            }
+            props.forEach((k, v) -> env.put(k.toString(), v.toString()));
+        }
         String url = env.get("GATEB_DB_URL") + (env.containsKey("GATEB_SOCKET_TIMEOUT")
                 ? "?socketTimeout=" + env.get("GATEB_SOCKET_TIMEOUT") : "");
         HikariDataSource ds = DataSources.create(new DatabaseSettings(url, env.get("GATEB_DB_USER"),
                 Secret.of(env.get("GATEB_DB_PASSWORD")), 6), "gateb-" + name, 6);
         // F-O / §12.1 instrumentation: every statement and transaction boundary of this subject, when requested.
+        javax.sql.DataSource base = ds;
+        if (env.containsKey("GATEB_APP_NAME")) {
+            // Proof 2 (n): the session label is missing, changed or truncated (SET application_name on every connection).
+            base = relabelled(ds, env.get("GATEB_APP_NAME"));
+        }
         javax.sql.DataSource used = env.containsKey("GATEB_TIMELINE")
-                ? new gateb.app.SqlTimeline(ds, Path.of(env.get("GATEB_TIMELINE"))) : ds;
+                ? new gateb.app.SqlTimeline(base, Path.of(env.get("GATEB_TIMELINE"))) : base;
         dataSource = used;
         if (env.containsKey("GATEB_ADMIN_ACTOR_ID")) {
             adminActor = Actor.user(UUID.fromString(env.get("GATEB_ADMIN_ACTOR_ID")), env.get("GATEB_ADMIN_ACTOR_NAME"),
@@ -252,6 +265,11 @@ public final class AppSubject {
             case "edt" -> {
                 return edt(c, tokens);
             }
+            case "note" -> {
+                // A terminal note (single-row FOR UPDATE and an event), the accepted repository path.
+                p.context().operations().note(UUID.fromString(c[1]), "Gate B note (manufactured test)");
+                return "noted";
+            }
             case "u-release" -> {
                 if (adminActor == null) {
                     return "ERROR no administrator actor configured";
@@ -375,6 +393,26 @@ public final class AppSubject {
             String state = t == null ? "none" : ((java.sql.SQLException) t).getSQLState();
             return "FAILED sqlstate=" + state + " " + String.valueOf(e.getMessage()).replace('\n', ' ');
         }
+    }
+
+    /** A DataSource whose every connection runs {@code SET application_name} to {@code label} before use. */
+    private static javax.sql.DataSource relabelled(javax.sql.DataSource target, String label) {
+        return (javax.sql.DataSource) java.lang.reflect.Proxy.newProxyInstance(javax.sql.DataSource.class.getClassLoader(),
+                new Class<?>[] {javax.sql.DataSource.class}, (proxy, m, args) -> {
+                    Object r;
+                    try {
+                        r = m.invoke(target, args);
+                    } catch (java.lang.reflect.InvocationTargetException e) {
+                        throw e.getCause();
+                    }
+                    if (r instanceof java.sql.Connection c && m.getName().equals("getConnection")) {
+                        try (var st = c.prepareStatement("SELECT set_config('application_name', ?, false)")) {
+                            st.setString(1, label);
+                            st.executeQuery().close();
+                        }
+                    }
+                    return r;
+                });
     }
 
     /** Deterministic manufactured bytes (no real data). */
