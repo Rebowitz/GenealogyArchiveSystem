@@ -498,6 +498,11 @@ public final class FoRunner implements ItemRunner {
             String p0 = call(r.launcher, w0, "process " + first);
             String content = scalar(r.w, "SELECT content_id::text FROM gas.file_operation WHERE operation_id = '" + first + "'");
             e.put("ingest", p0 + " content " + content);
+            // Labelled fixture (sd-20261204-16: repair of ACTIVE content is refused by the accepted rule): the content is
+            // recorded DAMAGED, the state a fixity check would record, so the accepted RepairService path is taken.
+            try (Connection s = r.w.superConnection(r.w.database()); Statement st = s.createStatement()) {
+                e.put("damagedFixture", st.executeUpdate("UPDATE gas.file_content SET state = 'DAMAGED' WHERE content_id = '" + content + "'"));
+            }
             Launched w1 = r.subject("W1xo", Map.of());
             String rr = call(r.launcher, w1, "repair " + content + " " + SIZE);
             Matcher m = Pattern.compile("op=(\\S+) state=STAGED").matcher(rr);
