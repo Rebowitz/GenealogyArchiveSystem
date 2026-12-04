@@ -73,9 +73,22 @@ public final class EffectOwnerTokens {
         return c != 0 ? c : Long.compareUnsigned(a.getLeastSignificantBits(), b.getLeastSignificantBits());
     };
 
-    private static final String BACKEND = """
-            SELECT pg_backend_pid() AS pid, (SELECT backend_start::text FROM pg_stat_activity WHERE pid = pg_backend_pid()) AS bs
-            """;
+    /**
+     * A backend's start as whole microseconds since the epoch (text): independent of the session's TimeZone and
+     * DateStyle, so two sessions compare the same value (D4-39 CW-4; the former {@code backend_start::text} was
+     * session-formatted).
+     */
+    private static final String START_US = "floor(extract(epoch FROM pg_stat_get_backend_start(i)) * 1000000)::bigint";
+
+    /**
+     * T-2 own backend (D4-39 CW-4, GB-IR-04): {@code pg_backend_pid()} and this backend's start, read through the
+     * per-backend statistics functions rather than the {@code pg_stat_activity} census (contract §10.1, Proof 2 (p)).
+     * {@code pg_stat_get_backend_idset()} yields backend identifiers (not PIDs) on PostgreSQL 16 and 18; each is
+     * resolved to its PID with {@code pg_stat_get_backend_pid}. The start is visible for backends of the same role
+     * (PostgreSQL's own permission rule), which the own backend always is. No statistics role and no signalling.
+     */
+    private static final String BACKEND = "SELECT pg_backend_pid() AS pid, (SELECT " + START_US
+            + " FROM pg_stat_get_backend_idset() AS i WHERE pg_stat_get_backend_pid(i) = pg_backend_pid())::text AS bs";
 
     private final JdbcClient jdbc;
     private final OutermostTransactions outermost;
@@ -122,11 +135,30 @@ public final class EffectOwnerTokens {
         return backendInTransaction();
     }
 
-    /** T-2: true if that exact backend is still present, from a fresh connection and snapshot. */
+    /**
+     * T-2: true if that exact backend may still be present, from a fresh connection and snapshot (D4-39 CW-4). The
+     * recorded backend is one of this role's own (it ran this thread's token transaction). Read through the
+     * per-backend statistics functions, not the census:
+     * <ul>
+     *   <li>a backend with the recorded PID and the recorded start: present;</li>
+     *   <li>a backend with the recorded PID, of this role, whose start is not visible: ambiguous, treated as present
+     *       (fail closed; it cannot occur for a same-role backend under PostgreSQL's permission rule);</li>
+     *   <li>a backend with the recorded PID but another role ({@code pg_stat_get_backend_userid}, readable without
+     *       privilege) or another start: a different backend, so the recorded one has exited;</li>
+     *   <li>no backend with the recorded PID: exited (the backend status array lists every backend, and a backend
+     *       leaves it only after its transaction has ended).</li>
+     * </ul>
+     * An unrecorded own start ({@code null}) can never establish absence. A query error propagates (no inference).
+     */
     public boolean backendPresent(Backend b) {
-        return Boolean.TRUE.equals(jdbc.sql("""
-                SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = :pid AND backend_start::text = :bs)
-                """).param("pid", b.pid()).param("bs", b.backendStart()).query(Boolean.class).single());
+        if (b.backendStart() == null) {
+            return true;
+        }
+        return Boolean.TRUE.equals(jdbc.sql("SELECT EXISTS (SELECT 1 FROM (SELECT " + START_US + " AS st, "
+                        + "pg_stat_get_backend_userid(i) AS uid FROM pg_stat_get_backend_idset() AS i "
+                        + "WHERE pg_stat_get_backend_pid(i) = :pid) s "
+                        + "WHERE s.st::text = :bs OR (s.st IS NULL AND s.uid = current_user::text::regrole::oid))")
+                .param("pid", b.pid()).param("bs", b.backendStart()).query(Boolean.class).single());
     }
 
     private static final String SET_MINE = """

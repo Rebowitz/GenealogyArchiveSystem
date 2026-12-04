@@ -639,6 +639,7 @@ final class Proof2Extra {
 
     /** (p) pg_stat_activity unreadable by the runtime role: no effect on reclaim authority; nothing inferred or terminated. */
     void caseP() throws Exception {
+        backendIdentityProbe();
         Map<String, Object> e = new LinkedHashMap<>();
         Launched w1 = p.writer("W1p");
         Launched w2 = p.writer("W2p");
@@ -678,9 +679,107 @@ final class Proof2Extra {
         boolean ok = refusedAlive && "COMPLETED".equals(fin.state()) && p.expectedHash("case-p").equals(p.targetHash(op));
         p.record("(p)", !established ? Outcome.INVALID : ok ? Outcome.PASS : Outcome.FAIL, "pg_stat_activity unreadable by the "
                 + "runtime role (" + census + "): while W1 lived W2 " + whileAlive + "; after W1's confirmed exit " + fin.state()
-                + " with verified bytes " + ok + ". Rows-hidden variant: not separately constructible (the census is unreadable "
-                + "as a whole here); the reclaim authority never reads it", e);
+                + " with verified bytes " + ok + ". Rows-hidden variant: the \"(p) backend identity\" probe (an other-role backend whose start "
+                + "the runtime cannot see is never taken for the recorded own backend); the reclaim authority never reads the census", e);
         halt(w2);
+    }
+
+    private static String one(Connection c, String sql) throws java.sql.SQLException {
+        try (var st = c.createStatement(); var rs = st.executeQuery(sql)) {
+            rs.next();
+            return rs.getString(1);
+        }
+    }
+
+    /**
+     * D4-39 CW-4 (GB-IR-04): the runtime's T-2 backend identity through the per-backend statistics functions, checked on
+     * real backends of this PostgreSQL version, with the census readable and then unreadable. Discriminating cases:
+     * the own backend; a live same-role backend with its true start (present), another start (a replacement: absent)
+     * and an unrecorded start (fail-closed present); a live backend of ANOTHER role, whose start the runtime cannot
+     * see (the hidden-row condition: never mistaken for the recorded own backend); a closed backend (absent, from a
+     * fresh snapshot). Also: function and census agree on the own start; the runtime role holds no statistics,
+     * signalling or superuser authority.
+     */
+    void backendIdentityProbe() throws Exception {
+        Map<String, Object> e = new LinkedHashMap<>();
+        List<String> fails = new ArrayList<>();
+        org.genealogyarchive.data.EffectOwnerTokens tokens = p.app.tokens();
+        String startUs = "floor(extract(epoch FROM pg_stat_get_backend_start(i)) * 1000000)::bigint";
+        String ownFn = "SELECT (SELECT " + startUs + " FROM pg_stat_get_backend_idset() AS i WHERE pg_stat_get_backend_pid(i) = pg_backend_pid())::text";
+        try (Connection rt = p.w.dataSource(p.w.runtime()).getConnection();
+             Connection rtLive = p.w.dataSource(p.w.runtime()).getConnection();
+             Connection other = p.w.dataSource(p.w.runtime2()).getConnection()) {
+            e.put("serverVersion", one(rt, "SHOW server_version"));
+            e.put("runtimeAuthority", one(rt, "SELECT 'read_all_stats=' || pg_has_role(current_user, 'pg_read_all_stats', 'MEMBER') "
+                    + "|| ' signal_backend=' || pg_has_role(current_user, 'pg_signal_backend', 'MEMBER') "
+                    + "|| ' superuser=' || (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)"));
+            if (!String.valueOf(e.get("runtimeAuthority")).equals("read_all_stats=false signal_backend=false superuser=false")) {
+                fails.add("runtime role authority is broader than expected: " + e.get("runtimeAuthority"));
+            }
+            String agree = one(rt, "SELECT (" + ownFn + ") = (SELECT floor(extract(epoch FROM backend_start) * 1000000)::bigint::text "
+                    + "FROM pg_stat_activity WHERE pid = pg_backend_pid())");
+            e.put("functionEqualsCensusOwnStart", agree);
+            if (!"t".equals(agree)) {
+                fails.add("function-derived own start differs from the census: " + agree);
+            }
+            int livePid = Integer.parseInt(one(rtLive, "SELECT pg_backend_pid()"));
+            String liveStart = one(rtLive, ownFn);
+            int otherPid = Integer.parseInt(one(other, "SELECT pg_backend_pid()"));
+            String otherStart = one(other, ownFn);
+            String otherSeenByRuntime = one(rt, "SELECT coalesce((SELECT " + startUs + "::text FROM pg_stat_get_backend_idset() AS i "
+                    + "WHERE pg_stat_get_backend_pid(i) = " + otherPid + "), 'NULL')");
+            e.put("otherRoleStartAsSeenByRuntime", otherSeenByRuntime);
+            for (String phase : List.of("census readable", "census unreadable")) {
+                if (phase.equals("census unreadable")) {
+                    sx("REVOKE SELECT ON pg_catalog.pg_stat_activity FROM PUBLIC");
+                }
+                try {
+                    Map<String, Object> r = new LinkedHashMap<>();
+                    var own = tokens.ownBackend();
+                    r.put("ownBackend", own.toString());
+                    if (own.backendStart() == null) {
+                        fails.add(phase + ": own backend start not recorded");
+                    }
+                    check(r, fails, phase, "live same-role, true start", tokens.backendPresent(
+                            new org.genealogyarchive.data.EffectOwnerTokens.Backend(livePid, liveStart)), true);
+                    check(r, fails, phase, "live same-role, other start (replacement)", tokens.backendPresent(
+                            new org.genealogyarchive.data.EffectOwnerTokens.Backend(livePid, Long.toString(Long.parseLong(liveStart) - 1))), false);
+                    check(r, fails, phase, "live same-role, start unrecorded (fail closed)", tokens.backendPresent(
+                            new org.genealogyarchive.data.EffectOwnerTokens.Backend(livePid, null)), true);
+                    check(r, fails, phase, "live OTHER-role backend with its true start (row hidden from the runtime)",
+                            tokens.backendPresent(new org.genealogyarchive.data.EffectOwnerTokens.Backend(otherPid, otherStart)), false);
+                    if (phase.equals("census unreadable")) {
+                        r.put("censusProbe", VrRunner.attempt(rt, "SELECT count(*) FROM pg_stat_activity").toString());
+                    }
+                    e.put(phase, r);
+                } finally {
+                    if (phase.equals("census unreadable")) {
+                        sx("GRANT SELECT ON pg_catalog.pg_stat_activity TO PUBLIC");
+                    }
+                }
+            }
+            rtLive.close();
+            boolean gone = false;
+            for (int i = 0; i < 100 && !gone; i++) {
+                gone = !tokens.backendPresent(new org.genealogyarchive.data.EffectOwnerTokens.Backend(livePid, liveStart));
+                if (!gone) {
+                    Thread.sleep(100);
+                }
+            }
+            e.put("closed same-role backend absent within 10 s", gone);
+            if (!gone) {
+                fails.add("a closed backend was still reported present after 10 s");
+            }
+        }
+        p.record("(p) backend identity", fails.isEmpty() ? Outcome.PASS : Outcome.FAIL, "CW-4 T-2 identity through "
+                + "pg_stat_get_backend_* (no census): " + e + (fails.isEmpty() ? "" : "; FAILURES: " + fails), e);
+    }
+
+    private static void check(Map<String, Object> r, List<String> fails, String phase, String what, boolean got, boolean expected) {
+        r.put(what, got);
+        if (got != expected) {
+            fails.add(phase + ": " + what + " -> present=" + got + ", expected " + expected);
+        }
     }
 
     // ---- (f) process identity across accounts -------------------------------------------------------------------------
