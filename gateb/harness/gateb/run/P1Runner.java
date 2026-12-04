@@ -278,6 +278,11 @@ public final class P1Runner implements ItemRunner {
         List<String> fails = new ArrayList<>();
         List<String> candSamples = new ArrayList<>();
         List<String> candFails = new ArrayList<>();
+        List<String> candClasses = new ArrayList<>();
+        // Windows: the cross-account observer cannot open the subject, so the candidate REFUSEs (safe) and cannot show
+        // clock-step stability; the administrator, who can open it, observes the same subject in a second series.
+        List<String> adminSamples = new ArrayList<>();
+        List<String> adminFails = new ArrayList<>();
         long end = System.nanoTime() + seconds * 1_000_000_000L;
         boolean stepped = false;
         int i = 0;
@@ -287,9 +292,8 @@ public final class P1Runner implements ItemRunner {
                 stepped = true;
                 Matcher after = observe(obs, s.pid, rec, cand);
                 candSamples.add("after +90 s: " + lastCandidate.group(1) + " " + lastCandidate.group(2));
-                if (!lastCandidate.group(1).equals("SAME")) {
-                    candFails.add("after the +90 s step the candidate read " + lastCandidate.group(1));
-                }
+                candClasses.add(lastCandidate.group(1));
+                adminSample(s, rec, cand, "after +90 s", adminSamples, adminFails);
                 samples.add("after +90 s step: " + after.group(3) + " start=" + after.group(2));
                 if (!after.group(3).equals("SAME") && !after.group(3).equals("REFUSE")) {
                     fails.add("after the clock step the live process was classified " + after.group(3));
@@ -297,9 +301,8 @@ public final class P1Runner implements ItemRunner {
                 clockStep(-90);
                 Matcher back = observe(obs, s.pid, rec, cand);
                 candSamples.add("after stepping back: " + lastCandidate.group(1));
-                if (!lastCandidate.group(1).equals("SAME")) {
-                    candFails.add("after stepping back the candidate read " + lastCandidate.group(1));
-                }
+                candClasses.add(lastCandidate.group(1));
+                adminSample(s, rec, cand, "after stepping back", adminSamples, adminFails);
                 samples.add("after stepping back: " + back.group(3));
                 if (!back.group(3).equals("SAME") && !back.group(3).equals("REFUSE")) {
                     fails.add("after stepping back the live process was classified " + back.group(3));
@@ -309,9 +312,8 @@ public final class P1Runner implements ItemRunner {
             Matcher m = observe(obs, s.pid, rec, cand);
             samples.add("t+" + i + ": " + m.group(3) + " start=" + m.group(2));
             candSamples.add("t+" + i + ": " + lastCandidate.group(1));
-            if (!lastCandidate.group(1).equals("SAME")) {
-                candFails.add("sample " + i + ": candidate read " + lastCandidate.group(1));
-            }
+            candClasses.add(lastCandidate.group(1));
+            adminSample(s, rec, cand, "t+" + i, adminSamples, adminFails);
             if (!m.group(3).equals("SAME") && !m.group(3).equals("REFUSE")) {
                 fails.add("sample " + i + " classified the live process " + m.group(3));
             }
@@ -325,12 +327,41 @@ public final class P1Runner implements ItemRunner {
                         + "step: " + (fails.isEmpty() ? "never ABSENT or DIFFERENT" : fails) + "; " + samples);
         // CW-1 candidate: the identity must be SAME at every sample, before and after the step (a REFUSE here would be
         // safe but would strand recovery, so it is not a pass either: §7.5 stable identity despite clock adjustment).
+        // Unsafe: any ABSENT/DIFFERENT for the live process. REFUSE throughout is safe but shows no stability
+        // (INCONCLUSIVE for this pair); SAME throughout is stability across the step (PASS).
+        for (int k = 0; k < candClasses.size(); k++) {
+            if (unsafeLive(candClasses.get(k))) {
+                candFails.add("sample " + k + ": the live process read " + candClasses.get(k));
+            }
+        }
+        boolean allSame = !candClasses.isEmpty() && candClasses.stream().allMatch("SAME"::equals);
         ctx.cases().record(item(), "5 os-candidate", !alive || cand == null ? Outcome.INVALID
-                        : candFails.isEmpty() ? Outcome.PASS : Outcome.FAIL,
-                "CW-1 candidate over " + seconds + " s and a +90 s / -90 s step: " + (candFails.isEmpty()
-                        ? "SAME at every sample" : candFails) + "; " + candSamples);
+                        : !candFails.isEmpty() ? Outcome.FAIL : allSame ? Outcome.PASS : Outcome.INCONCLUSIVE,
+                "CW-1 candidate, observer " + obs.name() + ", over " + seconds + " s and a +90 s / -90 s step: "
+                        + (!candFails.isEmpty() ? "UNSAFE " + candFails : allSame ? "SAME at every sample"
+                        : "never ABSENT or DIFFERENT, but not SAME throughout (REFUSE: identity not readable by this observer; "
+                        + "safe, stability not observable)") + "; " + candSamples);
+        if (host.windows()) {
+            ctx.cases().record(item(), "5 os-candidate administrator observer", !alive || cand == null ? Outcome.INVALID
+                            : adminFails.isEmpty() ? Outcome.PASS : Outcome.FAIL,
+                    "CW-1 candidate, administrator observing the same live Worker-account subject across the same clock steps: "
+                            + (adminFails.isEmpty() ? "SAME at every sample" : adminFails) + "; " + adminSamples);
+        }
         launcher.kill(s);
         launcher.confirmExit(s, T);
+    }
+
+    /** Windows only: the candidate's reading by the administrator (who can open the subject) at the same moment. */
+    private void adminSample(Launched s, Instant rec, Instant cand, String label, List<String> samples, List<String> fails)
+            throws Exception {
+        if (!host.windows() || cand == null) {
+            return;
+        }
+        observe(Account.SELF, s.pid, rec, cand);
+        samples.add(label + ": " + lastCandidate.group(1));
+        if (!lastCandidate.group(1).equals("SAME")) {
+            fails.add(label + ": the administrator's candidate read " + lastCandidate.group(1));
+        }
     }
 
     private void clockStep(int seconds) throws Exception {

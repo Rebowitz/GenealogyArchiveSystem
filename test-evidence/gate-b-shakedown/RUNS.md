@@ -3388,3 +3388,29 @@ on Windows** now completes: entry refused while the ad-hoc legacy worker lived (
 completed with no legacy write while OFFLINE. Remaining non-PASS, all substantive and unchanged: (e), (h), (o)
 (GAS-GB-PREP-010) and (g) on Linux with the accepted unit layout (GAS-GB-PREP-011 1; the vendor-layout supported path is
 exact). No harness defect observed in this run.
+
+## Addendum (2026-12-04, D4-39 CW-8; independent finding GB-IR-08) — correction of the observation history
+
+**HARNESS SHAKEDOWN — NOT GATE B EVIDENCE.** The entries above are preserved unaltered. This addendum corrects the
+builder's summaries; it relabels nothing.
+
+- **Omitted adverse record.** In sd-20261203-11 (`4cf4a56`, run 47062488713), Proof 2 (f) on **L16 and L18** is
+  recorded **OBSERVED-FAIL** with the failure "simulated PID reuse not reclaimed: reclaim HELD interval=…" (raw
+  `SHAKEDOWN-OBSERVATIONS.txt` and `events.jsonl`, seq 88, in the owner's archive). The preparation report (§2) and
+  the sd-11 classification summarised Proof 2 (f) without this Linux failure. That omission is corrected here.
+- **Original failing predicate.** `caseF` tested the simulated-reuse result with `reuse.startsWith("HELD")`. The
+  result came from `Proof2Runner.call`, which returns the command word with the result ("reclaim HELD interval=…"),
+  whereas `Launcher.appCommand` (used by the pair loop) returns the result alone ("HELD interval=…"). The emitted
+  **HELD interval** was therefore a correct reclaim (the token named a live unrelated process with another start, so
+  E-1 read DIFFERENT), misrecorded as a failure by the predicate. It is still an unsuccessful observation of the
+  harness at that time and stays recorded as OBSERVED-FAIL.
+- **Subsequent correction.** `dd34dc3` changed the predicate to `contains("HELD interval")`. D4-39 replaces it with
+  `reclaimed()` / `refusedReclaim()` (anchored to either result form) and adds a **rejection control**: a token naming
+  the same live unrelated process with its TRUE start identity must be refused (`e12e80e`).
+- **Which cells exercised the corrected case.** sd-20261203-13 (`4d16d5d`): **L18 only** (OBSERVED-PASS). **L16 did
+  not execute it**: its cell build failed and its ZIP holds only helper documents (no case output). Windows cells
+  recorded (f) FAIL in sd-11/13 for the separate cross-account live-owner reclaim (GB-IR-01), not for this predicate.
+- **Simulated versus real reuse.** The (f) subcase is SIMULATED (a live unrelated process, not a recycled PID). Real
+  PID reuse is exercised only in P1 point 6 (PID cycling until the dead subject's PID is reissued).
+- **Verification at D4-39.** sd-20261204-15 runs the corrected positive control and the new rejection control on both
+  Linux cells under the baseline and the CW-1 candidate identity; its results are recorded below when classified.

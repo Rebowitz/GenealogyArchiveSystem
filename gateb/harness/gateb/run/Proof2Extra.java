@@ -820,6 +820,7 @@ final class Proof2Extra {
     private void caseF(boolean candidate) throws Exception {
         String caseId = candidate ? "(f) os-candidate" : "(f)";
         Map<String, Object> e = new LinkedHashMap<>();
+        List<String> modeMismatch = new ArrayList<>();
         List<String> fails = new ArrayList<>();
         List<String> notes = new ArrayList<>();
         HostSetup host = new HostSetup();
@@ -867,6 +868,14 @@ final class Proof2Extra {
                 launched.add(owner);
                 Launched follower = l.launchApp("F2f" + tag + n, pair[1], env, cp);
                 launched.add(follower);
+                // The mechanism actually in effect in each subject (sd-20261204-15: a candidate run silently used the
+                // baseline in properties-file subjects); a mismatch makes the case INVALID, never a candidate result.
+                String expectedMode = candidate ? gateb.app.IdentityMode.CANDIDATE : "baseline-java";
+                for (Launched s : List.of(owner, follower)) {
+                    if (l.lines(s.name).stream().noneMatch(x -> x.contains("identity=" + expectedMode + " "))) {
+                        modeMismatch.add(s.name + " (" + label + ") did not report identity=" + expectedMode);
+                    }
+                }
                 UUID op = p.received(p.writer("F2r" + tag + n, mode), "case-f-" + tag + n);
                 String held = l.appCommand(owner, "reclaim-hold " + op, T);
                 String whileAlive = l.appCommand(follower, "reclaim " + op, T);
@@ -936,7 +945,9 @@ final class Proof2Extra {
             }
             host.cleanup();
         }
-        p.record(caseId, fails.isEmpty() ? Outcome.PASS : Outcome.FAIL, "identity " + (candidate ? "CW-1 os-candidate" : "baseline-java")
+        e.put("identityModeMismatches", modeMismatch);
+        p.record(caseId, !modeMismatch.isEmpty() ? Outcome.INVALID : fails.isEmpty() ? Outcome.PASS : Outcome.FAIL,
+                (modeMismatch.isEmpty() ? "" : "[INVALID: identity mechanism not in effect: " + modeMismatch + "] ") + "identity " + (candidate ? "CW-1 os-candidate" : "baseline-java")
                 + ": " + String.join("; ", notes) + (fails.isEmpty() ? ""
                 : "; FAILURES (unsafe E-1 decisions are substantive, GAS-GB-PREP-009 / GB-IR-01): " + fails), e);
     }

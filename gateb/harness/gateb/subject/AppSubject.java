@@ -78,6 +78,11 @@ public final class AppSubject {
             }
             props.forEach((k, v) -> env.put(k.toString(), v.toString()));
         }
+        if (env.containsKey("GATEB_IDENTITY")) {
+            // sd-20261204-15 harness defect: IdentityMode read only the process environment, so a subject whose
+            // environment came from the properties file (other-account services) silently ran the baseline.
+            System.setProperty("gateb.identity", env.get("GATEB_IDENTITY"));
+        }
         String url = env.get("GATEB_DB_URL") + (env.containsKey("GATEB_SOCKET_TIMEOUT")
                 ? "?socketTimeout=" + env.get("GATEB_SOCKET_TIMEOUT") : "");
         HikariDataSource ds = DataSources.create(new DatabaseSettings(url, env.get("GATEB_DB_USER"),
