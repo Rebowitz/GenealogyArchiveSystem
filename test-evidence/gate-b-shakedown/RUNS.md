@@ -3492,3 +3492,22 @@ V-H 5–6 NOT RUN (owner VMs, deferred); V-R 1–5, N PASS; P2 1–9 PASS; F-T n
 timebase); F-O paths, opposite, renewal, stale-cas, late PASS; §12.1 A, B, C PASS. F-O "cross-operation repair"
 INVALID on all cells: HARNESS DEFECT — the repair's first processing step only plans it, so `DURING_COPY` was never
 reached; fixture corrected in `f72df6e`, re-run in sd-19.
+
+## sd-20261204-19 — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE
+
+Run 47293019226, request commit `f72df6e`, scope F-O. L16, W16, W18 completed; **L18 no payload**: the Maven bootstrap
+failed three times in 0 s and the new probe recorded the cause: **HTTP 429 Too Many Requests** from
+`repo.maven.apache.org` (Cloudflare 104.18.18.12 / .19.12), wget "ERROR 429: Too Many Requests" — upstream rate
+limiting of the pinned distribution download (verified; GB-IR-10 cause for this occurrence).
+
+**Builder's classification.** F-O paths, opposite, renewal, stale-cas, late PASS on the three cells. "cross-operation
+repair" INVALID: HARNESS DEFECT — `planRepair` rejects a repair whose bytes differ from the content's authoritative
+size and SHA-256, and the harness supplied different manufactured bytes, so the repair never reached its copy; fixture
+corrected in `d0d5e03` (original bytes; planning verified before the copy is blocked). Re-run in sd-20.
+
+## sd-20261204-20 — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE
+
+Run 47296043148, request commit `d0d5e03`, scope F-O; all four cells completed. F-O paths, opposite, renewal,
+stale-cas, late PASS on all cells. "cross-operation repair" INVALID on all cells: HARNESS DEFECT — with the original
+bytes the repair's single processing call planned AND completed it (state COMPLETED), so the sd-19 "plan first" step
+consumed the copy before the block was set; corrected (block before the first processing call). Re-run in sd-21.

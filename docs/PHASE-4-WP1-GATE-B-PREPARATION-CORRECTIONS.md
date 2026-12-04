@@ -187,8 +187,13 @@ with sha256, bytes and class). Retrieval metadata for new runs: §13.
 
 ### CW-10 Hosted preparation reliability (GB-IR-10, PREP-001)
 
-Verified fact: the exact-review Ubuntu `prepare` job failed in the wrapper's `wget` of the pinned Maven 3.9.11 zip
-(job 144185888954). The network or upstream cause is not established (not inferred). Correction:
+Verified facts: the exact-review Ubuntu `prepare` job failed in the wrapper's `wget` of the pinned Maven 3.9.11 zip
+(job 144185888954; its cause not recorded publicly). In sd-17 and sd-19 one Ubuntu cell each failed the same way; the
+diagnostic probe added in `f39fcc5` recorded the cause in sd-19: **HTTP 429 Too Many Requests** from
+`repo.maven.apache.org` to that runner (upstream rate limiting; three attempts over ~90 s all refused). Retrying
+cannot overcome a sustained 429. A durable remedy needs either a cache of the verified distribution (e.g. the
+`actions/cache` action keyed on the pinned SHA-256 — an additional workflow action, owner decision) or acceptance that
+a cell can be lost to upstream rate limiting and is re-requested; nothing of this kind was adopted. Correction:
 `gateb/ci/bootstrap-maven.sh` runs the wrapper's own bootstrap (pinned URL, wrapper-verified SHA-256) before every
 Gate B Maven step and legacy build, at most 3 visible attempts (`::warning::` with verbose wrapper output), then a
 hard `::error::`; only the distribution download is retried, never a build, test or assertion. Ordinary CI

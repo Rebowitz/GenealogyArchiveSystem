@@ -511,15 +511,8 @@ public final class FoRunner implements ItemRunner {
                 return;
             }
             UUID repair = UUID.fromString(m.group(1));
-            // sd-20261204-18: a REPAIR's first processing step only plans it (planRepair: STAGED -> PROMOTING) and returns;
-            // the copy that reaches DURING_COPY is the next step.
-            String planned = call(r.launcher, w1, "process " + repair);
-            if (!"PROMOTING".equals(scalar(r.w, "SELECT state FROM gas.file_operation WHERE operation_id = '" + repair + "'"))) {
-                ctx.cases().record(item(), "cross-operation repair", Outcome.INVALID, "the repair was not planned for promotion: "
-                        + planned + " (" + e + ")");
-                return;
-            }
-            e.put("repairPlanned", planned + " state " + scalar(r.w, "SELECT state FROM gas.file_operation WHERE operation_id = '" + repair + "'"));
+            // sd-18/19/20: with the original bytes a repair is planned and copied within one processing call (sd-18/19
+            // failed only because different bytes were rejected at planning), so the copy is blocked before that call.
             call(r.launcher, w1, "block DURING_COPY");
             r.launcher.send(w1, "process " + repair);
             r.launcher.awaitLine(w1.name, Pattern.compile("BLOCKED DURING_COPY op=" + repair), T);
