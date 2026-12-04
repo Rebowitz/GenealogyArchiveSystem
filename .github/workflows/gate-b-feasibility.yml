@@ -279,6 +279,10 @@ jobs:
         if: always()
         shell: bash
         run: python gateb/ci/annotate-shakedown.py ${{ matrix.cell }} test-evidence/gate-b-shakedown
+      - name: Account for every uploaded file (D4-39 CW-9; exact paths, payload status)
+        if: always()
+        shell: bash
+        run: python gateb/ci/upload-manifest.py test-evidence/gate-b-shakedown ${{ matrix.cell }} ${{ job.status }}
       - name: Upload shakedown records (transport only)
         if: always()
         uses: actions/upload-artifact@v4
