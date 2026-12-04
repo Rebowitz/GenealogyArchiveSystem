@@ -258,13 +258,89 @@ See §11 (requirement → runner → assertion → evidence inventory) and §15.
 | GAS-P4-007 | see §12 |
 | GAS-P4-008 | CORRECTED — PENDING INDEPENDENT VERIFICATION (`5f1f51a`, feasibility branch only) |
 
-## 8. The four blocking investigations
+## 8. The four blocking investigations — results
 
-Detailed in §4; shakedown evidence in §12.
+All results are HARNESS SHAKEDOWN — NOT GATE B EVIDENCE (runs: sd-15 47278053052, sd-16 47281791954, sd-17 47281851125,
+sd-18 47285667288).
+
+### 8.1 GB-IR-01 process identity
+
+| Required case (§7.4) | Baseline (preserved) | CW-1 candidate |
+|---|---|---|
+| Same live process | Linux SAME; Windows cross-account ABSENT (FAIL) | SAME (same account, administrator); REFUSE cross-account (safe) — all four cells |
+| Confirmed terminated process | ABSENT | ABSENT on all cells, including cross-account Windows (recovery proceeds) |
+| Recycled PID (REAL reuse, P1-6) | DIFFERENT | DIFFERENT on all four cells |
+| Simulated reuse (labelled) | DIFFERENT | DIFFERENT (P1-6, Proof 2 (f) positive control) |
+| Unrelated live process with its true start (rejection control) | refused | refused (L16, L18, W16, W18) |
+| Clock adjustment ±90 s | Linux DIFFERENT after the step (FAIL, sd-15/17) | Linux SAME at every sample; Windows administrator observer SAME at every sample; Windows cross-account REFUSE throughout (INCONCLUSIVE: safe, not observable) |
+| Reboot identity change | not available without persistent hosts | not exercised (VM requirement; §17) |
+| Same-account / cross-account | cross-account Windows ABSENT → live-owner reclaim | refuse while alive, reclaim after confirmed exit (Proof 2 (f) PASS W16/W18 in sd-17, L16/L18 in sd-15/17) |
+| Administrator owner → virtual-account follower | reclaimed live owner (FAIL) | refused while alive (sd-17) |
+| Virtual-account owner → administrator follower | refused | refused while alive |
+| Access denial | read as absence | REFUSE (listed by Toolhelp and tasklist but not openable) |
+| Unavailable / malformed / ambiguous identity | n/a | REFUSE (self-checks: malformed stat, other pid, hidepid, namespace, read error, list unavailable) |
+| Process exit during observation | n/a | ABSENT only if the procfs entry is gone (self-check); else REFUSE |
+| Live owner in target I/O | Linux Proof 2 (b)/(g) device-mapper stall: refused | same mechanism (Linux); Windows real-kernel I/O not available (D-5) |
+| Recovery after confirmed termination | yes | yes, every pair |
+
+Safety criteria (§7.5): no live owner excluded in any candidate observation; no reclaim on denied or unavailable
+observation; stable identity across the clock change wherever the identity is readable; process replacement read
+DIFFERENT; recovery after confirmed exit on every pair; no privilege, account or dependency change; no termination
+authority used. Remaining: representation and namespace policy (D-1), reboot behaviour (VM).
+
+### 8.2 GB-IR-02 migration atomicity
+
+| Required verification (§8.3) | Result (candidate, all four cells, sd-16) |
+|---|---|
+| Effects and history share the boundary | history `xmin` = relation `pg_class` `xmin` = data-row `xmin` for 9003–9005; baseline: different for every step |
+| SEED atomicity | (h)/(o) SEED in doubt, terminate and release: all-or-none (PASS) |
+| Unresolved live COMMIT stays UNDECIDED | (e)/(h)/(o) "decision while alive" UNDECIDED_BACKEND_PRESENT (PASS) |
+| Terminated committing backend classifiable | NOT COMMITTED; effect absent with history ("effect follows history" PASS) |
+| Released COMMIT durable | COMMITTED; effect present with history |
+| No effect without history | asserted in every (e) branch (PASS) |
+| Retry after rollback, no duplicate object | (e) terminate branch rerun succeeds; history 9001–9005 true |
+| Concurrent migrators serialized | two concurrent: executed 0 and 3; each version once |
+| Installation fence and locking | (b), (m) PASS; session advisory lock serialization above |
+| Bootstrap preserves one Archive ID | (h) single-connection PASS |
+| Non-transactional migration | refused before anything applied (no history row, no index) |
+
+Baseline (e), (h), (o) FAIL on all four cells (preserved). The candidate satisfies the existing contract (E-5 unchanged);
+the configuration is an owner decision (D-2).
+
+### 8.3 GB-IR-03 Linux exclusion
+
+Both candidates on L16 and L18 (sd-16): negative control refused (restart policy left in place); supported entry with
+a real systemd unit with `Restart=on-failure`; while excluded a manual `systemctl start` produced no producer process;
+X-3 (d) restored the recorded `UnitFileState`, `Restart` and enablement exactly (configuration before = after, apart
+from the running state); restart afterwards. Recorded systemd fields: UnitFileState, ActiveState, SubState,
+FragmentPath, DropInPaths, RefuseManualStart, ConditionResult. Accepted-layout mask: still refused (FAIL, preserved).
+**Not observed:** reboot persistence, interrupted entry between drop-in and disable (the snapshot-reuse path is the
+existing M-2 retry), upgrade from the existing layout — the latter is an installer change (D-3). The vendor-layout run
+is a diagnostic candidate and not the accepted layout.
+
+### 8.4 GB-IR-04 backend identity
+
+Probe and (p) PASS on all four cells (sd-15): the function-derived own start equals the census; a same-role backend
+with its true start present, with another start absent (replacement), with no recorded start present (fail closed);
+an other-role backend with its true start (its start hidden from the runtime: the hidden-row condition) not taken for
+the recorded own backend; a closed backend absent within 10 s; identical with the census revoked; runtime role holds
+no statistics, signalling or superuser authority. (p): census unreadable (42501), no advance while the owner lived,
+verified completion after its exit. A hidden-row variant inside the full (p) reclaim schedule (owner and follower
+under different roles) is not separately constructed: the runtime's T-2 waits only on its own role's backends; the
+smallest discriminating method is the probe's other-role case above.
 
 ## 9. PREP-007 limitations, reassessed individually
 
-Filled from §12.
+| Limitation | Status at D4-39 | Evidence / remaining |
+|---|---|---|
+| 1 Settlement prefix | Exercised: F-O paths, late (rollback + rediscovery) PASS all cells; cross-operation complete set: sd-18 | depends on CW-5 result |
+| 2 Cross-operation repair settlement | Runner implemented (CW-5); sd-16 INVALID (fixture), re-run sd-18 | see §12 |
+| 3 STAGED receiver hand-off | Unchanged since D4-38; GAS-P4-006 test controls accepted independently | keep event/size/no-abandonment checks |
+| 4 Transaction and connection closure | T-2 census dependence removed (CW-4); F-T, Proof 2 (d)/(k) PASS | F-T regression sd-18 |
+| 5 F-R role / workload | Re-verification at the corrected baseline: sd-18 | §12 |
+| 6 Exact restoration | Windows exact (sd-13/14, sd-16 (g) PASS); Linux exact on both candidates; accepted layout still blocked | D-3 |
+
+PREP-007 stays **OPEN** while limitation 6 depends on D-3 (and until 1, 2, 5 are confirmed on all cells).
 
 ## 10. Corrective implementations and governing requirements
 
@@ -284,15 +360,38 @@ Filled from §12.
 
 ## 11. Readiness and coverage inventory
 
-Filled from §12.
+[`PHASE-4-WP1-GATE-B-READINESS-INVENTORY.md`](PHASE-4-WP1-GATE-B-READINESS-INVENTORY.md): requirement → runner →
+assertion → latest evidence → status class, for every case, with the AU-7 and VM deferrals explicit.
 
-## 12. Shakedown results
+## 12. Targeted shakedown results (non-evidentiary)
 
-Filled when classified.
+| Request | Run | Commit | Scope | Cells | Builder classification |
+|---|---|---|---|---|---|
+| sd-20261204-15 | 47278053052 | `6a1a633` | P1, Proof 2 | 4/4 | CW-1 Linux decisive; CW-4 PASS ×4; CW-8 PASS L16/L18; Windows (f) candidate INVALID (harness defect, fixed `3cf73ae`) |
+| sd-20261204-16 | 47281791954 | `65d9725` | Proof 1, F-O, 12.1, GAS-P4-007 | 4/4 | CW-2 candidate PASS ×4 (baseline FAIL ×4); CW-3 both candidates PASS L16/L18; GAS-P4-007 120/120 SUCCEEDED-ONCE + expiry control ×4; F-O five cases PASS ×4; cross-operation INVALID (fixture, fixed `ae8870b`) |
+| sd-20261204-17 | 47281851125 | `bfc19b8` | P1, Proof 2 | 3/4 (L18 no payload: Maven bootstrap) | Windows (f) candidate PASS W16/W18; administrator-observer P1-5 PASS |
+| sd-20261204-18 | 47285667288 | `1321f57` | V-H, V-R, P2, F-T, F-R, F-O, 12.1 | see below | regression of closed findings and CW-5 |
+
+Adverse observations retained: every baseline FAIL above; sd-15 Windows (f) candidate INVALID; sd-16 cross-operation
+INVALID; sd-17 L18 no payload. Full per-run entries: `test-evidence/gate-b-shakedown/RUNS.md`.
+
+**GAS-P4-007 disposition.** 120 instrumented repetitions of the failing schedule (30 per cell, both OSes, both
+PostgreSQL versions including W18) completed exactly once each with no competing claim and no lease warning; the
+expiry control showed reclaim only after expiry, one terminal success and no outcome from the expired attempt. The
+original W18 failure did not recur and the source analysis shows its only routes (local lease loss, refused renewal,
+refused completion) are logged lease losses that record no outcome (safe). Cause of the single original failure:
+**not established** (its log needs authenticated access); a stall ≥ the 2 s lease remains the leading hypothesis but
+is not proven. **OPEN — FURTHER INVESTIGATION REQUIRED** (lower priority): the runner now classifies any recurrence
+from the observer's gap measurement; no production correction is supported by the evidence.
 
 ## 13. Evidence inventory and preservation
 
-Filled when classified.
+- Historical archive (55 ZIPs, unchanged): `test-evidence/gate-b-shakedown/ARCHIVE-INVENTORY.csv` (CW-9).
+- New runs: artifacts `gateb-shakedown-<cell>` and `gateb-legacy-artifacts` per run, listed with IDs, byte counts,
+  GitHub SHA-256 digests and expiry in `test-evidence/gate-b-shakedown/RETRIEVAL-INVENTORY-D4-39.csv` (machine-readable,
+  for the owner's preservation workflow; not downloaded here — artifact download needs authentication, which was not
+  used). Each new upload carries `UPLOAD-MANIFEST.tsv`.
+- Builder observations and independent corrections are kept side by side (RUNS.md entries unaltered; D4-39 addendum).
 
 ## 14. Ordinary CI and non-proof preparation
 
@@ -304,8 +403,45 @@ Filled at the final commit.
 
 ## 16. Remaining owner decisions
 
-Filled at completion.
+[`PHASE-4-WP1-GATE-B-OWNER-DECISION-PROPOSALS.md`](PHASE-4-WP1-GATE-B-OWNER-DECISION-PROPOSALS.md): D-1 process
+identity representation and namespace policy; D-2 migration configuration; D-3 Linux exclusion layout; D-5 Windows (g)
+method or scope ruling; D-6 AU-6 identity policy; plus the VM scope extension and the `phase-4` register
+reconciliation. D-4 needs no decision.
 
-## 17–20.
+## 17. Persistent VM and deferred execution requirements
 
-Filled at completion.
+- V-H 5–6 (reboot, service restart, OS update, clone) on the two owner VMs — unchanged, DEFERRED.
+- New, proposed: reboot identity change for D-1 (Linux `boot_id`/start ticks; Windows creation time) and reboot
+  persistence of the D-3 exclusion — no PostgreSQL needed; needs a VM scope extension.
+- Earliest appropriate point: after D-1 and D-3 are decided and before any AU-9 request.
+- AU-7 NFS/NAS cases: NOT RUN (P3, Proof 2 (b)/(g) NFS, NAS-labelled Proof 1).
+- The VM scripts and README were reviewed read-only; no defect requiring change was found. No VM was touched.
+
+## 18. Recommended independent review scope
+
+1. CW-1 candidate source (`OsProcessIdentity`, `IdentityMode`) and its sd-15/17 evidence, especially Windows
+   cross-account behaviour and the namespace/hidepid handling.
+2. CW-2 bytecode trace and the xmin membership method; (e)/(h)/(o) single-connection branches.
+3. CW-4 `EffectOwnerTokens` T-2 functions against PostgreSQL 16/18 source semantics.
+4. CW-3 drop-in semantics (condition reset by administrator drop-ins) versus the vendor layout.
+5. CW-5 runner and fixture (prior claim, DAMAGED content) and its detector controls (sd-18).
+6. GAS-P4-008 correction and its negative control; GAS-P4-007 investigation adequacy.
+7. CW-7 provenance conclusion (compare-jars method); CW-9 inventory reconciliation with the independent §10.
+8. Regression of the independently closed PREP-002…005, -008 (sd-18 and §15).
+
+## 19. Authorization conformance
+
+Within D4-39 and D4-38: work only on `phase-4-gate-b-feasibility`, fast-forward pushes only, remote checked before
+each push; `phase-4` and `main` unchanged; no merge, pull request, tag, force-push or history rewrite; no AU-9 record
+or variable, every proof job skipped; shakedowns only on disposable GitHub-hosted cells with manufactured data, each by
+an explicit request record; no destructive action on the owner's workstation (local actions: compilation, unit tests,
+two local Maven builds of the legacy commits, read-only reading of the owner's archive — its 55 ZIPs hashed before and
+after, unchanged); no VM touched; no new dependency, privilege, service account, mirror or Flyway/Maven version
+change; no permanent change of the token representation, identity model, migration policy or Linux layout (all
+candidates selectable and default-off); production-class edits confined to the feasibility branch
+(`EffectOwnerTokens` prototype, `StagingArea`); no credentials requested or exposed.
+
+## 20. Expenditure
+
+None. Public-repository GitHub Actions minutes and included subscription capacity only; no paid service, credit or
+subscription. The unauthenticated GitHub API rate limit was reached once (waited, no expenditure).

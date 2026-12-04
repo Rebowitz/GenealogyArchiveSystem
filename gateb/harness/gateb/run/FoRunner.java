@@ -511,6 +511,10 @@ public final class FoRunner implements ItemRunner {
                 return;
             }
             UUID repair = UUID.fromString(m.group(1));
+            // sd-20261204-18: a REPAIR's first processing step only plans it (planRepair: STAGED -> PROMOTING) and returns;
+            // the copy that reaches DURING_COPY is the next step.
+            String planned = call(r.launcher, w1, "process " + repair);
+            e.put("repairPlanned", planned + " state " + scalar(r.w, "SELECT state FROM gas.file_operation WHERE operation_id = '" + repair + "'"));
             call(r.launcher, w1, "block DURING_COPY");
             r.launcher.send(w1, "process " + repair);
             r.launcher.awaitLine(w1.name, Pattern.compile("BLOCKED DURING_COPY op=" + repair), T);
