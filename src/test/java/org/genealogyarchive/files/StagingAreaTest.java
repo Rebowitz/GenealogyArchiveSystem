@@ -34,6 +34,54 @@ class StagingAreaTest {
         }
     }
 
+    /**
+     * GAS-P4-008 (feasibility branch, D4-39 CW-11): concurrent first-use callers on a missing staging directory all
+     * succeed, and the directory is owner-only (POSIX) as soon as it exists. Before the correction one caller could
+     * see it between creation and tightening and refuse ("accessible to other users"), or fail on the second
+     * createDirectory ("cannot be used").
+     */
+    @Test
+    void concurrentFirstUseCallersAllSucceedAndTheDirectoryIsPrivateFromCreation() throws Exception {
+        int callers = 8;
+        for (int round = 0; round < 25; round++) {
+            Path target = temp.resolve("first-use-" + round);
+            java.util.concurrent.CyclicBarrier start = new java.util.concurrent.CyclicBarrier(callers);
+            java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(callers);
+            try {
+                java.util.List<java.util.concurrent.Future<String>> results = new java.util.ArrayList<>();
+                for (int i = 0; i < callers; i++) {
+                    results.add(pool.submit(() -> {
+                        start.await();
+                        new StagingArea(target).verify();
+                        return posix(target) ? PosixFilePermissions.toString(Files.getPosixFilePermissions(target)) : "ok";
+                    }));
+                }
+                for (var r : results) {
+                    assertThat(r.get(30, java.util.concurrent.TimeUnit.SECONDS)).isIn("rwx------", "ok");
+                }
+            } finally {
+                pool.shutdownNow();
+            }
+        }
+    }
+
+    @Test
+    void anExistingPrivateStagingDirectoryRemainsUsable() throws IOException {
+        Path dir = Files.createDirectory(temp.resolve("existing-private"));
+        if (posix(dir)) {
+            Files.setPosixFilePermissions(dir, PosixFilePermissions.fromString("rwx------"));
+        }
+        new StagingArea(dir).verify();
+        new StagingArea(dir).verify();
+    }
+
+    @Test
+    void aFileAtTheStagingPathIsRefused() throws IOException {
+        Path notADirectory = Files.writeString(temp.resolve("staging-file"), "x");
+        assertThatThrownBy(() -> new StagingArea(notADirectory).verify())
+                .isInstanceOf(StagingArea.StagingUnavailableException.class);
+    }
+
     @Test
     void stagingDirectoryAccessibleToOthersIsRefused() throws IOException {
         Path dir = Files.createDirectory(temp.resolve("open-staging"));

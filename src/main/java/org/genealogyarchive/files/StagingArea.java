@@ -5,9 +5,13 @@ import org.genealogyarchive.platform.SafeFiles;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.file.DirectoryStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Set;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -27,6 +31,9 @@ public final class StagingArea {
 
     private static final String SUFFIX = ".part";
 
+    private static final Set<PosixFilePermission> OWNER_ONLY = EnumSet.of(PosixFilePermission.OWNER_READ,
+            PosixFilePermission.OWNER_WRITE, PosixFilePermission.OWNER_EXECUTE);
+
     private final Path dir;
 
     public StagingArea(Path dir) {
@@ -44,15 +51,23 @@ public final class StagingArea {
      */
     public void verify() {
         try {
-            if (!Files.exists(dir)) {
+            if (!Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) {
                 Path parent = dir.getParent();
                 if (parent == null || !Files.isDirectory(parent)) {
                     throw new StagingUnavailableException("the staging directory and its parent do not exist");
                 }
-                Files.createDirectory(dir);
-                if (dir.getFileSystem().supportedFileAttributeViews().contains("posix")) {
-                    Files.setPosixFilePermissions(dir, EnumSet.of(PosixFilePermission.OWNER_READ,
-                            PosixFilePermission.OWNER_WRITE, PosixFilePermission.OWNER_EXECUTE));
+                boolean posix = dir.getFileSystem().supportedFileAttributeViews().contains("posix");
+                try {
+                    if (posix) {
+                        // GAS-P4-008: owner-only from the moment it exists (the umask can only remove bits from 0700).
+                        Files.createDirectory(dir, PosixFilePermissions.asFileAttribute(OWNER_ONLY));
+                        Files.setPosixFilePermissions(dir, OWNER_ONLY); // restores owner bits a umask removed; never broader
+                    } else {
+                        Files.createDirectory(dir); // Windows: the parent's ACL is inherited and validated below
+                    }
+                } catch (FileAlreadyExistsException concurrentCreation) {
+                    // GAS-P4-008: another first-use caller created it after our check. Not assumed safe: whatever is now
+                    // at the path is validated below exactly like a pre-existing directory (link, type, access).
                 }
             }
             if (SafeFiles.isLinkOrReparsePoint(dir)) {

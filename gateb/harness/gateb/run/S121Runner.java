@@ -400,8 +400,9 @@ public final class S121Runner implements ItemRunner {
         Map<String, Object> e = new LinkedHashMap<>();
         try (Rig r = new Rig("c")) {
             r.w.installPrelockHooks();
-            // The staging directory exists before the two concurrent first uploads (GAS-P4-008: concurrent creation races).
-            r.app.receive("v121c-setup", gateb.subject.AppSubject.manufactured("v121c-setup", 1024));
+            // D4-39 CW-11: no staging pre-creation any more. GAS-P4-008 is corrected on this branch (owner-only creation,
+            // concurrent creation validated), so the two concurrent uploads exercise the real first use (the earlier
+            // pre-creation hid it, GB review §12).
             Launched w1 = r.subject("W1c", Map.of("GATEB_NO_RENEWAL", "1"));
             start(r.launcher, w1, "receive-hold v121c-1 64");
             start(r.launcher, w1, "receive-hold v121c-2 64");
