@@ -37,7 +37,7 @@ are not results either; they are kept separately in `test-evidence/gate-b-shaked
 | F-T | nested-tx, nested-edt, outermost | — | |
 | F-O | paths, opposite, renewal, stale-cas, late | — | |
 | Proof 1 | (a)-(o) | — | NAS-labelled: AU-7 |
-| Proof 2 | (a)-(q) local | — | (b), (g) on Windows: labelled Java seam, real-stall claim INCONCLUSIVE (OD-R5); (b)/(g) NFS: AU-7 |
+| Proof 2 | (a)-(q) local | — | (b) on Windows: labelled Java seam, real-stall claim INCONCLUSIVE (OD-R5). (g) on Windows: real-kernel requirement NOT RUN (no authorized method; OD-R5 does not cover (g) — corrected under D4-39 CW-6, GB-IR-06); a Java-seam diagnostic only. (b)/(g) NFS: AU-7 |
 | §12.1 | A, B, C (C characterisation only) | — | |
 | F-R | acceptance | — | |
 | P3 | — | — | AU-7 |

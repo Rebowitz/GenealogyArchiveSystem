@@ -196,13 +196,21 @@ final class Proof2Extra {
     /**
      * (g) local volumes: a stalled copy and a stalled rename, each with the writer killed during the stall; late
      * write-back and namespace changes observed after the stall ends; the follower relies on nothing before the
-     * writer's exit is confirmed. NFS reconnection is P3/AU-7 (not run). Windows: no kernel stall (INCONCLUSIVE).
+     * writer's exit is confirmed. NFS reconnection is P3/AU-7 (not run).
+     * <p>
+     * Windows (D4-39 CW-6, GB-IR-06): OD-R5 authorizes a labelled Java seam for Proof 2 (b) ONLY. No authorized Windows
+     * real-kernel method exists for the stalled copy and stalled rename, so the real-kernel (g) requirement is recorded
+     * NOT RUN. The Java-seam run is kept as a separately identified DIAGNOSTIC of the orchestration (it is not an OD-R5
+     * case and earns no credit); an earlier label "OD-R5 by analogy" was an unsupported attribution and is withdrawn.
      */
     void caseG() throws Exception {
         Map<String, Object> e = new LinkedHashMap<>();
         if (ProcessOracle.windows()) {
-            javaSeamStall("(g)", e, "no Windows local real-stall method (OD-R5 by analogy; owner attention): the storage-completion "
-                    + "claim is not credited by the Java seam; NFS variant deferred (AU-7)");
+            p.record("(g)", Outcome.NOT_RUN, "Windows local real-kernel stalled copy and stalled rename: NOT RUN (no authorized "
+                    + "Windows real-kernel stall method; OD-R5 covers Proof 2 (b) only; D4-39 F). The requirement is retained, "
+                    + "not satisfied. NFS variant deferred (AU-7)", Map.of("requirement", "real local-filesystem stall, retained"));
+            javaSeamStall("(g) Java-seam diagnostic", e, "DIAGNOSTIC ONLY, NOT an OD-R5 case and NOT the (g) requirement: Java "
+                    + "seam orchestration check on Windows; no kernel storage-completion behaviour is observed or credited");
             return;
         }
         List<String> fails = new ArrayList<>();

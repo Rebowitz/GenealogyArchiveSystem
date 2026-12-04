@@ -12,6 +12,12 @@
 No feasibility proof was executed. Nothing in this report is Gate B evidence. Shakedown observations are labelled
 **HARNESS SHAKEDOWN — NOT GATE B EVIDENCE** and are never credited toward Gate B.
 
+> **Correction (2026-12-04, D4-39 CW-6; independent finding GB-IR-06).** Where this report attributes the Windows
+> Proof 2 (g) Java-seam run to OD-R5, the attribution is withdrawn: OD-R5 names Windows Proof 2 (b) only. The Windows
+> real-kernel (g) requirement is NOT RUN; the seam run is a diagnostic. The vendor-layout Proof 1 (g) observation is a
+> diagnostic candidate only (GB-IR-03). The report text below is otherwise preserved as reviewed at `cf00043`; the
+> current state is in [`PHASE-4-WP1-GATE-B-PREPARATION-CORRECTIONS.md`](PHASE-4-WP1-GATE-B-PREPARATION-CORRECTIONS.md).
+
 ## 1. Commits and publication (this part)
 
 | Commit | Content |
