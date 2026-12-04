@@ -81,6 +81,12 @@ public final class Matrix {
         add(fo, "renewal", "EDT versus renewal", State.IMPLEMENTED, "FoRunner (both orders)");
         add(fo, "stale-cas", "EDT versus stale CAS", State.IMPLEMENTED, "FoRunner (both orders)");
         add(fo, "late", "forced late discovery rolls back and rediscovers", State.IMPLEMENTED, "FoRunner (settlement, Java seam)");
+        // D4-39 CW-11: GAS-P4-007 bounded investigation (accepted job runner). NOT a Gate B plan item and never a proof.
+        String job = "GAS-P4-007";
+        add(job, "healthy", "investigation: healthy worker renews and completes exactly once (no overlapping owner)", State.IMPLEMENTED,
+                "JobLeaseRunner (not a plan item)");
+        add(job, "expiry-control", "investigation: deliberate expiry; reclaim only after expiry; one terminal success", State.IMPLEMENTED,
+                "JobLeaseRunner (not a plan item)");
 
         String p1f = "Proof 1";
         for (String c : "abcdefghijklmno".split("")) {

@@ -28,7 +28,7 @@ public final class Dispatcher {
 
     static Map<String, ItemRunner> runners() {
         Map<String, ItemRunner> r = new LinkedHashMap<>();
-        for (ItemRunner ir : List.of(new VhRunner(), new VrRunner(), new FtRunner(), new P1Runner(), new P2Runner(), new FoRunner(), new Proof1Runner(), new Proof2Runner(), new S121Runner(), new FrItem())) {
+        for (ItemRunner ir : List.of(new VhRunner(), new VrRunner(), new FtRunner(), new P1Runner(), new P2Runner(), new FoRunner(), new Proof1Runner(), new Proof2Runner(), new S121Runner(), new FrItem(), new JobLeaseRunner())) {
             r.put(ir.item(), ir);
         }
         return r;
