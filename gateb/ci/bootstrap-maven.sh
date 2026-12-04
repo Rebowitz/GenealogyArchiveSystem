@@ -21,7 +21,10 @@ for attempt in 1 2 3; do
     exit 0
   fi
   echo "$out" | tail -n 40
-  echo "::warning title=Maven bootstrap attempt $attempt failed::download or SHA-256 verification of $url failed after $(( $(date +%s) - start )) s (wrapper output above; cause not inferred)"
+  # Diagnostic only (sd-20261204-17 L18: three 0 s failures): what the server answers, published in the annotation.
+  probe="$(curl -sS -o /dev/null -L --max-time 60 -w 'http=%{http_code} final=%{url_effective} ip=%{remote_ip} bytes=%{size_download} t=%{time_total}s' "$url" 2>&1 | tr '\n' ' ')"
+  last="$(echo "$out" | grep -iE 'error|fail|denied|refused|[0-9]{3} ' | tail -n 2 | tr '\n' ' ' | cut -c1-300)"
+  echo "::warning title=Maven bootstrap attempt $attempt failed::download or SHA-256 verification of $url failed after $(( $(date +%s) - start )) s; server probe: ${probe}; wrapper: ${last:-<no error line>} (cause not inferred beyond this)"
   [ "$attempt" -lt 3 ] && sleep $(( attempt * 30 ))
 done
 echo "::error title=Maven bootstrap::the pinned distribution could not be obtained and verified in 3 attempts: $url"

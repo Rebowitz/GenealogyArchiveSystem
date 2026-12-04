@@ -3414,3 +3414,69 @@ builder's summaries; it relabels nothing.
   PID reuse is exercised only in P1 point 6 (PID cycling until the dead subject's PID is reissued).
 - **Verification at D4-39.** sd-20261204-15 runs the corrected positive control and the new rejection control on both
   Linux cells under the baseline and the CW-1 candidate identity; its results are recorded below when classified.
+
+## sd-20261204-15 — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE
+
+Run 47278053052, request commit `6a1a633` (D4-39), scope P1, Proof 2; cells L16, L18, W16, W18 all completed. Ubuntu
+`prepare` green (Maven bootstrap attempt 1). Summarised from the public annotations; the artifacts hold the full records.
+
+**Builder's classification.**
+- **CW-1, P1.** Baseline (preserved adverse results reproduce): Linux P1-5 FAIL after the +90 s step (DIFFERENT);
+  Windows P1-1, 2, 3, 5 FAIL (cross-account live process ABSENT). Candidate `os-candidate`: P1 "1-3" PASS on all four
+  cells (Windows cross-account live → REFUSE "listed in the system process list (java true, tasklist true) but not
+  openable", after confirmed exit → ABSENT); P1-6 PASS all cells (real reuse read DIFFERENT); P1-5 PASS on Linux (SAME
+  at every sample across the step); P1-5 on Windows recorded FAIL by the then-criterion because the cross-account
+  observer reads REFUSE throughout (safe; stability not observable) — criterion corrected in `3cf73ae`
+  (REFUSE throughout = INCONCLUSIVE; administrator-observer series added).
+- **Proof 2 (f).** Linux: PASS under baseline and candidate, with the CW-8 positive control (reclaimed) and the new
+  rejection control (refused). Windows: baseline FAIL (live owner reclaimed across virtual accounts, as before).
+  Windows "(f) os-candidate" FAIL is **not a candidate observation**: its E-1 lines read `baseline-java` — HARNESS
+  DEFECT: subjects that receive their environment from the properties file did not pass `GATEB_IDENTITY` to
+  `IdentityMode` (fixed in `3cf73ae`, which also makes a mismatch INVALID). Re-run in sd-17.
+- **CW-4.** "(p) backend identity" probe PASS on all four cells (PostgreSQL 16.16 / 18.7; runtime role
+  read_all_stats=false signal_backend=false superuser=false; function = census on own start; replacement, fail-closed,
+  hidden other-role backend and closed backend each as expected with the census readable and revoked). (p) PASS on all
+  four cells with `pg_stat_activity` unreadable (42501): post-exit completion with verified bytes.
+- **CW-6.** Windows (g) NOT RUN; "(g) Java-seam diagnostic" INCONCLUSIVE; (b) OD-R5 seam INCONCLUSIVE.
+- Every other Proof 2 case PASS on every cell (Linux (b), (g) with the device-mapper kernel stall).
+
+## sd-20261204-16 — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE
+
+Run 47281791954, request commit `65d9725`, scope Proof 1, F-O, 12.1, GAS-P4-007; all four cells completed; AU-6 job:
+built identities equal the recorded UTC-zone set.
+
+**Builder's classification.**
+- **CW-2.** Baseline Proof 1 (e), (h), (o) FAIL on all four cells (preserved: history and effects separate). Candidate:
+  "(e) CW-2 atomicity probe" PASS on all four cells (baseline per-step same-transaction false; candidate true for
+  9003–9005; concurrent migrators executed 0 and 3, each version once; `CREATE INDEX CONCURRENTLY` refused with no
+  history row and no index); "(e)/(h)/(o) single-connection" PASS on all four cells.
+- **CW-3.** Linux "(g) CW-3 vendor-layout candidate" and "(g) CW-3 drop-in candidate" PASS on L16 and L18; the
+  accepted-layout "(g)" keeps its refusal (FAIL). Windows (g) PASS (WinSW).
+- **GAS-P4-007.** healthy: SUCCEEDED-ONCE in 30/30 iterations on each of the four cells (120 total; no overlapping
+  owner, no warnings); expiry control PASS on all four cells.
+- **§12.1** A, B, C PASS (C characterisation, now with real first use of staging) on W16/W18; on L16/L18 A and C were
+  hidden by the per-step annotation limit (B PASS) — annotation summary added in `d803651`; re-run in sd-18.
+- **F-O** paths, opposite, renewal, stale-cas, late PASS on all cells. "cross-operation repair" INVALID on all cells:
+  HARNESS DEFECT — the accepted rule refuses repair of ACTIVE content; fixture (content recorded DAMAGED) added; re-run
+  in sd-18.
+- Other Proof 1 cases as before ((a)–(d), (f), (i)–(n) PASS).
+
+## sd-20261204-17 — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE
+
+Run 47281851125, request commit `bfc19b8`, scope P1, Proof 2 (re-run of the CW-1 candidate after the sd-15 harness
+defect). L16, W16, W18 completed; **L18 produced no case output**: job 144881606332 failed in "Bootstrap the pinned
+Maven distribution" — three attempts each failed after 0 s (`::warning::` per attempt, then `::error::`); its upload
+holds only helper documents and `UPLOAD-MANIFEST.tsv` with payload NO-PAYLOAD. Cause beyond "the wrapper's download
+of the pinned zip failed immediately" not established (the wrapper output is in the authenticated log); the bootstrap
+now publishes the server's HTTP status, final URL and remote IP (CW-10).
+
+**Builder's classification.**
+- **Windows Proof 2 (f) with the CW-1 candidate in effect: PASS on W16 and W18** — every pair (Web→Worker across
+  virtual accounts, virtual-account owner → administrator follower, administrator owner → virtual-account follower,
+  same account) refused while the owner lived and reclaimed after its confirmed exit; positive and rejection controls
+  as expected. The baseline "(f)" again reclaimed live owners across accounts in the same cells (FAIL, preserved).
+- **P1 Windows:** baseline 1, 2, 3, 5 FAIL (unchanged); candidate "1-3" PASS; "5 os-candidate" (cross-account
+  observer) INCONCLUSIVE — REFUSE at every sample, never ABSENT/DIFFERENT; "5 os-candidate administrator observer"
+  PASS — SAME at every sample across the +90 s / −90 s steps; "6 os-candidate" PASS (real reuse read DIFFERENT).
+- **P1 / Proof 2 L16:** as sd-15 (baseline P1-5 FAIL; candidate PASS; (f) PASS both modes).
+- Windows (b) OD-R5 seam INCONCLUSIVE; (g) NOT RUN; "(g) Java-seam diagnostic" INCONCLUSIVE.
