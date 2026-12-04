@@ -24,6 +24,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -693,6 +694,24 @@ final class Proof2Extra {
      * owner lives is a FAIL (unsafe E-1), recorded with its classification.
      */
     void caseF() throws Exception {
+        // The accepted baseline first (its adverse Windows result is reproduced, never relabelled), then the D4-39 CW-1
+        // candidate on the same schedule, each recorded under its own case identifier.
+        caseF(false);
+        caseF(true);
+    }
+
+    /** A reclaim result of {@code call} ("reclaim HELD interval=…") or {@code appCommand} ("HELD interval=…"). */
+    static boolean reclaimed(String r) {
+        return r != null && r.matches("^(reclaim )?HELD interval=\\S+.*");
+    }
+
+    /** A refusal result: the reclaim was refused by E-1 or the token protocol (no interval was entered). */
+    static boolean refusedReclaim(String r) {
+        return r != null && r.matches("^(reclaim )?REFUSED .*");
+    }
+
+    private void caseF(boolean candidate) throws Exception {
+        String caseId = candidate ? "(f) os-candidate" : "(f)";
         Map<String, Object> e = new LinkedHashMap<>();
         List<String> fails = new ArrayList<>();
         List<String> notes = new ArrayList<>();
@@ -703,11 +722,12 @@ final class Proof2Extra {
         Launcher l = new Launcher(work, null, winsw == null ? null : Path.of(winsw));
         List<Launched> launched = new ArrayList<>();
         List<Account[]> pairs = new ArrayList<>();
+        String tag = candidate ? "C" : "";
         if (ProcessOracle.windows()) {
             String sfx = UUID.randomUUID().toString().substring(0, 6);
-            pairs.add(new Account[] {Account.windowsVirtual("GasGbF2Web" + sfx), Account.windowsVirtual("GasGbF2Wrk" + sfx)});
-            pairs.add(new Account[] {Account.windowsVirtual("GasGbF2WebB" + sfx), Account.SELF});
-            pairs.add(new Account[] {Account.SELF, Account.windowsVirtual("GasGbF2WrkB" + sfx)});
+            pairs.add(new Account[] {Account.windowsVirtual("GasGbF2Web" + tag + sfx), Account.windowsVirtual("GasGbF2Wrk" + tag + sfx)});
+            pairs.add(new Account[] {Account.windowsVirtual("GasGbF2WebB" + tag + sfx), Account.SELF});
+            pairs.add(new Account[] {Account.SELF, Account.windowsVirtual("GasGbF2WrkB" + tag + sfx)});
         } else {
             host.linuxServiceUser();
             Account svc = Account.linuxUser(HostSetup.LINUX_SERVICE_USER);
@@ -729,45 +749,71 @@ final class Proof2Extra {
         env.put("GATEB_CACHE", p.app.cache.toString());
         env.put("GATEB_ACTOR_ID", p.app.editor.userId().toString());
         env.put("GATEB_ACTOR_NAME", p.app.editor.label());
+        Map<String, String> mode = candidate ? Map.of("GATEB_IDENTITY", gateb.app.IdentityMode.CANDIDATE) : Map.of();
+        env.putAll(mode);
         int n = 0;
         try {
             for (Account[] pair : pairs) {
                 n++;
                 String label = pair[0].name() + " -> " + pair[1].name();
-                Launched owner = l.launchApp("F2o" + n, pair[0], env, cp);
+                Launched owner = l.launchApp("F2o" + tag + n, pair[0], env, cp);
                 launched.add(owner);
-                Launched follower = l.launchApp("F2f" + n, pair[1], env, cp);
+                Launched follower = l.launchApp("F2f" + tag + n, pair[1], env, cp);
                 launched.add(follower);
-                UUID op = p.received(p.writer("F2r" + n), "case-f-" + n);
+                UUID op = p.received(p.writer("F2r" + tag + n, mode), "case-f-" + tag + n);
                 String held = l.appCommand(owner, "reclaim-hold " + op, T);
                 String whileAlive = l.appCommand(follower, "reclaim " + op, T);
+                boolean ownerAliveAfter = l.aliveByOs(owner);
                 String e1 = l.lines(follower.name).stream().filter(x -> x.contains("E-1 check")).reduce((x, y) -> y).orElse("no E-1 line");
                 l.kill(owner);
                 var exit = l.confirmExit(owner, T);
                 String afterExit = l.appCommand(follower, "reclaim " + op, T);
                 e.put("pair " + n + " " + label, Map.of("owner", held, "followerWhileOwnerLives", whileAlive, "e1", e1,
-                        "ownerExit", exit.orElse("NOT CONFIRMED"), "followerAfterExit", afterExit));
-                notes.add(label + ": while alive " + (whileAlive.startsWith("HELD") ? "RECLAIMED (" + e1 + ")" : "refused")
-                        + ", after exit " + (afterExit.startsWith("HELD") ? "reclaimed" : afterExit));
-                if (whileAlive.startsWith("HELD")) {
+                        "ownerAliveByOsAfterAttempt", ownerAliveAfter, "ownerExit", exit.orElse("NOT CONFIRMED"),
+                        "followerAfterExit", afterExit));
+                notes.add(label + ": while alive " + (reclaimed(whileAlive) ? "RECLAIMED (" + e1 + ")" : "refused")
+                        + ", after exit " + (reclaimed(afterExit) ? "reclaimed" : afterExit));
+                if (!reclaimed(held)) {
+                    fails.add(label + ": the owner did not hold the interval: " + held + " (pair INVALID)");
+                } else if (reclaimed(whileAlive)) {
                     fails.add(label + ": reclaimed while the owner lived (" + e1 + ")");
+                } else if (!refusedReclaim(whileAlive)) {
+                    fails.add(label + ": while the owner lived the result was neither a reclaim nor a refusal: " + whileAlive);
                 }
-                if (exit.isPresent() && !afterExit.startsWith("HELD")) {
+                if (exit.isPresent() && !reclaimed(afterExit)) {
                     fails.add(label + ": not reclaimed after the owner's confirmed exit: " + afterExit);
                 }
                 l.send(follower, "halt");
             }
-            // Simulated PID reuse: the token names a live unrelated process (this harness JVM) with another start instant.
-            Launched f = p.writer("F2reuse");
-            UUID op = p.received(f, "case-f-reuse");
+            // Simulated PID reuse (labelled SIMULATED: the pid is live but belongs to an unrelated process, this harness JVM).
+            // Positive control: a token with another start identity must be reclaimed (DIFFERENT). Rejection control:
+            // a token with that live process's TRUE start identity must be refused (SAME). GB-IR-08: the sd-20261203-11
+            // predicate tested the call() result with startsWith("HELD"), but call() returns "reclaim HELD interval=…",
+            // so a correct reclaim was recorded as a failure; the predicate is now reclaimed(), and the rejection
+            // control proves it cannot accept a refusal.
+            Instant trueStart = candidate
+                    ? ((gateb.identity.OsProcessIdentity.Present) gateb.identity.OsProcessIdentity.self()).encodedStart()
+                    : gateb.identity.StartInstants.canonical(ProcessHandle.current().info().startInstant().orElseThrow());
+            Launched f = p.writer("F2reuse" + tag, mode);
+            UUID op = p.received(f, "case-f-reuse" + tag);
             sx("UPDATE gas.file_operation SET effect_owner_instance = gen_random_uuid(), effect_owner_host = '" + p.w.seed().hostId()
                     + "', effect_owner_pid = " + ProcessHandle.current().pid() + ", effect_owner_started_at = '2001-01-01T00:00:00Z', "
                     + "effect_interval_id = gen_random_uuid() WHERE operation_id = '" + op + "'");
             String reuse = p.call(f, "reclaim " + op);
-            e.put("simulated PID reuse (live unrelated process, other start)", reuse);
-            notes.add("simulated PID reuse: " + reuse);
-            if (!reuse.contains("HELD interval")) {
+            e.put("SIMULATED PID reuse, positive control (live unrelated process, other start)", reuse);
+            notes.add("SIMULATED PID reuse (other start): " + (reclaimed(reuse) ? "reclaimed (expected)" : reuse));
+            if (!reclaimed(reuse)) {
                 fails.add("simulated PID reuse not reclaimed: " + reuse);
+            }
+            UUID op2 = p.received(f, "case-f-live" + tag);
+            sx("UPDATE gas.file_operation SET effect_owner_instance = gen_random_uuid(), effect_owner_host = '" + p.w.seed().hostId()
+                    + "', effect_owner_pid = " + ProcessHandle.current().pid() + ", effect_owner_started_at = '"
+                    + trueStart + "', effect_interval_id = gen_random_uuid() WHERE operation_id = '" + op2 + "'");
+            String live = p.call(f, "reclaim " + op2);
+            e.put("rejection control (live unrelated process, its true start identity " + trueStart + ")", live);
+            notes.add("rejection control (live process, true start): " + (refusedReclaim(live) ? "refused (expected)" : live));
+            if (!refusedReclaim(live)) {
+                fails.add("rejection control: a token naming a live process with its true start identity was not refused: " + live);
             }
             halt(f);
         } finally {
@@ -783,8 +829,9 @@ final class Proof2Extra {
             }
             host.cleanup();
         }
-        p.record("(f)", fails.isEmpty() ? Outcome.PASS : Outcome.FAIL, String.join("; ", notes) + (fails.isEmpty() ? ""
-                : "; FAILURES (unsafe E-1 decisions are substantive, GAS-GB-PREP-009): " + fails), e);
+        p.record(caseId, fails.isEmpty() ? Outcome.PASS : Outcome.FAIL, "identity " + (candidate ? "CW-1 os-candidate" : "baseline-java")
+                + ": " + String.join("; ", notes) + (fails.isEmpty() ? ""
+                : "; FAILURES (unsafe E-1 decisions are substantive, GAS-GB-PREP-009 / GB-IR-01): " + fails), e);
     }
 
     // ---- (d) and (n): their own world with the pre-acquisition hook ---------------------------------------------------

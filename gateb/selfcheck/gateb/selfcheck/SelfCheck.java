@@ -52,6 +52,7 @@ public final class SelfCheck {
         foAnalyzer();
         startInstants();
         classifier();
+        candidateIdentity();
         machineId();
         procStat();
         acceptedInterval();
@@ -254,6 +255,108 @@ public final class SelfCheck {
         check(StartInstants.epochMicros(StartInstants.canonical(win)) == 1795694400123456L, "epoch micros");
         Instant pre = Instant.parse("1969-12-31T23:59:59.9999999Z");
         check(StartInstants.canonical(pre).equals(Instant.parse("1969-12-31T23:59:59.999999Z")), "pre-epoch truncation");
+    }
+
+    /** A synthetic host for the CW-1 candidate (D4-39): every observation outcome without touching processes. */
+    record FakeHost(boolean windows, String ns, String hiding, String stat, Class<? extends java.io.IOException> statError,
+                    boolean entryExists, Optional<Optional<Instant>> open, Boolean javaListed, Boolean tasklistListed)
+            implements gateb.identity.OsProcessIdentity.Host {
+        @Override
+        public Optional<String> ownPidNamespace() {
+            return Optional.ofNullable(ns);
+        }
+
+        @Override
+        public Optional<String> procHiding() {
+            return Optional.ofNullable(hiding);
+        }
+
+        @Override
+        public String readStat(long pid) throws java.io.IOException {
+            if (statError == java.nio.file.NoSuchFileException.class) {
+                throw new java.nio.file.NoSuchFileException("/proc/" + pid + "/stat");
+            }
+            if (statError == java.nio.file.AccessDeniedException.class) {
+                throw new java.nio.file.AccessDeniedException("/proc/" + pid + "/stat");
+            }
+            if (statError != null) {
+                throw new java.io.IOException("No such process");
+            }
+            return stat;
+        }
+
+        @Override
+        public boolean procEntryExists(long pid) {
+            return entryExists;
+        }
+
+        @Override
+        public Optional<Optional<Instant>> javaOpen(long pid) {
+            return open;
+        }
+
+        @Override
+        public Optional<Boolean> listedByJava(long pid) {
+            return Optional.ofNullable(javaListed);
+        }
+
+        @Override
+        public Optional<Boolean> listedByTasklist(long pid) {
+            return Optional.ofNullable(tasklistListed);
+        }
+    }
+
+    static FakeHost linux(String stat, Class<? extends java.io.IOException> err, boolean exists, String hiding, String ns) {
+        return new FakeHost(false, ns, hiding, stat, err, exists, Optional.empty(), null, null);
+    }
+
+    static void candidateIdentity() {
+        String init = gateb.identity.OsProcessIdentity.INITIAL_PID_NAMESPACE;
+        String stat = "4242 (java (gas) x) S 1 4242 4242 0 -1 4194560 100 0 0 0 5 6 0 0 20 0 30 0 987654 123456 789 18446744073709551615";
+        Instant ticks = Instant.EPOCH.plus(987654, java.time.temporal.ChronoUnit.MICROS);
+        var cls = (java.util.function.BiFunction<gateb.identity.OsProcessIdentity.Host, Instant, Classification>)
+                (h, rec) -> gateb.identity.OsProcessIdentity.classify(h, 4242, rec).classification();
+        // Linux
+        check(cls.apply(linux(stat, null, true, null, init), ticks) == Classification.SAME, "cand linux same ticks (command with spaces and ')')");
+        check(cls.apply(linux(stat, null, true, null, init), ticks.plusNanos(1000)) == Classification.DIFFERENT, "cand linux other ticks");
+        check(cls.apply(linux(null, java.nio.file.NoSuchFileException.class, false, null, init), ticks) == Classification.ABSENT,
+                "cand linux no procfs entry, no hiding -> ABSENT");
+        check(cls.apply(linux(null, java.nio.file.NoSuchFileException.class, false, "hidepid=2", init), ticks) == Classification.REFUSE,
+                "cand linux no entry under hidepid -> REFUSE");
+        check(cls.apply(linux(null, java.nio.file.AccessDeniedException.class, true, null, init), ticks) == Classification.REFUSE,
+                "cand linux access denied -> REFUSE");
+        check(cls.apply(linux(null, java.io.IOException.class, false, null, init), ticks) == Classification.ABSENT,
+                "cand linux ended during read (entry gone) -> ABSENT");
+        check(cls.apply(linux(null, java.io.IOException.class, true, null, init), ticks) == Classification.REFUSE,
+                "cand linux read error, entry present -> REFUSE");
+        check(cls.apply(linux(stat, null, true, null, "pid:[4026532999]"), ticks) == Classification.REFUSE,
+                "cand linux non-initial PID namespace -> REFUSE");
+        check(cls.apply(linux(stat, null, true, null, null), ticks) == Classification.REFUSE, "cand linux namespace unreadable -> REFUSE");
+        check(cls.apply(linux("4242 (java) S 1 2", null, true, null, init), ticks) == Classification.REFUSE, "cand linux truncated stat -> REFUSE");
+        check(cls.apply(linux("4243 (java) S 1 4242 4242 0 -1 4194560 100 0 0 0 5 6 0 0 20 0 30 0 987654 1", null, true, null, init), ticks)
+                == Classification.REFUSE, "cand linux stat of another pid -> REFUSE");
+        check(cls.apply(linux(stat.replace(" 987654 ", " 98x654 "), null, true, null, init), ticks) == Classification.REFUSE,
+                "cand linux non-numeric starttime -> REFUSE");
+        check(cls.apply(linux(stat, null, true, null, init), Instant.parse("2026-11-26T12:00:00.1234561Z")) == Classification.REFUSE,
+                "cand refuses non-canonical record");
+        // Windows
+        Instant win = Instant.parse("2026-12-04T10:00:00.1234567Z");
+        Instant winC = Instant.parse("2026-12-04T10:00:00.123456Z");
+        var openOk = new FakeHost(true, null, null, null, null, true, Optional.of(Optional.of(win)), true, true);
+        check(cls.apply(openOk, winC) == Classification.SAME, "cand windows opened, same creation");
+        check(cls.apply(openOk, winC.minusNanos(1000)) == Classification.DIFFERENT, "cand windows opened, other creation");
+        var openNoTime = new FakeHost(true, null, null, null, null, true, Optional.of(Optional.empty()), true, true);
+        check(cls.apply(openNoTime, winC) == Classification.REFUSE, "cand windows opened without creation time -> REFUSE");
+        var denied = new FakeHost(true, null, null, null, null, true, Optional.empty(), true, true);
+        check(cls.apply(denied, winC) == Classification.REFUSE, "cand windows listed but not openable -> REFUSE (not ABSENT)");
+        var deniedJavaOnly = new FakeHost(true, null, null, null, null, true, Optional.empty(), true, false);
+        check(cls.apply(deniedJavaOnly, winC) == Classification.REFUSE, "cand windows listed by one witness -> REFUSE");
+        var deniedTaskOnly = new FakeHost(true, null, null, null, null, true, Optional.empty(), false, true);
+        check(cls.apply(deniedTaskOnly, winC) == Classification.REFUSE, "cand windows listed by tasklist only -> REFUSE");
+        var gone = new FakeHost(true, null, null, null, null, false, Optional.empty(), false, false);
+        check(cls.apply(gone, winC) == Classification.ABSENT, "cand windows in neither list -> ABSENT");
+        var noList = new FakeHost(true, null, null, null, null, false, Optional.empty(), false, null);
+        check(cls.apply(noList, winC) == Classification.REFUSE, "cand windows list unavailable -> REFUSE");
     }
 
     static void classifier() {

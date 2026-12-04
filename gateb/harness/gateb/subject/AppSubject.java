@@ -1,8 +1,6 @@
 package gateb.subject;
 
 import com.zaxxer.hikari.HikariDataSource;
-import gateb.identity.ProcessIdentityClassifier;
-import gateb.identity.StartInstants;
 import org.genealogyarchive.access.Actor;
 import org.genealogyarchive.boot.CoreServices;
 import org.genealogyarchive.config.InstallationConfig.DatabaseSettings;
@@ -125,16 +123,19 @@ public final class AppSubject {
         EffectOwnerTokens tokens = new EffectOwnerTokens(used, services.preservation().context().operations(),
                 UUID.fromString(env.get("GATEB_INSTALLATION_ID")), env.get("GATEB_HOST_ID"));
         Instant start = ProcessHandle.current().info().startInstant().orElseThrow();
-        Owner self = new Owner(UUID.randomUUID(), env.get("GATEB_HOST_ID"), ProcessHandle.current().pid(),
-                StartInstants.canonical(start));
-        ProcessIdentityClassifier classifier = new ProcessIdentityClassifier(ProcessIdentityClassifier.JAVA);
+        Instant ownStart;
+        try {
+            ownStart = gateb.app.IdentityMode.ownStart(); // baseline: canonical Java start; candidate: OS identity (CW-1)
+        } catch (IllegalStateException e) {
+            say("IDENTITY REFUSED " + e.getMessage());
+            Runtime.getRuntime().halt(3);
+            return;
+        }
+        Owner self = new Owner(UUID.randomUUID(), env.get("GATEB_HOST_ID"), ProcessHandle.current().pid(), ownStart);
         EffectIntervals.install(tokens, self, recorded -> {
-            var r = classifier.classify(recorded.pid(), recorded.startedAt());
-            say("E-1 check pid=" + recorded.pid() + " -> " + r.classification() + " (" + r.detail() + ")");
-            return switch (r.classification()) {
-                case ABSENT, DIFFERENT -> new EffectIntervals.Exclusion(true, r.detail());
-                case SAME, REFUSE -> new EffectIntervals.Exclusion(false, r.classification() + ": " + r.detail());
-            };
+            var x = gateb.app.IdentityMode.exclusion(recorded.pid(), recorded.startedAt());
+            say("E-1 check pid=" + recorded.pid() + " -> " + x.reason() + " established=" + x.established());
+            return x;
         }, Duration.ofSeconds(10), 2000);
         Actor actor = Actor.user(UUID.fromString(env.get("GATEB_ACTOR_ID")), env.get("GATEB_ACTOR_NAME"),
                 org.genealogyarchive.access.Role.EDITOR);
@@ -147,7 +148,7 @@ public final class AppSubject {
             }
             say("FENCE HELD shared");
         }
-        say("READY pid=" + self.pid() + " start=" + start + " user=" + System.getProperty("user.name") + " role=app instance="
+        say("READY pid=" + self.pid() + " start=" + start + " user=" + System.getProperty("user.name") + " role=app identity=" + gateb.app.IdentityMode.name() + " instance="
                 + self.instance() + " startedAt=" + self.startedAt());
 
         Path cmdFile = work.resolve(name + ".cmd");

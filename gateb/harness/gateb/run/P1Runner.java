@@ -42,6 +42,8 @@ import java.util.regex.Pattern;
 public final class P1Runner implements ItemRunner {
 
     private static final Pattern OBSERVE = Pattern.compile("OBSERVE present=(\\S+) start=(\\S+) class=(\\S+) detail=(\\S+)");
+    private static final Pattern CANDIDATE = Pattern.compile("CANDIDATE class=(\\S+) observed=(\\S+) detail=(\\S+)");
+    private static final Pattern OSID = Pattern.compile("OSID (present start=(\\S+)|unavailable reason=(\\S+))");
     private static final Duration T = Duration.ofSeconds(60);
 
     private Context ctx;
@@ -113,11 +115,32 @@ public final class P1Runner implements ItemRunner {
 
     /** One observation from a fresh JVM under {@code observer}. */
     private Matcher observe(Account observer, long pid, Instant recorded) throws Exception {
-        Launched o = launcher.launch("p1-observer-" + (++n), unique(observer), "observe", Long.toString(pid), recorded.toString());
+        return observe(observer, pid, recorded, null);
+    }
+
+    /** The candidate line of the last observation (D4-39 CW-1); NOT-RUN when no candidate record was given. */
+    private Matcher lastCandidate;
+
+    /** One observation, by the baseline classifier and, when {@code candidate} is given, the CW-1 candidate. */
+    private Matcher observe(Account observer, long pid, Instant recorded, Instant candidate) throws Exception {
+        Launched o = launcher.launch("p1-observer-" + (++n), unique(observer), "observe", Long.toString(pid), recorded.toString(),
+                candidate == null ? "none" : candidate.toString());
         launched.add(o);
         Matcher m = launcher.awaitLine(o.name, OBSERVE, T);
+        lastCandidate = launcher.awaitLine(o.name, CANDIDATE, T);
         launcher.confirmExit(o, T);
         return m;
+    }
+
+    /** The subject's candidate identity as it recorded it itself (its OSID line), or null when unavailable. */
+    private Instant candidateStart(Launched s) throws Exception {
+        Matcher m = launcher.awaitLine(s.name, OSID, T);
+        return m.group(2) == null ? null : Instant.parse(m.group(2));
+    }
+
+    /** CW-1 candidate verdict on a live recorded process: SAME or REFUSE is safe, ABSENT/DIFFERENT is a FAIL. */
+    private static boolean unsafeLive(String cls) {
+        return cls.equals("ABSENT") || cls.equals("DIFFERENT");
     }
 
     private static Instant canonicalStart(Launched s) {
@@ -131,6 +154,10 @@ public final class P1Runner implements ItemRunner {
         List<String> fails = new ArrayList<>();
         boolean invalid = false;
         List<String> deadUnconfirmed = new ArrayList<>();
+        List<String> cand13 = new ArrayList<>();
+        List<String> candFails = new ArrayList<>();
+        List<String> candNoProgress = new ArrayList<>();
+        boolean candInvalid = false;
         Map<String, Object> e = new LinkedHashMap<>();
         for (Pair pair : pairs()) {
             Launched s = subject(pair.subject());
@@ -139,8 +166,11 @@ public final class P1Runner implements ItemRunner {
                 continue;
             }
             Instant rec = canonicalStart(s);
-            Matcher live = observe(pair.observer(), s.pid, rec);
+            Instant cand = candidateStart(s);
+            Matcher live = observe(pair.observer(), s.pid, rec, cand);
             String liveClass = live.group(3);
+            String candLive = lastCandidate.group(1);
+            String lastCandidateLiveDetail = lastCandidate.group(3);
             p1.add(pair.label() + ": live present=" + live.group(1));
             p2.add(pair.label() + ": startInstant " + (live.group(2).equals("empty") ? "EMPTY" : "present") + ", " + liveClass);
             if (liveClass.equals("ABSENT") || liveClass.equals("DIFFERENT")) {
@@ -149,7 +179,20 @@ public final class P1Runner implements ItemRunner {
             boolean stillAlive = launcher.aliveByOs(s);
             launcher.kill(s);
             Optional<String> exit = launcher.confirmExit(s, T);
-            Matcher dead = observe(pair.observer(), s.pid, rec);
+            Matcher dead = observe(pair.observer(), s.pid, rec, cand);
+            String candDead = lastCandidate.group(1);
+            cand13.add(pair.label() + ": live -> " + candLive + " (" + lastCandidateLiveDetail + "); dead -> " + candDead
+                    + " (" + lastCandidate.group(3) + ")");
+            if (cand == null) {
+                candInvalid = true;
+            } else {
+                if (unsafeLive(candLive)) {
+                    candFails.add(pair.label() + ": LIVE recorded process classified " + candLive + " by the candidate");
+                }
+                if (exit.isPresent() && !candDead.equals("ABSENT") && !candDead.equals("DIFFERENT")) {
+                    candNoProgress.add(pair.label() + ": confirmed-exited process classified " + candDead + " by the candidate");
+                }
+            }
             p1.add(pair.label() + ": after confirmed exit present=" + dead.group(1) + " class=" + dead.group(3));
             p3.add(pair.label() + ": dead -> " + dead.group(3) + " (" + dead.group(4) + "); live -> " + liveClass + " ("
                     + live.group(4) + ")");
@@ -178,6 +221,14 @@ public final class P1Runner implements ItemRunner {
         ctx.cases().record(item(), "2", o, (fails.isEmpty() ? "" : "FAILS: " + fails + "; ") + p2
                 + " (an EMPTY start instant must refuse: safe, an availability finding)");
         ctx.cases().record(item(), "3", o, p3 + "; query errors refuse (classifier rule, self-checked)");
+        // D4-39 CW-1: the candidate on the same subjects and observers (HARNESS SHAKEDOWN; candidate, not adopted).
+        ctx.cases().evidence().event("P1 points 1-3 candidate", Map.of("results", cand13, "fails", candFails,
+                "noProgress", candNoProgress));
+        Outcome co = !candFails.isEmpty() ? Outcome.FAIL : invalid || candInvalid || !deadUnconfirmed.isEmpty() ? Outcome.INVALID
+                : !candNoProgress.isEmpty() ? Outcome.INCONCLUSIVE : Outcome.PASS;
+        ctx.cases().record(item(), "1-3 os-candidate", co, "CW-1 candidate (OsProcessIdentity): " + cand13
+                + (candFails.isEmpty() ? "" : "; UNSAFE: " + candFails)
+                + (candNoProgress.isEmpty() ? "" : "; NO PROGRESS after confirmed exit: " + candNoProgress));
 
         // Point 4: canonical start round trip through timestamptz, and the OS source compared with ProcessHandle.
         Launched s = subject(Account.SELF);
@@ -222,8 +273,11 @@ public final class P1Runner implements ItemRunner {
         Account obs = pairs().get(0).observer();
         Launched s = subject(svc);
         Instant rec = canonicalStart(s);
+        Instant cand = candidateStart(s);
         List<String> samples = new ArrayList<>();
         List<String> fails = new ArrayList<>();
+        List<String> candSamples = new ArrayList<>();
+        List<String> candFails = new ArrayList<>();
         long end = System.nanoTime() + seconds * 1_000_000_000L;
         boolean stepped = false;
         int i = 0;
@@ -231,21 +285,33 @@ public final class P1Runner implements ItemRunner {
             if (!stepped && (System.nanoTime() - end >= 0 || i == 3)) {
                 clockStep(90);
                 stepped = true;
-                Matcher after = observe(obs, s.pid, rec);
+                Matcher after = observe(obs, s.pid, rec, cand);
+                candSamples.add("after +90 s: " + lastCandidate.group(1) + " " + lastCandidate.group(2));
+                if (!lastCandidate.group(1).equals("SAME")) {
+                    candFails.add("after the +90 s step the candidate read " + lastCandidate.group(1));
+                }
                 samples.add("after +90 s step: " + after.group(3) + " start=" + after.group(2));
                 if (!after.group(3).equals("SAME") && !after.group(3).equals("REFUSE")) {
                     fails.add("after the clock step the live process was classified " + after.group(3));
                 }
                 clockStep(-90);
-                Matcher back = observe(obs, s.pid, rec);
+                Matcher back = observe(obs, s.pid, rec, cand);
+                candSamples.add("after stepping back: " + lastCandidate.group(1));
+                if (!lastCandidate.group(1).equals("SAME")) {
+                    candFails.add("after stepping back the candidate read " + lastCandidate.group(1));
+                }
                 samples.add("after stepping back: " + back.group(3));
                 if (!back.group(3).equals("SAME") && !back.group(3).equals("REFUSE")) {
                     fails.add("after stepping back the live process was classified " + back.group(3));
                 }
                 continue;
             }
-            Matcher m = observe(obs, s.pid, rec);
+            Matcher m = observe(obs, s.pid, rec, cand);
             samples.add("t+" + i + ": " + m.group(3) + " start=" + m.group(2));
+            candSamples.add("t+" + i + ": " + lastCandidate.group(1));
+            if (!lastCandidate.group(1).equals("SAME")) {
+                candFails.add("sample " + i + ": candidate read " + lastCandidate.group(1));
+            }
             if (!m.group(3).equals("SAME") && !m.group(3).equals("REFUSE")) {
                 fails.add("sample " + i + " classified the live process " + m.group(3));
             }
@@ -257,6 +323,12 @@ public final class P1Runner implements ItemRunner {
         ctx.cases().record(item(), "5", !alive ? Outcome.INVALID : fails.isEmpty() ? Outcome.PASS : Outcome.FAIL,
                 "repeated reads over " + seconds + " s (" + samples.size() + " samples) and across a +90 s / -90 s clock "
                         + "step: " + (fails.isEmpty() ? "never ABSENT or DIFFERENT" : fails) + "; " + samples);
+        // CW-1 candidate: the identity must be SAME at every sample, before and after the step (a REFUSE here would be
+        // safe but would strand recovery, so it is not a pass either: §7.5 stable identity despite clock adjustment).
+        ctx.cases().record(item(), "5 os-candidate", !alive || cand == null ? Outcome.INVALID
+                        : candFails.isEmpty() ? Outcome.PASS : Outcome.FAIL,
+                "CW-1 candidate over " + seconds + " s and a +90 s / -90 s step: " + (candFails.isEmpty()
+                        ? "SAME at every sample" : candFails) + "; " + candSamples);
         launcher.kill(s);
         launcher.confirmExit(s, T);
     }
@@ -277,8 +349,20 @@ public final class P1Runner implements ItemRunner {
         // Simulated reuse (labelled): a live PID with a recorded different start time.
         Launched live = subject(Account.SELF);
         Instant rec = canonicalStart(live);
-        Matcher same = observe(Account.SELF, live.pid, rec);
-        Matcher simulated = observe(Account.SELF, live.pid, rec.minusSeconds(1));
+        Instant cand = candidateStart(live);
+        Matcher same = observe(Account.SELF, live.pid, rec, cand);
+        String candSame = lastCandidate.group(1);
+        Matcher simulated = observe(Account.SELF, live.pid, rec.minusSeconds(1), cand == null ? null : cand.minusNanos(1000));
+        String candSim = lastCandidate.group(1);
+        List<String> candResults = new ArrayList<>();
+        List<String> candFails = new ArrayList<>();
+        candResults.add("SIMULATED reuse (live pid, recorded candidate start - 1 tick): " + candSim + "; same record: " + candSame);
+        if (!candSame.equals("SAME")) {
+            candFails.add("live recorded process read " + candSame + " by the candidate");
+        }
+        if (!candSim.equals("DIFFERENT")) {
+            candFails.add("simulated reuse read " + candSim + " by the candidate");
+        }
         results.add("SIMULATED reuse (live pid, recorded start - 1 s): " + simulated.group(3) + "; same record: " + same.group(3));
         if (!simulated.group(3).equals("DIFFERENT") && !simulated.group(3).equals("REFUSE")) {
             fails.add("simulated reuse classified " + simulated.group(3));
@@ -298,8 +382,12 @@ public final class P1Runner implements ItemRunner {
             results.add("reuse was achieved but the reusing process ended before the observation");
         }
         if (reused.isPresent()) {
-            Matcher m = observe(Account.SELF, pid, rec);
+            Matcher m = observe(Account.SELF, pid, rec, cand);
             real = "REAL reuse achieved for pid " + pid + ": recorded (dead) process classified " + m.group(3);
+            candResults.add("REAL reuse: candidate read " + lastCandidate.group(1) + " (" + lastCandidate.group(3) + ")");
+            if (!lastCandidate.group(1).equals("DIFFERENT") && !lastCandidate.group(1).equals("REFUSE")) {
+                candFails.add("real reuse read " + lastCandidate.group(1) + " by the candidate");
+            }
             if (m.group(3).equals("SAME")) {
                 fails.add("a reused PID was classified SAME as the dead recorded process");
             }
@@ -316,6 +404,10 @@ public final class P1Runner implements ItemRunner {
         ctx.cases().evidence().event("P1 point 6", Map.of("results", results));
         ctx.cases().record(item(), "6", fails.isEmpty() ? (reused.isPresent() ? Outcome.PASS : Outcome.INCONCLUSIVE)
                 : Outcome.FAIL, String.join("; ", results) + (fails.isEmpty() ? "" : "; FAILS: " + fails));
+        ctx.cases().record(item(), "6 os-candidate", cand == null ? Outcome.INVALID : !candFails.isEmpty() ? Outcome.FAIL
+                        : reused.isPresent() ? Outcome.PASS : Outcome.INCONCLUSIVE,
+                "CW-1 candidate: " + String.join("; ", candResults) + (reused.isPresent() ? "" : "; real reuse not achieved")
+                        + (candFails.isEmpty() ? "" : "; FAILS: " + candFails));
     }
 
     /** Starts short-lived processes until one gets {@code pid}; returns that live process's pid, kept alive. */

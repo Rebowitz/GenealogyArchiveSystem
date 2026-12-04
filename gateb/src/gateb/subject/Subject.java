@@ -46,6 +46,11 @@ public final class Subject {
     private Subject() {
     }
 
+    static String osid(gateb.identity.OsProcessIdentity.Observation o) {
+        return o instanceof gateb.identity.OsProcessIdentity.Present p ? "present start=" + p.encodedStart()
+                : "unavailable reason=" + o.toString().replace(' ', '_');
+    }
+
     public static void main(String[] args) throws Exception {
         Path work = Path.of(args[0]);
         String name = args[1];
@@ -55,6 +60,7 @@ public final class Subject {
         String start = ProcessHandle.current().info().startInstant().map(Instant::toString).orElse("unavailable");
         say("READY pid=" + pid + " start=" + start + " user=" + System.getProperty("user.name") + " role=" + role
                 + " nanoTime=" + System.nanoTime());
+        say("OSID " + osid(gateb.identity.OsProcessIdentity.self())); // D4-39 CW-1 candidate identity of this process
         switch (role) {
             case "fence-holder", "fence-partial" -> {
                 InstallationFence.Outcome o = InstallationFence.holdSharedForLife(Path.of(args[3]), Path.of(args[4]));
@@ -91,6 +97,14 @@ public final class Subject {
                         .classify(target, recorded);
                 say("OBSERVE present=" + h.isPresent() + " start=" + seen + " class=" + r.classification()
                         + " detail=" + r.detail().replace(' ', '_'));
+                if (args.length > 5 && !args[5].equals("none")) {
+                    // CW-1 candidate on the same target from the same JVM and account (OsProcessIdentity).
+                    var c = gateb.identity.OsProcessIdentity.classify(target, Instant.parse(args[5]));
+                    say("CANDIDATE class=" + c.classification() + " observed=" + c.observedCanonicalStart().map(Instant::toString)
+                            .orElse("none") + " detail=" + c.detail().replace(' ', '_'));
+                } else {
+                    say("CANDIDATE class=NOT-RUN observed=none detail=no_candidate_record");
+                }
                 return;
             }
             case "machine-id" -> {

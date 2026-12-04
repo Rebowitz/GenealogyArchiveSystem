@@ -2,8 +2,6 @@ package gateb.app;
 
 import com.zaxxer.hikari.HikariDataSource;
 import gateb.db.ScratchWorld;
-import gateb.identity.ProcessIdentityClassifier;
-import gateb.identity.StartInstants;
 import org.genealogyarchive.access.Actor;
 import org.genealogyarchive.access.Role;
 import org.genealogyarchive.boot.CoreServices;
@@ -156,9 +154,7 @@ public final class ScratchApp implements AutoCloseable {
 
     /** This JVM as an effect owner (contract §5.4 fields), with its OS start instant canonicalised (P1 rule). */
     public Owner selfOwner() {
-        Instant start = ProcessHandle.current().info().startInstant().orElseThrow(
-                () -> new IllegalStateException("own start instant unavailable"));
-        return new Owner(UUID.randomUUID(), world.seed().hostId(), ProcessHandle.current().pid(), StartInstants.canonical(start));
+        return new Owner(UUID.randomUUID(), world.seed().hostId(), ProcessHandle.current().pid(), IdentityMode.ownStart());
     }
 
     /** The prototype's token component, as the runtime role, bound to the scratch installation and host. */
@@ -173,14 +169,8 @@ public final class ScratchApp implements AutoCloseable {
      */
     public EffectOwnerTokens installPrototype(Duration t2Bound, long reclaimLockTimeoutMillis) {
         EffectOwnerTokens t = tokens();
-        ProcessIdentityClassifier classifier = new ProcessIdentityClassifier(ProcessIdentityClassifier.JAVA);
-        EffectIntervals.install(t, selfOwner(), recorded -> {
-            var r = classifier.classify(recorded.pid(), recorded.startedAt());
-            return switch (r.classification()) {
-                case ABSENT, DIFFERENT -> new EffectIntervals.Exclusion(true, r.detail());
-                case SAME, REFUSE -> new EffectIntervals.Exclusion(false, r.classification() + ": " + r.detail());
-            };
-        }, t2Bound, reclaimLockTimeoutMillis);
+        EffectIntervals.install(t, selfOwner(), recorded -> IdentityMode.exclusion(recorded.pid(), recorded.startedAt()),
+                t2Bound, reclaimLockTimeoutMillis);
         return t;
     }
 
