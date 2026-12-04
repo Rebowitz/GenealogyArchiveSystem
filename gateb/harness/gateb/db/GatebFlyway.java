@@ -44,6 +44,28 @@ public final class GatebFlyway {
     }
 
     /**
+     * D4-39 CW-2 candidate selection. BASELINE is the accepted configuration (Flyway defaults: PostgreSQL transactional
+     * advisory lock, so Flyway opens a second connection for migrations and writes the history row on its main
+     * connection in a separate transaction; GAS-GB-PREP-010). SINGLE_CONNECTION sets
+     * {@code flyway.postgresql.transactional.lock=false}: Flyway 12.4.0's {@code PostgreSQLDatabase.useSingleConnection()}
+     * then returns true, {@code Database.getMigrationConnection()} returns the main connection, the lock is a session
+     * advisory lock, and each migration and its history row are written inside one {@code ExecutionTemplate}
+     * transaction on that connection. Not adopted: the governing configuration is an owner decision.
+     */
+    public enum Mode { BASELINE, SINGLE_CONNECTION }
+
+    private static volatile Mode mode = "single-connection".equals(System.getenv("GATEB_FLYWAY_MODE"))
+            ? Mode.SINGLE_CONNECTION : Mode.BASELINE;
+
+    public static Mode mode() {
+        return mode;
+    }
+
+    public static void mode(Mode m) {
+        mode = m;
+    }
+
+    /**
      * @param target the highest version to apply, or null for all (Proof 1 (e) and (n) stop at intermediate versions)
      */
     public static Flyway configure(DataSource dataSource, Path repositoryRoot, Seed seed, String target) {
@@ -64,7 +86,12 @@ public final class GatebFlyway {
                                     String[] ignorePatterns, List<Path> extra) {
         List<String> locations = new ArrayList<>(List.of(SchemaMigrator.DEFAULT_LOCATION, "filesystem:" + testOnlyLocation(repositoryRoot)));
         extra.forEach(x -> locations.add("filesystem:" + x));
-        var c = Flyway.configure()
+        var c = Flyway.configure();
+        if (mode == Mode.SINGLE_CONNECTION) {
+            c = c.configuration(Map.of("flyway.postgresql.transactional.lock", "false"))
+                    .callbacks(new TransactionBoundaryGuard());
+        }
+        c = c
                 .dataSource(dataSource)
                 .schemas(DataSources.APPLICATION_SCHEMA)
                 .defaultSchema(DataSources.APPLICATION_SCHEMA)
@@ -92,11 +119,33 @@ public final class GatebFlyway {
     }
 
     public static MigrateResult migrate(DataSource dataSource, Path repositoryRoot, Seed seed, String target) {
-        return configure(dataSource, repositoryRoot, seed, target).migrate();
+        return migrate(configure(dataSource, repositoryRoot, seed, target));
     }
 
     public static MigrateResult migrate(DataSource dataSource, Path repositoryRoot, Seed seed, String target, List<Path> extra) {
-        return configure(dataSource, repositoryRoot, seed, target, extra).migrate();
+        return migrate(configure(dataSource, repositoryRoot, seed, target, extra));
+    }
+
+    /**
+     * CW-2 candidate: before anything is applied, refuse when a pending migration cannot run inside a transaction (for
+     * example {@code CREATE INDEX CONCURRENTLY}): its effects and its history row could not share one commit (E-5).
+     */
+    private static MigrateResult migrate(Flyway f) {
+        if (mode == Mode.SINGLE_CONNECTION) {
+            List<String> nonTx = new ArrayList<>();
+            for (var m : f.info().pending()) {
+                if (m instanceof org.flywaydb.core.internal.info.MigrationInfoImpl impl && !impl.canExecuteInTransaction()) {
+                    nonTx.add(m.getVersion() + " " + m.getDescription());
+                } else if (!(m instanceof org.flywaydb.core.internal.info.MigrationInfoImpl)) {
+                    nonTx.add(m.getVersion() + " (transactionality not determinable)");
+                }
+            }
+            if (!nonTx.isEmpty()) {
+                throw new org.flywaydb.core.api.FlywayException("TEST-ONLY CW-2: refusing to migrate: pending migration(s) "
+                        + nonTx + " cannot run inside a transaction with their history row (E-5); nothing applied");
+            }
+        }
+        return f.migrate();
     }
 
     /** Contract §7.1 E-1/E-2: the history is a validated prefix of the target chain. */

@@ -83,7 +83,132 @@ final class Proof1Recovery {
         ItemRunner.guarded(ctx, item, List.of("(j)"), this::caseJ);
         ItemRunner.guarded(ctx, item, List.of("(n)"), this::caseN);
         ItemRunner.guarded(ctx, item, List.of("(o)"), this::caseO);
+        // D4-39 CW-2 (GB-IR-02): the single-connection Flyway candidate on the same schedules, under their own case
+        // identifiers; the baseline results above are kept as they are.
+        ItemRunner.guarded(ctx, item, List.of("(e) CW-2 atomicity probe"), this::cw2Probe);
+        candidate(" single-connection", List.of("(e) single-connection"), this::caseE);
+        candidate(" single-connection", List.of("(h) single-connection"), this::caseH);
+        candidate(" single-connection", List.of("(o) single-connection"), this::caseO);
         exec.shutdownNow();
+    }
+
+    /** Case-identifier suffix of the configuration variant being run ("" for the accepted baseline). */
+    private String variant = "";
+
+    private void candidate(String suffix, List<String> ids, ItemRunner.Step step) throws Exception {
+        GatebFlyway.mode(GatebFlyway.Mode.SINGLE_CONNECTION);
+        variant = suffix;
+        try {
+            ItemRunner.guarded(ctx, item, ids, step);
+        } finally {
+            variant = "";
+            GatebFlyway.mode(GatebFlyway.Mode.BASELINE);
+        }
+    }
+
+    /**
+     * CW-2 discriminating probe, from fresh sessions: (1) the baseline configuration's history row and migration
+     * effects are written by DIFFERENT transactions (xmin of the history row versus xmin of the created relation's
+     * pg_class row and of its data row) — the PREP-010 mechanism, characterised; (2) the single-connection candidate
+     * writes them in the SAME transaction for every step; (3) two concurrent candidate migrators serialise (each
+     * version applied once, neither fails); (4) a non-transactional migration is refused before anything is applied
+     * (no history row, no effect).
+     */
+    private void cw2Probe() throws Exception {
+        Map<String, Object> e = new LinkedHashMap<>();
+        List<String> fails = new ArrayList<>();
+        String xminSql = "SELECT string_agg(v || ':' || (h = c AND h = d), ',' ORDER BY v) FROM ("
+                + "SELECT h.version AS v, h.xmin::text AS h, "
+                + "(SELECT xmin::text FROM pg_class WHERE oid = to_regclass('gas.gateb_p1e_step' || (h.version::int - 9002))) AS c, "
+                + "%s AS d FROM gas.flyway_schema_history h WHERE h.version IN ('9003','9004','9005')) q";
+        // data-row xmin per step table (step N table holds id N)
+        String dataXmin = "CASE h.version WHEN '9003' THEN (SELECT xmin::text FROM gas.gateb_p1e_step1 LIMIT 1) "
+                + "WHEN '9004' THEN (SELECT xmin::text FROM gas.gateb_p1e_step2 LIMIT 1) "
+                + "ELSE (SELECT xmin::text FROM gas.gateb_p1e_step3 LIMIT 1) END";
+        String membership = String.format(xminSql, dataXmin);
+        // (1) baseline characterisation
+        GatebFlyway.mode(GatebFlyway.Mode.BASELINE);
+        try (Rig r = new Rig("cw2-base", false, null)) {
+            r.extra = List.of(GatebFlyway.proof1eLocation(ctx.repositoryRoot()));
+            GatebFlyway.migrate(r.w.dataSource(r.w.admin()), ctx.repositoryRoot(), r.w.seed(), null, r.extra);
+            String m = r.read(membership);
+            e.put("baseline same-transaction per step", m);
+            if (!m.equals("9003:false,9004:false,9005:false")) {
+                e.put("baseline note", "baseline did not show the expected separate transactions: " + m);
+            }
+        }
+        // (2) and (3): candidate, two concurrent migrators
+        GatebFlyway.mode(GatebFlyway.Mode.SINGLE_CONNECTION);
+        TransactionBoundaryGuardAccess.clear();
+        try (Rig r = new Rig("cw2-cand", false, null)) {
+            r.extra = List.of(GatebFlyway.proof1eLocation(ctx.repositoryRoot()));
+            java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+            List<Future<String>> fs = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                fs.add(exec.submit(() -> {
+                    go.await();
+                    var res = GatebFlyway.migrate(r.w.dataSource(r.w.admin()), ctx.repositoryRoot(), r.w.seed(), null, r.extra);
+                    return "executed=" + res.migrationsExecuted;
+                }));
+            }
+            go.countDown();
+            List<String> outcomes = new ArrayList<>();
+            for (Future<String> f : fs) {
+                try {
+                    outcomes.add(f.get(120, java.util.concurrent.TimeUnit.SECONDS));
+                } catch (java.util.concurrent.ExecutionException x) {
+                    outcomes.add("FAILED " + Dispatcher.describe(x.getCause()));
+                    fails.add("a concurrent candidate migrator failed: " + Dispatcher.describe(x.getCause()));
+                }
+            }
+            e.put("concurrent migrators", outcomes);
+            String perVersion = r.read("SELECT string_agg(version || 'x' || n, ',' ORDER BY version) FROM (SELECT version, count(*) n "
+                    + "FROM gas.flyway_schema_history WHERE version LIKE '900%' GROUP BY version) q");
+            e.put("history rows per version", perVersion);
+            if (!perVersion.equals("9001x1,9002x1,9003x1,9004x1,9005x1")) {
+                fails.add("concurrent migrators did not apply each version exactly once: " + perVersion);
+            }
+            String m = r.read(membership);
+            e.put("candidate same-transaction per step", m);
+            if (!m.equals("9003:true,9004:true,9005:true")) {
+                fails.add("candidate: a migration's effects and its history row are not in one transaction: " + m);
+            }
+            e.put("guard observations", TransactionBoundaryGuardAccess.observed());
+            // (4) non-transactional migration refused before anything is applied
+            List<Path> withNonTx = new ArrayList<>(r.extra);
+            withNonTx.add(ctx.repositoryRoot().resolve("gateb/sql/migration-cw2-nontx").toAbsolutePath().normalize());
+            String refusal;
+            try {
+                GatebFlyway.migrate(r.w.dataSource(r.w.admin()), ctx.repositoryRoot(), r.w.seed(), null, withNonTx);
+                refusal = "NOT REFUSED";
+                fails.add("a non-transactional migration was applied by the candidate");
+            } catch (RuntimeException x) {
+                refusal = Dispatcher.describe(x);
+            }
+            String v9006 = r.read("SELECT count(*) FROM gas.flyway_schema_history WHERE version = '9006'");
+            String index = r.read("SELECT count(*) FROM pg_indexes WHERE schemaname = 'gas' AND indexname = 'gateb_cw2_nontx_idx'");
+            e.put("non-transactional V9006", refusal + "; history rows " + v9006 + "; index " + index);
+            if (!refusal.contains("CW-2") || !"0".equals(v9006) || !"0".equals(index)) {
+                fails.add("non-transactional migration not refused cleanly: " + e.get("non-transactional V9006"));
+            }
+        } finally {
+            GatebFlyway.mode(GatebFlyway.Mode.BASELINE);
+        }
+        ctx.cases().evidence().event("Proof 1 CW-2 probe", e);
+        ctx.cases().record(item, "(e) CW-2 atomicity probe", fails.isEmpty() ? Outcome.PASS : Outcome.FAIL,
+                "CW-2 single-connection candidate (flyway.postgresql.transactional.lock=false): " + e
+                        + (fails.isEmpty() ? "" : "; FAILURES: " + fails));
+    }
+
+    /** Access to the guard's evidence list. */
+    private static final class TransactionBoundaryGuardAccess {
+        static void clear() {
+            gateb.db.TransactionBoundaryGuard.OBSERVED.clear();
+        }
+
+        static List<String> observed() {
+            return List.copyOf(gateb.db.TransactionBoundaryGuard.OBSERVED);
+        }
     }
 
     // ---- rig ------------------------------------------------------------------------------------------------------
@@ -480,11 +605,13 @@ final class Proof1Recovery {
             exit(t4, r, a4, r.w.seed(), digests);
             String history = r.read("SELECT string_agg(version || ':' || success, ',' ORDER BY installed_rank) FROM gas.flyway_schema_history WHERE version LIKE '900%'");
             Decision expected = "release".equals(branch) ? Decision.COMMITTED : Decision.NOT_COMMITTED;
-            boolean ok = whileAlive == Decision.UNDECIDED_BACKEND_PRESENT && decided == expected && rec == Recovery.INSIDE_ATTEMPT
+            // CW-2: under the candidate the effect must follow the history decision (no effect without its history row).
+            boolean effectFollowsHistory = variant.isEmpty() || effect.startsWith(decided == Decision.COMMITTED ? "1 " : "0 ");
+            boolean ok = effectFollowsHistory && whileAlive == Decision.UNDECIDED_BACKEND_PRESENT && decided == expected && rec == Recovery.INSIDE_ATTEMPT
                     && reused.equals(attempt) && a4.equals(attempt) && "9004".equals(afterTwo)
                     && history.equals("9001:true,9002:true,9003:true,9004:true,9005:true")
                     && r.read("SELECT mode FROM gas.installation_state").equals("READY");
-            String after = "after step 2 history top " + afterTwo + "; re-entry read " + rec + " and reused attempt " + reused.equals(attempt)
+            String after = "effect at the decision " + effect + " (follows history: " + effectFollowsHistory + "); after step 2 history top " + afterTwo + "; re-entry read " + rec + " and reused attempt " + reused.equals(attempt)
                     + "; history " + history + "; " + reconciliation;
             ctx.cases().evidence().event("Proof 1 (e) " + branch, Map.of("toolLog", r.log, "after", after));
             return new Branch("migration V9005", branch, true, d.freshRead(), whileAlive, decided, after, ok, "expected " + expected);
@@ -962,9 +1089,10 @@ final class Proof1Recovery {
         boolean invalid = branches.stream().anyMatch(b -> !b.established());
         boolean fail = branches.stream().anyMatch(b -> b.established() && !b.ok());
         List<String> lines = branches.stream().map(Branch::line).toList();
+        id = id + variant;
         ctx.cases().evidence().event("Proof 1 " + id, Map.of("branches", lines));
         Outcome o = fail ? Outcome.FAIL : invalid ? Outcome.INVALID : Outcome.PASS;
-        ctx.cases().record(item, id, o, what + (invalid ? " [INVALID: backend held alive not established in "
+        ctx.cases().record(item, id, o, (variant.isEmpty() ? "" : "[CW-2 candidate: flyway.postgresql.transactional.lock=false] ") + what + (invalid ? " [INVALID: backend held alive not established in "
                 + branches.stream().filter(b -> !b.established()).map(b -> b.kind() + "/" + b.branch()).toList() + "]" : "")
                 + " :: " + String.join(" | ", lines) + " (receipts: OD-5 dedicated-table stand-in)");
     }
