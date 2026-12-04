@@ -242,7 +242,9 @@ public final class AppSubject {
                 if (adminActor == null) {
                     return "ERROR no administrator actor configured";
                 }
-                byte[] bytes = manufactured(c[1] + "-repair", Integer.parseInt(c[2]));
+                // A repair must supply the content's authoritative bytes (planRepair rejects others): <key> names the
+                // manufactured bytes originally received (sd-20261204-19: different bytes were REJECTED at planning).
+                byte[] bytes = manufactured(c.length > 3 ? c[3] : c[1] + "-repair", Integer.parseInt(c[2]));
                 FileOperation op = p.repair().receive(adminActor, UUID.fromString(c[1]), "replacement.bin", bytes.length,
                         new ByteArrayInputStream(bytes));
                 return "op=" + op.operationId() + " state=" + op.state();

@@ -3480,3 +3480,15 @@ now publishes the server's HTTP status, final URL and remote IP (CW-10).
   PASS — SAME at every sample across the +90 s / −90 s steps; "6 os-candidate" PASS (real reuse read DIFFERENT).
 - **P1 / Proof 2 L16:** as sd-15 (baseline P1-5 FAIL; candidate PASS; (f) PASS both modes).
 - Windows (b) OD-R5 seam INCONCLUSIVE; (g) NOT RUN; "(g) Java-seam diagnostic" INCONCLUSIVE.
+
+## sd-20261204-18 — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE
+
+Run 47285667288, request commit `1321f57`, scope V-H, V-R, P2, F-T, F-R, F-O, 12.1 (regression of the independently
+closed findings at the corrected baseline, and CW-5). All four cells completed; Ubuntu `prepare` green.
+
+**Builder's classification.** On all four cells: V-H 1, 3, 4 PASS (2 PASS on Windows; NOT RUN on Linux: Windows-only);
+V-H 5–6 NOT RUN (owner VMs, deferred); V-R 1–5, N PASS; P2 1–9 PASS; F-T nested-tx, nested-edt, outermost PASS;
+**F-R acceptance PASS** ("every operation credited in every interval"; accepted workload, OD-R10 fixed rate, D4-35
+timebase); F-O paths, opposite, renewal, stale-cas, late PASS; §12.1 A, B, C PASS. F-O "cross-operation repair"
+INVALID on all cells: HARNESS DEFECT — the repair's first processing step only plans it, so `DURING_COPY` was never
+reached; fixture corrected in `f72df6e`, re-run in sd-19.

@@ -504,7 +504,7 @@ public final class FoRunner implements ItemRunner {
                 e.put("damagedFixture", st.executeUpdate("UPDATE gas.file_content SET state = 'DAMAGED' WHERE content_id = '" + content + "'"));
             }
             Launched w1 = r.subject("W1xo", Map.of());
-            String rr = call(r.launcher, w1, "repair " + content + " " + SIZE);
+            String rr = call(r.launcher, w1, "repair " + content + " " + SIZE + " xo-1"); // the original bytes
             Matcher m = Pattern.compile("op=(\\S+) state=STAGED").matcher(rr);
             if (!m.find()) {
                 ctx.cases().record(item(), "cross-operation repair", Outcome.INVALID, "the repair was not staged: " + rr);
@@ -514,6 +514,11 @@ public final class FoRunner implements ItemRunner {
             // sd-20261204-18: a REPAIR's first processing step only plans it (planRepair: STAGED -> PROMOTING) and returns;
             // the copy that reaches DURING_COPY is the next step.
             String planned = call(r.launcher, w1, "process " + repair);
+            if (!"PROMOTING".equals(scalar(r.w, "SELECT state FROM gas.file_operation WHERE operation_id = '" + repair + "'"))) {
+                ctx.cases().record(item(), "cross-operation repair", Outcome.INVALID, "the repair was not planned for promotion: "
+                        + planned + " (" + e + ")");
+                return;
+            }
             e.put("repairPlanned", planned + " state " + scalar(r.w, "SELECT state FROM gas.file_operation WHERE operation_id = '" + repair + "'"));
             call(r.launcher, w1, "block DURING_COPY");
             r.launcher.send(w1, "process " + repair);

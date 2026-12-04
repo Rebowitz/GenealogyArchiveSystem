@@ -42,5 +42,13 @@ are not results either; they are kept separately in `test-evidence/gate-b-shaked
 | F-R | acceptance | — | |
 | P3 | — | — | AU-7 |
 
+**D4-39 (2026-12-04):** preparation is REVISIONS REQUIRED (independent review). The per-case requirement → runner →
+assertion → evidence inventory, with status classes, is
+[`PHASE-4-WP1-GATE-B-READINESS-INVENTORY.md`](PHASE-4-WP1-GATE-B-READINESS-INVENTORY.md); candidates for the four
+blocking findings and the owner decisions are in
+[`PHASE-4-WP1-GATE-B-PREPARATION-CORRECTIONS.md`](PHASE-4-WP1-GATE-B-PREPARATION-CORRECTIONS.md). New case rows: F-O
+"cross-operation repair"; candidate variants (P1 "os-candidate", Proof 2 "(f) os-candidate", Proof 1 "single-connection",
+"(g) CW-3 …", Proof 2 "(p) backend identity"); "GAS-P4-007" (investigation, not a plan item). This register stays NOT RUN.
+
 Every case except V-H 5-6 (owner VMs) and the AU-7 deferrals has a runner. Under AU-9 the dispatcher would still record
 the VM and AU-7 cases NOT RUN. Prototype limits and findings: `docs/issues.md` GAS-GB-PREP-007, -009, -010.
