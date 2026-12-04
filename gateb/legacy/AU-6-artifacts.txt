@@ -6,3 +6,16 @@
 # Use of the Phase 4 artifact does not accept its implementation.
 phase3-accepted commit=c494d6ac36e0930d56944d43762b1ffe138a1b6c wrapper=apache-maven-3.9.11 jar=genealogy-archive-phase3-accepted-c494d6a.jar size=31958176 sha256=3831dc5817c030ced6ef89b8527557fbf951d22d478127b4c5a1d934f8a5b98d
 phase4-legacy   commit=9eb66ea8dc3595e131efa138258d8bd4288dae0d wrapper=apache-maven-3.9.11 jar=genealogy-archive-phase4-legacy-9eb66ea.jar size=32009815 sha256=94dab4bb66263606eb4ab8dfa912a105ef8948c689eabbaa6cab894b880f1e0e
+#
+# D4-39 CW-7 (GB-IR-07) provenance investigation, 2026-12-04 (the two lines above are unchanged and remain the recorded
+# workstation identities). The hosted builds give different SHA-256 values for the same commits. Reconciled on the
+# workstation, read-only against the preserved hosted JARs (gateb/legacy/compare-jars.py):
+#  - a third workstation build in the default time zone (America/New_York) reproduced the two values above exactly;
+#  - the hosted JARs (sd-20261203-14 archive) differ from them ONLY in the NTFS timestamp extra field (0x000a) of
+#    equal-content entries (389 of 583 / 419 entries), each by exactly 4 h = the zone offset of
+#    project.build.outputTimestamp 2026-10-28T00:00:00Z; every entry, including nested BOOT-INF/lib JARs, has identical
+#    content, membership and order: PACKAGING-ONLY, caused by the build JVM's time zone (build environment);
+#  - a workstation build with only -Duser.timezone=UTC (MAVEN_OPTS) reproduced the hosted values exactly:
+# hosted-utc phase3-accepted commit=c494d6ac36e0930d56944d43762b1ffe138a1b6c tz=UTC sha256=3ec9680e9061944a4c349e7e2ecf9c9de0977f48f41f2ac287e034856ae172a4
+# hosted-utc phase4-legacy   commit=9eb66ea8dc3595e131efa138258d8bd4288dae0d tz=UTC sha256=9b9ec11227cfbb077a766667368e1d093b25c0fda46318755a9f6e6e74533f31
+# Which identity set governs a formal run is an OWNER DECISION (D4-39 G); neither set replaces the other here.

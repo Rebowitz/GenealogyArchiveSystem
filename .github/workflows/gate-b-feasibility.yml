@@ -90,10 +90,17 @@ jobs:
           bash gateb/legacy/build-legacy-artifacts.sh "$RUNNER_TEMP/legacy" | tee legacy-artifacts.txt
           # Public record of the built identities (compared with gateb/legacy/AU-6-artifacts.txt).
           grep '^AU-6 ' legacy-artifacts.txt | while read -r line; do echo "::notice title=AU-6 legacy artifact::$line"; done
-          if diff <(grep -o 'sha256=[0-9a-f]*' legacy-artifacts.txt) <(grep -o 'sha256=[0-9a-f]*' gateb/legacy/AU-6-artifacts.txt) >/dev/null; then
-            echo "::notice title=AU-6 legacy artifact::CI-built SHA-256 identities equal the recorded ones"
+          grep '^AU-6 provenance' legacy-artifacts.txt | while read -r line; do echo "::notice title=AU-6 provenance::$line"; done
+          built="$(grep '^AU-6 ' legacy-artifacts.txt | grep -o 'sha256=[0-9a-f]*')"
+          workstation="$(grep -E '^phase' gateb/legacy/AU-6-artifacts.txt | grep -o 'sha256=[0-9a-f]*')"
+          utc="$(grep -E '^# hosted-utc' gateb/legacy/AU-6-artifacts.txt | grep -o 'sha256=[0-9a-f]*')"
+          # D4-39 CW-7: report which recorded identity set the build reproduced; the formal policy is an owner decision.
+          if [ "$built" = "$workstation" ]; then
+            echo "::notice title=AU-6 legacy artifact::CI-built SHA-256 identities equal the recorded WORKSTATION identities"
+          elif [ "$built" = "$utc" ]; then
+            echo "::notice title=AU-6 legacy artifact::CI-built SHA-256 identities equal the recorded UTC-zone identities (packaging-only difference from the workstation set, CW-7); formal identity policy: owner decision"
           else
-            echo "::warning title=AU-6 legacy artifact::CI-built SHA-256 identities DIFFER from gateb/legacy/AU-6-artifacts.txt (investigate; not assumed identical)"
+            echo "::warning title=AU-6 legacy artifact::CI-built SHA-256 identities match NEITHER recorded set (investigate; not assumed equivalent)"
           fi
       - uses: actions/upload-artifact@v4
         with:
