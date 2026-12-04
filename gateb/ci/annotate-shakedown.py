@@ -30,6 +30,10 @@ def main():
     if not lines:
         print(f"::warning title={LABEL} {cell}::no shakedown observations were recorded")
         return
+    # D4-39: one compact outcome line per case first (item | case | outcome), so every case's outcome is public even
+    # when the detailed chunks exceed the per-step annotation limit.
+    summary = "OUTCOMES: " + "; ".join(" | ".join(l.split(chr(9))[:3]) for l in lines)
+    print(f"::notice title={LABEL} {cell} outcomes::{esc(summary[:LIMIT])}")
     chunks, cur = [], ""
     for line in lines:
         item = line.replace("\t", " | ")
@@ -42,10 +46,10 @@ def main():
     if cur:
         chunks.append(cur)
     total = len(chunks)
-    for i, c in enumerate(chunks[:9]):
+    for i, c in enumerate(chunks[:8]):
         print(f"::notice title={LABEL} {cell} ({i + 1}/{total})::{esc(c)}")
-    if total > 9:
-        print(f"::warning title={LABEL} {cell}::{total - 9} further annotation(s) not shown; see the artifact")
+    if total > 8:
+        print(f"::warning title={LABEL} {cell}::{total - 8} further annotation(s) not shown; see the artifact")
 
 
 if __name__ == "__main__":
