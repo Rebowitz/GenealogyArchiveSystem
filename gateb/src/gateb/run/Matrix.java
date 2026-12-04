@@ -81,6 +81,9 @@ public final class Matrix {
         add(fo, "renewal", "EDT versus renewal", State.IMPLEMENTED, "FoRunner (both orders)");
         add(fo, "stale-cas", "EDT versus stale CAS", State.IMPLEMENTED, "FoRunner (both orders)");
         add(fo, "late", "forced late discovery rolls back and rediscovers", State.IMPLEMENTED, "FoRunner (settlement, Java seam)");
+        add(fo, "cross-operation repair", "a real repair's settlement reaching a prior operation's claim: complete set, ascending "
+                + "prefix, refusal with no Q/U/claim/file change while the lower-ordered owner lives (D4-39 CW-5)", State.IMPLEMENTED,
+                "FoRunner (timeline + snapshot, detector controls)");
         // D4-39 CW-11: GAS-P4-007 bounded investigation (accepted job runner). NOT a Gate B plan item and never a proof.
         String job = "GAS-P4-007";
         add(job, "healthy", "investigation: healthy worker renews and completes exactly once (no overlapping owner)", State.IMPLEMENTED,

@@ -232,6 +232,16 @@ public final class AppSubject {
                         Integer.parseInt(c[2]), held);
                 return "op=" + op.operationId() + " state=" + op.state();
             }
+            case "repair" -> {
+                // D4-39 CW-5: a REPAIR of content <id> staged with manufactured bytes (the accepted RepairService path).
+                if (adminActor == null) {
+                    return "ERROR no administrator actor configured";
+                }
+                byte[] bytes = manufactured(c[1] + "-repair", Integer.parseInt(c[2]));
+                FileOperation op = p.repair().receive(adminActor, UUID.fromString(c[1]), "replacement.bin", bytes.length,
+                        new ByteArrayInputStream(bytes));
+                return "op=" + op.operationId() + " state=" + op.state();
+            }
             case "repair-hold" -> {
                 // A RECEIVING REPAIR of content <id> (needs the administrator actor) whose body is held like receive-hold.
                 if (adminActor == null) {
