@@ -19,6 +19,10 @@ the owner on 2026-11-19; see its section below. It is a measurement-method decis
 owner on 2026-11-19; see its section below. It accepts the plan, not Gate B, and executes no proof.
 **D4-37** (WP1 Gate B execution preparation: AU-3 to AU-7, AU-10, OD-R5, OD-R10) was approved by the owner on
 2026-11-26; see its section below. It authorizes preparation only. AU-9 proof execution is not granted.
+**D4-38** (WP1 Gate B preparation continuation and non-evidentiary shakedowns) was approved by the owner on
+2026-12-01; **D4-39** (WP1 Gate B consolidated corrective-work authorization after the independent preparation
+review) was approved by the owner on 2026-12-04. Both are recorded on branch `phase-4-gate-b-feasibility` only; see
+their sections below. Neither accepts Gate B or authorizes AU-9.
 
 Approval of the decisions does **not** authorize implementation. Phase 4 coding still requires a separate owner
 instruction. See [`PHASE-4-PLAN.md`](PHASE-4-PLAN.md).
@@ -441,6 +445,50 @@ any incremental expenditure.
 |---|---|
 | **A: architectural contract** | **ACCEPTED, 2026-11-18** (D4-33) |
 | **B: feasibility** | Plan ACCEPTED (D4-36). Execution preparation AUTHORIZED (D4-37), continued with non-evidentiary shakedown (this entry). Proof execution (AU-9) **NOT AUTHORIZED**. Gate B **NOT ACCEPTED**. |
+| **C: implementation** | **NOT AUTHORIZED** |
+| **WP2** | **HOLD** |
+
+---
+
+## Approved decision (owner, 2026-12-04): D4-39 WP1 Gate B consolidated corrective-work authorization
+
+**Status: APPROVED by the owner on 2026-12-04.** Identifier D4-39 confirmed available (D4-38 was the last recorded
+entry). Recorded on branch `phase-4-gate-b-feasibility` only. **Administrative reconciliation required:** D4-38 and
+D4-39 are to be copied into the `phase-4` register when the owner next authorizes a change to that branch; `phase-4`
+and `main` are not modified by this assignment.
+
+**Basis.** The consolidated independent (Codex) Gate B preparation review of 2026-12-03, preserved unaltered as
+[`PHASE-4-WP1-GATE-B-INDEPENDENT-PREPARATION-REVIEW.md`](PHASE-4-WP1-GATE-B-INDEPENDENT-PREPARATION-REVIEW.md)
+(SHA-256 `06c0215380a6bdd1de480ea699d3a61726fd84578b53c32d021112dd9f73b05e`, identical to the owner-supplied
+`Gate-B-Independent-Preparation-Review.md`), reviewing `cf000438416f65b6a90ff85ac89979366820d36f`; and the owner's
+"Gate B Consolidated Corrective-Work Assignment" of 2026-12-04. Starting commit verified:
+`cf000438416f65b6a90ff85ac89979366820d36f` (local = remote; clean; `phase-4` `776af970…`, `main` `20d68c13…`).
+
+| Part | Decision |
+|---|---|
+| **A: Review acceptance** | The owner accepts the independent review and its **REVISIONS REQUIRED** verdict. Its finding dispositions and severities are the corrective-work baseline: PREP-001 PARTIALLY CLOSED; PREP-002, -003, -004, -005, -008 CLOSED; PREP-006 PARTIALLY CLOSED; PREP-007 OPEN; PREP-009 OPEN; PREP-010 OPEN; PREP-011 PARTIALLY CLOSED; GB-IR-01…04 BLOCKING; GB-IR-05…08 and GB-IR-10 MAJOR; GB-IR-09 MINOR; GAS-P4-006 CLOSED (test-only correction); GAS-P4-007 OPEN, MAJOR; GAS-P4-008 OPEN, MAJOR. Not acceptance of Gate B preparation or Gate B. |
+| **B: Process identity** | Preserve separate Windows service accounts. Investigate stable OS-derived process identities and narrowly scoped observation rights. No blanket privilege, shared service account, new runtime dependency or permanent identity-contract change without further owner approval. |
+| **C: Migration atomicity** | Investigate supported Flyway configuration and transaction boundaries before any change to E-5 or the accepted recovery architecture; candidates may be evaluated in the isolated feasibility environment. Permanent migration-policy changes that alter accepted deployment requirements need further owner approval. |
+| **D: Linux service layout** | Evaluate the systemd vendor-directory layout and native masking against accepted installation, upgrade, exclusion and restoration requirements. Permanent layout approval deferred until supported by evidence. |
+| **E: PostgreSQL backend identity** | Investigate and implement a narrowly scoped correction within existing runtime privilege boundaries; no broader statistics, signalling or administrative authority. |
+| **F: Windows filesystem stall scope** | Retain the real-kernel obligations; correct the unsupported attribution of Windows Proof 2 (g) to OD-R5; the Java-seam authorization is not extended. |
+| **G: Legacy executable provenance** | Preserve both workstation and hosted binary identities; investigate the difference; the formal executable identity policy is deferred. |
+| **H: Regression and remaining corrections** | GAS-P4-006 accepted for eventual separately controlled transfer. Isolated correction and investigation of GAS-P4-007, GAS-P4-008 and the remaining routine harness, evidence, coverage and preparation findings authorized. |
+| **I: Consolidated corrective assignment** | This assignment is authorized, including bounded disposable hosted shakedowns within the D4-38 limits. AU-9, persistent VM preparation, Gate C and WP2 holds retained. Investigative authority is not permanent architectural approval. |
+
+**Still NOT AUTHORIZED:** AU-9 proof execution; `gateb/AU-9.authorization`; `GAS_GATEB_AU9`; formal Gate B
+dispositions from shakedowns; Gate B acceptance; Gate C; WP2; persistent VM provisioning or execution; AU-7 NFS/NAS
+execution; changes to `main` or `phase-4`; merging the feasibility branch; pull requests; force-push or history
+rewrite; acceptance tags; genealogy or archival data; destructive testing on the owner's workstation; new
+dependencies; permanent changes to the token representation, identity model, privilege boundary, namespace policy,
+service accounts, migration policy or Linux layout; any incremental expenditure.
+
+**Gate boundaries:**
+
+| Gate | Status |
+|---|---|
+| **A: architectural contract** | **ACCEPTED, 2026-11-18** (D4-33) |
+| **B: feasibility** | Plan ACCEPTED (D4-36). Preparation: **REVISIONS REQUIRED** (independent review, accepted by D4-39). Corrective work AUTHORIZED (this entry). AU-9 **NOT AUTHORIZED**. Gate B **NOT ACCEPTED**. |
 | **C: implementation** | **NOT AUTHORIZED** |
 | **WP2** | **HOLD** |
 

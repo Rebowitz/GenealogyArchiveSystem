@@ -329,7 +329,7 @@ four cells: see the D4-38 continuation report (`docs/PHASE-4-WP1-GATE-B-PREPARAT
   verification (D4-38 part B).
 
 
-## GAS-P4-007: MINOR. Accepted BackgroundJobIT lease test failed once on Windows (intermittent CI failure) — OPEN
+## GAS-P4-007: MAJOR (independent review 2026-12-03, adopted by D4-39; builder originally MINOR). Accepted BackgroundJobIT lease test failed once on Windows (intermittent CI failure) — OPEN
 
 | | |
 |---|---|
@@ -344,7 +344,7 @@ race, or a read before the completion became visible) is not established; the jo
 (authenticated access) were not examined further in this assignment. Recorded so a repetition is recognised;
 investigation belongs with the accepted jobs component, outside D4-38.
 
-## GAS-P4-008: MINOR. Concurrent first uploads can race the staging directory's creation (accepted Phase 2 code) — OPEN
+## GAS-P4-008: MAJOR (independent review 2026-12-03, adopted by D4-39; builder originally MINOR). Concurrent first uploads can race the staging directory's creation (accepted Phase 2 code) — OPEN
 
 | | |
 |---|---|
@@ -363,6 +363,16 @@ before its two concurrent uploads.
 
 These entries exist only on `phase-4-gate-b-feasibility`. They concern test-only preparation material, not
 production code. Gate B proofs are NOT EXECUTED (AU-9 NOT AUTHORIZED).
+
+**Independent dispositions (review of 2026-12-03, adopted by D4-39 on 2026-12-04).** The independent review
+([`PHASE-4-WP1-GATE-B-INDEPENDENT-PREPARATION-REVIEW.md`](PHASE-4-WP1-GATE-B-INDEPENDENT-PREPARATION-REVIEW.md))
+disposed: PREP-001 PARTIALLY CLOSED; PREP-002, -003, -004, -005 and -008 CLOSED; PREP-006 PARTIALLY CLOSED; PREP-007,
+-009 and -010 OPEN; PREP-011 PARTIALLY CLOSED. Its own findings GB-IR-01…10 cross-reference these entries: GB-IR-01 ↔
+PREP-009; GB-IR-02 ↔ PREP-010; GB-IR-03 ↔ PREP-011 (1); GB-IR-04 ↔ PREP-011 (3); GB-IR-05 ↔ PREP-007 (2); GB-IR-06 ↔
+PREP-006; GB-IR-07 (AU-6 provenance; no builder entry); GB-IR-08 (PREP-009 history, Proof 2 (f)); GB-IR-09 (evidence
+completeness); GB-IR-10 ↔ PREP-001. Builder responses and fix commits are recorded in
+[`PHASE-4-WP1-GATE-B-PREPARATION-CORRECTIONS.md`](PHASE-4-WP1-GATE-B-PREPARATION-CORRECTIONS.md). Only the independent
+reviewer closes these findings; a builder correction stays PENDING INDEPENDENT VERIFICATION.
 
 ### GAS-GB-PREP-001 — MAJOR — Spring-dependent prototype work not yet built
 
