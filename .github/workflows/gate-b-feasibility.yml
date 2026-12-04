@@ -57,6 +57,9 @@ jobs:
           Write-Output "::notice::GAS-GB-PREP-005: genuine pin verified; tampered pin refused ($reason) and its download removed"
           $global:LASTEXITCODE = 0
           exit 0
+      - name: Bootstrap the pinned Maven distribution (bounded retry, SHA-256 verified by the wrapper; D4-39 CW-10)
+        shell: bash
+        run: bash gateb/ci/bootstrap-maven.sh .
       - name: Compile the Spring-dependent harness (Maven profile gateb; non-proof, no tests run)
         shell: bash
         run: ./mvnw -B -ntp -Pgateb -DskipTests test-compile
@@ -232,6 +235,9 @@ jobs:
       - name: Enable track_commit_timestamp
         shell: bash
         run: bash gateb/ci/enable-commit-timestamps.sh
+      - name: Bootstrap the pinned Maven distribution (bounded retry, SHA-256 verified by the wrapper; D4-39 CW-10)
+        shell: bash
+        run: bash gateb/ci/bootstrap-maven.sh .
       - name: Build harness (profile gateb) and the dependency-free subject classes
         shell: bash
         run: |
@@ -325,6 +331,9 @@ jobs:
       - name: Enable track_commit_timestamp (plan §4.4; F-R records it and is INVALID without it)
         shell: bash
         run: bash gateb/ci/enable-commit-timestamps.sh
+      - name: Bootstrap the pinned Maven distribution (bounded retry, SHA-256 verified by the wrapper; D4-39 CW-10)
+        shell: bash
+        run: bash gateb/ci/bootstrap-maven.sh .
       - name: Build harness (profile gateb)
         shell: bash
         run: ./mvnw -B -ntp -Pgateb -DskipTests test-compile

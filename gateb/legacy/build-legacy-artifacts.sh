@@ -18,6 +18,7 @@ for name in phase3-accepted phase4-legacy; do
   if [ "$resolved" != "$commit" ]; then echo "commit $commit not present" >&2; exit 1; fi
   work="$(mktemp -d)"
   git -C "$REPO" archive --format=tar "$commit" | tar -x -C "$work"
+  bash "$REPO/gateb/ci/bootstrap-maven.sh" "$work" # D4-39 CW-10: bounded, diagnosable wrapper bootstrap
   (cd "$work" && sh ./mvnw -B -q -ntp -DskipTests package)
   jar="$OUT/genealogy-archive-${name}-${commit:0:7}.jar"
   cp "$work/target/genealogy-archive.jar" "$jar"
