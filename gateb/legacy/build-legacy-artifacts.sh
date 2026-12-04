@@ -14,7 +14,7 @@ mkdir -p "$OUT"
 java -version 2>&1 | head -1
 # D4-39 CW-7: the build JVM's time zone reaches the JARs' NTFS timestamp extra fields (packaging only); record it.
 tz="$(java -XshowSettings:properties -version 2>&1 | sed -n 's/^ *user.timezone = //p' | head -1)"
-echo "AU-6 provenance java=$(java -version 2>&1 | head -1 | tr -d '\r') user.timezone=${tz:-<unset>} MAVEN_OPTS=${MAVEN_OPTS:-<unset>} os=$(uname -s)"
+echo "AU-6 provenance java=$(java -version 2>&1 | head -1 | tr -d '\r') host_zone=$(date +%Z%z) TZ=${TZ:-<unset>} user.timezone=${tz:-<unset-at-startup>} MAVEN_OPTS=${MAVEN_OPTS:-<unset>} os=$(uname -s)"
 for name in phase3-accepted phase4-legacy; do
   commit="${COMMITS[$name]}"
   resolved="$(git -C "$REPO" rev-parse --verify "${commit}^{commit}")"

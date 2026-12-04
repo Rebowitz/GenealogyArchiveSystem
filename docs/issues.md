@@ -331,6 +331,9 @@ four cells: see the D4-38 continuation report (`docs/PHASE-4-WP1-GATE-B-PREPARAT
 
 ## GAS-P4-007: MAJOR (independent review 2026-12-03, adopted by D4-39; builder originally MINOR). Accepted BackgroundJobIT lease test failed once on Windows (intermittent CI failure) — OPEN
 
+**D4-39 update (2026-12-04):** bounded instrumented investigation `gateb/harness/gateb/run/JobLeaseRunner.java` (shakedown item GAS-P4-007; accepted code unchanged). Results and disposition: [`PHASE-4-WP1-GATE-B-PREPARATION-CORRECTIONS.md`](PHASE-4-WP1-GATE-B-PREPARATION-CORRECTIONS.md) §12.
+
+
 | | |
 |---|---|
 | Found | 2026-12-03, regular CI run 47056132985 (commit `229b7d4`, feasibility branch), cell windows-2025 / PostgreSQL 18 |
@@ -345,6 +348,9 @@ race, or a read before the completion became visible) is not established; the jo
 investigation belongs with the accepted jobs component, outside D4-38.
 
 ## GAS-P4-008: MAJOR (independent review 2026-12-03, adopted by D4-39; builder originally MINOR). Concurrent first uploads can race the staging directory's creation (accepted Phase 2 code) — OPEN
+
+**D4-39 update (2026-12-04): CORRECTED on the feasibility branch, `5f1f51a` — pending independent verification.** POSIX staging is created with owner-only attributes atomically; a concurrent creation is validated like any existing path; Windows ACL validation unchanged. New `StagingAreaTest` cases; the concurrency test fails against the uncorrected class. §12.1 C no longer pre-creates staging. Not transferred to `phase-4`. See [`PHASE-4-WP1-GATE-B-PREPARATION-CORRECTIONS.md`](PHASE-4-WP1-GATE-B-PREPARATION-CORRECTIONS.md) CW-11.
+
 
 | | |
 |---|---|
@@ -563,6 +569,9 @@ never run except as that lock view. Status: FIXED (pin unchanged).
 
 ### GAS-GB-PREP-006 — MINOR — Windows real-kernel stall method not identified
 
+**D4-39 update (2026-12-04, GB-IR-06):** the Windows Proof 2 (g) seam run was wrongly attributed to OD-R5; (g) on Windows is now recorded NOT RUN and the seam run is a diagnostic (`437d9ee`). Method proposal: [`PHASE-4-WP1-GATE-B-OWNER-DECISION-PROPOSALS.md`](PHASE-4-WP1-GATE-B-OWNER-DECISION-PROPOSALS.md) D-5.
+
+
 **Status: OPEN (OD-R5 fallback authorized).** Proof 2 (b) on W16/W18 will be a labelled Java-seam test, with
 the real-kernel claim INCONCLUSIVE or NOT RUN, unless a valid method is found first.
 
@@ -592,6 +601,9 @@ credited. Proof 2 (g) on Windows uses the same labelled seam and is likewise INC
 identified there either (owner attention: OD-R5 names (b) only). Status: OPEN only for the absent Windows method.
 
 ### GAS-GB-PREP-007 — MAJOR — Prototype limits that a proof run must respect or close first
+
+**D4-39 update (2026-12-04, GB-IR-05):** limitation 2 now has an executable schedule, F-O "cross-operation repair" (`623bc30`). Each of the six limitations is reassessed in [`PHASE-4-WP1-GATE-B-PREPARATION-CORRECTIONS.md`](PHASE-4-WP1-GATE-B-PREPARATION-CORRECTIONS.md) §9. Still OPEN.
+
 
 | | |
 |---|---|
@@ -670,6 +682,9 @@ results only. Runs, observations and corrections: `test-evidence/gate-b-shakedow
 and implemented); shakedown findings are tracked in GAS-GB-PREP-009.
 
 ### GAS-GB-PREP-009 — MAJOR — Findings from D4-38 harness shakedowns
+
+**D4-39 update (2026-12-04, GB-IR-01, GB-IR-08):** OS-derived identity candidate (`e12e80e`, `3cf73ae`); the adverse baseline observations reproduce unchanged in sd-20261204-15. The omitted sd-11 Linux (f) failure is recorded in the RUNS.md addendum. Owner decision D-1. Still OPEN.
+
 
 | | |
 |---|---|
@@ -773,6 +788,9 @@ not treated as authorization to reclaim; adverse scenarios only on disposable ce
 
 ### GAS-GB-PREP-010 — MAJOR — Flyway history row commits separately from its migration (E-5, SEED atomicity)
 
+**D4-39 update (2026-12-04, GB-IR-02):** cause traced to Flyway 12.4.0 connection handling; single-connection candidate (`0dd68fc`). Owner decision D-2. Still OPEN.
+
+
 | | |
 |---|---|
 | Found | 2026-12-03, shakedown sd-20261203-08 (non-evidentiary; not Gate B evidence); confirmed in sd-20261203-09 |
@@ -805,6 +823,9 @@ contract's evidence rule): Flyway's non-transactional lock mode (single connecti
 as well as history. Proof 1 (e) and the SEED branches record OBSERVED-FAIL with this explanation until decided.
 
 ### GAS-GB-PREP-011 — MAJOR — Maintenance-tool and token prototype observations from Proof 1 (g) and Proof 2 (p)
+
+**D4-39 update (2026-12-04):** item 1 (GB-IR-03): two exclusion candidates (`3234316`), owner decision D-3, OPEN. Item 3 (GB-IR-04): CORRECTED in `EffectOwnerTokens` through `pg_stat_get_backend_*` (`4e8a6a0`) — pending independent verification.
+
 
 | | |
 |---|---|
