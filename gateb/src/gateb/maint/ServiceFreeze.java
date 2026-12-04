@@ -59,6 +59,72 @@ public final class ServiceFreeze {
                 ServiceFreeze::exec, stateDirectory);
     }
 
+    /**
+     * D4-39 CW-3 (GB-IR-03, GAS-GB-PREP-011 (1)): how systemd units are excluded. MASK is the accepted M-2 action
+     * ({@code systemctl mask}); it cannot mask a unit whose file is in {@code /etc/systemd/system} (the accepted
+     * installer's layout). DROPIN is the CANDIDATE persistent equivalent that keeps that layout: a drop-in
+     * {@code /etc/systemd/system/<unit>.d/zz-gas-maintenance-exclusion.conf} with an unsatisfiable
+     * {@code ConditionPathExists} (no start by any trigger, restart policy or reboot) and {@code RefuseManualStart=yes},
+     * removed first at X-3 (d). Not adopted: departing from "disable and mask" is an owner decision.
+     */
+    public enum LinuxExclusion { MASK, DROPIN }
+
+    public static final String DROPIN_NAME = "zz-gas-maintenance-exclusion.conf";
+
+    /** An absolute path that never exists on a test host; the condition can therefore never be met. */
+    static final String DROPIN_CONDITION = "/nonexistent/gas-maintenance-exclusion-in-force";
+
+    private static volatile LinuxExclusion linuxExclusion = "dropin".equals(System.getenv("GATEB_LINUX_EXCLUSION"))
+            ? LinuxExclusion.DROPIN : LinuxExclusion.MASK;
+
+    public static LinuxExclusion linuxExclusion() {
+        return linuxExclusion;
+    }
+
+    public static void linuxExclusion(LinuxExclusion m) {
+        linuxExclusion = m;
+    }
+
+    static String dropInText() {
+        return "# TEST-ONLY Gate B CW-3 candidate: GAS maintenance exclusion (M-2). Removed by X-3 (d).\n"
+                + "[Unit]\nConditionPathExists=" + DROPIN_CONDITION + "\nRefuseManualStart=yes\n";
+    }
+
+    static String dropInPath(String unit) {
+        return "/etc/systemd/system/" + unit + (unit.contains(".") ? "" : ".service") + ".d/" + DROPIN_NAME;
+    }
+
+    private void writeDropIn(String unit) throws IOException {
+        Path tmp = Files.createTempFile("gas-exclusion", ".conf");
+        try {
+            Files.writeString(tmp, dropInText(), StandardCharsets.UTF_8);
+            shell.run(false, rootCommand(List.of("install", "-D", "-m", "0644", tmp.toString(), dropInPath(unit))));
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+        shell.run(false, List.of("systemctl", "daemon-reload"));
+    }
+
+    private void removeDropIn(String unit) throws IOException {
+        shell.run(false, rootCommand(List.of("rm", "-f", dropInPath(unit))));
+        shell.run(false, List.of("systemctl", "daemon-reload"));
+    }
+
+    /** True if the drop-in is in force for the unit, as systemd itself reports it. */
+    private boolean dropInInForce(String unit) throws IOException {
+        String show = shell.run(true, List.of("systemctl", "show", "-p", "DropInPaths,RefuseManualStart", unit));
+        return show.contains(dropInPath(unit)) && show.contains("RefuseManualStart=yes");
+    }
+
+    private static List<String> rootCommand(List<String> command) {
+        if ("root".equals(System.getProperty("user.name"))) {
+            return command;
+        }
+        List<String> c = new ArrayList<>(List.of("sudo", "-n"));
+        c.addAll(command);
+        return c;
+    }
+
     public Path snapshotFile() {
         return stateDirectory.resolve(SNAPSHOT);
     }
@@ -109,8 +175,14 @@ public final class ServiceFreeze {
         }
         for (String s : services) {
             if (platform == ServiceConfig.Platform.SYSTEMD) {
-                shell.run(false, List.of("systemctl", "disable", "--now", s));
-                shell.run(false, List.of("systemctl", "mask", s));
+                if (linuxExclusion == LinuxExclusion.DROPIN) {
+                    // Exclusion first (no start by any trigger from here on), then disable and stop.
+                    writeDropIn(s);
+                    shell.run(false, List.of("systemctl", "disable", "--now", s));
+                } else {
+                    shell.run(false, List.of("systemctl", "disable", "--now", s));
+                    shell.run(false, List.of("systemctl", "mask", s));
+                }
             } else {
                 shell.run(false, List.of("sc.exe", "config", s, "start=", "disabled"));
                 shell.run(false, List.of("sc.exe", "failure", s, "reset=", "0", "actions=", ""));
@@ -147,6 +219,9 @@ public final class ServiceFreeze {
                     .map(ServiceConfig::service).toList() + ", not " + services + "; nothing restored");
         }
         for (ServiceConfig c : snapshot) {
+            if (platform == ServiceConfig.Platform.SYSTEMD && linuxExclusion == LinuxExclusion.DROPIN) {
+                removeDropIn(c.service()); // before the recorded state is re-applied (a recorded start would be skipped)
+            }
             for (List<String> cmd : c.restoreCommands()) {
                 shell.run(false, cmd);
             }
@@ -186,6 +261,12 @@ public final class ServiceFreeze {
         if (platform == ServiceConfig.Platform.SYSTEMD) {
             String state = c.values().get("UnitFileState");
             boolean inactive = c.runningState().equals("inactive") || c.runningState().equals("failed");
+            if (linuxExclusion == LinuxExclusion.DROPIN) {
+                boolean inForce = dropInInForce(service);
+                return inForce && !"enabled".equals(state) && inactive ? Optional.empty()
+                        : Optional.of(service + " exclusion drop-in in force=" + inForce + " UnitFileState=" + state
+                        + " ActiveState=" + c.runningState() + " Restart=" + c.values().get("Restart"));
+            }
             return "masked".equals(state) && inactive ? Optional.empty()
                     : Optional.of(service + " UnitFileState=" + state + " ActiveState=" + c.runningState() + " Restart=" + c.values().get("Restart"));
         }

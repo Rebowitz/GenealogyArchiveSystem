@@ -357,8 +357,33 @@ final class Proof1Services {
                 second = supported(w, dir, archive, fence, svc, "P1g2", log, l);
                 e.put("supported (vendor layout /usr/local/lib/systemd/system)", second);
             }
+            Map<String, Object> third = null;
+            if (!ProcessOracle.windows()) {
+                // D4-39 CW-3 candidate: the ACCEPTED layout (/etc/systemd/system) with the drop-in exclusion instead of mask.
+                svc.remove();
+                List<String> cmd3 = List.of(java, "-cp", cp, "gateb.subject.AppSubject", work.toString(), "P1g3", envFile.toString());
+                svc = Service.install("gateb-p1g", cmd3, HostSetup.LINUX_SERVICE_USER, true, true, l, work, "/etc/systemd/system");
+                l.awaitLine("P1g3", Pattern.compile("FENCE HELD"), T);
+                ServiceFreeze.linuxExclusion(ServiceFreeze.LinuxExclusion.DROPIN);
+                try {
+                    third = supported(w, dir, archive, fence, svc, "P1g3", log, l);
+                } finally {
+                    ServiceFreeze.linuxExclusion(ServiceFreeze.LinuxExclusion.MASK);
+                }
+                e.put("CW-3 candidate: accepted layout /etc/systemd/system with the drop-in exclusion", third);
+            }
             e.put("toolLog", log);
             ctx.cases().evidence().event("Proof 1 (g)", e);
+            if (second != null) {
+                ctx.cases().record(item, "(g) CW-3 vendor-layout candidate", Boolean.TRUE.equals(second.get("ok")) ? Outcome.PASS
+                        : Outcome.FAIL, "DIAGNOSTIC CANDIDATE, not the accepted layout (GB-IR-03): units in /usr/local/lib/systemd/system, "
+                        + "native disable+mask: " + second);
+            }
+            if (third != null) {
+                ctx.cases().record(item, "(g) CW-3 drop-in candidate", Boolean.TRUE.equals(third.get("ok")) ? Outcome.PASS : Outcome.FAIL,
+                        "CANDIDATE on the accepted layout /etc/systemd/system: exclusion drop-in (ConditionPathExists never met, "
+                        + "RefuseManualStart) + disable --now instead of mask (a departure from disable-and-mask: owner decision): " + third);
+            }
             boolean negOk = negative.startsWith("M-4 refused") && negative.contains("able to run or restart");
             Map<String, Object> decisive = second != null ? second : first;
             boolean posOk = Boolean.TRUE.equals(decisive.get("ok"));
@@ -406,6 +431,24 @@ final class Proof1Services {
         String after = "";
         long pid = 0;
         if ("ENTERED".equals(entered)) {
+            if (!ProcessOracle.windows()) {
+                // While excluded: a manual start must not produce a producer process, and systemd's own view is recorded.
+                long before0 = lastReadyPid(l, subject);
+                String manual;
+                try {
+                    manual = "exit 0: " + Launcher.runChecked(List.of("sudo", "-n", "systemctl", "start", svc.name));
+                } catch (IOException refused) {
+                    manual = "refused: " + refused.getMessage().replace('\n', ' ');
+                }
+                long appeared = awaitNewReady(l, subject, before0, 10);
+                String view = Launcher.runChecked(List.of("systemctl", "show", "-p",
+                        "UnitFileState,ActiveState,SubState,FragmentPath,DropInPaths,RefuseManualStart,ConditionResult", svc.name))
+                        .replace('\n', ' ');
+                m.put("whileExcluded", Map.of("manualStart", manual, "newProducerPid", appeared, "systemd", view));
+                if (appeared != 0) {
+                    m.put("EXCLUSION BREACH", "a producer started while excluded: pid " + appeared);
+                }
+            }
             UUID a = t.m6Offline();
             byte[] d = t.x1Validate(dir.resolve("x1-" + svc.name + ".txt"), w.seed());
             t.x2Ready(a, d);
@@ -425,7 +468,7 @@ final class Proof1Services {
         m.put("x3d", restored);
         m.put("configurationAfter", after);
         m.put("startedAgainPid", pid);
-        m.put("ok", "ENTERED".equals(entered) && !restored.startsWith("RESTORATION FAILED") && !restored.equals("not reached")
+        m.put("ok", "ENTERED".equals(entered) && !m.containsKey("EXCLUSION BREACH") && !restored.startsWith("RESTORATION FAILED") && !restored.equals("not reached")
                 && before.replaceAll("\\|running=\\S*", "").equals(after.replaceAll("\\|running=\\S*", "")) && pid != 0);
         return m;
     }
