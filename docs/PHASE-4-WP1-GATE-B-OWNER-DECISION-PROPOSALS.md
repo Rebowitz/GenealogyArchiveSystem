@@ -78,6 +78,15 @@ Listed for completeness; independent verification only.
 | **Recommended** | **(3)** — the smallest reliable policy: both prior identity sets stay recorded and explained; the formal expected digests become the UTC set; enforcement fails closed before launch |
 | **Authority requested** | Approve (3) and the UTC expected digests for AU-6 |
 
+## D-7 — Hosted dependency bootstrap (GB-IR-10, PREP-001)
+
+| | |
+|---|---|
+| Problem | Maven Central answers HTTP 429 (rate limiting) to some hosted runners for the pinned Maven 3.9.11 zip (verified sd-19, sd-21); a lost bootstrap removes a cell or, in the legacy job, the whole shakedown matrix; retries cannot overcome a sustained 429 |
+| Alternatives | (1) cache the wrapper distribution (and, optionally, `~/.m2/repository`) with the official `actions/cache` action keyed on the pinned SHA-256 — the wrapper still verifies the checksum; (2) `setup-java`'s built-in Maven cache (repository only, not the wrapper distribution); (3) accept occasional lost cells and re-request them |
+| **Recommended** | (1): no version, checksum or mirror change; one additional first-party workflow action |
+| **Authority requested** | Approve adding `actions/cache` (pinned major version) to the Gate B workflow |
+
 ## Additional authority requests
 
 - **Persistent VM verification (when VM work resumes):** V-H 5–6 as planned, plus (i) D-1 reboot identity change

@@ -331,7 +331,7 @@ four cells: see the D4-38 continuation report (`docs/PHASE-4-WP1-GATE-B-PREPARAT
 
 ## GAS-P4-007: MAJOR (independent review 2026-12-03, adopted by D4-39; builder originally MINOR). Accepted BackgroundJobIT lease test failed once on Windows (intermittent CI failure) — OPEN
 
-**D4-39 update (2026-12-04):** bounded instrumented investigation `gateb/harness/gateb/run/JobLeaseRunner.java` (shakedown item GAS-P4-007; accepted code unchanged). Results and disposition: [`PHASE-4-WP1-GATE-B-PREPARATION-CORRECTIONS.md`](PHASE-4-WP1-GATE-B-PREPARATION-CORRECTIONS.md) §12.
+**D4-39 update (2026-12-04):** bounded instrumented investigation `gateb/harness/gateb/run/JobLeaseRunner.java` (shakedown item GAS-P4-007; accepted code unchanged): sd-20261204-16, 30 iterations on each of L16, L18, W16, W18 — all SUCCEEDED-ONCE, no overlapping owner, no lease warning; deliberate expiry control PASS on all four. The original failure did not recur and its cause is not established; it stays OPEN (further investigation required, lower priority). Details: [`PHASE-4-WP1-GATE-B-PREPARATION-CORRECTIONS.md`](PHASE-4-WP1-GATE-B-PREPARATION-CORRECTIONS.md) §12.
 
 
 | | |

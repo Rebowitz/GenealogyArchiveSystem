@@ -3511,3 +3511,10 @@ Run 47296043148, request commit `d0d5e03`, scope F-O; all four cells completed. 
 stale-cas, late PASS on all cells. "cross-operation repair" INVALID on all cells: HARNESS DEFECT — with the original
 bytes the repair's single processing call planned AND completed it (state COMPLETED), so the sd-19 "plan first" step
 consumed the copy before the block was set; corrected (block before the first processing call). Re-run in sd-21.
+
+## sd-20261204-21 — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE
+
+Run 47298754464, request commit `71f7c6a`, scope F-O. **No observation**: the AU-6 legacy-artifacts job failed its
+Maven bootstrap with **HTTP 429 Too Many Requests** from `repo.maven.apache.org` (three attempts), so every shakedown
+cell was skipped (the workflow requires that job). No artifact. Under the §19 convergence rule no further shakedown
+was requested in D4-39: the CW-5 fixture of `71f7c6a` is untested and the case has no valid observation.

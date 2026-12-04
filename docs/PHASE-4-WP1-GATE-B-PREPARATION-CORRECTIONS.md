@@ -24,15 +24,19 @@ account, runtime dependency or Flyway version change:
 
 | Blocker | Candidate (not adopted) | Discriminating shakedown result (non-evidentiary) |
 |---|---|---|
-| GB-IR-01 process identity | Linux kernel start ticks (`/proc/<pid>/stat` field 22) in the initial PID namespace; Windows: query-limited open, and a PID that cannot be opened is "absent" only if missing from the complete system process list (Toolhelp + `tasklist`) | Linux: baseline still FAILS P1-5 across the clock step; candidate SAME at every sample; P1-1…3, 6 and Proof 2 (f) PASS. Windows: §8.1 |
-| GB-IR-02 migration atomicity | `flyway.postgresql.transactional.lock=false` (Flyway 12.4.0's supported single-connection path, session advisory lock) plus refusal of non-transactional migrations | §8.2 |
-| GB-IR-03 Linux exclusion | (a) units in `/usr/local/lib/systemd/system` with native mask; (b) accepted `/etc` layout with an exclusion drop-in | §8.3 |
+| GB-IR-01 process identity | Linux kernel start ticks (`/proc/<pid>/stat` field 22) in the initial PID namespace; Windows: query-limited open, and a PID that cannot be opened is "absent" only if missing from the complete system process list (Toolhelp + `tasklist`) | Baseline still FAILS (Linux clock step; Windows cross-account live-owner reclaim). Candidate: no live owner excluded on any cell; Proof 2 (f) PASS on all four cells (Windows in sd-17); recovery after confirmed exit on every pair; Linux and Windows-administrator identity stable across ±90 s |
+| GB-IR-02 migration atomicity | `flyway.postgresql.transactional.lock=false` (Flyway 12.4.0's supported single-connection path, session advisory lock) plus refusal of non-transactional migrations | xmin-proven shared transaction; Proof 1 (e), (h), (o) PASS on all four cells under the candidate (baseline FAIL ×4) |
+| GB-IR-03 Linux exclusion | (a) units in `/usr/local/lib/systemd/system` with native mask; (b) accepted `/etc` layout with an exclusion drop-in | both PASS on L16/L18 incl. manual-start probe and exact restoration; reboot persistence unobserved |
 | GB-IR-04 backend identity | own backend and exact-backend wait through `pg_stat_get_backend_*`, typed start (epoch µs) — implemented as an authorized correction | PASS on L16/L18 with the census readable and revoked; §8.4 |
 
 Owner decisions are needed before any candidate becomes the governing design (§16). The AU-6 binary difference is
 fully explained (packaging only, build time zone; §4 CW-7). GAS-P4-008 is corrected on the branch with a negative
-control. GAS-P4-007 has an instrumented investigation (§4 CW-11). PREP-007 limitation 2 now has an executable
-cross-operation repair schedule (§4 CW-5).
+control. GAS-P4-007: 120 instrumented repetitions without recurrence (cause of the single original failure not
+established). The regression of the independently closed findings is clean on all four cells, including F-R at the
+accepted workload (sd-18). Two items remain incomplete: the CW-5 cross-operation repair schedule is implemented but has
+no valid observation yet (three fixture defects found and corrected; the last run was lost to Maven Central rate
+limiting), and the recurring Ubuntu bootstrap failures are now verified as upstream HTTP 429 rate limiting, which
+retries cannot overcome.
 
 ## 2. Commit identities
 
@@ -54,7 +58,9 @@ fast-forward only):
 | `9e51872` | GAS-P4-007 investigation runner |
 | `623bc30` | CW-5 cross-operation repair schedule |
 | `a993d9c` | CW-9 archive inventory and upload manifest |
-| later | see the final section (§20) |
+| `3cf73ae` | sd-15 harness corrections (identity propagation, P1-5 verdict), CW-8 addendum, report draft |
+| `65d9725`, `bfc19b8`, `1321f57`, `f72df6e`, `d0d5e03`, `71f7c6a` | shakedown requests sd-16 … sd-21 (with `ae8870b`, `d803651`, `f39fcc5` and the CW-5 fixture corrections) |
+| final | this report, inventories and records (§14 gives the final SHA) |
 
 ## 3. Owner authorization
 
@@ -232,12 +238,12 @@ See §11 (requirement → runner → assertion → evidence inventory) and §15.
 | GB-IR-02 BLOCKING | **OPEN — OWNER DECISION REQUIRED** (supported configuration candidate; §8.2, §16 D-2) | Owner approves the migration configuration; xmin membership, (e)/(h)/(o) and concurrency pass on all four cells |
 | GB-IR-03 BLOCKING | **OPEN — OWNER DECISION REQUIRED** (two candidates; §8.3, §16 D-3) | Owner selects layout or drop-in; supported path exact on the selected layout; reboot persistence observed on an authorized persistent host |
 | GB-IR-04 BLOCKING | **CORRECTED — PENDING INDEPENDENT VERIFICATION** | Probe and (p) pass on all four cells; no added privilege |
-| GB-IR-05 MAJOR | **CORRECTED — PENDING INDEPENDENT VERIFICATION** (runner implemented; results §12) | F-O "cross-operation repair" PASS with both detector controls on all cells |
+| GB-IR-05 MAJOR | **PARTIALLY CORRECTED** — runner and detector controls implemented; no valid observation yet (sd-16, 18, 19, 20 INVALID on fixture defects, each diagnosed and corrected; sd-21 lost to HTTP 429) | F-O "cross-operation repair" PASS with both detector controls on all cells |
 | GB-IR-06 MAJOR | **CORRECTED — PENDING INDEPENDENT VERIFICATION** (attribution); the real-kernel Windows (g) requirement remains **OPEN — OWNER DECISION REQUIRED** (§16 D-5) | Code/docs carry no (g) OD-R5 attribution; (g) on Windows NOT RUN until an authorized method exists |
 | GB-IR-07 MAJOR | **OPEN — OWNER DECISION REQUIRED** (difference explained; §16 D-6) | Owner selects the formal identity policy; build enforces it before launch |
 | GB-IR-08 MAJOR | **CORRECTED — PENDING INDEPENDENT VERIFICATION** | History addendum present; positive and rejection controls PASS on L16 and L18 (sd-15: done) |
 | GB-IR-09 MINOR | **CORRECTED — PENDING INDEPENDENT VERIFICATION** | Inventory reconciles with the independent §10; new uploads carry UPLOAD-MANIFEST.tsv |
-| GB-IR-10 MAJOR | **CORRECTED — PENDING INDEPENDENT VERIFICATION** (bootstrap); environmental cause unknown | Green `prepare` on both OSes and ordinary CI on all four cells at the final commit (§14) |
+| GB-IR-10 MAJOR | **OPEN — OWNER DECISION REQUIRED** — bounded, diagnosable bootstrap in place; the cause is now verified as Maven Central HTTP 429 (sd-19, sd-21), which retries cannot overcome; a durable remedy (cache of the verified distribution) needs an added workflow action | Owner decision on a cache; then green `prepare`/legacy jobs across repeated runs |
 
 ## 6. PREP-001 … PREP-011
 
@@ -260,7 +266,7 @@ See §11 (requirement → runner → assertion → evidence inventory) and §15.
 | ID | Builder disposition |
 |---|---|
 | GAS-P4-006 | Independently CLOSED for the test-only correction; preserved; transfer not performed |
-| GAS-P4-007 | see §12 |
+| GAS-P4-007 | OPEN — FURTHER INVESTIGATION REQUIRED (lower priority; §12): 120/120 clean repetitions, cause not established |
 | GAS-P4-008 | CORRECTED — PENDING INDEPENDENT VERIFICATION (`5f1f51a`, feasibility branch only) |
 
 ## 8. The four blocking investigations — results
@@ -338,14 +344,14 @@ smallest discriminating method is the probe's other-role case above.
 
 | Limitation | Status at D4-39 | Evidence / remaining |
 |---|---|---|
-| 1 Settlement prefix | Exercised: F-O paths, late (rollback + rediscovery) PASS all cells; cross-operation complete set: sd-18 | depends on CW-5 result |
-| 2 Cross-operation repair settlement | Runner implemented (CW-5); sd-16 INVALID (fixture), re-run sd-18 | see §12 |
+| 1 Settlement prefix | F-O paths and late (rollback + rediscovery) PASS on all cells (sd-16, sd-18) | complete-set across operations awaits a valid CW-5 observation |
+| 2 Cross-operation repair settlement | Runner implemented (CW-5); no valid observation (INVALID ×4 on fixture defects; last run lost to HTTP 429) | OPEN |
 | 3 STAGED receiver hand-off | Unchanged since D4-38; GAS-P4-006 test controls accepted independently | keep event/size/no-abandonment checks |
-| 4 Transaction and connection closure | T-2 census dependence removed (CW-4); F-T, Proof 2 (d)/(k) PASS | F-T regression sd-18 |
-| 5 F-R role / workload | Re-verification at the corrected baseline: sd-18 | §12 |
+| 4 Transaction and connection closure | T-2 census dependence removed (CW-4); F-T, Proof 2 (d)/(k) PASS (sd-15, sd-18) | independent verification of CW-4 |
+| 5 F-R role / workload | F-R acceptance PASS on all four cells at `1321f57` (sd-18): 100 receiving operations, 5 s, every operation credited in every interval | re-check at any later baseline |
 | 6 Exact restoration | Windows exact (sd-13/14, sd-16 (g) PASS); Linux exact on both candidates; accepted layout still blocked | D-3 |
 
-PREP-007 stays **OPEN** while limitation 6 depends on D-3 (and until 1, 2, 5 are confirmed on all cells).
+PREP-007 stays **OPEN**: limitation 2 has no valid observation, 1 depends on it, and 6 depends on D-3.
 
 ## 10. Corrective implementations and governing requirements
 
@@ -375,10 +381,13 @@ assertion → latest evidence → status class, for every case, with the AU-7 an
 | sd-20261204-15 | 47278053052 | `6a1a633` | P1, Proof 2 | 4/4 | CW-1 Linux decisive; CW-4 PASS ×4; CW-8 PASS L16/L18; Windows (f) candidate INVALID (harness defect, fixed `3cf73ae`) |
 | sd-20261204-16 | 47281791954 | `65d9725` | Proof 1, F-O, 12.1, GAS-P4-007 | 4/4 | CW-2 candidate PASS ×4 (baseline FAIL ×4); CW-3 both candidates PASS L16/L18; GAS-P4-007 120/120 SUCCEEDED-ONCE + expiry control ×4; F-O five cases PASS ×4; cross-operation INVALID (fixture, fixed `ae8870b`) |
 | sd-20261204-17 | 47281851125 | `bfc19b8` | P1, Proof 2 | 3/4 (L18 no payload: Maven bootstrap) | Windows (f) candidate PASS W16/W18; administrator-observer P1-5 PASS |
-| sd-20261204-18 | 47285667288 | `1321f57` | V-H, V-R, P2, F-T, F-R, F-O, 12.1 | see below | regression of closed findings and CW-5 |
+| sd-20261204-18 | 47285667288 | `1321f57` | V-H, V-R, P2, F-T, F-R, F-O, 12.1 | 4/4 | every regression case PASS on all cells (F-R acceptance, P2 1–9, V-R, V-H 1–4, F-T, F-O five, §12.1 A–C); V-H 5–6 NOT RUN; cross-operation INVALID (fixture) |
+| sd-20261204-19 | 47293019226 | `f72df6e` | F-O | 3/4 (L18: HTTP 429) | F-O five PASS; cross-operation INVALID (repair bytes rejected at planning) |
+| sd-20261204-20 | 47296043148 | `d0d5e03` | F-O | 4/4 | F-O five PASS; cross-operation INVALID (one processing call completed the repair before the block) |
+| sd-20261204-21 | 47298754464 | `71f7c6a` | F-O | 0/4 | no observation: AU-6 legacy build refused by Maven Central (HTTP 429); matrix skipped |
 
-Adverse observations retained: every baseline FAIL above; sd-15 Windows (f) candidate INVALID; sd-16 cross-operation
-INVALID; sd-17 L18 no payload. Full per-run entries: `test-evidence/gate-b-shakedown/RUNS.md`.
+Adverse observations retained: every baseline FAIL above; sd-15 Windows (f) candidate INVALID; cross-operation INVALID in
+sd-16, 18, 19, 20; sd-17 and sd-19 L18 no payload and sd-21 no observation (Maven Central HTTP 429). Full per-run entries: `test-evidence/gate-b-shakedown/RUNS.md`.
 
 **GAS-P4-007 disposition.** 120 instrumented repetitions of the failing schedule (30 per cell, both OSes, both
 PostgreSQL versions including W18) completed exactly once each with no competing claim and no lease warning; the
@@ -400,11 +409,25 @@ from the observer's gap measurement; no production correction is supported by th
 
 ## 14. Ordinary CI and non-proof preparation
 
-Filled at the final commit.
+| Commit | Ordinary CI (`ci.yml`, L16/L18/W16/W18) | Gate B `prepare` (non-proof) |
+|---|---|---|
+| `6a1a633` | run 47278052906: success | Ubuntu and Windows success |
+| `1321f57` (after the CW-4 and GAS-P4-008 production-class changes) | run 47285667512: success | Ubuntu and Windows success |
+| final | see the chat report (run started at the final push) | — |
+
+Intermediate CI runs were cancelled by later pushes (`ci.yml` cancels in progress per ref), as designed. Non-proof
+preparation: `prepare` green on both OSes in every Gate B run of this assignment; per-cell bootstrap losses to HTTP
+429: sd-17 L18, sd-19 L18, sd-21 legacy job (§12).
 
 ## 15. Accepted-regression verification
 
-Filled at the final commit.
+- Ordinary CI green on all four cells at `1321f57`, which contains every production-class change of this assignment
+  (`EffectOwnerTokens` T-2, inert unless the Gate B prototype is installed; `StagingArea`). No accepted test was
+  weakened, skipped or filtered; `StagingAreaTest` gained three tests.
+- Independently closed findings, regression-checked in sd-18 on all four cells: PREP-002/-003 (F-R evaluator and
+  workload: PASS), PREP-004 (P2 7, file identity: PASS), PREP-005 (pinned Handle and tamper control in every
+  Windows `prepare`: PASS), PREP-008 (separate guards and paths; proof jobs skipped in every run).
+- GAS-P4-006 test-only correction untouched; GAS-P2 behaviour preserved (ordinary CI).
 
 ## 16. Remaining owner decisions
 
