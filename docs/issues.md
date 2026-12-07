@@ -852,3 +852,45 @@ as well as history. Proof 1 (e) and the SEED branches record OBSERVED-FAIL with 
    (p) expectation is "no effect on reclaim authority, because the census is not an input". The own-row read is an
    input of T-2's own-backend record. Directions: the backend-start function (`pg_stat_get_backend_start`) or another
    source of the own backend's start; an owner decision whether the own-row read counts as "the census". Not corrected.
+
+## D4-40 final preparation (feasibility branch only; builder findings, 2026-12-07)
+
+Builder-reported. Each correction is on `phase-4-gate-b-feasibility` only and pending independent verification. The
+independent review's own findings (GB-IR-01…10, PREP-001…011) are answered in the D4-40 final preparation report, not
+restated here.
+
+### GAS-P4-009 — MINOR — Windows broad-access check never recognised the Everyone group (accepted Phase 2 code)
+
+| | |
+|---|---|
+| Found | 2026-12-07, FP-10 test development (local Windows run) |
+| Cause | Java reports well-known groups without a domain as `\Everyone`; `SafeFiles.broadAccessProblems` compared exact lower-case names (`everyone`), so an Everyone grant on the staging directory was accepted. Users/Authenticated Users (`BUILTIN\`, `NT AUTHORITY\` names) were matched. |
+| Fix | `SafeFiles.isBroadPrincipal` normalises the leading separator and also matches the SID strings Java returns for unresolvable accounts; used by the staging and new protected-parent checks. Test `aStagingDirectoryReadableByEveryoneIsRefusedOnWindows`. Commit `e9b40b8`. |
+| Status | **CORRECTED** (feasibility branch, separately identifiable with GAS-P4-008; transfer needs owner authorization). |
+
+### GAS-P4-010 — MAJOR — Gate B dispatcher applied no plan §7 dependency stops
+
+| | |
+|---|---|
+| Found | 2026-12-07, FP-11 pre-execution validation |
+| Cause | `Dispatcher.dispatch` ran every item in scope regardless of prerequisite outcomes on the cell; the plan requires a FAIL in a prerequisite to stop every dependent case (NOT RUN with the reason). Earlier shakedowns therefore could not demonstrate prerequisite routing (no formal run was affected: none was executed). |
+| Fix | Prerequisite map per plan §7; FAIL or INVALID (diagnostics excluded) stops the dependent item's implemented cases with the failed prerequisite named; otherwise a "prerequisites" record states each status. Commit `20600fc`. |
+| Status | **CORRECTED** (feasibility branch; pending hosted observation of an actual stop and independent verification). |
+
+### GAS-P4-011 — MINOR — Matrix did not register several required cases
+
+| | |
+|---|---|
+| Found | 2026-12-07, FP-11 pre-execution validation |
+| Cause | The dispatcher reports INVALID only for matrix-registered cases a runner fails to record; the new adopted P1 points, Proof 1 connection-loss and installer cases and Proof 2 "(p) backend identity" were not registered, so a silent omission would not have been reported. P1 descriptions still named `ProcessHandle`. |
+| Fix | Registered; descriptions updated. Commit `20600fc`. |
+| Status | **CORRECTED** (feasibility branch). |
+
+### GAS-P4-012 — MINOR — gateb/vm/README.md Step 7 Windows command corrupted
+
+| | |
+|---|---|
+| Found | 2026-12-07, FP-12 review |
+| Cause | Escape sequences (`\t`, `\v`) had replaced parts of `gateb\target\classes` and `C:\gas-evidence\vh-records.txt` in the Windows V-H recording command. |
+| Fix | Repaired. Commit `8acc4bf`. |
+| Status | **CORRECTED**. |
