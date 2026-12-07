@@ -53,12 +53,16 @@ public final class Matrix {
         add(vr, "N", "runtime negatives (DDL, state/receipt writes, role admin, signalling)", State.IMPLEMENTED, "VrRunner");
 
         String p1 = "P1";
-        add(p1, "1", "ProcessHandle.of(pid) empty versus present", State.IMPLEMENTED, "P1Runner");
-        add(p1, "2", "startInstant same, cross-account, elevated", State.IMPLEMENTED, "P1Runner");
-        add(p1, "3", "no such process versus access or query error", State.IMPLEMENTED, "P1Runner");
-        add(p1, "4", "start instant round trip through timestamptz", State.IMPLEMENTED, "P1Runner");
-        add(p1, "5", "repeated reads over hours and across a clock step", State.IMPLEMENTED, "P1Runner");
+        // D4-40 FP-02: the mechanism under test is the adopted OS-native identity (D-1); the Java baseline is recorded only
+        // under "(diagnostic)" case identifiers.
+        add(p1, "1", "live versus confirmed-exited recorded process, per account pair (adopted OS-native identity)", State.IMPLEMENTED, "P1Runner");
+        add(p1, "2", "identity readable, cross-account and elevated; unreadable refuses", State.IMPLEMENTED, "P1Runner");
+        add(p1, "3", "authoritative absence versus access, query or observation error", State.IMPLEMENTED, "P1Runner");
+        add(p1, "4", "versioned identity round trip through the token column", State.IMPLEMENTED, "P1Runner");
+        add(p1, "5", "repeated reads over time and across a wall-clock step", State.IMPLEMENTED, "P1Runner");
         add(p1, "6", "PID reuse, real and simulated", State.IMPLEMENTED, "P1Runner");
+        add(p1, "7", "negative controls: namespace, hidepid, overmount, legacy/unsupported/malformed tokens, deadline", State.IMPLEMENTED, "P1Runner");
+        add(p1, "8", "observation races around exit, bracketed by the OS oracle", State.IMPLEMENTED, "P1Runner");
 
         String p2 = "P2";
         for (String[] c : new String[][] {{"1", "shared lock from several JVMs and accounts"},
@@ -97,6 +101,13 @@ public final class Matrix {
             add(p1f, "(" + c + ")", "contract §12 Proof 1 case (" + c + ")", done ? State.IMPLEMENTED : State.NOT_IMPLEMENTED,
                     "efhijno".contains(c) ? "Proof1Recovery (commit barrier)" : "abgk".contains(c) ? "Proof1Services (real producers, services, AU-6 legacy builds)" : "Proof1Runner");
         }
+        add(p1f, "(e) migration atomicity and admission probe", "adopted single-connection Flyway (D-2), admission gate", State.IMPLEMENTED, "Proof1Recovery");
+        add(p1f, "(e) connection loss before COMMIT, installation fence", "session advisory lock versus process-held fence (FP-03)", State.IMPLEMENTED, "Proof1Recovery");
+        add(p1f, "(e) lost acknowledgment after server COMMIT, installation fence", "session advisory lock versus process-held fence (FP-03)", State.IMPLEMENTED, "Proof1Recovery");
+        for (String c : new String[] {"fresh install", "upgrade, exclusion and exact restoration", "refusals", "interruption and resume",
+                "interruption and rollback", "pre-existing mask and uninstall"}) {
+            add(p1f, "(g) installer: " + c, "Linux vendor unit layout (D-3, FP-04); platform-scoped", State.IMPLEMENTED, "Proof1Installer");
+        }
         add(p1f, "NAS", "NAS-labelled Proof 1 cases", State.DEFERRED_AU7, "NFS deferred (AU-7)");
 
         String p2f = "Proof 2";
@@ -104,8 +115,9 @@ public final class Matrix {
             boolean done = true;
             add(p2f, "(" + c + ")", "contract §12 Proof 2 case (" + c + ")", done ? State.IMPLEMENTED : State.NOT_IMPLEMENTED,
                     "b".contains(c) ? "Proof2Extra (Linux local kernel stall; Windows labelled Java seam, OD-R5, INCONCLUSIVE)"
-                            : "g".contains(c) ? "Proof2Extra (Linux local kernel stall; Windows real-kernel requirement NOT RUN, no authorized method; Java-seam diagnostic only, not OD-R5 — D4-39 CW-6)" : "abcdefghijklmnopq".indexOf(c) >= 0 && "acdhijkoq".contains(c) ? "Proof2Runner" : "Proof2Extra");
+                            : "g".contains(c) ? "Proof2Extra (Linux local kernel stall; Windows: stalled copy NOT RUN, stalled rename by the bounded D-5 oplock experiment, case '(g) Windows rename oplock experiment (D-5)')" : "abcdefghijklmnopq".indexOf(c) >= 0 && "acdhijkoq".contains(c) ? "Proof2Runner" : "Proof2Extra");
         }
+        add(p2f, "(p) backend identity", "T-2 exact backend observation (FP-05)", State.IMPLEMENTED, "Proof2Extra");
         add(p2f, "(b)-NFS", "Proof 2 (b) NFS variant", State.DEFERRED_AU7, "NFS deferred (AU-7)");
         add(p2f, "(g)-NFS", "Proof 2 (g) NFS variant", State.DEFERRED_AU7, "NFS deferred (AU-7)");
 
