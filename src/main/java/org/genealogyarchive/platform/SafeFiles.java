@@ -212,10 +212,8 @@ public final class SafeFiles {
         if (view == null) {
             return problems;
         }
-        Set<String> broad = Set.of("everyone", "builtin\\users", "nt authority\\authenticated users");
         for (AclEntry entry : view.getAcl()) {
-            String who = entry.principal().getName().toLowerCase(Locale.ROOT);
-            if (entry.type() == AclEntryType.ALLOW && broad.contains(who)
+            if (entry.type() == AclEntryType.ALLOW && isBroadPrincipal(entry.principal().getName())
                     && (entry.permissions().contains(AclEntryPermission.WRITE_DATA)
                     || entry.permissions().contains(AclEntryPermission.APPEND_DATA)
                     || entry.permissions().contains(AclEntryPermission.READ_DATA))) {
@@ -223,6 +221,138 @@ public final class SafeFiles {
             }
         }
         return problems;
+    }
+
+    /**
+     * D4-40 FP-10 (GAS-P4-008; feasibility branch, pending independent verification): problems that would let a
+     * principal other than this process's account, root or the administrators replace a directory created or validated
+     * inside {@code parent} (a create-to-use or validate-to-use substitution). The protected-parent premise is:
+     * <ul>
+     *   <li>no component of {@code parent}'s path (up to, not including, the filesystem root on Windows) is a link,
+     *       junction or other reparse point, or not a directory;</li>
+     *   <li>POSIX: {@code parent} and every ancestor is owned by root or by this process's user, and is writable by
+     *       group or others only with the sticky bit set (then only an entry's owner can rename or remove it);</li>
+     *   <li>Windows: no well-known broad group (Everyone, Users, Authenticated Users) is allowed to delete children,
+     *       delete, change ownership or change permissions of {@code parent} (best effort by name, as
+     *       {@link #broadAccessProblems}; the installer sets the authoritative permissions by SID).</li>
+     * </ul>
+     * An attribute that cannot be read is a problem (fail closed), never an assumption of safety.
+     */
+    public static List<String> protectedParentProblems(Path parent) throws IOException {
+        List<String> problems = new ArrayList<>();
+        Path abs = parent.toAbsolutePath().normalize();
+        boolean posix = posix(abs);
+        Integer me = posix ? processUid().orElse(null) : null;
+        if (posix && me == null) {
+            problems.add("this process's user id cannot be read");
+            return problems;
+        }
+        for (Path p = abs; p != null; p = p.getParent()) {
+            if (!posix && p.getParent() == null) {
+                break; // the drive root
+            }
+            BasicFileAttributes a = Files.readAttributes(p, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            if (a.isSymbolicLink() || a.isOther() || !a.isDirectory() || isWindowsReparsePoint(p)) {
+                problems.add(p + " is a link, junction or not a directory");
+                continue;
+            }
+            if (posix) {
+                int mode;
+                int uid;
+                try {
+                    mode = (Integer) Files.getAttribute(p, "unix:mode", LinkOption.NOFOLLOW_LINKS);
+                    uid = (Integer) Files.getAttribute(p, "unix:uid", LinkOption.NOFOLLOW_LINKS);
+                } catch (UnsupportedOperationException | IllegalArgumentException e) {
+                    problems.add(p + ": owner and mode cannot be read");
+                    continue;
+                }
+                if (uid != 0 && uid != me) {
+                    problems.add(p + " is owned by uid " + uid + " (neither root nor this process's user)");
+                }
+                if ((mode & 0022) != 0 && (mode & 01000) == 0) {
+                    problems.add(p + " is writable by group or others without the sticky bit (mode "
+                            + Integer.toOctalString(mode & 07777) + ")");
+                }
+            }
+        }
+        if (!posix) {
+            problems.addAll(broadAclProblems(abs, Set.of(AclEntryPermission.DELETE_CHILD, AclEntryPermission.DELETE,
+                    AclEntryPermission.WRITE_OWNER, AclEntryPermission.WRITE_ACL), "may replace its entries"));
+        }
+        return problems;
+    }
+
+    /**
+     * Windows: a broad group may create entries in {@code parent} (so a missing directory could be planted there
+     * before this process creates it). Always false on POSIX, where {@link #protectedParentProblems} already refuses
+     * a parent writable by others without the sticky bit, and the owner of the created directory is checked.
+     */
+    public static boolean broadPrincipalsMayCreateIn(Path parent) throws IOException {
+        if (posix(parent)) {
+            return false;
+        }
+        return !broadAclProblems(parent, Set.of(AclEntryPermission.WRITE_DATA, AclEntryPermission.APPEND_DATA),
+                "may create entries").isEmpty();
+    }
+
+    /** POSIX: the owner of {@code path} is root or this process's user. */
+    public static List<String> ownerProblems(Path path) throws IOException {
+        List<String> problems = new ArrayList<>();
+        if (!posix(path)) {
+            return problems;
+        }
+        Integer me = processUid().orElse(null);
+        Integer uid;
+        try {
+            uid = (Integer) Files.getAttribute(path, "unix:uid", LinkOption.NOFOLLOW_LINKS);
+        } catch (UnsupportedOperationException | IllegalArgumentException e) {
+            uid = null;
+        }
+        if (me == null || uid == null) {
+            problems.add("the owner of " + path + " cannot be read");
+        } else if (uid != 0 && !uid.equals(me)) {
+            problems.add(path + " is owned by uid " + uid + " (neither root nor this process's user)");
+        }
+        return problems;
+    }
+
+    /** This process's user id (Linux: the owner of {@code /proc/self}); empty when it cannot be read. */
+    static java.util.Optional<Integer> processUid() {
+        try {
+            return java.util.Optional.of((Integer) Files.getAttribute(Path.of("/proc/self"), "unix:uid"));
+        } catch (IOException | UnsupportedOperationException | IllegalArgumentException e) {
+            return java.util.Optional.empty();
+        }
+    }
+
+    private static List<String> broadAclProblems(Path path, Set<AclEntryPermission> rights, String what) throws IOException {
+        List<String> problems = new ArrayList<>();
+        AclFileAttributeView view = Files.getFileAttributeView(path, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        if (view == null) {
+            problems.add(path + ": permissions cannot be read");
+            return problems;
+        }
+        for (AclEntry entry : view.getAcl()) {
+            if (entry.type() == AclEntryType.ALLOW && isBroadPrincipal(entry.principal().getName())
+                    && entry.permissions().stream().anyMatch(rights::contains)) {
+                problems.add(entry.principal().getName() + " " + what + " of " + path);
+            }
+        }
+        return problems;
+    }
+
+    /**
+     * A well-known broad Windows group, by the name Java reports. D4-40 FP-10: Java reports well-known groups without
+     * a domain as {@code \Everyone} (leading separator), and an unresolvable account as its SID string; both forms are
+     * recognised (the former exact-name match never recognised {@code \Everyone}). English names, plus the SIDs.
+     */
+    static boolean isBroadPrincipal(String name) {
+        String who = name.toLowerCase(Locale.ROOT);
+        if (who.startsWith("\\")) {
+            who = who.substring(1);
+        }
+        return Set.of("everyone", "builtin\\users", "nt authority\\authenticated users", "users", "authenticated users",
+                "s-1-1-0", "s-1-5-32-545", "s-1-5-11").contains(who);
     }
 
     /** An I/O action that may be retried. */

@@ -51,10 +51,23 @@ public final class StagingArea {
      */
     public void verify() {
         try {
+            Path parent = dir.getParent();
+            if (parent == null || !Files.isDirectory(parent, LinkOption.NOFOLLOW_LINKS)) {
+                throw new StagingUnavailableException("the staging directory's parent does not exist");
+            }
+            // D4-40 FP-10 (GAS-P4-008): the protected-parent premise, enforced before creation and before every use. Only
+            // this process's account, root or the administrators can then replace the staging directory, so neither the
+            // create-to-chmod interval nor the validate-to-use interval admits an unauthorized substitution.
+            List<String> parentProblems = SafeFiles.protectedParentProblems(parent);
+            if (!parentProblems.isEmpty()) {
+                throw new StagingUnavailableException("the staging directory's parent is not protected ("
+                        + String.join("; ", parentProblems) + ")");
+            }
             if (!Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) {
-                Path parent = dir.getParent();
-                if (parent == null || !Files.isDirectory(parent)) {
-                    throw new StagingUnavailableException("the staging directory and its parent do not exist");
+                if (SafeFiles.broadPrincipalsMayCreateIn(parent)) {
+                    // Windows: a broad group could plant the directory first; the installer must create it.
+                    throw new StagingUnavailableException("the staging directory is missing and its parent allows other "
+                            + "users to create entries; it must be created by the installer");
                 }
                 boolean posix = dir.getFileSystem().supportedFileAttributeViews().contains("posix");
                 try {
@@ -74,6 +87,10 @@ public final class StagingArea {
                 throw new StagingUnavailableException("the staging directory is a link or junction");
             }
             SafeFiles.requirePlainDirectory(dir);
+            List<String> owner = SafeFiles.ownerProblems(dir); // POSIX: a planted directory (another user's) is refused
+            if (!owner.isEmpty()) {
+                throw new StagingUnavailableException("the staging directory has an unexpected owner (" + String.join("; ", owner) + ")");
+            }
             List<String> problems = SafeFiles.broadAccessProblems(dir);
             if (!problems.isEmpty()) {
                 throw new StagingUnavailableException("the staging directory is accessible to other users ("
