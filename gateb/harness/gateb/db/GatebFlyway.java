@@ -217,6 +217,10 @@ public final class GatebFlyway {
             }
         }
         for (var m : f.info().all()) {
+            // sd-20261207-24: Flyway's own schema-creation marker (type SCHEMA, no version, no script) is not a migration.
+            if (m.getType() == org.flywaydb.core.api.CoreMigrationType.SCHEMA) {
+                continue;
+            }
             String id = m.getVersion() + " " + m.getScript();
             if (m.getType() != org.flywaydb.core.api.CoreMigrationType.SQL || m.getVersion() == null) {
                 problems.add("not a versioned SQL migration: " + id + " (" + m.getType() + ")");
