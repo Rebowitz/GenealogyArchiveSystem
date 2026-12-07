@@ -1,5 +1,4 @@
 authorization=D4-38
 label=HARNESS SHAKEDOWN — NOT GATE B EVIDENCE
-request=sd-20261207-26
-scope=V-H,V-R,P1,P2,F-T,F-O,Proof 1
-cases=F-O:cross-operation repair;Proof 1:(e) connection loss;Proof 1:(e) lost acknowledgment
+request=sd-20261207-27
+scope=V-H,V-R,P1,P2,F-T,F-O,Proof 1,Proof 2,12.1,F-R
