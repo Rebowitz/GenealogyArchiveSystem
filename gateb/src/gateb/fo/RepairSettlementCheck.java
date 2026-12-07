@@ -120,7 +120,7 @@ public final class RepairSettlementCheck {
             boolean released = tx.statements().stream().anyMatch(st -> st.startsWith("UPDATE gas.file_operation SET target_created = false")
                     && st.contains("operation_id IN") && st.contains(prior));
             if (!released) {
-                p.add("A's claim was not released inside the settlement transaction");
+                p.add("the claims at the moved path (the newer operation's) were not released inside the settlement transaction");
             }
             if (best == null || p.size() < best.size()) {
                 best = p;

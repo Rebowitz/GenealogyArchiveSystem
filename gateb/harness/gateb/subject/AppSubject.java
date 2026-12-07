@@ -324,8 +324,10 @@ public final class AppSubject {
                         + " state=" + p.context().operations().find(op).map(o -> o.state() + " " + o.message()).orElse("absent");
             }
             case "recover" -> {
+                EffectIntervals.lastRefusal(); // (thread-local; reported below for attribution)
                 var r = p.recovery().runOnce();
-                return "abandoned=" + r.abandoned() + " examined=" + r.examined() + " failed=" + r.failed();
+                return "abandoned=" + r.abandoned() + " examined=" + r.examined() + " failed=" + r.failed()
+                        + " refusal=" + EffectIntervals.lastRefusal().orElse("none").replace(' ', '_');
             }
             case "perform-cancel" -> {
                 UUID op = UUID.fromString(c[1]);

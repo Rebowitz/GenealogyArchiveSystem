@@ -533,7 +533,7 @@ public final class FoRunner implements ItemRunner {
             String repairState = scalar(r.w, "SELECT state || '/' || target_created FROM gas.file_operation WHERE operation_id = '" + repair + "'");
             e.put("(1) repair target before the attempt", target + " exists " + Files.exists(targetFile) + " size "
                     + (Files.exists(targetFile) ? Files.size(targetFile) : -1) + "; R " + repairState);
-            if (!Files.isRegularFile(targetFile)) {
+            if (!Files.isRegularFile(targetFile) || !repairState.endsWith("/true")) {
                 invalid.add("(1) the partial object at R's target was not established (" + repairState + ")");
             }
             String rid = repair.toString();
@@ -543,34 +543,53 @@ public final class FoRunner implements ItemRunner {
                 return;
             }
             UUID prior = UUID.fromString(String.format("%02x", b0 - 1) + rid.substring(2));
-            // sd-20261207-22 (all cells INVALID): a clone claiming the target R still owned violated the accepted single-owner
-            // invariant (V0016/V0017 physical_location_owner: one claimant per path). The valid scenario: the PRIOR operation
-            // A holds the only claim on R's planned target (A's partial object there), so R's processing meets an object it
-            // has not shown to be its own copy and settles it under the Q operation R with claimant A. Labelled fixture, one
-            // transaction: R's claim is withdrawn and A (lower uuid) is inserted claiming the path.
+            // sd-20261207-22/24: under the accepted single-owner invariant (V0016/V0017) a settlement's claimant set differs
+            // from its Q operation only when an OLDER operation's unfinished quarantine move covers a path a NEWER operation
+            // now claims (contract §5.4.2 QuarantineMoves row; GAS-P4-004). Labelled fixture: prior operation A (lower uuid,
+            // no claim) with an INTENDED partial-copy move of R's target, recorded with the object's size, time and SHA-256;
+            // R keeps its own claim and partial object. Recovery's real reconciliation must settle A's move under A's
+            // interval with the complete set {A, R}, releasing R's claim; R is then processed to completion.
+            String partialSha = sha256(targetFile);
+            long partialSize = Files.size(targetFile);
+            long partialMicros = java.util.concurrent.TimeUnit.NANOSECONDS.toMicros(
+                    Files.getLastModifiedTime(targetFile).to(java.util.concurrent.TimeUnit.NANOSECONDS));
+            String qPath = org.genealogyarchive.files.ManagedVolume.quarantinePath(prior, "partial").toString();
+            UUID qid = UUID.randomUUID();
             try (Connection s = r.w.superConnection(r.w.database())) {
                 s.setAutoCommit(false);
-                try (PreparedStatement un = s.prepareStatement("UPDATE gas.file_operation SET target_created = false WHERE operation_id = ?");
-                     PreparedStatement ps = s.prepareStatement("""
+                try (PreparedStatement ps = s.prepareStatement("""
                              INSERT INTO gas.file_operation
                              SELECT (jsonb_populate_record(NULL::gas.file_operation, to_jsonb(f) || jsonb_build_object(
                                      'operation_id', ?::text, 'item_key', f.item_key || '-prior', 'effect_interval_id', NULL,
                                      'effect_owner_instance', NULL, 'effect_owner_host', NULL, 'effect_owner_pid', NULL,
-                                     'effect_owner_started_at', NULL, 'effect_owner_process_identity', NULL, 'target_created', true))).*
-                               FROM gas.file_operation f WHERE operation_id = ?""")) {
-                    un.setObject(1, repair);
-                    un.executeUpdate();
+                                     'effect_owner_started_at', NULL, 'effect_owner_process_identity', NULL, 'target_created', false))).*
+                               FROM gas.file_operation f WHERE operation_id = ?""");
+                     PreparedStatement qi = s.prepareStatement("""
+                             INSERT INTO gas.quarantine_object (quarantine_id, volume_id, operation_id, content_id, source_path,
+                                     quarantine_path, reason, state, source_size, source_modified_micros, source_sha256, evidence_basis)
+                             SELECT ?, f.volume_id, ?, f.content_id, f.target_path, ?, 'PARTIAL_COPY', 'INTENDED', ?, ?, ?,
+                                    'OPERATION_COPY_VERIFIED'
+                               FROM gas.file_operation f WHERE f.operation_id = ?""")) {
                     ps.setString(1, prior.toString());
                     ps.setObject(2, repair);
-                    e.put("(2) prior claimant inserted, R's claim transferred to it (labelled fixture)", ps.executeUpdate());
+                    e.put("(2) prior operation A inserted, no claim (labelled fixture)", ps.executeUpdate());
+                    qi.setObject(1, qid);
+                    qi.setObject(2, prior);
+                    qi.setString(3, qPath);
+                    qi.setLong(4, partialSize);
+                    qi.setLong(5, partialMicros);
+                    qi.setString(6, partialSha);
+                    qi.setObject(7, repair);
+                    e.put("(2) A's INTENDED partial-copy move of R's target (labelled fixture)", qi.executeUpdate() + " row, "
+                            + qid + " -> " + qPath + ", sha256 " + partialSha);
                 }
                 s.commit();
             }
             String owner0 = scalar(r.w, "SELECT owner_kind || ':' || coalesce(operation_id::text, '-') FROM gas.physical_location_owner "
                     + "WHERE path = '" + target.replace("'", "''") + "'");
             e.put("(2) owner of R's target (physical_location_owner)", owner0);
-            if (!owner0.equals("OPERATION:" + prior)) {
-                invalid.add("(2) the prior operation A does not hold the only claim on R's target: " + owner0);
+            if (!owner0.equals("OPERATION:" + repair)) {
+                invalid.add("(2) R does not hold the claim on its target: " + owner0);
             }
             e.put("(2) order", "prior " + prior + " < repair " + repair + ": " + scalar(r.w, "SELECT ('" + prior + "'::uuid < '" + repair + "'::uuid)::text"));
             Launched owner = r.subject("Lxo", Map.of());
@@ -593,7 +612,7 @@ public final class FoRunner implements ItemRunner {
             int tl0 = Files.exists(r.timeline(w2)) ? Files.readAllLines(r.timeline(w2), StandardCharsets.UTF_8).size() : 0;
             int log0 = r.launcher.lines(w2.name).size();
             boolean aliveBefore = r.launcher.aliveByOs(owner);
-            String refused = call(r.launcher, w2, "process " + repair);
+            String refused = call(r.launcher, w2, "recover"); // recovery reconciles A's INTENDED move (needs {A, R})
             boolean aliveAfter = r.launcher.aliveByOs(owner);
             List<String> events = watch.drain(1500);
             List<String> window = Files.readAllLines(r.timeline(w2), StandardCharsets.UTF_8);
@@ -663,13 +682,19 @@ public final class FoRunner implements ItemRunner {
                 invalid.add("(4) L's exit was not confirmed: no owner-exit witness");
             }
             // (5) resumed settlement
+            String settled = call(r.launcher, w2, "recover");
+            for (int i = 0; i < 5 && !"QUARANTINED".equals(scalar(r.w, "SELECT state FROM gas.quarantine_object WHERE quarantine_id = '" + qid + "'")); i++) {
+                settled = call(r.launcher, w2, "recover");
+            }
+            e.put("(5) recovery after L's confirmed exit", settled);
+            // Read at once: R's claim must have been released by A's settlement (R re-claims its target when re-processed).
+            String claimAfterSettlement = scalar(r.w, "SELECT target_created::text || '/' || coalesce(effect_interval_id::text, 'no-interval') FROM gas.file_operation WHERE operation_id = '" + repair + "'");
             String after = call(r.launcher, w2, "process " + repair);
             for (int i = 0; i < 5 && !after.contains("COMPLETED"); i++) {
                 after = call(r.launcher, w2, "process " + repair);
             }
-            String q = scalar(r.w, "SELECT string_agg(quarantine_id || ':' || state, ',') FROM gas.quarantine_object WHERE operation_id = '" + repair + "'");
-            String qid = q == null || q.equals("null") ? "" : q.split(":")[0];
-            String priorClaim = scalar(r.w, "SELECT target_created::text || '/' || coalesce(effect_interval_id::text, 'no-interval') FROM gas.file_operation WHERE operation_id = '" + prior + "'");
+            String q = scalar(r.w, "SELECT string_agg(quarantine_id || ':' || state, ',') FROM gas.quarantine_object WHERE quarantine_id = '" + qid + "'");
+            String priorClaim = claimAfterSettlement;
             String reclaimed = scalar(r.w, "SELECT count(*)::text FROM gas.file_operation_event WHERE operation_id = '" + prior + "' AND detail LIKE 'EFFECT_OWNER_RECLAIMED%'");
             String finalR = scalar(r.w, "SELECT state FROM gas.file_operation WHERE operation_id = '" + repair + "'");
             String targetSha = Files.isRegularFile(targetFile) ? sha256(targetFile) : "absent";
@@ -677,11 +702,11 @@ public final class FoRunner implements ItemRunner {
             List<String> lines = Files.readAllLines(r.timeline(w2), StandardCharsets.UTF_8);
             FoAnalyzer.Verdict v = FoAnalyzer.evaluate(lines);
             List<FoAnalyzer.Tx> txs = FoAnalyzer.transactions(lines);
-            List<String> settlement = gateb.fo.RepairSettlementCheck.settlement(txs, prior.toString(), repair.toString(), qid);
+            List<String> settlement = gateb.fo.RepairSettlementCheck.settlement(txs, prior.toString(), repair.toString(), qid.toString());
             e.put("(5) after L's confirmed exit", after);
             e.put("(5) R state / target sha256 / content sha256", finalR + " / " + targetSha + " / " + contentSha);
             e.put("(5) quarantine", q);
-            e.put("(5) A's claim / interval after", priorClaim);
+            e.put("(5) R's claim / interval right after A's settlement", priorClaim);
             e.put("(5) A reclaimed by W2 (events)", reclaimed);
             e.put("(5) settlement attribution", settlement.isEmpty() ? "one committed transaction: prefix [A, R], R's Q entry QUARANTINED, A's claim released" : settlement);
             e.put("F-O violations", v.violations());
@@ -693,7 +718,7 @@ public final class FoRunner implements ItemRunner {
                 fails.add("(5) the partial object was not QUARANTINED: " + q);
             }
             if (!priorClaim.startsWith("false/")) {
-                fails.add("(5) A's claim was not released: " + priorClaim);
+                fails.add("(5) R's claim was not released by A's settlement: " + priorClaim);
             }
             if ("0".equals(reclaimed)) {
                 fails.add("(5) A's interval was never reclaimed after L's exit");
