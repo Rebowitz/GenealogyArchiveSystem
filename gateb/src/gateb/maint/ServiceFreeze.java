@@ -181,6 +181,7 @@ public final class ServiceFreeze {
                 snapshot.add(p.config());
             }
             writeAtomically(snapshot);
+            interruptPoint("snapshot");
         } else if (!snapshot.stream().map(ServiceConfig::service).toList().equals(services)) {
             throw new IOException("M-2 refused: an unrestored snapshot for " + snapshot.stream().map(ServiceConfig::service)
                     .toList() + " exists; restore it (X-3) before freezing " + services);
@@ -193,7 +194,9 @@ public final class ServiceFreeze {
                     shell.run(false, List.of("systemctl", "disable", "--now", s));
                 } else {
                     shell.run(false, List.of("systemctl", "disable", "--now", s));
+                    interruptPoint("disable:" + s);
                     shell.run(false, List.of("systemctl", "mask", s));
+                    interruptPoint("mask:" + s);
                 }
             } else {
                 shell.run(false, List.of("sc.exe", "config", s, "start=", "disabled"));
@@ -236,6 +239,7 @@ public final class ServiceFreeze {
             }
             for (List<String> cmd : c.restoreCommands()) {
                 shell.run(false, cmd);
+                interruptPoint("restore:" + cmd.get(1) + ":" + c.service());
             }
         }
         List<String> out = new ArrayList<>();
@@ -304,6 +308,20 @@ public final class ServiceFreeze {
         Path tmp = stateDirectory.resolve(SNAPSHOT + ".tmp");
         Files.writeString(tmp, b.toString(), StandardCharsets.UTF_8);
         Files.move(tmp, snapshotFile(), StandardCopyOption.ATOMIC_MOVE);
+    }
+
+    /**
+     * TEST-ONLY D4-40 FP-12 seam (persistent-VM schedules only, never a hosted proof): with
+     * {@code GATEB_FREEZE_TEST_INTERRUPT_AFTER=<point>} the JVM halts (status 99) right after that point, leaving the
+     * service manager exactly as an interrupted tool would. Points: {@code snapshot}, {@code disable:<unit>},
+     * {@code mask:<unit>}, {@code restore:<verb>:<unit>}.
+     */
+    static void interruptPoint(String point) {
+        if (point.equals(System.getenv("GATEB_FREEZE_TEST_INTERRUPT_AFTER"))) {
+            System.out.println("TEST-ONLY: interrupted after " + point);
+            System.out.flush();
+            Runtime.getRuntime().halt(99);
+        }
     }
 
     /** Runs a command; returns its combined output; throws on a non-zero exit unless {@code allowFailure}. */

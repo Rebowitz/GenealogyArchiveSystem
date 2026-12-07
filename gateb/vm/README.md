@@ -2,8 +2,10 @@
 
 Authority: D4-37 AU-4 (OD-R3 Option A). These VMs exist only for **V-H points (5) and (6)** of
 `docs/PHASE-4-WP1-GATE-B-PLAN.md` §5.5 (stability across reboot, service restart and OS update; clone
-behaviour), and optionally P1 point (5). **These steps only prepare the VMs. They run no V-H test and no
-destructive action: those wait for AU-9.**
+behaviour), and optionally P1 point (5). D4-40 FP-12 (owner approval D-8) adds prepared, NOT authorized schedules:
+process identity across reboot (Step 8) and Linux maintenance exclusion and restoration across reboot (Step 9); the
+readiness summary is Step 10. **These steps only prepare the VMs. They run no V-H test and no destructive action:
+provisioning and every schedule wait for separate owner authorization (D4-40H/I; AU-9 not granted).**
 
 Rules that apply throughout (D4-37):
 - Everything lives under `F:\GAS-GateB\` (`ISO`, `Linux`, `Windows`, `Evidence`, `Scripts`). Do not use the mirror
@@ -149,7 +151,7 @@ virtual-account probes use the pinned WinSW (`deploy\windows\WinSW-x64.exe.sha25
 `https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe` and check `Get-FileHash` against that file
 before use, then `$env:GATEB_WINSW = '<path>'`. Events: `initial`, `after-service-restart`
 (`Restart-Service W32Time`), `after-reboot`, `after-os-update` (Windows Update to completion, reboot), each recorded with
-`java -cp gateb	arget\classes gateb.identity.VmVhRecord C:\gas <event> C:\gas-evidenceh-records.txt`, then
+`java -cp gateb\target\classes gateb.identity.VmVhRecord C:\gas <event> C:\gas-evidence\vh-records.txt`, then
 `VhEvaluatorMain` as on Linux.
 
 **Point (6), clone characterisation (one clone at a time; counts against the 140 GB budget).** On the host, with the
@@ -168,6 +170,69 @@ are committed under `test-evidence/gate-b/V-H/` after review (AU-10).
 
 **Memory and order.** Linux 4 GB and Windows 6 GB are never running together; a clone runs only while its source is
 off. `04-Status.ps1` before each start.
+
+## Step 8 — D-8 process identity across reboot (prepared by D4-40 FP-12; NOT authorized to run)
+
+Owner approval D-8 adds persistent verification of the ADOPTED OS-native process identity (D-1, `gateb.identity.
+OsProcessIdentity`, token `gas-pid/1;…`). **Provisioning and execution remain NOT AUTHORIZED** (D4-40H, D4-40I); the
+recorder fails closed through the AU-9 guard until a separate authorization is recorded. No PostgreSQL is needed.
+
+What it establishes, per VM: before the reboot, `idle` subjects under each account record their own identity tokens
+in a durable file (the "recorded ownership tokens"); after the reboot, the **host identity is unchanged** (machine
+identifier SHA-256 prefix equal) while the **boot identity changed** (Linux `boot_id`, Windows last boot time), and
+every old token, observed from a fresh JVM under each account, is **never SAME** (Linux: ABSENT, the recorded boot
+ended; Windows: ABSENT or DIFFERENT). A stored PID is then reused by a new process (bounded, 20 min) and the old token
+must still not read SAME. A reboot alone is not taken as proof: each old token is classified explicitly, and any SAME
+is written `UNSAFE`. The observation context (initial PID namespace, procfs view) is recorded on Linux.
+
+Linux VM, in `~/gas` after `git pull` and `gateb/build.sh`:
+```bash
+export GAS_GATEB_AU9=D4-nn          # the owner's execution decision; the committed record must name the same
+S=~/gas-evidence/identity-state; R=~/gas-evidence/identity-records.txt; mkdir -p ~/gas-evidence
+java -cp gateb/target/classes gateb.identity.VmIdentityRecord before-reboot ~/gas "$S" "$R"
+sudo reboot                          # then, after logging in again:
+java -cp gateb/target/classes gateb.identity.VmIdentityRecord after-reboot ~/gas "$S" "$R"
+grep -c UNSAFE "$R"                  # must print 0
+```
+Windows VM, elevated PowerShell in `C:\gas` (pinned WinSW as in Step 7, `$env:GATEB_WINSW` set): the same two
+commands with `C:\gas-evidence\identity-state` and `C:\gas-evidence\identity-records.txt`, with `Restart-Computer`
+between them. Evidence leaves the VM as in Step 7.
+
+## Step 9 — D-8 Linux maintenance exclusion and restoration across reboot (prepared; NOT authorized to run)
+
+Linux VM only; no PostgreSQL. Uses the REAL `deploy/linux/install.sh` (vendor layout, D-3) with a MANUFACTURED
+stand-in application JAR (a class that only sleeps), and the maintenance tool's freeze through
+`gateb.maint.FreezeCli` (fails closed through the AU-9 guard). Record every command's output with `tee -a
+~/gas-evidence/exclusion-records.txt`, keep `~/gas-evidence/freeze-state` (the durable pre-freeze snapshot) and
+`/var/lib/genealogy-archive-installer` (the installer journal) — both persist across the reboots below.
+
+Build the stand-in once: `bash gateb/vm/build-standin.sh ~/gas-evidence/standin.jar`. Then, with
+`F="java -cp gateb/target/classes gateb.maint.FreezeCli ~/gas"` and `U="genealogy-archive-web.service genealogy-archive-worker.service"`:
+
+| # | Schedule | Commands (abridged) | Required observation |
+|---|---|---|---|
+| 9.1 | Default vendor layout | `sudo bash deploy/linux/install.sh ~/gas-evidence/standin.jar $(command -v java)`; `sudo systemctl enable --now $U`; `$F status S $U` | fragments in `/usr/local/lib/systemd/system`; enabled, active |
+| 9.2 | Exclusion across reboot | `sudo -E $F freeze S $U`; `sudo reboot`; after boot: `$F verify-frozen S $U`; `sudo systemctl start genealogy-archive-worker` (must fail); start a unit that `Requires=` the worker (must fail); wait > RestartSec (30 s) | masked and inactive after the reboot; manual, dependency and restart-policy starts refused |
+| 9.3 | Exact restoration and positive restart | `sudo -E $F unfreeze S $U`; `$F status S $U` | the recorded UnitFileState, active state, fragment, drop-ins and owner/mode back; units active again |
+| 9.4 | Interrupted entry around the snapshot and around stop/disable/mask, then reboot | for each point `snapshot`, `disable:genealogy-archive-web.service`, `mask:genealogy-archive-web.service`, `mask:genealogy-archive-worker.service`: `sudo -E GATEB_FREEZE_TEST_INTERRUPT_AFTER=<point> $F freeze S $U` (exits 99); `sudo reboot`; after boot `$F status S $U`; `sudo -E $F freeze S $U` (resumes with the ORIGINAL snapshot); `$F verify-frozen S $U`; then 9.3 | no unit starts at boot while partially frozen except as recorded; the resumed freeze reuses the original snapshot; exact restoration |
+| 9.5 | Interrupted restoration across reboot | `sudo -E GATEB_FREEZE_TEST_INTERRUPT_AFTER=restore:unmask:genealogy-archive-web.service $F unfreeze S $U`; `sudo reboot`; `sudo -E $F unfreeze S $U` | the snapshot is kept until verified; restoration completes exactly after the reboot |
+| 9.6 | Former-layout upgrade interrupted across reboot | reset (`sudo bash deploy/linux/uninstall.sh`), write the former layout from `deploy/linux/known-units/*.3c50145` into `/etc/systemd/system` (as the former installer did, 0644), `enable --now`; `sudo GAS_INSTALL_TEST_INTERRUPT_AFTER=remove-old-web bash deploy/linux/install.sh …` (exits 99); `sudo reboot`; re-run the installer (resume) — and in a second pass `--rollback` instead | resume converges to the vendor layout with the captured enabled/active state; rollback restores the former files (same SHA-256) and state |
+| 9.7 | Administrator-modified or unknown unit refused | append a line to `/etc/systemd/system/genealogy-archive-web.service` in the former layout; run the installer | REFUSED, nothing changed |
+| 9.8 | Existing mask and administrator overrides preserved across reboot | `sudo systemctl mask genealogy-archive-web`; add `/etc/systemd/system/genealogy-archive-worker.service.d/60-admin.conf`; re-run the installer; `sudo reboot` | the mask and the drop-in persist and are in force |
+| 9.9 | Cleanup inside the VM | `sudo systemctl unmask $U`; `sudo bash deploy/linux/uninstall.sh` | units removed; masks/drop-ins it reports are removed by hand |
+
+## Step 10 — Persistent verification readiness (D4-40 FP-12)
+
+| Item | Requirement |
+|---|---|
+| Media | Ubuntu Server 24.04 LTS live-server ISO (SHA-256 against `SHA256SUMS`, optional GPG); Windows Server 2025 Evaluation ISO (SHA-256 recorded; Authenticode of `setup.exe`, `sources\setup.exe`, `efi\boot\bootx64.efi`). Not downloaded under D4-40. |
+| Guests | Ubuntu 24.04 (OpenJDK 21, git); Windows Server 2025 (Temurin 21 MSI, Git for Windows); the pinned WinSW for Windows virtual accounts. No PostgreSQL (none of Steps 7–9 needs it). |
+| Host prerequisites | Hyper-V enabled, `Default Switch`, elevated Windows PowerShell 5.1; `00-Preflight.ps1` ends `PREFLIGHT OK`. No host network, service or PostgreSQL change. |
+| Storage | Base VMs at most 40 GB + 80 GB dynamic VHDX; one clone at a time for V-H (6); checkpoints minimal. Ceiling 140 GB under `F:\GAS-GateB`; at least 30 GB free on F: (scripts stop otherwise). Expected peak: about 125 GB (both base VMs fully grown plus one Linux clone); Windows clone and Linux clone never coexist. |
+| Schedules | V-H 5–6 (Step 7); D-8 identity across reboot (Step 8, both VMs); D-8 Linux exclusion and restoration across reboot (Step 9, Linux VM). |
+| Evidence | Inside the VMs under `~/gas-evidence` / `C:\gas-evidence`; copied out to `F:\GAS-GateB\Evidence\<vm>\` (PowerShell Direct or scp), hashed, then committed under `test-evidence/gate-b/` only after review (AU-10). Restartable state (freeze snapshot, installer journal, identity tokens) stays on the guest's persistent disk. |
+| Cleanup | Final cleanup (below) only after results review, owner acceptance and confirmation that no further runs are needed. |
+| Owner decisions still required | (1) Authorization to provision and operate the VMs and to execute Steps 7–9 (D4-40 does not grant it); (2) the execution-authority record the recorders' guard requires (today the AU-9 guard; the owner may prefer a separate persistent-VM authority record, which would be a small guard change); (3) Windows Server evaluation licensing window. |
 
 ## Final cleanup (only after results review, owner acceptance and "no further runs")
 
