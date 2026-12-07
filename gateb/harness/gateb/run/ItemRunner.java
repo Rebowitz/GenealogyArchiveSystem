@@ -29,6 +29,14 @@ public interface ItemRunner {
      * exception, and the runner continues with its next step. Never turns an exception into PASS or FAIL.
      */
     static void guarded(Context ctx, String item, java.util.List<String> caseIds, Step step) throws java.io.IOException {
+        java.util.Map<String, java.util.List<String>> f = CaseFilter.requested;
+        if (f != null && f.containsKey(item) && caseIds.stream().noneMatch(id -> f.get(item).stream().anyMatch(id::startsWith))) {
+            for (String id : caseIds) {
+                ctx.cases().record(item, id, RunMode.Outcome.NOT_RUN, "not in the targeted shakedown schedule (cases= "
+                        + f.get(item) + "); not executed, no observation");
+            }
+            return;
+        }
         try {
             step.run();
         } catch (Exception | Error e) {
@@ -39,6 +47,19 @@ public interface ItemRunner {
                     ctx.cases().record(item, id, RunMode.Outcome.INVALID, "harness defect: case aborted: " + Dispatcher.describe(e));
                 }
             }
+        }
+    }
+
+    /**
+     * D4-40 FP-11: a SHAKEDOWN-ONLY targeted schedule ({@code cases=<item>:<case-prefix>;...} in the request record).
+     * Items without an entry run in full; listed items run only the cases whose identifier starts with a listed prefix,
+     * and every other case of them is recorded NOT_RUN with this reason (never silently omitted). Formal proof runs never
+     * set it.
+     */
+    final class CaseFilter {
+        static volatile java.util.Map<String, java.util.List<String>> requested;
+
+        private CaseFilter() {
         }
     }
 }

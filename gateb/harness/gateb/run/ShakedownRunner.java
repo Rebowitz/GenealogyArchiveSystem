@@ -27,8 +27,29 @@ public final class ShakedownRunner {
         String cell = args[0];
         Set<String> scope = scope(Files.readString(repo.resolve(ShakedownGuard.RECORD), StandardCharsets.UTF_8));
         System.out.println(ShakedownGuard.LABEL + " — cell " + cell + ", scope " + (scope == null ? "all items" : scope));
+        ItemRunner.CaseFilter.requested = cases(Files.readString(repo.resolve(ShakedownGuard.RECORD), StandardCharsets.UTF_8));
+        if (ItemRunner.CaseFilter.requested != null) {
+            System.out.println(ShakedownGuard.LABEL + " — targeted cases " + ItemRunner.CaseFilter.requested);
+        }
         Dispatcher.dispatch(mode, cell, repo, scope);
         System.out.println(ShakedownGuard.LABEL + " — recorded under " + RunMode.SHAKEDOWN_ROOT);
+    }
+
+    /** {@code cases=Proof 1:(e) connection;Proof 1:(g)} -> {Proof 1=[(e) connection, (g)]}; null when absent. */
+    static java.util.Map<String, java.util.List<String>> cases(String record) {
+        for (String line : record.split("\\R")) {
+            if (line.startsWith("cases=")) {
+                java.util.Map<String, java.util.List<String>> m = new java.util.LinkedHashMap<>();
+                for (String part : line.substring("cases=".length()).split(";")) {
+                    int c = part.indexOf(':');
+                    if (c > 0) {
+                        m.computeIfAbsent(part.substring(0, c).strip(), k -> new java.util.ArrayList<>()).add(part.substring(c + 1).strip());
+                    }
+                }
+                return m.isEmpty() ? null : m;
+            }
+        }
+        return null;
     }
 
     static Set<String> scope(String record) {
