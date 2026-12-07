@@ -52,7 +52,8 @@ public final class StagingArea {
     public void verify() {
         try {
             Path parent = dir.getParent();
-            if (parent == null || !Files.isDirectory(parent, LinkOption.NOFOLLOW_LINKS)) {
+            // Existence only (a link here is refused, with its reason, by the protected-parent check below).
+            if (parent == null || !Files.isDirectory(parent)) {
                 throw new StagingUnavailableException("the staging directory's parent does not exist");
             }
             // D4-40 FP-10 (GAS-P4-008): the protected-parent premise, enforced before creation and before every use. Only
