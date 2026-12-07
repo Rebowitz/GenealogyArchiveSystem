@@ -60,7 +60,6 @@ public final class Subject {
         String start = ProcessHandle.current().info().startInstant().map(Instant::toString).orElse("unavailable");
         say("READY pid=" + pid + " start=" + start + " user=" + System.getProperty("user.name") + " role=" + role
                 + " nanoTime=" + System.nanoTime());
-        say("OSID " + osid(gateb.identity.OsProcessIdentity.self())); // D4-40 FP-02 adopted OS-native identity of this process
         switch (role) {
             case "fence-holder", "fence-partial" -> {
                 InstallationFence.Outcome o = InstallationFence.holdSharedForLife(Path.of(args[3]), Path.of(args[4]));
@@ -119,7 +118,12 @@ public final class Subject {
                         : "REFUSED " + r));
                 return;
             }
-            case "idle" -> { }
+            case "idle" -> {
+                // D4-40 FP-02: the adopted OS-native identity of this process (read by P1 and the VM recorder). Only the idle
+                // role reports it: on Windows the first read starts the OS PowerShell helper (seconds), which must not delay
+                // a fence role's lock (sd-20261207-26 W18 P2 6 measured that delay as start-to-lock time).
+                say("OSID " + osid(gateb.identity.OsProcessIdentity.self()));
+            }
             default -> {
                 say("UNKNOWN-ROLE " + role);
                 return;

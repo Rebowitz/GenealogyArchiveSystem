@@ -730,16 +730,27 @@ public final class FoRunner implements ItemRunner {
                 fails.add("F-O violations: " + v.violations());
             }
             // (6) analyzer control on the recorded settlement
-            List<String> mutated = new ArrayList<>();
-            boolean inserted = false;
-            for (String line : lines) {
-                String[] f = line.split("\t", 5);
-                mutated.add(line);
-                if (!inserted && f.length >= 5 && f[3].equals("EXEC") && f[4].startsWith("SELECT operation_id FROM gas.file_operation WHERE operation_id = ? AND effect_interval_id = ? FOR NO KEY UPDATE")
-                        && f[4].contains(prior.toString())) {
-                    mutated.add(mutated.size() - 1, f[0] + "\t" + f[1] + "\t" + f[2] + "\tEXEC\tUPDATE gas.quarantine_object SET detail = ? WHERE quarantine_id = ? || []");
-                    inserted = true;
+            // sd-20261207-26: the control must target the ATTRIBUTED committed settlement (the transaction that moves A's
+            // entry to QUARANTINED), not the first prefix row naming A (which can belong to a rolled-back attempt).
+            Map<String, Integer> firstPrefixOnConn = new LinkedHashMap<>();
+            int injectAt = -1;
+            for (int i = 0; i < lines.size() && injectAt < 0; i++) {
+                String[] f = lines.get(i).split("\t", 5);
+                if (f.length >= 4 && f[3].equals("BEGIN")) {
+                    firstPrefixOnConn.remove(f[2]);
+                } else if (f.length >= 5 && f[3].equals("EXEC") && f[4].startsWith("SELECT operation_id FROM gas.file_operation WHERE operation_id = ? AND effect_interval_id = ? FOR NO KEY UPDATE")
+                        && f[4].contains(prior.toString()) && !firstPrefixOnConn.containsKey(f[2])) {
+                    firstPrefixOnConn.put(f[2], i);
+                } else if (f.length >= 5 && f[3].equals("EXEC") && f[4].startsWith("UPDATE gas.quarantine_object SET state")
+                        && f[4].contains("QUARANTINED") && f[4].contains(qid.toString()) && firstPrefixOnConn.containsKey(f[2])) {
+                    injectAt = firstPrefixOnConn.get(f[2]);
                 }
+            }
+            List<String> mutated = new ArrayList<>(lines);
+            boolean inserted = injectAt >= 0;
+            if (inserted) {
+                String[] f = lines.get(injectAt).split("\t", 5);
+                mutated.add(injectAt, f[0] + "\t" + f[1] + "\t" + f[2] + "\tEXEC\tUPDATE gas.quarantine_object SET detail = ? WHERE quarantine_id = ? || []");
             }
             String analyzerControl = inserted && FoAnalyzer.evaluate(mutated).outcome().equals("FAIL") ? "premature write before the prefix reported FAIL"
                     : "NOT DETECTED (inserted " + inserted + ")";
