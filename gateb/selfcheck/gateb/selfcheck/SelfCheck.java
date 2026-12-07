@@ -60,6 +60,7 @@ public final class SelfCheck {
         evidence();
         fenceIdentity();
         approvedExecutables();
+        migrationAdmission();
         System.out.println(checks + " self-checks, " + failures + " failure(s)");
         if (failures > 0) {
             System.exit(1);
@@ -111,6 +112,49 @@ public final class SelfCheck {
             }
             Files.deleteIfExists(dir);
         }
+    }
+
+    /** D4-40 FP-03 (GB-IR-02): the managed-transaction admission scan on synthetic bypass attempts and the real chains. */
+    static void migrationAdmission() throws Exception {
+        java.util.function.Function<String, Boolean> refused = sql -> !gateb.db.MigrationScriptScanner.problems(sql).isEmpty();
+        check(!refused.apply("CREATE TABLE gas.t (id int);\nINSERT INTO gas.t VALUES (1);"), "admission: ordinary DDL/DML admitted");
+        check(!refused.apply("DO $$ BEGIN PERFORM 1; END $$;"), "admission: DO body with BEGIN/END admitted (runs inside the block)");
+        check(!refused.apply("CREATE FUNCTION gas.f() RETURNS int LANGUAGE plpgsql AS $fn$ BEGIN RETURN 1; END; $fn$;"), "admission: function body admitted");
+        check(!refused.apply("INSERT INTO gas.t(s) VALUES ('COMMIT; BEGIN');"), "admission: keywords in a string admitted");
+        check(!refused.apply("-- commit\nSELECT 1; /* ROLLBACK */"), "admission: keywords in comments admitted");
+        check(!refused.apply("CREATE TABLE \"commit\" (id int);"), "admission: quoted identifier admitted");
+        check(!refused.apply("SELECT $1abc;"), "admission: a positional-parameter-like token is not a dollar quote");
+        for (String bad : new String[] {"COMMIT;", "commit;", "  Commit\n ;", "INSERT INTO t VALUES (1);\nCOMMIT;\nINSERT INTO t VALUES (2);",
+                "END;", "END TRANSACTION;", "BEGIN;", "START TRANSACTION;", "ROLLBACK;", "ABORT;", "SAVEPOINT a;", "RELEASE SAVEPOINT a;",
+                "ROLLBACK TO SAVEPOINT a;", "PREPARE TRANSACTION 'x';", "COMMIT PREPARED 'x';", "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;",
+                "SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY;", "CALL gas.p();", "VACUUM gas.t;",
+                "CREATE INDEX CONCURRENTLY i ON gas.t(id);", "create\n index\n concurrently i on gas.t(id);", "DROP INDEX CONCURRENTLY i;",
+                "CREATE DATABASE x;", "ALTER SYSTEM SET work_mem = '1MB';", "/* x */ COMMIT /* y */;", "-- c\nCOMMIT",
+                "SELECT 1;\n-- flyway:executeInTransaction=false\n", "/* flyway : mixed=true */ SELECT 1;", "\\set ON_ERROR_STOP on\nSELECT 1;",
+                "SELECT 'unterminated;", "SELECT $$ unterminated;", "/* unterminated", "SELECT \"unterminated;",
+                "SELECT E'it\\'s'; COMMIT;", "SELECT /* nested /* */ still */ 1; COMMIT;"}) {
+            check(refused.apply(bad), "admission: refused " + bad.replace('\n', '|'));
+        }
+        // The real chains (when this self-check runs inside the repository): production V0001..., gateb test-only chains.
+        Path root = Path.of("..").toAbsolutePath().normalize();
+        List<Path> dirs = List.of(root.resolve("src/main/resources/db/migration"), root.resolve("gateb/sql/migration"),
+                root.resolve("gateb/sql/migration-proof1e"), root.resolve("gateb/sql/migration-cw2-nontx"));
+        if (!Files.isDirectory(dirs.get(0))) {
+            return;
+        }
+        int admitted = 0;
+        for (Path d : dirs) {
+            try (var st = Files.list(d)) {
+                for (Path f : st.sorted().toList()) {
+                    List<String> pr = gateb.db.MigrationScriptScanner.problems(Files.readString(f));
+                    boolean nonTx = d.getFileName().toString().equals("migration-cw2-nontx");
+                    check(nonTx != pr.isEmpty(), "admission: real script " + d.getFileName() + "/" + f.getFileName()
+                            + (nonTx ? " refused" : " admitted") + (pr.isEmpty() ? "" : " " + pr));
+                    admitted += pr.isEmpty() ? 1 : 0;
+                }
+            }
+        }
+        check(admitted > 25, "admission: the real chains were scanned (" + admitted + " admitted)");
     }
 
     interface Refusable {

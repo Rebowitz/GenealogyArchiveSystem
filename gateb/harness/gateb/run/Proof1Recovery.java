@@ -83,28 +83,17 @@ final class Proof1Recovery {
         ItemRunner.guarded(ctx, item, List.of("(j)"), this::caseJ);
         ItemRunner.guarded(ctx, item, List.of("(n)"), this::caseN);
         ItemRunner.guarded(ctx, item, List.of("(o)"), this::caseO);
-        // D4-39 CW-2 (GB-IR-02): the single-connection Flyway candidate on the same schedules, under their own case
-        // identifiers; the baseline results above are kept as they are.
-        ItemRunner.guarded(ctx, item, List.of("(e) CW-2 atomicity probe"), this::cw2Probe);
-        candidate(" single-connection", List.of("(e) single-connection"), this::caseE);
-        candidate(" single-connection", List.of("(h) single-connection"), this::caseH);
-        candidate(" single-connection", List.of("(o) single-connection"), this::caseO);
+        // D4-40 FP-03 (D-2): every case above runs the ADOPTED single-connection configuration behind the admission gate.
+        ItemRunner.guarded(ctx, item, List.of("(e) migration atomicity and admission probe"), this::cw2Probe);
+        ItemRunner.guarded(ctx, item, List.of("(e) connection loss before COMMIT, installation fence"),
+                () -> connectionLoss(false));
+        ItemRunner.guarded(ctx, item, List.of("(e) lost acknowledgment after server COMMIT, installation fence"),
+                () -> connectionLoss(true));
         exec.shutdownNow();
     }
 
-    /** Case-identifier suffix of the configuration variant being run ("" for the accepted baseline). */
+    /** Case-identifier suffix of a configuration variant ("" for the adopted configuration). */
     private String variant = "";
-
-    private void candidate(String suffix, List<String> ids, ItemRunner.Step step) throws Exception {
-        GatebFlyway.mode(GatebFlyway.Mode.SINGLE_CONNECTION);
-        variant = suffix;
-        try {
-            ItemRunner.guarded(ctx, item, ids, step);
-        } finally {
-            variant = "";
-            GatebFlyway.mode(GatebFlyway.Mode.BASELINE);
-        }
-    }
 
     /**
      * CW-2 discriminating probe, from fresh sessions: (1) the baseline configuration's history row and migration
@@ -126,7 +115,7 @@ final class Proof1Recovery {
                 + "WHEN '9004' THEN (SELECT xmin::text FROM gas.gateb_p1e_step2 LIMIT 1) "
                 + "ELSE (SELECT xmin::text FROM gas.gateb_p1e_step3 LIMIT 1) END";
         String membership = String.format(xminSql, dataXmin);
-        // (1) baseline characterisation
+        // (1) baseline characterisation (LABELLED DIAGNOSTIC: the former default, not a selected configuration)
         GatebFlyway.mode(GatebFlyway.Mode.BASELINE);
         try (Rig r = new Rig("cw2-base", false, null)) {
             r.extra = List.of(GatebFlyway.proof1eLocation(ctx.repositoryRoot()));
@@ -188,15 +177,47 @@ final class Proof1Recovery {
             String v9006 = r.read("SELECT count(*) FROM gas.flyway_schema_history WHERE version = '9006'");
             String index = r.read("SELECT count(*) FROM pg_indexes WHERE schemaname = 'gas' AND indexname = 'gateb_cw2_nontx_idx'");
             e.put("non-transactional V9006", refusal + "; history rows " + v9006 + "; index " + index);
-            if (!refusal.contains("CW-2") || !"0".equals(v9006) || !"0".equals(index)) {
+            if (!(refusal.contains("CW-2") || refusal.contains("FP-03 admission")) || !"0".equals(v9006) || !"0".equals(index)) {
                 fails.add("non-transactional migration not refused cleanly: " + e.get("non-transactional V9006"));
             }
+            // (5) D4-40 FP-03 admission controls: scripts that would split the managed transaction, in a test-only
+            // location, are refused before anything is applied (no history row, no effect).
+            for (String[] bad : List.of(new String[] {"explicit COMMIT", "CREATE TABLE gas.gateb_adm_commit (id int);\nCOMMIT;\n"},
+                    new String[] {"commented and lower-case commit", "CREATE TABLE gas.gateb_adm_c2 (id int); /* x */\n  commit /* y */;\n"},
+                    new String[] {"Flyway directive", "-- flyway:executeInTransaction=false\nCREATE TABLE gas.gateb_adm_dir (id int);\n"},
+                    new String[] {"repeatable migration file", null})) {
+                Path loc = Files.createDirectories(r.dir.resolve("adm-" + UUID.randomUUID()).resolve("sql").resolve("migration-adm"));
+                if (bad[1] == null) {
+                    Files.writeString(loc.resolve("R__gateb_test_only_repeatable.sql"), "SELECT 1;\n");
+                } else {
+                    Files.writeString(loc.resolve("V9007__gateb_test_only_admission_control.sql"), bad[1]);
+                }
+                List<Path> with = new ArrayList<>(r.extra);
+                with.add(loc);
+                String why;
+                try {
+                    GatebFlyway.migrate(r.w.dataSource(r.w.admin()), ctx.repositoryRoot(), r.w.seed(), null, with);
+                    why = "NOT REFUSED";
+                } catch (RuntimeException x) {
+                    why = Dispatcher.describe(x);
+                }
+                String h = r.read("SELECT count(*) FROM gas.flyway_schema_history WHERE version = '9007'");
+                String t = r.read("SELECT count(*) FROM pg_tables WHERE schemaname = 'gas' AND tablename LIKE 'gateb_adm%'");
+                e.put("admission control: " + bad[0], why + "; history rows 9007 " + h + "; tables " + t);
+                if (!why.contains("FP-03 admission") || !"0".equals(h) || !"0".equals(t)) {
+                    fails.add("admission control " + bad[0] + " not refused cleanly: " + e.get("admission control: " + bad[0]));
+                }
+            }
+            // (6) the adopted configuration's admission of the real chains (production V0001... and test-only) is clean
+            e.put("admission of the real chains", GatebFlyway.admission(GatebFlyway.configure(r.w.dataSource(r.w.admin()),
+                    ctx.repositoryRoot(), r.w.seed(), null, r.extra)));
         } finally {
-            GatebFlyway.mode(GatebFlyway.Mode.BASELINE);
+            GatebFlyway.mode(GatebFlyway.Mode.SINGLE_CONNECTION);
         }
         ctx.cases().evidence().event("Proof 1 CW-2 probe", e);
-        ctx.cases().record(item, "(e) CW-2 atomicity probe", fails.isEmpty() ? Outcome.PASS : Outcome.FAIL,
-                "CW-2 single-connection candidate (flyway.postgresql.transactional.lock=false): " + e
+        ctx.cases().record(item, "(e) migration atomicity and admission probe", fails.isEmpty() ? Outcome.PASS : Outcome.FAIL,
+                "adopted single-connection configuration (D-2, flyway.postgresql.transactional.lock=false; baseline only as a "
+                        + "labelled diagnostic characterisation): " + e
                         + (fails.isEmpty() ? "" : "; FAILURES: " + fails));
     }
 
@@ -209,6 +230,204 @@ final class Proof1Recovery {
         static List<String> observed() {
             return List.copyOf(gateb.db.TransactionBoundaryGuard.OBSERVED);
         }
+    }
+
+    // ---- D4-40 FP-03: connection loss and the installation fence ------------------------------------------------------
+
+    /** A separate-process LEGITIMATE maintainer's exclusive fence attempt (a Subject JVM): ACQUIRED or REFUSED reason. */
+    private String competitorFence(gateb.harness.Launcher l, Rig r, String label) throws Exception {
+        gateb.harness.Launcher.Launched c = l.launch("cl-fence-" + label + "-" + UUID.randomUUID().toString().substring(0, 6),
+                gateb.harness.Launcher.Account.SELF, "fence-exclusive", r.fence.toString(), r.anchor.toString());
+        Matcher m = l.awaitLine(c.name, Pattern.compile("EXCLUSIVE (.*)"), java.time.Duration.ofSeconds(60));
+        l.confirmExit(c, java.time.Duration.ofSeconds(60));
+        return m.group(1);
+    }
+
+    /** Granted advisory locks of {@code pid} other than barrier keys, by an independent superuser session. */
+    private String advisoryHeld(Rig r, int pid) throws SQLException {
+        return r.read("SELECT coalesce(string_agg(classid || ':' || objid || ':' || objsubid, ',' ORDER BY classid, objid), 'none') "
+                + "FROM pg_locks WHERE locktype = 'advisory' AND granted AND pid = " + pid);
+    }
+
+    private boolean backendGone(Rig r, Backend b, long seconds) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
+        while (System.nanoTime() - deadline < 0) {
+            if (r.count("SELECT count(*) FROM pg_stat_activity WHERE pid = " + b.pid() + " AND backend_start::text = '"
+                    + b.backendStart() + "'") == 0) {
+                return true;
+            }
+            Thread.sleep(50);
+        }
+        return false;
+    }
+
+    /**
+     * D4-40 FP-03 §9.4 (GB-IR-02; E-5, B-3, M-4): the process-held installation fence and the database-session advisory
+     * lock are separate. Schedule, on one scratch world with the 3-step chain, adopted configuration:
+     * (1) the original maintainer (tool T) enters, so it holds the fence; a separate-process legitimate maintainer is
+     * refused; (2) T migrates to 9004, then V9005's COMMIT is held at the commit barrier: an independent observer
+     * records T's migrating backend and its granted session advisory lock; (3) a DIAGNOSTIC competing Flyway session
+     * (target current: applies nothing) is started and must not finish while that lock is present; (4) T's database
+     * sessions are lost (sockets closed) while T stays alive; then either the server-side session is terminated before
+     * COMMIT (variant A: rolled back) or the barrier is released so the server COMMITs with nobody to acknowledge it
+     * (variant B); (5) the observer establishes the backend gone and its advisory lock released; the diagnostic
+     * competitor finishes having applied nothing; (6) T is alive and still holds the fence: the legitimate maintainer is
+     * still refused; (7) T stops (fence released as on process exit) before any further migration or readiness action;
+     * (8) the legitimate maintainer now acquires (verified release) and releases; (9) controlled handoff: a new tool
+     * re-enters through recovery (INSIDE_ATTEMPT, reused attempt), classifies V9005 from history after the backend's
+     * exit, completes the migration if needed and exits READY; (10) fresh readback: history, V9005 effect and history
+     * row in ONE transaction (xmin) or neither, receipts, exactly one Archive ID.
+     */
+    private void connectionLoss(boolean afterCommit) throws Exception {
+        String caseId = afterCommit ? "(e) lost acknowledgment after server COMMIT, installation fence"
+                : "(e) connection loss before COMMIT, installation fence";
+        Map<String, Object> e = new LinkedHashMap<>();
+        List<String> fails = new ArrayList<>();
+        List<String> notEstablished = new ArrayList<>();
+        gateb.harness.HostSetup host = new gateb.harness.HostSetup();
+        try (Rig r = new Rig(afterCommit ? "cl-b" : "cl-a", false, null)) {
+            r.extra = List.of(GatebFlyway.proof1eLocation(ctx.repositoryRoot()));
+            Path classes = host.subjectClasses(ctx.repositoryRoot().resolve("gateb/target/classes"));
+            gateb.harness.Launcher l = new gateb.harness.Launcher(host.workDirectory(), classes, null);
+            List<String> digests = new ArrayList<>();
+            MaintenanceTool t = r.tool();
+            entry(t);
+            UUID attempt = t.m6Offline();
+            String start = t.currentVersion();
+            t.migrate(r.w.seed(), "9004");
+            e.put("(1) original maintainer holds the fence", t.fenceHeld());
+            e.put("(1) legitimate competing maintainer while the original holds the fence", competitorFence(l, r, "before"));
+            if (!t.fenceHeld() || !String.valueOf(e.get("(1) legitimate competing maintainer while the original holds the fence")).startsWith("REFUSED")) {
+                fails.add("(1) the original maintainer's fence did not exclude the legitimate competitor");
+            }
+            // (2) V9005 held at its COMMIT
+            String barrier = "cl-" + UUID.randomUUID();
+            r.w.armCommit("flyway_schema_history", "9005", barrier);
+            Connection hold = r.w.holdBarrier(barrier);
+            Future<Object> original = exec.submit(() -> t.migrate(r.w.seed(), null));
+            List<String[]> at = List.of();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(90);
+            while (at.isEmpty() && !original.isDone() && System.nanoTime() - deadline < 0) {
+                at = r.w.backendsAtBarrier(barrier);
+                Thread.sleep(50);
+            }
+            if (at.size() != 1) {
+                hold.close();
+                r.w.disarmCommits();
+                ctx.cases().record(item, caseId, Outcome.INVALID, "V9005 never reached the commit barrier: "
+                        + (original.isDone() ? outcome(original) : at.size() + " backends"));
+                t.close();
+                return;
+            }
+            Backend b = new Backend(Integer.parseInt(at.get(0)[0]), at.get(0)[1]);
+            List<Backend> attempting = t.dataSourceBackends();
+            String lockKey = advisoryHeld(r, b.pid());
+            e.put("(2) migrating backend held at COMMIT", b.toString());
+            e.put("(2) its granted session advisory lock (independent observer)", lockKey);
+            e.put("(2) fresh read while held: history 9005 rows / step3 table",
+                    r.read("SELECT count(*) FROM gas.flyway_schema_history WHERE version = '9005'") + " / "
+                            + r.read("SELECT count(*) FROM pg_tables WHERE schemaname = 'gas' AND tablename = 'gateb_p1e_step3'"));
+            if ("none".equals(lockKey)) {
+                notEstablished.add("(2) no session advisory lock observed for the migrating backend");
+            }
+            // (3) diagnostic competing Flyway session: must wait while the lock is present
+            long compStart = System.nanoTime();
+            Future<Object> competitor = exec.submit(() -> "executed=" + GatebFlyway.migrateDiagnosticCompetitor(
+                    r.w.dataSource(r.w.admin()), ctx.repositoryRoot(), r.w.seed(), r.extra).migrationsExecuted);
+            Thread.sleep(5_000);
+            boolean competitorWaited = !competitor.isDone();
+            e.put("(3) diagnostic competing Flyway session (target current) still waiting after 5 s while the lock is held",
+                    competitorWaited + (competitor.isDone() ? " (" + outcome(competitor) + ")" : ""));
+            if (!competitorWaited) {
+                fails.add("(3) the competing Flyway session did not serialize behind the original session advisory lock: "
+                        + outcome(competitor));
+            }
+            // (4) the original's database sessions are lost; the server side is then ended (A) or committed unacknowledged (B)
+            t.loseDatabaseSessionsForTest();
+            String clientSaw = outcome(original);
+            e.put("(4) original client after its connection loss", clientSaw);
+            e.put("(4) original backend still at the barrier after the client loss", r.w.backendsAtBarrier(barrier).size() == 1);
+            e.put("(4) its advisory lock after the client loss (server session still alive)", advisoryHeld(r, b.pid()));
+            if (afterCommit) {
+                hold.close(); // the server COMMITs V9005; the acknowledgment goes to a closed socket
+            } else {
+                try (Connection su = r.w.superConnection(r.w.database()); Statement st = su.createStatement()) {
+                    st.execute("SELECT pg_terminate_backend(" + b.pid() + ")"); // connection loss before COMMIT
+                }
+                hold.close();
+            }
+            r.w.disarmCommits();
+            boolean gone = backendGone(r, b, 60);
+            e.put("(5) original backend gone (independent observer)", gone);
+            e.put("(5) its advisory lock after the backend ended", advisoryHeld(r, b.pid()));
+            String compResult = outcome(competitor);
+            e.put("(5) diagnostic competitor after the lock was released", compResult + " after "
+                    + TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - compStart) + " s");
+            if (!gone) {
+                notEstablished.add("(5) the original backend did not end");
+            }
+            if (!compResult.contains("executed=0")) {
+                fails.add("(5) the diagnostic competitor applied something or failed: " + compResult);
+            }
+            // (6) the original process is alive, its database session lost, and it still holds the fence
+            e.put("(6) original maintainer still holds the fence after its database session ended", t.fenceHeld());
+            String during = competitorFence(l, r, "after-loss");
+            e.put("(6) legitimate competing maintainer after the advisory lock was released", during);
+            if (!t.fenceHeld() || !during.startsWith("REFUSED")) {
+                fails.add("(6) FENCE SAFETY: the legitimate competitor was not excluded by the process-held fence after the "
+                        + "database session ended (" + during + ")");
+            }
+            // (7) the original stops before any further migration or readiness action
+            t.close();
+            // (8) verified release, then controlled handoff
+            String released = competitorFence(l, r, "after-release");
+            e.put("(8) legitimate competing maintainer after the original stopped", released);
+            if (!released.startsWith("ACQUIRED")) {
+                notEstablished.add("(8) fence release not verified: " + released);
+            }
+            MaintenanceTool t2 = r.tool();
+            Recovery rec = t2.recovery();
+            Decision decided = t2.classifyMigrationStep(attempting, "9005", r.w.seed(), CONFIRM_MS);
+            t2.close();
+            MaintenanceTool t3 = r.tool();
+            entry(t3);
+            UUID a3 = t3.m6Offline();
+            if (decided == Decision.NOT_COMMITTED) {
+                t3.migrate(r.w.seed(), null);
+            }
+            String reconciliation = t3.reconcileMigrated(a3, start, r.w.seed());
+            exit(t3, r, a3, r.w.seed(), digests);
+            e.put("(9) recovery state on re-entry", rec.toString());
+            e.put("(9) V9005 classified from history after the backend ended", decided.toString());
+            e.put("(9) reconciliation", reconciliation);
+            // (10) fresh readback
+            String history = r.read("SELECT string_agg(version || ':' || success, ',' ORDER BY installed_rank) FROM gas.flyway_schema_history WHERE version LIKE '900%'");
+            String membership = r.read("SELECT (h.xmin::text = (SELECT xmin::text FROM pg_class WHERE oid = to_regclass('gas.gateb_p1e_step3')))::text "
+                    + "|| '/' || (h.xmin::text = (SELECT xmin::text FROM gas.gateb_p1e_step3 LIMIT 1))::text FROM gas.flyway_schema_history h WHERE h.version = '9005'");
+            String archives = r.read("SELECT count(*) || ' archive id(s) ' || coalesce(string_agg(archive_id::text, ','), '') FROM gas.archive_instance");
+            String mode = r.read("SELECT mode FROM gas.installation_state");
+            e.put("(10) history", history);
+            e.put("(10) V9005 effect and history row in one transaction (pg_class xmin / data xmin)", membership);
+            e.put("(10) archive", archives);
+            e.put("(10) installation mode", mode);
+            Decision expected = afterCommit ? Decision.COMMITTED : Decision.NOT_COMMITTED;
+            if (decided != expected) {
+                fails.add("(9) V9005 decided " + decided + ", expected " + expected);
+            }
+            if (rec != Recovery.INSIDE_ATTEMPT || !a3.equals(attempt)) {
+                fails.add("(9) re-entry " + rec + ", attempt reused " + a3.equals(attempt));
+            }
+            if (!history.equals("9001:true,9002:true,9002.1:true,9003:true,9004:true,9005:true") || !"true/true".equals(membership)
+                    || !archives.startsWith("1 ") || !"READY".equals(mode)) {
+                fails.add("(10) final state: history " + history + ", membership " + membership + ", " + archives + ", " + mode);
+            }
+        } finally {
+            host.cleanup();
+        }
+        ctx.cases().evidence().event("Proof 1 " + caseId, e);
+        ctx.cases().record(item, caseId, !fails.isEmpty() ? Outcome.FAIL : !notEstablished.isEmpty() ? Outcome.INVALID : Outcome.PASS,
+                "[adopted D-2 single-connection] " + e + (fails.isEmpty() ? "" : "; FAILURES: " + fails)
+                        + (notEstablished.isEmpty() ? "" : "; NOT ESTABLISHED: " + notEstablished));
     }
 
     // ---- rig ------------------------------------------------------------------------------------------------------
@@ -606,7 +825,8 @@ final class Proof1Recovery {
             String history = r.read("SELECT string_agg(version || ':' || success, ',' ORDER BY installed_rank) FROM gas.flyway_schema_history WHERE version LIKE '900%'");
             Decision expected = "release".equals(branch) ? Decision.COMMITTED : Decision.NOT_COMMITTED;
             // CW-2: under the candidate the effect must follow the history decision (no effect without its history row).
-            boolean effectFollowsHistory = variant.isEmpty() || effect.startsWith(decided == Decision.COMMITTED ? "1 " : "0 ");
+            // D4-40 FP-03: under the adopted configuration the effect must always follow the history decision.
+            boolean effectFollowsHistory = effect.startsWith(decided == Decision.COMMITTED ? "1 " : "0 ");
             boolean ok = effectFollowsHistory && whileAlive == Decision.UNDECIDED_BACKEND_PRESENT && decided == expected && rec == Recovery.INSIDE_ATTEMPT
                     && reused.equals(attempt) && a4.equals(attempt) && "9004".equals(afterTwo)
                     && history.equals("9001:true,9002:true,9002.1:true,9003:true,9004:true,9005:true")
@@ -1092,7 +1312,7 @@ final class Proof1Recovery {
         id = id + variant;
         ctx.cases().evidence().event("Proof 1 " + id, Map.of("branches", lines));
         Outcome o = fail ? Outcome.FAIL : invalid ? Outcome.INVALID : Outcome.PASS;
-        ctx.cases().record(item, id, o, (variant.isEmpty() ? "" : "[CW-2 candidate: flyway.postgresql.transactional.lock=false] ") + what + (invalid ? " [INVALID: backend held alive not established in "
+        ctx.cases().record(item, id, o, (GatebFlyway.mode() == GatebFlyway.Mode.SINGLE_CONNECTION ? "[adopted D-2 single-connection] " : "[BASELINE DIAGNOSTIC] ") + what + (invalid ? " [INVALID: backend held alive not established in "
                 + branches.stream().filter(b -> !b.established()).map(b -> b.kind() + "/" + b.branch()).toList() + "]" : "")
                 + " :: " + String.join(" | ", lines) + " (receipts: OD-5 dedicated-table stand-in)");
     }

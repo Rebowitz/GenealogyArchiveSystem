@@ -149,6 +149,25 @@ public final class MaintenanceTool implements AutoCloseable {
         }
     }
 
+    /**
+     * TEST-ONLY D4-40 FP-03 connection-loss schedule: the tool's DATABASE sessions are lost (sockets closed client
+     * side) while the tool process stays alive and keeps holding the process-held installation fence. Unlike
+     * {@link #crashForTest} nothing else is released.
+     */
+    public void loseDatabaseSessionsForTest() {
+        try {
+            admin.abort(Runnable::run);
+        } catch (SQLException ignored) {
+            // already closed
+        }
+        adminDataSource.abortAll();
+    }
+
+    /** True while this tool holds the exclusive installation fence (process-held; independent of any database session). */
+    public boolean fenceHeld() {
+        return fence != null && fence.lock().isValid() && fence.channel().isOpen();
+    }
+
     static Backend backendOf(Connection c) throws SQLException {
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT pg_backend_pid(), backend_start::text FROM pg_stat_activity WHERE pid = pg_backend_pid()");
