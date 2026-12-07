@@ -943,7 +943,23 @@ final class Proof2Extra {
                 String e1 = l.lines(follower.name).stream().filter(x -> x.contains("E-1 check")).reduce((x, y) -> y).orElse("no E-1 line");
                 l.kill(owner);
                 var exit = l.confirmExit(owner, T);
-                String afterExit = l.appCommand(follower, "reclaim " + op, T);
+                // sd-20261207-22 (W16/W18): a dead owner launched directly by this harness keeps a process object while the
+                // HARNESS still holds its Process handle; a follower that cannot open it reads access denied and refuses
+                // (adopted Windows rule: availability only, never absence). That handle is a harness artifact (in the product
+                // the writer's parent is the service manager): the refusal is recorded, then the handle is released and
+                // reclamation is required.
+                String withHarnessHandle = ProcessOracle.windows() && owner.account.kind().equals("self")
+                        ? l.appCommand(follower, "reclaim " + op, T) : "not applicable";
+                l.releaseParent(owner);
+                String afterExit = reclaimed(withHarnessHandle) ? withHarnessHandle : l.appCommand(follower, "reclaim " + op, T);
+                for (int k = 0; k < 10 && !reclaimed(afterExit) && !"not applicable".equals(withHarnessHandle); k++) {
+                    l.releaseParent(owner); // the JVM closes the handle when its Process object is collected (bounded retries)
+                    afterExit = l.appCommand(follower, "reclaim " + op, T);
+                }
+                if (!"not applicable".equals(withHarnessHandle)) {
+                    notes.add(label + ": after exit, harness still holding the owner's process handle: "
+                            + (reclaimed(withHarnessHandle) ? "reclaimed" : "refused (" + withHarnessHandle + ")"));
+                }
                 e.put("pair " + n + " " + label, Map.of("owner", held, "followerWhileOwnerLives", whileAlive, "e1", e1,
                         "ownerAliveByOsAfterAttempt", ownerAliveAfter, "ownerExit", exit.orElse("NOT CONFIRMED"),
                         "followerAfterExit", afterExit));

@@ -533,7 +533,7 @@ public final class FoRunner implements ItemRunner {
             String repairState = scalar(r.w, "SELECT state || '/' || target_created FROM gas.file_operation WHERE operation_id = '" + repair + "'");
             e.put("(1) repair target before the attempt", target + " exists " + Files.exists(targetFile) + " size "
                     + (Files.exists(targetFile) ? Files.size(targetFile) : -1) + "; R " + repairState);
-            if (!Files.isRegularFile(targetFile) || !repairState.endsWith("/true")) {
+            if (!Files.isRegularFile(targetFile)) {
                 invalid.add("(1) the partial object at R's target was not established (" + repairState + ")");
             }
             String rid = repair.toString();
@@ -543,16 +543,34 @@ public final class FoRunner implements ItemRunner {
                 return;
             }
             UUID prior = UUID.fromString(String.format("%02x", b0 - 1) + rid.substring(2));
-            try (Connection s = r.w.superConnection(r.w.database()); PreparedStatement ps = s.prepareStatement("""
-                    INSERT INTO gas.file_operation
-                    SELECT (jsonb_populate_record(NULL::gas.file_operation, to_jsonb(f) || jsonb_build_object(
-                            'operation_id', ?::text, 'item_key', f.item_key || '-prior', 'effect_interval_id', NULL,
-                            'effect_owner_instance', NULL, 'effect_owner_host', NULL, 'effect_owner_pid', NULL,
-                            'effect_owner_started_at', NULL, 'effect_owner_process_identity', NULL, 'target_created', true))).*
-                      FROM gas.file_operation f WHERE operation_id = ?""")) {
-                ps.setString(1, prior.toString());
-                ps.setObject(2, repair);
-                e.put("(2) prior claimant inserted (labelled fixture)", ps.executeUpdate());
+            // sd-20261207-22 (all cells INVALID): a clone claiming the target R still owned violated the accepted single-owner
+            // invariant (V0016/V0017 physical_location_owner: one claimant per path). The valid scenario: the PRIOR operation
+            // A holds the only claim on R's planned target (A's partial object there), so R's processing meets an object it
+            // has not shown to be its own copy and settles it under the Q operation R with claimant A. Labelled fixture, one
+            // transaction: R's claim is withdrawn and A (lower uuid) is inserted claiming the path.
+            try (Connection s = r.w.superConnection(r.w.database())) {
+                s.setAutoCommit(false);
+                try (PreparedStatement un = s.prepareStatement("UPDATE gas.file_operation SET target_created = false WHERE operation_id = ?");
+                     PreparedStatement ps = s.prepareStatement("""
+                             INSERT INTO gas.file_operation
+                             SELECT (jsonb_populate_record(NULL::gas.file_operation, to_jsonb(f) || jsonb_build_object(
+                                     'operation_id', ?::text, 'item_key', f.item_key || '-prior', 'effect_interval_id', NULL,
+                                     'effect_owner_instance', NULL, 'effect_owner_host', NULL, 'effect_owner_pid', NULL,
+                                     'effect_owner_started_at', NULL, 'effect_owner_process_identity', NULL, 'target_created', true))).*
+                               FROM gas.file_operation f WHERE operation_id = ?""")) {
+                    un.setObject(1, repair);
+                    un.executeUpdate();
+                    ps.setString(1, prior.toString());
+                    ps.setObject(2, repair);
+                    e.put("(2) prior claimant inserted, R's claim transferred to it (labelled fixture)", ps.executeUpdate());
+                }
+                s.commit();
+            }
+            String owner0 = scalar(r.w, "SELECT owner_kind || ':' || coalesce(operation_id::text, '-') FROM gas.physical_location_owner "
+                    + "WHERE path = '" + target.replace("'", "''") + "'");
+            e.put("(2) owner of R's target (physical_location_owner)", owner0);
+            if (!owner0.equals("OPERATION:" + prior)) {
+                invalid.add("(2) the prior operation A does not hold the only claim on R's target: " + owner0);
             }
             e.put("(2) order", "prior " + prior + " < repair " + repair + ": " + scalar(r.w, "SELECT ('" + prior + "'::uuid < '" + repair + "'::uuid)::text"));
             Launched owner = r.subject("Lxo", Map.of());
