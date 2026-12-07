@@ -612,7 +612,7 @@ public final class FoRunner implements ItemRunner {
             int tl0 = Files.exists(r.timeline(w2)) ? Files.readAllLines(r.timeline(w2), StandardCharsets.UTF_8).size() : 0;
             int log0 = r.launcher.lines(w2.name).size();
             boolean aliveBefore = r.launcher.aliveByOs(owner);
-            String refused = call(r.launcher, w2, "recover"); // recovery reconciles A's INTENDED move (needs {A, R})
+            String refused = call(r.launcher, w2, "reconcile-q"); // quarantine-move reconciliation only: A's INTENDED move needs {A, R}
             boolean aliveAfter = r.launcher.aliveByOs(owner);
             List<String> events = watch.drain(1500);
             List<String> window = Files.readAllLines(r.timeline(w2), StandardCharsets.UTF_8);
@@ -682,9 +682,9 @@ public final class FoRunner implements ItemRunner {
                 invalid.add("(4) L's exit was not confirmed: no owner-exit witness");
             }
             // (5) resumed settlement
-            String settled = call(r.launcher, w2, "recover");
+            String settled = call(r.launcher, w2, "reconcile-q");
             for (int i = 0; i < 5 && !"QUARANTINED".equals(scalar(r.w, "SELECT state FROM gas.quarantine_object WHERE quarantine_id = '" + qid + "'")); i++) {
-                settled = call(r.launcher, w2, "recover");
+                settled = call(r.launcher, w2, "reconcile-q");
             }
             e.put("(5) recovery after L's confirmed exit", settled);
             // Read at once: R's claim must have been released by A's settlement (R re-claims its target when re-processed).
@@ -828,7 +828,10 @@ public final class FoRunner implements ItemRunner {
                     break;
                 }
                 for (var ev : k.pollEvents()) {
-                    out.add(ev.kind().name().replace("ENTRY_", "") + " " + dirs.getOrDefault(k, Path.of("?")).resolve(String.valueOf(ev.context())));
+                    // OVERFLOW has no file name (events were lost): reported as an event, never as quiet.
+                    Path d = dirs.get(k);
+                    out.add(ev.kind().name().replace("ENTRY_", "") + " " + (d == null ? "(unknown directory)" : d.toString())
+                            + (ev.context() == null ? "" : java.io.File.separator + ev.context()));
                 }
                 k.reset();
             }

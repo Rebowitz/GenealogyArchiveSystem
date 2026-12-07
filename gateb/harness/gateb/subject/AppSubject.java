@@ -323,6 +323,11 @@ public final class AppSubject {
                 return "lockHeld=" + held + " refusal=" + EffectIntervals.lastRefusal().orElse("none").replace(' ', '_')
                         + " state=" + p.context().operations().find(op).map(o -> o.state() + " " + o.message()).orElse("absent");
             }
+            case "reconcile-q" -> {
+                // D4-40 FP-06: quarantine-move reconciliation only (the settlement path under the Q operation's interval).
+                int settled = p.recovery().reconcileQuarantineMovesForGatebTest();
+                return "settled=" + settled + " refusal=" + EffectIntervals.lastRefusal().orElse("none").replace(' ', '_');
+            }
             case "recover" -> {
                 EffectIntervals.lastRefusal(); // (thread-local; reported below for attribution)
                 var r = p.recovery().runOnce();

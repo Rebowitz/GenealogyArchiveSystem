@@ -29,6 +29,14 @@ public final class RecoveryService {
     private final OperationProcessor processor;
     private final DestructionProcessor destruction;
 
+    /**
+     * TEST-ONLY Gate B prototype (feasibility branch only; D4-40 FP-06): only the quarantine-move reconciliation step of
+     * {@link #runOnce}, so a harness can drive one settlement path in isolation. Never called by production code.
+     */
+    public int reconcileQuarantineMovesForGatebTest() {
+        return new QuarantineMoves(ctx).reconcileAll();
+    }
+
     public RecoveryService(PreservationContext ctx, OperationProcessor processor, DestructionProcessor destruction) {
         this.ctx = ctx;
         this.processor = processor;

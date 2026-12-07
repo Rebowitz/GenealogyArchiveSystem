@@ -287,6 +287,7 @@ final class Proof1Recovery {
         gateb.harness.HostSetup host = new gateb.harness.HostSetup();
         try (Rig r = new Rig(afterCommit ? "cl-b" : "cl-a", false, null)) {
             r.extra = List.of(GatebFlyway.proof1eLocation(ctx.repositoryRoot()));
+            r.w.installCommitBarrier("flyway_schema_history", "version"); // sd-20261207-25: the hook was not installed
             Path classes = host.subjectClasses(ctx.repositoryRoot().resolve("gateb/target/classes"));
             gateb.harness.Launcher l = new gateb.harness.Launcher(host.workDirectory(), classes, null);
             List<String> digests = new ArrayList<>();
