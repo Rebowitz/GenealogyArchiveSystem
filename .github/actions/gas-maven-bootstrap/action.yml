@@ -1,0 +1,53 @@
+# TEST-ONLY (D4-40 FP-09, GB-IR-10, owner approval D-7). Verified bootstrap of the pinned Maven 3.9.11 wrapper
+# distribution for the guarded Gate B workflow. The ONLY cached content is the pristine approved distribution archive
+# (dedicated path ~/.cache/gas-gateb-maven-dist), restored and saved by the official actions/cache pinned to commit
+# 0057852bfaa89a56745cba8c7296529d2fc39830 (tag v4.3.0, verified 2026-12-07). The key encodes OS, archive format,
+# version, SHA-256 and URL; there are no fallback restore keys. Every restored or downloaded archive is hashed before
+# extraction (gateb/ci/bootstrap-maven.sh), and the wrapper is made to use a freshly extracted verified copy.
+name: GAS Gate B verified Maven distribution bootstrap
+description: Restore, verify, install and (after a verified download) save the approved Maven distribution archive.
+inputs:
+  project-directory:
+    description: Directory containing mvnw and .mvn/wrapper/maven-wrapper.properties
+    default: .
+outputs:
+  downloaded:
+    description: true when the archive was downloaded (and verified) in this job
+    value: ${{ steps.boot.outputs.downloaded }}
+  source:
+    description: cache or download
+    value: ${{ steps.boot.outputs.source }}
+runs:
+  using: composite
+  steps:
+    - name: Maven distribution cache key (approved identity; no fallback keys)
+      id: key
+      shell: bash
+      run: bash gateb/ci/bootstrap-maven.sh --cache-key >> "$GITHUB_OUTPUT"
+    - name: Restore the approved Maven distribution archive (distribution only)
+      id: restore
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+      with:
+        path: ~/.cache/gas-gateb-maven-dist
+        key: ${{ steps.key.outputs.key }}
+    - name: Verify and install the distribution (archive SHA-256 checked before extraction; fresh wrapper home)
+      id: boot
+      shell: bash
+      env:
+        CACHE_HIT: ${{ steps.restore.outputs.cache-hit }}
+      run: |
+        set -uo pipefail
+        echo "restore cache-hit=${CACHE_HIT:-false} key=${{ steps.key.outputs.key }}"
+        home="$RUNNER_TEMP/gas-maven-user-home-$GITHUB_JOB-$RANDOM"
+        [ ! -e "$home" ] || { echo "::error::wrapper home $home already exists"; exit 1; }
+        mkdir -p "$home"
+        echo "MAVEN_USER_HOME=$home" >> "$GITHUB_ENV"
+        echo "GAS_MAVEN_DIST_CACHE=$HOME/.cache/gas-gateb-maven-dist" >> "$GITHUB_ENV"
+        MAVEN_USER_HOME="$home" GAS_MAVEN_DIST_CACHE="$HOME/.cache/gas-gateb-maven-dist" GAS_MAVEN_RESULT_FILE="$GITHUB_OUTPUT" \
+          bash gateb/ci/bootstrap-maven.sh "${{ inputs.project-directory }}"
+    - name: Save the verified archive (only after a verified download in this job)
+      if: steps.boot.outputs.downloaded == 'true'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+      with:
+        path: ~/.cache/gas-gateb-maven-dist
+        key: ${{ steps.key.outputs.key }}

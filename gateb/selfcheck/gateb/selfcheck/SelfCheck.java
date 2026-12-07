@@ -59,9 +59,72 @@ public final class SelfCheck {
         frEvaluator();
         evidence();
         fenceIdentity();
+        approvedExecutables();
         System.out.println(checks + " self-checks, " + failures + " failure(s)");
         if (failures > 0) {
             System.exit(1);
+        }
+    }
+
+    /**
+     * D4-40 FP-08 (D-6): the approved-digest map refuses missing, tampered and swapped artifacts and a malformed map, on
+     * synthetic files in a temporary directory (no legacy executable is built or launched).
+     */
+    static void approvedExecutables() throws Exception {
+        String a = "c494d6ac36e0930d56944d43762b1ffe138a1b6c";
+        String b = "9eb66ea8dc3595e131efa138258d8bd4288dae0d";
+        Path dir = Files.createTempDirectory("gateb-selfcheck-au6");
+        try {
+            Path ja = dir.resolve("genealogy-archive-phase3-accepted-c494d6a.jar");
+            Path jb = dir.resolve("genealogy-archive-phase4-legacy-9eb66ea.jar");
+            Files.writeString(ja, "phase3 synthetic bytes");
+            Files.writeString(jb, "phase4 synthetic bytes");
+            String map = "# synthetic\n" + a + " " + ja.getFileName() + " " + gateb.legacy.ApprovedExecutables.sha256(ja) + "\n"
+                    + b + " " + jb.getFileName() + " " + gateb.legacy.ApprovedExecutables.sha256(jb) + "\n";
+            var approved = gateb.legacy.ApprovedExecutables.parse(map);
+            check(gateb.legacy.ApprovedExecutables.verifyDirectory(approved, dir).size() == 2, "AU-6: approved artifacts verify");
+            check(refused(() -> gateb.legacy.ApprovedExecutables.parse(map.replace(" " + jb.getFileName(), " genealogy-archive-x-0000000.jar"))),
+                    "AU-6: a map line whose artifact name does not carry its source commit refuses");
+            check(refused(() -> gateb.legacy.ApprovedExecutables.parse(map + map.lines().skip(1).findFirst().orElseThrow() + "\n")),
+                    "AU-6: a duplicate approved artifact refuses");
+            check(refused(() -> gateb.legacy.ApprovedExecutables.parse("# nothing\n")), "AU-6: an empty map refuses");
+            check(refused(() -> gateb.legacy.ApprovedExecutables.requireApproved(approved, "genealogy-archive-other-1234567.jar", ja)),
+                    "AU-6: an unapproved artifact name refuses");
+            // Swapped: each file carries the other's bytes.
+            byte[] x = Files.readAllBytes(ja);
+            Files.write(ja, Files.readAllBytes(jb));
+            Files.write(jb, x);
+            check(refused(() -> gateb.legacy.ApprovedExecutables.verifyDirectory(approved, dir)), "AU-6: swapped artifacts refuse");
+            Files.write(jb, Files.readAllBytes(ja));
+            Files.writeString(ja, "phase3 synthetic bytes");
+            // Tampered: one byte appended.
+            Files.writeString(jb, "phase4 synthetic bytes!");
+            check(refused(() -> gateb.legacy.ApprovedExecutables.requireApproved(approved, jb.getFileName().toString(), jb)),
+                    "AU-6: a tampered artifact refuses before launch");
+            Files.delete(jb);
+            check(refused(() -> gateb.legacy.ApprovedExecutables.verifyDirectory(approved, dir)), "AU-6: a missing artifact refuses");
+        } finally {
+            try (var s = Files.list(dir)) {
+                for (Path p : s.toList()) {
+                    Files.deleteIfExists(p);
+                }
+            }
+            Files.deleteIfExists(dir);
+        }
+    }
+
+    interface Refusable {
+        void run() throws Exception;
+    }
+
+    static boolean refused(Refusable r) {
+        try {
+            r.run();
+            return false;
+        } catch (gateb.legacy.ApprovedExecutables.PrerequisiteFailed e) {
+            return true;
+        } catch (Exception e) {
+            return false;
         }
     }
 

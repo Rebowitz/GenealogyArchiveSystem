@@ -1,0 +1,10 @@
+# TEST-ONLY. D4-40 owner approval D-6 (GB-IR-07, AU-6): the APPROVED Proof 1 legacy executable identities.
+# Built from the authorized source commits by gateb/legacy/build-legacy-artifacts.sh with the build JVM time zone pinned
+# to UTC (-Duser.timezone=UTC). Enforced, fail closed, at build completion, after artifact transfer, and immediately
+# before every legacy launch in a proof or shakedown cell (gateb.legacy.ApprovedExecutables). A missing, mismatched or
+# swapped artifact is a FAILED PREREQUISITE: dependent cases are NOT RUN and nothing is launched.
+# The historical workstation identities (3831dc58…, 94dab4bb…) stay recorded in AU-6-artifacts.txt; they are not
+# approved for launch and are never rewritten. Changing a line below requires a new owner decision.
+# Format: <source-commit> <artifact-name> <sha256>
+c494d6ac36e0930d56944d43762b1ffe138a1b6c genealogy-archive-phase3-accepted-c494d6a.jar 3ec9680e9061944a4c349e7e2ecf9c9de0977f48f41f2ac287e034856ae172a4
+9eb66ea8dc3595e131efa138258d8bd4288dae0d genealogy-archive-phase4-legacy-9eb66ea.jar 9b9ec11227cfbb077a766667368e1d093b25c0fda46318755a9f6e6e74533f31

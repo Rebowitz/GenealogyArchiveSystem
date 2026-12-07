@@ -560,28 +560,48 @@ final class Proof1Services {
 
     // ---- legacy builds -------------------------------------------------------------------------------------------------
 
-    private record Legacy(Path phase3, Path phase4) {
+    /** The approved AU-6 executables (D4-40 FP-08, D-6), verified against the approved digest map, or the failed prerequisite. */
+    private record Legacy(Path phase3, Path phase4, List<String> verified, String failedPrerequisite) {
+        boolean usable() {
+            return failedPrerequisite == null;
+        }
     }
 
-    private static Legacy legacy() throws IOException {
+    private static final String PHASE3_JAR = "genealogy-archive-phase3-accepted-c494d6a.jar";
+    private static final String PHASE4_JAR = "genealogy-archive-phase4-legacy-9eb66ea.jar";
+    /** Loaded once per run from {@code gateb/legacy/AU-6-approved-digests.txt}; every launch is checked against it. */
+    private static volatile Map<String, gateb.legacy.ApprovedExecutables.Approved> approved;
+
+    private Legacy legacy() {
         String d = System.getenv("GATEB_LEGACY_DIR");
+        String transfer = System.getenv("GATEB_LEGACY_PREREQ");
+        if (transfer != null && !transfer.isBlank()) {
+            return new Legacy(null, null, List.of(), "after transfer: " + transfer);
+        }
         if (d == null) {
-            return null;
+            return new Legacy(null, null, List.of(), "AU-6 legacy artifacts not provided (GATEB_LEGACY_DIR)");
         }
-        Path p3 = null;
-        Path p4 = null;
-        try (var s = Files.list(Path.of(d))) {
-            for (Path f : s.toList()) {
-                String n = f.getFileName().toString();
-                if (n.startsWith("genealogy-archive-phase3-accepted-") && n.endsWith(".jar")) {
-                    p3 = f;
-                }
-                if (n.startsWith("genealogy-archive-phase4-legacy-") && n.endsWith(".jar")) {
-                    p4 = f;
-                }
-            }
+        try {
+            approved = gateb.legacy.ApprovedExecutables.load(ctx.repositoryRoot());
+            List<String> v = gateb.legacy.ApprovedExecutables.verifyDirectory(approved, Path.of(d));
+            return new Legacy(Path.of(d, PHASE3_JAR), Path.of(d, PHASE4_JAR), v, null);
+        } catch (gateb.legacy.ApprovedExecutables.PrerequisiteFailed e) {
+            return new Legacy(null, null, List.of(), e.getMessage());
         }
-        return p3 == null || p4 == null ? null : new Legacy(p3, p4);
+    }
+
+    /** Immediately before a launch: the exact bytes about to run must carry the approved digest (fail closed). */
+    private static String requireApproved(Path jar) throws gateb.legacy.ApprovedExecutables.PrerequisiteFailed {
+        if (approved == null) {
+            throw new gateb.legacy.ApprovedExecutables.PrerequisiteFailed("approved-digest map not loaded before launch");
+        }
+        return gateb.legacy.ApprovedExecutables.requireApproved(approved, jar.getFileName().toString(), jar);
+    }
+
+    private void notRunPrerequisite(String caseId, Legacy lg) throws IOException {
+        ctx.cases().evidence().event("Proof 1 " + caseId + " AU-6 prerequisite", Map.of("failedPrerequisite", lg.failedPrerequisite()));
+        ctx.cases().record(item, caseId, Outcome.NOT_RUN, "failed prerequisite AU-6 executable identity (D4-40 D-6; nothing launched): "
+                + lg.failedPrerequisite());
     }
 
     private static int freePort() throws IOException {
@@ -614,6 +634,7 @@ final class Proof1Services {
     }
 
     private static Ran runLegacy(Path jar, Path config, String password, Duration bound, String... args) throws Exception {
+        requireApproved(jar); // D-6: the exact bytes about to run (throws: nothing launched)
         List<String> cmd = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(), "-jar", jar.toString()));
         cmd.addAll(List.of(args));
         cmd.add("--config=" + config);
@@ -648,11 +669,12 @@ final class Proof1Services {
 
     private void caseK() throws Exception {
         Legacy lg = legacy();
-        if (lg == null) {
-            ctx.cases().record(item, "(k)", Outcome.INVALID, "AU-6 legacy artifacts not provided (GATEB_LEGACY_DIR)");
+        if (!lg.usable()) {
+            notRunPrerequisite("(k)", lg);
             return;
         }
         Map<String, Object> e = new LinkedHashMap<>();
+        e.put("au6ApprovedExecutables", lg.verified());
         Path dir = Files.createTempDirectory("gateb-p1k").toRealPath();
         try (ScratchWorld w = ScratchWorld.create(ctx.repositoryRoot(), ctx.cases().evidence()); ScratchApp app = ScratchApp.create(w, dir, 2)) {
             app.ds.close();
@@ -712,11 +734,12 @@ final class Proof1Services {
 
     private void caseA() throws Exception {
         Legacy lg = legacy();
-        if (lg == null) {
-            ctx.cases().record(item, "(a)", Outcome.INVALID, "AU-6 legacy artifacts not provided (GATEB_LEGACY_DIR)");
+        if (!lg.usable()) {
+            notRunPrerequisite("(a)", lg);
             return;
         }
         Map<String, Object> e = new LinkedHashMap<>();
+        e.put("au6ApprovedExecutables", lg.verified());
         List<String> log = new ArrayList<>();
         HostSetup host = new HostSetup();
         Path dir = Files.createTempDirectory("gateb-p1a").toRealPath();
@@ -770,6 +793,7 @@ final class Proof1Services {
             // Linux units in a vendor unit directory: the accepted /etc layout cannot be masked by M-2 (GAS-GB-PREP-011 1,
             // shown by Proof 1 (g)); this case is about excluding legacy actors.
             String unitDir = "/usr/local/lib/systemd/system";
+            e.put("au6BeforeServiceLaunch", requireApproved(jar)); // D-6: the copy the services will run
             if (ProcessOracle.windows()) {
                 // java itself is the WinSW executable (a cmd.exe shell between WinSW and java does not stop with it).
                 for (String[] c : List.of(new String[] {"gateb-legacy-web", "serve"}, new String[] {"gateb-legacy-worker", "worker"})) {
@@ -785,6 +809,7 @@ final class Proof1Services {
             // An upload in flight to the legacy web (form sign-in, batch, raw-body PUT whose body stops after 64 KiB).
             Upload upload = webUp ? Upload.start(port) : null;
             // An ad-hoc legacy worker launched from the command line.
+            e.put("au6BeforeAdhocLaunch", requireApproved(jar));
             ProcessBuilder pb = new ProcessBuilder(java, "-jar", jar.toString(), "worker", "--config=" + cfg).redirectErrorStream(true)
                     .redirectOutput(work.resolve("adhoc-worker.log").toFile());
             pb.environment().put("GAS_DB_PASSWORD", pw);
