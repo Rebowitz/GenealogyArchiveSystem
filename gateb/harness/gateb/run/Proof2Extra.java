@@ -206,9 +206,27 @@ final class Proof2Extra {
     void caseG() throws Exception {
         Map<String, Object> e = new LinkedHashMap<>();
         if (ProcessOracle.windows()) {
-            p.record("(g)", Outcome.NOT_RUN, "Windows local real-kernel stalled copy and stalled rename: NOT RUN (no authorized "
-                    + "Windows real-kernel stall method; OD-R5 covers Proof 2 (b) only; D4-39 F). The requirement is retained, "
-                    + "not satisfied. NFS variant deferred (AU-7)", Map.of("requirement", "real local-filesystem stall, retained"));
+            // D4-40 FP-07 (D-5): the bounded oplock experiment for the stalled RENAME, under its own labelled case.
+            String renameSummary;
+            try {
+                Path work = Files.createTempDirectory("gateb-d5-oplock");
+                WinOplockExperiment.Result x = new WinOplockExperiment(work).run();
+                renameSummary = x.witness() ? "real-kernel rename stall WITNESSED" : "witness NOT established " + x.missing();
+                p.record("(g) Windows rename oplock experiment (D-5)", x.witness() ? Outcome.PASS : Outcome.INCONCLUSIVE,
+                        "BOUNDED D-5 EXPERIMENT (disposable runner; no driver, dependency or privilege): RH oplock holder with a delayed "
+                                + "acknowledgment, separate renamer process: " + x.evidence() + (x.missing().isEmpty() ? ""
+                                : "; WITNESS INCOMPLETE: " + x.missing()) + "; limitation: the kernel stack is not observable without debug "
+                                + "privileges (not authorized)", x.evidence());
+            } catch (Exception ex) {
+                renameSummary = "experiment INVALID: " + Dispatcher.describe(ex);
+                p.record("(g) Windows rename oplock experiment (D-5)", Outcome.INVALID, "harness failure: " + Dispatcher.describe(ex),
+                        Map.of("error", Dispatcher.describe(ex)));
+            }
+            p.record("(g)", Outcome.NOT_RUN, "Windows local real-kernel stalled COPY: NOT RUN (no approved mechanism stalls an "
+                    + "in-flight write on local NTFS: a write breaks Read oplocks without acknowledgment, a delayed open is a pre-copy "
+                    + "stall, byte-range locks fail rather than stall). Stalled rename: " + renameSummary + " (see the D-5 case). "
+                    + "OD-R5 covers Proof 2 (b) only; the requirement is retained, not satisfied. NFS variant deferred (AU-7)",
+                    Map.of("requirement", "real local-filesystem stalled copy and rename, retained", "rename", renameSummary));
             javaSeamStall("(g) Java-seam diagnostic", e, "DIAGNOSTIC ONLY, NOT an OD-R5 case and NOT the (g) requirement: Java "
                     + "seam orchestration check on Windows; no kernel storage-completion behaviour is observed or credited");
             return;
