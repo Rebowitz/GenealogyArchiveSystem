@@ -88,7 +88,22 @@ public final class EffectOwnerTokens {
      * (PostgreSQL's own permission rule), which the own backend always is. No statistics role and no signalling.
      */
     private static final String BACKEND = "SELECT pg_backend_pid() AS pid, (SELECT " + START_US
-            + " FROM pg_stat_get_backend_idset() AS i WHERE pg_stat_get_backend_pid(i) = pg_backend_pid())::text AS bs";
+            + " FROM pg_stat_get_backend_idset() AS i WHERE pg_stat_get_backend_pid(i) = pg_backend_pid())::text AS bs, "
+            + "session_user::text::regrole::oid::bigint AS role";
+
+    /**
+     * T-2 exact-backend observation (D4-40 FP-05, GB-IR-04): one row for the observing session's own login role, joined
+     * with every backend whose PID is the recorded one. The classification is done in Java on the raw values, so SQL's
+     * three-valued logic can never drop a matching PID whose start and role are both unavailable.
+     */
+    private static final String OBSERVE = "WITH me AS (SELECT session_user::text::regrole::oid::bigint AS oid, pg_backend_pid() AS obs), "
+            + "s AS (SELECT pg_stat_get_backend_pid(i) AS p, (" + START_US + ")::text AS st, "
+            + "pg_stat_get_backend_userid(i)::bigint AS uid FROM pg_stat_get_backend_idset() AS i "
+            + "WHERE pg_stat_get_backend_pid(i) = :pid) "
+            + "SELECT me.oid AS me, me.obs AS obs, s.p AS p, s.st AS st, s.uid AS uid FROM me LEFT JOIN s ON true";
+
+    /** The login role of this instance's token transactions (same-login-role invariant, T-2); set on first record. */
+    private volatile Long recordingRole;
 
     private final JdbcClient jdbc;
     private final OutermostTransactions outermost;
@@ -112,9 +127,28 @@ public final class EffectOwnerTokens {
     private static final ThreadLocal<Backend> LAST_ATTEMPT = new ThreadLocal<>();
 
     private Backend backendInTransaction() {
-        Backend b = jdbc.sql(BACKEND).query((rs, n) -> new Backend(rs.getInt("pid"), rs.getString("bs"))).single();
+        long[] role = new long[1];
+        Backend b = jdbc.sql(BACKEND).query((rs, n) -> {
+            role[0] = rs.getLong("role");
+            return new Backend(rs.getInt("pid"), rs.getString("bs"));
+        }).single();
+        requireSameLoginRole(role[0]);
         LAST_ATTEMPT.set(b);
         return b;
+    }
+
+    /**
+     * T-2 same-login-role invariant (D4-40 FP-05): every token transaction and every exact-backend observation of this
+     * instance runs under one login role, so a backend of another role can be recognised as a different backend.
+     * A change of role fails visibly (no inference).
+     */
+    private synchronized void requireSameLoginRole(long role) {
+        if (recordingRole == null) {
+            recordingRole = role;
+        } else if (recordingRole != role) {
+            throw new IllegalStateException("T-2 same-login-role invariant violated: token transactions ran as role oid "
+                    + recordingRole + ", this session is role oid " + role);
+        }
     }
 
     /**
@@ -149,16 +183,83 @@ public final class EffectOwnerTokens {
      *       leaves it only after its transaction has ended).</li>
      * </ul>
      * An unrecorded own start ({@code null}) can never establish absence. A query error propagates (no inference).
+     * <p>
+     * D4-40 FP-05 (GB-IR-04 null-safety): the former single {@code EXISTS} predicate evaluated to NULL, and so dropped
+     * the row, for a backend with the recorded PID whose start AND role were both unavailable, reading it as absent.
+     * The decision is now made on the raw observation ({@link #classifyObservation}): only "no backend with the PID",
+     * "a visible different start", or "a visible different login role" (under the enforced same-login-role invariant)
+     * establish that the recorded backend is gone; every unavailable or ambiguous value is present.
      */
     public boolean backendPresent(Backend b) {
-        if (b.backendStart() == null) {
-            return true;
+        return observeBackend(b).classification() != BackendObservation.ABSENT;
+    }
+
+    /** One attributable T-2 observation: the observing backend, its role, the raw matching rows and the decision. */
+    public record Observation(Backend recorded, int observerPid, long observerRole, List<String[]> matching,
+                              BackendObservation classification) {
+        @Override
+        public String toString() {
+            StringBuilder m = new StringBuilder();
+            for (String[] r : matching) {
+                m.append("[start=").append(r[0]).append(" userid=").append(r[1]).append(']');
+            }
+            return "T-2 observation of " + recorded + " by observer backend " + observerPid + " (role oid " + observerRole
+                    + "): matching " + (matching.isEmpty() ? "none" : m) + " -> " + classification;
         }
-        return Boolean.TRUE.equals(jdbc.sql("SELECT EXISTS (SELECT 1 FROM (SELECT " + START_US + " AS st, "
-                        + "pg_stat_get_backend_userid(i) AS uid FROM pg_stat_get_backend_idset() AS i "
-                        + "WHERE pg_stat_get_backend_pid(i) = :pid) s "
-                        + "WHERE s.st::text = :bs OR (s.st IS NULL AND s.uid = current_user::text::regrole::oid))")
-                .param("pid", b.pid()).param("bs", b.backendStart()).query(Boolean.class).single());
+    }
+
+    /** As {@link #backendPresent}, with the raw observation (D4-40 FP-05 attribution). A query error propagates. */
+    public Observation observeBackend(Backend b) {
+        if (b.backendStart() == null) {
+            return new Observation(b, -1, -1, List.of(), BackendObservation.AMBIGUOUS_PRESENT);
+        }
+        record Obs(Long me, Integer obs, Integer p, String st, Long uid) {
+        }
+        List<Obs> rows = jdbc.sql(OBSERVE).param("pid", b.pid()).query((rs, n) -> new Obs(
+                rs.getObject("me", Long.class), rs.getObject("obs", Integer.class), rs.getObject("p", Integer.class),
+                rs.getString("st"), rs.getObject("uid", Long.class))).list();
+        if (rows.isEmpty() || rows.get(0).me() == null || rows.get(0).obs() == null) {
+            throw new IllegalStateException("T-2 observation returned no observer row");
+        }
+        long me = rows.get(0).me();
+        requireSameLoginRole(me);
+        List<String[]> matching = new ArrayList<>();
+        for (Obs o : rows) {
+            if (o.p() != null) {
+                matching.add(new String[] {o.st(), o.uid() == null ? null : Long.toString(o.uid())});
+            }
+        }
+        return new Observation(b, rows.get(0).obs(), me, List.copyOf(matching),
+                classifyObservation(b.backendStart(), me, matching));
+    }
+
+    /** The T-2 decision on one exact-backend observation (pure; self-checked on synthetic rows). */
+    public enum BackendObservation { PRESENT, ABSENT, AMBIGUOUS_PRESENT }
+
+    /**
+     * {@code matching}: one {@code [start, userid]} pair (either may be null) per backend whose PID is the recorded one.
+     * ABSENT only when no backend has the PID, or the single backend with it is visibly another backend (another start,
+     * or with its start hidden, another login role than the observer's, which is the recording role).
+     */
+    public static BackendObservation classifyObservation(String recordedStart, long observerRole, List<String[]> matching) {
+        if (recordedStart == null) {
+            return BackendObservation.AMBIGUOUS_PRESENT;
+        }
+        if (matching.isEmpty()) {
+            return BackendObservation.ABSENT;
+        }
+        if (matching.size() > 1) {
+            return BackendObservation.AMBIGUOUS_PRESENT;
+        }
+        String st = matching.get(0)[0];
+        String uid = matching.get(0)[1];
+        if (st != null) {
+            return st.equals(recordedStart) ? BackendObservation.PRESENT : BackendObservation.ABSENT;
+        }
+        if (uid == null || uid.equals(Long.toString(observerRole))) {
+            return BackendObservation.AMBIGUOUS_PRESENT; // start unavailable, role unavailable or own: never absence
+        }
+        return BackendObservation.ABSENT; // start hidden from this role and another login role: not the recorded backend
     }
 
     private static final String SET_MINE = """

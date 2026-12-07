@@ -758,6 +758,33 @@ final class Proof2Extra {
                             tokens.backendPresent(new org.genealogyarchive.data.EffectOwnerTokens.Backend(otherPid, otherStart)), false);
                     if (phase.equals("census unreadable")) {
                         r.put("censusProbe", VrRunner.attempt(rt, "SELECT count(*) FROM pg_stat_activity").toString());
+                        // D4-40 FP-05: the exact recorded backend, observed by a FRESH, independent observer backend while it
+                        // lives (present) and after it has ended (absent), with the census unreadable throughout.
+                        var recorded = new org.genealogyarchive.data.EffectOwnerTokens.Backend(livePid, liveStart);
+                        var alive = tokens.observeBackend(recorded);
+                        r.put("exact backend while alive", alive.toString());
+                        if (alive.classification() != org.genealogyarchive.data.EffectOwnerTokens.BackendObservation.PRESENT) {
+                            fails.add(phase + ": the live recorded backend was not observed PRESENT: " + alive);
+                        }
+                        if (alive.observerPid() == livePid) {
+                            fails.add(phase + ": the observation ran on the recorded backend itself (not independent): " + alive);
+                        }
+                        rtLive.close();
+                        var gone = alive;
+                        List<String> sequence = new ArrayList<>();
+                        for (int i = 0; i < 100 && gone.classification() != org.genealogyarchive.data.EffectOwnerTokens.BackendObservation.ABSENT; i++) {
+                            Thread.sleep(100);
+                            gone = tokens.observeBackend(recorded);
+                            sequence.add(gone.classification() + "@observer" + gone.observerPid());
+                        }
+                        r.put("exact backend after its connection closed", gone.toString());
+                        r.put("observation sequence after close", sequence);
+                        if (gone.classification() != org.genealogyarchive.data.EffectOwnerTokens.BackendObservation.ABSENT) {
+                            fails.add(phase + ": the closed recorded backend was not observed ABSENT within 10 s: " + gone);
+                        }
+                        if (!gone.matching().isEmpty() && gone.matching().get(0)[0] != null && gone.matching().get(0)[0].equals(liveStart)) {
+                            fails.add(phase + ": ABSENT although a backend with the recorded start was listed: " + gone);
+                        }
                     }
                     e.put(phase, r);
                 } finally {
@@ -766,21 +793,37 @@ final class Proof2Extra {
                     }
                 }
             }
-            rtLive.close();
-            boolean gone = false;
-            for (int i = 0; i < 100 && !gone; i++) {
-                gone = !tokens.backendPresent(new org.genealogyarchive.data.EffectOwnerTokens.Backend(livePid, liveStart));
-                if (!gone) {
-                    Thread.sleep(100);
+            // D4-40 FP-05 query-failure control: with the statistics function unavailable to the runtime role, the
+            // observation must fail visibly (propagate), never read as absence. Restored at once.
+            String failure;
+            sx("REVOKE EXECUTE ON FUNCTION pg_catalog.pg_stat_get_backend_idset() FROM PUBLIC");
+            try {
+                var unexpected = tokens.observeBackend(new org.genealogyarchive.data.EffectOwnerTokens.Backend(otherPid, otherStart));
+                failure = "NO ERROR: " + unexpected;
+                fails.add("query-failure control: the observation did not fail with the statistics function revoked: " + unexpected);
+            } catch (RuntimeException ex) {
+                failure = "propagated " + ex.getClass().getSimpleName() + " (" + String.valueOf(EffectOwnerTokensSqlState.of(ex)) + ")";
+            } finally {
+                sx("GRANT EXECUTE ON FUNCTION pg_catalog.pg_stat_get_backend_idset() TO PUBLIC");
+            }
+            e.put("query-failure control (pg_stat_get_backend_idset revoked)", failure);
+            // Restored: a normal observation works again (the control did not leave the role broken).
+            e.put("after restore", tokens.observeBackend(new org.genealogyarchive.data.EffectOwnerTokens.Backend(otherPid, otherStart)).toString());
+        }
+        p.record("(p) backend identity", fails.isEmpty() ? Outcome.PASS : Outcome.FAIL, "CW-4/D4-40 FP-05 T-2 identity through "
+                + "pg_stat_get_backend_* (no census): " + e + (fails.isEmpty() ? "" : "; FAILURES: " + fails), e);
+    }
+
+    /** The SQLSTATE of a propagated observation failure (attribution only). */
+    static final class EffectOwnerTokensSqlState {
+        static String of(Throwable e) {
+            for (Throwable t = e; t != null; t = t.getCause()) {
+                if (t instanceof java.sql.SQLException s && s.getSQLState() != null) {
+                    return s.getSQLState();
                 }
             }
-            e.put("closed same-role backend absent within 10 s", gone);
-            if (!gone) {
-                fails.add("a closed backend was still reported present after 10 s");
-            }
+            return null;
         }
-        p.record("(p) backend identity", fails.isEmpty() ? Outcome.PASS : Outcome.FAIL, "CW-4 T-2 identity through "
-                + "pg_stat_get_backend_* (no census): " + e + (fails.isEmpty() ? "" : "; FAILURES: " + fails), e);
     }
 
     private static void check(Map<String, Object> r, List<String> fails, String phase, String what, boolean got, boolean expected) {
