@@ -8,3 +8,5 @@ mvnw text eol=lf
 *.jar binary
 *.zip binary
 *.png binary
+# Preserved external review records are kept byte-identical to the owner-supplied files (D4-40A).
+docs/PHASE-4-WP1-GATE-B-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md -text
