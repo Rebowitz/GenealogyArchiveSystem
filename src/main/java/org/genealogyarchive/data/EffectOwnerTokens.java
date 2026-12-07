@@ -39,8 +39,17 @@ import java.util.UUID;
  */
 public final class EffectOwnerTokens {
 
-    /** The writer identity stored in the token (contract §5.1, §5.4). */
-    public record Owner(UUID instance, String host, long pid, Instant startedAt) {
+    /**
+     * The writer identity stored in the token (contract §5.1, §5.4). D4-40 FP-02 (D-1): {@code processIdentity} is the
+     * versioned OS-native identity ({@code gateb.identity.ProcessIdentityToken} canonical form, migration V9002.1) that
+     * the adopted E-1 decision uses; {@code startedAt} (the canonical Java start instant) is kept for attribution only.
+     * A token read with a null {@code processIdentity} was written before the versioned representation (legacy).
+     */
+    public record Owner(UUID instance, String host, long pid, Instant startedAt, String processIdentity) {
+        /** A token without a versioned identity (legacy form; never usable for reclamation by the adopted E-1). */
+        public Owner(UUID instance, String host, long pid, Instant startedAt) {
+            this(instance, host, pid, startedAt, null);
+        }
     }
 
     /** A token as stored. */
@@ -264,7 +273,8 @@ public final class EffectOwnerTokens {
 
     private static final String SET_MINE = """
             effect_owner_instance = :inst, effect_owner_host = :host, effect_owner_pid = :pid,
-            effect_owner_started_at = :started, effect_interval_id = :interval""";
+            effect_owner_started_at = :started, effect_interval_id = :interval,
+            effect_owner_process_identity = :identity""";
 
     private static final String READY_AND_BOUND = """
             EXISTS (SELECT 1 FROM gas.installation_state s WHERE s.mode = 'READY'
@@ -272,7 +282,7 @@ public final class EffectOwnerTokens {
 
     private JdbcClient.StatementSpec mine(JdbcClient.StatementSpec spec, Owner o, UUID interval) {
         return spec.param("inst", o.instance()).param("host", o.host()).param("pid", o.pid())
-                .param("started", Rows.param(o.startedAt())).param("interval", interval)
+                .param("started", Rows.param(o.startedAt())).param("interval", interval).param("identity", o.processIdentity())
                 .param("installation", installationId).param("hostid", hostId);
     }
 
@@ -368,7 +378,7 @@ public final class EffectOwnerTokens {
             int n = jdbc.sql("""
                     UPDATE gas.file_operation
                        SET effect_owner_instance = NULL, effect_owner_host = NULL, effect_owner_pid = NULL,
-                           effect_owner_started_at = NULL, effect_interval_id = NULL
+                           effect_owner_started_at = NULL, effect_interval_id = NULL, effect_owner_process_identity = NULL
                      WHERE operation_id = :op AND effect_interval_id = :interval
                     """).param("op", operationId).param("interval", interval).update();
             return new Attempt(n == 1, b);
@@ -427,7 +437,8 @@ public final class EffectOwnerTokens {
     /** The current token, from a fresh read (never a cached object). */
     public Optional<Token> token(UUID operationId) {
         List<Optional<Token>> rows = jdbc.sql("""
-                SELECT effect_owner_instance, effect_owner_host, effect_owner_pid, effect_owner_started_at, effect_interval_id
+                SELECT effect_owner_instance, effect_owner_host, effect_owner_pid, effect_owner_started_at, effect_interval_id,
+                       effect_owner_process_identity
                   FROM gas.file_operation WHERE operation_id = :op
                 """).param("op", operationId).query((rs, n) -> {
                     UUID interval = Rows.uuid(rs, "effect_interval_id");
@@ -436,7 +447,7 @@ public final class EffectOwnerTokens {
                     }
                     return Optional.of(new Token(operationId, new Owner(Rows.uuid(rs, "effect_owner_instance"),
                             rs.getString("effect_owner_host"), rs.getLong("effect_owner_pid"),
-                            Rows.instant(rs, "effect_owner_started_at")), interval));
+                            Rows.instant(rs, "effect_owner_started_at"), rs.getString("effect_owner_process_identity")), interval));
                 }).list();
         return rows.isEmpty() ? Optional.empty() : rows.get(0);
     }

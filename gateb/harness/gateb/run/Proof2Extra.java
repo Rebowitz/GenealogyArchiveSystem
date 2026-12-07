@@ -844,10 +844,9 @@ final class Proof2Extra {
      * owner lives is a FAIL (unsafe E-1), recorded with its classification.
      */
     void caseF() throws Exception {
-        // The accepted baseline first (its adverse Windows result is reproduced, never relabelled), then the D4-39 CW-1
-        // candidate on the same schedule, each recorded under its own case identifier.
-        caseF(false);
-        caseF(true);
+        // D4-40 FP-02: the ADOPTED OS-native mechanism (D-1). The baseline's adverse (f) history (SD-11/13, sd-15) is
+        // preserved in the archived evidence and is not re-run: it is not a selected mechanism.
+        caseFAdopted();
     }
 
     /** A reclaim result of {@code call} ("reclaim HELD interval=…") or {@code appCommand} ("HELD interval=…"). */
@@ -860,8 +859,8 @@ final class Proof2Extra {
         return r != null && r.matches("^(reclaim )?REFUSED .*");
     }
 
-    private void caseF(boolean candidate) throws Exception {
-        String caseId = candidate ? "(f) os-candidate" : "(f)";
+    private void caseFAdopted() throws Exception {
+        String caseId = "(f)";
         Map<String, Object> e = new LinkedHashMap<>();
         List<String> modeMismatch = new ArrayList<>();
         List<String> fails = new ArrayList<>();
@@ -873,7 +872,7 @@ final class Proof2Extra {
         Launcher l = new Launcher(work, null, winsw == null ? null : Path.of(winsw));
         List<Launched> launched = new ArrayList<>();
         List<Account[]> pairs = new ArrayList<>();
-        String tag = candidate ? "C" : "";
+        String tag = "N";
         if (ProcessOracle.windows()) {
             String sfx = UUID.randomUUID().toString().substring(0, 6);
             pairs.add(new Account[] {Account.windowsVirtual("GasGbF2Web" + tag + sfx), Account.windowsVirtual("GasGbF2Wrk" + tag + sfx)});
@@ -900,7 +899,7 @@ final class Proof2Extra {
         env.put("GATEB_CACHE", p.app.cache.toString());
         env.put("GATEB_ACTOR_ID", p.app.editor.userId().toString());
         env.put("GATEB_ACTOR_NAME", p.app.editor.label());
-        Map<String, String> mode = candidate ? Map.of("GATEB_IDENTITY", gateb.app.IdentityMode.CANDIDATE) : Map.of();
+        Map<String, String> mode = Map.of("GATEB_IDENTITY", gateb.app.IdentityMode.ADOPTED);
         env.putAll(mode);
         int n = 0;
         try {
@@ -913,7 +912,7 @@ final class Proof2Extra {
                 launched.add(follower);
                 // The mechanism actually in effect in each subject (sd-20261204-15: a candidate run silently used the
                 // baseline in properties-file subjects); a mismatch makes the case INVALID, never a candidate result.
-                String expectedMode = candidate ? gateb.app.IdentityMode.CANDIDATE : "baseline-java";
+                String expectedMode = gateb.app.IdentityMode.ADOPTED;
                 for (Launched s : List.of(owner, follower)) {
                     if (l.lines(s.name).stream().noneMatch(x -> x.contains("identity=" + expectedMode + " "))) {
                         modeMismatch.add(s.name + " (" + label + ") did not report identity=" + expectedMode);
@@ -950,14 +949,14 @@ final class Proof2Extra {
             // predicate tested the call() result with startsWith("HELD"), but call() returns "reclaim HELD interval=…",
             // so a correct reclaim was recorded as a failure; the predicate is now reclaimed(), and the rejection
             // control proves it cannot accept a refusal.
-            Instant trueStart = candidate
-                    ? ((gateb.identity.OsProcessIdentity.Present) gateb.identity.OsProcessIdentity.self()).encodedStart()
-                    : gateb.identity.StartInstants.canonical(ProcessHandle.current().info().startInstant().orElseThrow());
+            String trueIdentity = gateb.identity.OsProcessIdentity.selfToken();
+            String otherIdentity = trueIdentity.replaceFirst("(ticks|created)=(\\d+)$", "$1=1");
+            long me = ProcessHandle.current().pid();
             Launched f = p.writer("F2reuse" + tag, mode);
             UUID op = p.received(f, "case-f-reuse" + tag);
             sx("UPDATE gas.file_operation SET effect_owner_instance = gen_random_uuid(), effect_owner_host = '" + p.w.seed().hostId()
-                    + "', effect_owner_pid = " + ProcessHandle.current().pid() + ", effect_owner_started_at = '2001-01-01T00:00:00Z', "
-                    + "effect_interval_id = gen_random_uuid() WHERE operation_id = '" + op + "'");
+                    + "', effect_owner_pid = " + me + ", effect_owner_started_at = '2001-01-01T00:00:00Z', "
+                    + "effect_interval_id = gen_random_uuid(), effect_owner_process_identity = '" + otherIdentity + "' WHERE operation_id = '" + op + "'");
             String reuse = p.call(f, "reclaim " + op);
             e.put("SIMULATED PID reuse, positive control (live unrelated process, other start)", reuse);
             notes.add("SIMULATED PID reuse (other start): " + (reclaimed(reuse) ? "reclaimed (expected)" : reuse));
@@ -966,14 +965,40 @@ final class Proof2Extra {
             }
             UUID op2 = p.received(f, "case-f-live" + tag);
             sx("UPDATE gas.file_operation SET effect_owner_instance = gen_random_uuid(), effect_owner_host = '" + p.w.seed().hostId()
-                    + "', effect_owner_pid = " + ProcessHandle.current().pid() + ", effect_owner_started_at = '"
-                    + trueStart + "', effect_interval_id = gen_random_uuid() WHERE operation_id = '" + op2 + "'");
+                    + "', effect_owner_pid = " + me + ", effect_owner_started_at = '2001-01-01T00:00:00Z', "
+                    + "effect_interval_id = gen_random_uuid(), effect_owner_process_identity = '" + trueIdentity + "' WHERE operation_id = '" + op2 + "'");
             String live = p.call(f, "reclaim " + op2);
-            e.put("rejection control (live unrelated process, its true start identity " + trueStart + ")", live);
+            e.put("rejection control (live unrelated process, its true identity " + trueIdentity + ")", live);
             notes.add("rejection control (live process, true start): " + (refusedReclaim(live) ? "refused (expected)" : live));
             if (!refusedReclaim(live)) {
                 fails.add("rejection control: a token naming a live process with its true start identity was not refused: " + live);
             }
+            // D4-40 FP-02 section 8.4: a legacy token (no versioned identity; started_at only) is never reclaimed from, even
+            // though it names an unrelated (here: this harness) process; an unsupported identity version is refused by the
+            // database form CHECK (and, if it were stored, by the classifier).
+            UUID opl = p.received(f, "case-f-legacy" + tag);
+            sx("UPDATE gas.file_operation SET effect_owner_instance = gen_random_uuid(), effect_owner_host = '" + p.w.seed().hostId()
+                    + "', effect_owner_pid = " + me + ", effect_owner_started_at = '2001-01-01T00:00:00Z', "
+                    + "effect_interval_id = gen_random_uuid(), effect_owner_process_identity = NULL WHERE operation_id = '" + opl + "'");
+            String legacy = p.call(f, "reclaim " + opl);
+            e.put("legacy token (identity NULL, unrelated live pid)", legacy);
+            notes.add("legacy token: " + (refusedReclaim(legacy) ? "refused (expected)" : legacy));
+            if (!refusedReclaim(legacy)) {
+                fails.add("a legacy token was not refused: " + legacy);
+            }
+            String v2;
+            try {
+                sx("UPDATE gas.file_operation SET effect_owner_process_identity = '" + trueIdentity.replace("gas-pid/1;", "gas-pid/2;")
+                        + "' WHERE operation_id = '" + opl + "'");
+                v2 = "ACCEPTED by the database; reclaim: " + p.call(f, "reclaim " + opl);
+                if (!refusedReclaim(v2.substring(v2.indexOf("reclaim: ") + 9))) {
+                    fails.add("an unsupported identity version was stored and not refused: " + v2);
+                }
+            } catch (Exception x) {
+                v2 = "refused by the database form CHECK";
+            }
+            e.put("unsupported identity version gas-pid/2", v2);
+            notes.add("unsupported identity version: " + v2);
             halt(f);
         } finally {
             for (Launched s : launched) {
@@ -990,7 +1015,7 @@ final class Proof2Extra {
         }
         e.put("identityModeMismatches", modeMismatch);
         p.record(caseId, !modeMismatch.isEmpty() ? Outcome.INVALID : fails.isEmpty() ? Outcome.PASS : Outcome.FAIL,
-                (modeMismatch.isEmpty() ? "" : "[INVALID: identity mechanism not in effect: " + modeMismatch + "] ") + "identity " + (candidate ? "CW-1 os-candidate" : "baseline-java")
+                (modeMismatch.isEmpty() ? "" : "[INVALID: identity mechanism not in effect: " + modeMismatch + "] ") + "identity adopted os-native (D4-40 FP-02)"
                 + ": " + String.join("; ", notes) + (fails.isEmpty() ? ""
                 : "; FAILURES (unsafe E-1 decisions are substantive, GAS-GB-PREP-009 / GB-IR-01): " + fails), e);
     }

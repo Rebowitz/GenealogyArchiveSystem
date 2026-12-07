@@ -52,7 +52,7 @@ public final class SelfCheck {
         foAnalyzer();
         startInstants();
         classifier();
-        candidateIdentity();
+        adoptedIdentity();
         machineId();
         procStat();
         acceptedInterval();
@@ -320,106 +320,203 @@ public final class SelfCheck {
         check(StartInstants.canonical(pre).equals(Instant.parse("1969-12-31T23:59:59.999999Z")), "pre-epoch truncation");
     }
 
-    /** A synthetic host for the CW-1 candidate (D4-39): every observation outcome without touching processes. */
-    record FakeHost(boolean windows, String ns, String hiding, String stat, Class<? extends java.io.IOException> statError,
-                    boolean entryExists, Optional<Optional<Instant>> open, Boolean javaListed, Boolean tasklistListed)
-            implements gateb.identity.OsProcessIdentity.Host {
+    /** A synthetic host for the adopted OS-native identity (D4-40 FP-02): every observation path without touching processes. */
+    static final class FakeHost implements gateb.identity.OsProcessIdentity.Host {
+        boolean windows;
+        long own = 777;
+        Map<String, String> links = new java.util.HashMap<>();
+        Map<String, Object> files = new java.util.HashMap<>(); // String content or an IOException to throw
+        gateb.identity.OsProcessIdentity.EntryState entry = gateb.identity.OsProcessIdentity.EntryState.NO_ENTRY;
+        java.util.Deque<gateb.identity.OsProcessIdentity.WinAnswer> win = new java.util.ArrayDeque<>();
+
         @Override
-        public Optional<String> ownPidNamespace() {
-            return Optional.ofNullable(ns);
+        public boolean windows() {
+            return windows;
         }
 
         @Override
-        public Optional<String> procHiding() {
-            return Optional.ofNullable(hiding);
+        public long ownPid() {
+            return own;
         }
 
         @Override
-        public String readStat(long pid) throws java.io.IOException {
-            if (statError == java.nio.file.NoSuchFileException.class) {
-                throw new java.nio.file.NoSuchFileException("/proc/" + pid + "/stat");
+        public Optional<String> readLink(String path) {
+            return Optional.ofNullable(links.get(path));
+        }
+
+        @Override
+        public String readText(String path) throws java.io.IOException {
+            Object v = files.get(path);
+            if (v instanceof java.io.IOException e) {
+                throw e;
             }
-            if (statError == java.nio.file.AccessDeniedException.class) {
-                throw new java.nio.file.AccessDeniedException("/proc/" + pid + "/stat");
+            if (v == null) {
+                throw new java.nio.file.NoSuchFileException(path);
             }
-            if (statError != null) {
-                throw new java.io.IOException("No such process");
-            }
-            return stat;
+            return (String) v;
         }
 
         @Override
-        public boolean procEntryExists(long pid) {
-            return entryExists;
+        public gateb.identity.OsProcessIdentity.EntryState procEntry(long pid) {
+            return entry;
         }
 
         @Override
-        public Optional<Optional<Instant>> javaOpen(long pid) {
-            return open;
-        }
-
-        @Override
-        public Optional<Boolean> listedByJava(long pid) {
-            return Optional.ofNullable(javaListed);
-        }
-
-        @Override
-        public Optional<Boolean> listedByTasklist(long pid) {
-            return Optional.ofNullable(tasklistListed);
+        public gateb.identity.OsProcessIdentity.WinAnswer windowsQuery(long pid) {
+            return win.isEmpty() ? new gateb.identity.OsProcessIdentity.WinFailed("no synthetic answer") : win.poll();
         }
     }
 
-    static FakeHost linux(String stat, Class<? extends java.io.IOException> err, boolean exists, String hiding, String ns) {
-        return new FakeHost(false, ns, hiding, stat, err, exists, Optional.empty(), null, null);
+    static final String BOOT = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0";
+    static final String STAT = "4242 (java (gas) x) S 1 4242 4242 0 -1 4194560 100 0 0 0 5 6 0 0 20 0 30 0 987654 123456 789 18446744073709551615";
+    static final String MOUNTS = "22 1 0:21 / /proc rw,nosuid,nodev,noexec,relatime shared:12 - proc proc rw\n"
+            + "40 22 0:35 / /proc/sys/fs/binfmt_misc rw,relatime shared:21 - autofs systemd-1 rw\n"
+            + "25 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n";
+
+    static FakeHost trustedLinux() {
+        FakeHost h = new FakeHost();
+        h.links.put("/proc/self/ns/pid", gateb.identity.OsProcessIdentity.INITIAL_PID_NAMESPACE);
+        h.links.put("/proc/self", "777");
+        h.files.put("/proc/self/status", "Name:\tjava\nNSpid:\t777\nPid:\t777\n");
+        h.files.put("/proc/self/mountinfo", MOUNTS);
+        h.files.put("/proc/sys/kernel/random/boot_id", BOOT + "\n");
+        h.files.put("/proc/4242/stat", STAT);
+        return h;
     }
 
-    static void candidateIdentity() {
-        String init = gateb.identity.OsProcessIdentity.INITIAL_PID_NAMESPACE;
-        String stat = "4242 (java (gas) x) S 1 4242 4242 0 -1 4194560 100 0 0 0 5 6 0 0 20 0 30 0 987654 123456 789 18446744073709551615";
-        Instant ticks = Instant.EPOCH.plus(987654, java.time.temporal.ChronoUnit.MICROS);
-        var cls = (java.util.function.BiFunction<gateb.identity.OsProcessIdentity.Host, Instant, Classification>)
-                (h, rec) -> gateb.identity.OsProcessIdentity.classify(h, 4242, rec).classification();
-        // Linux
-        check(cls.apply(linux(stat, null, true, null, init), ticks) == Classification.SAME, "cand linux same ticks (command with spaces and ')')");
-        check(cls.apply(linux(stat, null, true, null, init), ticks.plusNanos(1000)) == Classification.DIFFERENT, "cand linux other ticks");
-        check(cls.apply(linux(null, java.nio.file.NoSuchFileException.class, false, null, init), ticks) == Classification.ABSENT,
-                "cand linux no procfs entry, no hiding -> ABSENT");
-        check(cls.apply(linux(null, java.nio.file.NoSuchFileException.class, false, "hidepid=2", init), ticks) == Classification.REFUSE,
-                "cand linux no entry under hidepid -> REFUSE");
-        check(cls.apply(linux(null, java.nio.file.AccessDeniedException.class, true, null, init), ticks) == Classification.REFUSE,
-                "cand linux access denied -> REFUSE");
-        check(cls.apply(linux(null, java.io.IOException.class, false, null, init), ticks) == Classification.ABSENT,
-                "cand linux ended during read (entry gone) -> ABSENT");
-        check(cls.apply(linux(null, java.io.IOException.class, true, null, init), ticks) == Classification.REFUSE,
-                "cand linux read error, entry present -> REFUSE");
-        check(cls.apply(linux(stat, null, true, null, "pid:[4026532999]"), ticks) == Classification.REFUSE,
-                "cand linux non-initial PID namespace -> REFUSE");
-        check(cls.apply(linux(stat, null, true, null, null), ticks) == Classification.REFUSE, "cand linux namespace unreadable -> REFUSE");
-        check(cls.apply(linux("4242 (java) S 1 2", null, true, null, init), ticks) == Classification.REFUSE, "cand linux truncated stat -> REFUSE");
-        check(cls.apply(linux("4243 (java) S 1 4242 4242 0 -1 4194560 100 0 0 0 5 6 0 0 20 0 30 0 987654 1", null, true, null, init), ticks)
-                == Classification.REFUSE, "cand linux stat of another pid -> REFUSE");
-        check(cls.apply(linux(stat.replace(" 987654 ", " 98x654 "), null, true, null, init), ticks) == Classification.REFUSE,
-                "cand linux non-numeric starttime -> REFUSE");
-        check(cls.apply(linux(stat, null, true, null, init), Instant.parse("2026-11-26T12:00:00.1234561Z")) == Classification.REFUSE,
-                "cand refuses non-canonical record");
+    static Classification cls(FakeHost h, String rec) {
+        return gateb.identity.OsProcessIdentity.classify(h, rec).classification();
+    }
+
+    static void adoptedIdentity() {
+        String rec = "gas-pid/1;linux;boot=" + BOOT + ";pid=4242;ticks=987654";
+        // representation
+        check(gateb.identity.ProcessIdentityToken.parse(rec) instanceof gateb.identity.ProcessIdentityToken.Valid, "token: canonical linux parses");
+        check(gateb.identity.ProcessIdentityToken.parse("gas-pid/1;windows;pid=4242;created=134411015401991314")
+                instanceof gateb.identity.ProcessIdentityToken.Valid, "token: canonical windows parses");
+        check(gateb.identity.ProcessIdentityToken.parse(null) instanceof gateb.identity.ProcessIdentityToken.Legacy, "token: null is legacy");
+        check(gateb.identity.ProcessIdentityToken.parse(rec.replace("gas-pid/1", "gas-pid/2")) instanceof gateb.identity.ProcessIdentityToken.Unsupported,
+                "token: version 2 unsupported");
+        check(gateb.identity.ProcessIdentityToken.parse(rec.replace(";pid=", ";pid=0")) instanceof gateb.identity.ProcessIdentityToken.Malformed,
+                "token: leading zero malformed");
+        check(gateb.identity.ProcessIdentityToken.parse(rec.replace(BOOT, BOOT.toUpperCase())) instanceof gateb.identity.ProcessIdentityToken.Malformed,
+                "token: uppercase boot malformed");
+        check(gateb.identity.ProcessIdentityToken.parse(rec + " ") instanceof gateb.identity.ProcessIdentityToken.Malformed, "token: trailing space malformed");
+        check(gateb.identity.ProcessIdentityToken.parse("gas-pid/1;solaris;pid=1") instanceof gateb.identity.ProcessIdentityToken.Unsupported,
+                "token: other platform tag unsupported");
+        check(gateb.identity.ProcessIdentityToken.parse("2026-12-07T00:00:00Z") instanceof gateb.identity.ProcessIdentityToken.Malformed,
+                "token: a legacy timestamp is never read as an identity");
+        check(gateb.identity.ProcessIdentityToken.parse("gas-pid/1;linux;boot=" + BOOT + ";pid=4242;ticks=99999999999999999999")
+                instanceof gateb.identity.ProcessIdentityToken.Malformed, "token: out-of-range ticks malformed");
+        // Linux: trusted context
+        check(cls(trustedLinux(), rec) == Classification.SAME, "linux: same boot, pid, ticks -> SAME (command with spaces and ')')");
+        check(cls(trustedLinux(), rec.replace("ticks=987654", "ticks=987655")) == Classification.DIFFERENT, "linux: other ticks -> DIFFERENT");
+        FakeHost gone = trustedLinux();
+        gone.files.remove("/proc/4242/stat");
+        check(cls(gone, rec) == Classification.ABSENT, "linux: ENOENT for stat and for /proc/<pid> -> ABSENT");
+        FakeHost exists = trustedLinux();
+        exists.files.put("/proc/4242/stat", new java.io.IOException("No such process"));
+        exists.entry = gateb.identity.OsProcessIdentity.EntryState.PRESENT;
+        check(cls(exists, rec) == Classification.REFUSE, "linux: read error while the entry exists -> REFUSE");
+        FakeHost err = trustedLinux();
+        err.files.put("/proc/4242/stat", new java.io.IOException("EIO"));
+        err.entry = gateb.identity.OsProcessIdentity.EntryState.ERROR;
+        check(cls(err, rec) == Classification.REFUSE, "linux: generic I/O error and an unexaminable entry -> REFUSE (never absence)");
+        FakeHost ended = trustedLinux();
+        ended.files.put("/proc/4242/stat", new java.io.IOException("No such process"));
+        ended.entry = gateb.identity.OsProcessIdentity.EntryState.NO_ENTRY;
+        check(cls(ended, rec) == Classification.ABSENT, "linux: ended during the read and its entry now ENOENT -> ABSENT");
+        FakeHost denied = trustedLinux();
+        denied.files.put("/proc/4242/stat", new java.nio.file.AccessDeniedException("/proc/4242/stat"));
+        check(cls(denied, rec) == Classification.REFUSE, "linux: access denied -> REFUSE");
+        FakeHost reboot = trustedLinux();
+        reboot.files.put("/proc/sys/kernel/random/boot_id", "11111111-2222-3333-4444-555555555555\n");
+        check(cls(reboot, rec) == Classification.ABSENT, "linux: recorded boot ended -> ABSENT");
+        // Linux: untrusted context, each with the stat entry absent (the unsafe reading would be ABSENT)
+        String[][] contexts = {
+            {"ns", "pid:[4026532999]"}, {"ns", null}, {"self", "1"}, {"self", null},
+            {"status", "Name:\tjava\nNSpid:\t777\t1\n"}, {"status", "Name:\tjava\n"},
+            {"mountinfo", MOUNTS.replace(" - proc proc rw", " - proc proc rw,hidepid=2")},
+            {"mountinfo", MOUNTS.replace(" - proc proc rw", " - proc proc rw,hidepid=invisible")},
+            {"mountinfo", MOUNTS.replace("relatime shared:12", "relatime,subset=pid shared:12")},
+            {"mountinfo", MOUNTS + "50 22 0:40 / /proc/4242 rw,relatime - tmpfs tmpfs rw\n"},
+            {"mountinfo", MOUNTS + "51 22 0:41 / /proc/self rw - tmpfs tmpfs rw\n"},
+            {"mountinfo", MOUNTS + "52 22 0:42 / /proc/sys/kernel rw - tmpfs tmpfs rw\n"},
+            {"mountinfo", MOUNTS + "53 22 0:43 / /proc rw - tmpfs tmpfs rw\n"},
+            {"mountinfo", MOUNTS.replace("22 1 0:21 / /proc", "22 1 0:21 /sub /proc")},
+            {"mountinfo", "garbage line\n"}, {"mountinfo", MOUNTS.replace(" /proc rw", " /prox rw")},
+            {"boot", "not-a-uuid\n"}};
+        for (String[] c : contexts) {
+            FakeHost h = trustedLinux();
+            h.files.remove("/proc/4242/stat");
+            switch (c[0]) {
+                case "ns" -> { if (c[1] == null) { h.links.remove("/proc/self/ns/pid"); } else { h.links.put("/proc/self/ns/pid", c[1]); } }
+                case "self" -> { if (c[1] == null) { h.links.remove("/proc/self"); } else { h.links.put("/proc/self", c[1]); } }
+                case "status" -> h.files.put("/proc/self/status", c[1]);
+                case "mountinfo" -> h.files.put("/proc/self/mountinfo", c[1]);
+                default -> h.files.put("/proc/sys/kernel/random/boot_id", c[1]);
+            }
+            check(cls(h, rec) == Classification.REFUSE, "linux: untrusted context " + c[0] + " " + String.valueOf(c[1]).replace('\n', '|') + " -> REFUSE");
+        }
+        FakeHost unreadableMounts = trustedLinux();
+        unreadableMounts.files.put("/proc/self/mountinfo", new java.io.IOException("EACCES"));
+        check(cls(unreadableMounts, rec) == Classification.REFUSE, "linux: mountinfo unreadable -> REFUSE");
+        for (String bad : new String[] {"4242 (java) S 1 2", "4243 (java) S 1 4242 4242 0 -1 4194560 100 0 0 0 5 6 0 0 20 0 30 0 987654 1",
+                STAT.replace(" 987654 ", " 98x654 "), STAT.replace(" 987654 ", " -1 "), "", "no parentheses"}) {
+            FakeHost h = trustedLinux();
+            h.files.put("/proc/4242/stat", bad);
+            check(cls(h, rec) == Classification.REFUSE, "linux: malformed stat '" + bad + "' -> REFUSE");
+        }
+        check(cls(trustedLinux(), null) == Classification.REFUSE, "linux: legacy token -> REFUSE");
+        check(cls(trustedLinux(), "gas-pid/1;windows;pid=4242;created=1") == Classification.REFUSE, "linux: windows token -> REFUSE");
+        var self = gateb.identity.OsProcessIdentity.self(withOwn(trustedLinux(), 4242));
+        check(self instanceof gateb.identity.OsProcessIdentity.Present p && p.identity().canonical().equals(rec), "linux: self identity canonical");
         // Windows
-        Instant win = Instant.parse("2026-12-04T10:00:00.1234567Z");
-        Instant winC = Instant.parse("2026-12-04T10:00:00.123456Z");
-        var openOk = new FakeHost(true, null, null, null, null, true, Optional.of(Optional.of(win)), true, true);
-        check(cls.apply(openOk, winC) == Classification.SAME, "cand windows opened, same creation");
-        check(cls.apply(openOk, winC.minusNanos(1000)) == Classification.DIFFERENT, "cand windows opened, other creation");
-        var openNoTime = new FakeHost(true, null, null, null, null, true, Optional.of(Optional.empty()), true, true);
-        check(cls.apply(openNoTime, winC) == Classification.REFUSE, "cand windows opened without creation time -> REFUSE");
-        var denied = new FakeHost(true, null, null, null, null, true, Optional.empty(), true, true);
-        check(cls.apply(denied, winC) == Classification.REFUSE, "cand windows listed but not openable -> REFUSE (not ABSENT)");
-        var deniedJavaOnly = new FakeHost(true, null, null, null, null, true, Optional.empty(), true, false);
-        check(cls.apply(deniedJavaOnly, winC) == Classification.REFUSE, "cand windows listed by one witness -> REFUSE");
-        var deniedTaskOnly = new FakeHost(true, null, null, null, null, true, Optional.empty(), false, true);
-        check(cls.apply(deniedTaskOnly, winC) == Classification.REFUSE, "cand windows listed by tasklist only -> REFUSE");
-        var gone = new FakeHost(true, null, null, null, null, false, Optional.empty(), false, false);
-        check(cls.apply(gone, winC) == Classification.ABSENT, "cand windows in neither list -> ABSENT");
-        var noList = new FakeHost(true, null, null, null, null, false, Optional.empty(), false, null);
-        check(cls.apply(noList, winC) == Classification.REFUSE, "cand windows list unavailable -> REFUSE");
+        String wrec = "gas-pid/1;windows;pid=4242;created=134411015401991314";
+        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinOpened(134411015401991314L, "STILL_ACTIVE")) == Classification.SAME,
+                "windows: opened, same creation, active -> SAME");
+        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinOpened(134411015401991314L, "259")) == Classification.SAME,
+                "windows: exit code 259 (= STILL_ACTIVE) is never read as an exit -> SAME");
+        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinOpened(134411015401991314L, "0")) == Classification.ABSENT,
+                "windows: opened, same creation, exited (object referenced) -> ABSENT");
+        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinOpened(134411015401991314L, "UNKNOWN")) == Classification.REFUSE,
+                "windows: exit state unreadable -> REFUSE");
+        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinOpened(134411015401991315L, "STILL_ACTIVE")) == Classification.DIFFERENT,
+                "windows: opened, other creation -> DIFFERENT");
+        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinNotOpened(87, "complete", false)) == Classification.ABSENT,
+                "windows: INVALID_PARAMETER and absent from a complete list -> ABSENT");
+        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinNotOpened(87, "complete", true)) == Classification.REFUSE,
+                "windows: INVALID_PARAMETER but listed (disagreement) -> REFUSE");
+        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinNotOpened(87, "incomplete", null)) == Classification.REFUSE,
+                "windows: incomplete enumeration -> REFUSE");
+        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinNotOpened(87, "failed", null)) == Classification.REFUSE,
+                "windows: failed enumeration -> REFUSE");
+        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinNotOpened(5, "complete", false)) == Classification.REFUSE,
+                "windows: access denied, even if unlisted -> REFUSE");
+        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinNotOpened(5, "complete", true)) == Classification.REFUSE,
+                "windows: access denied and listed -> REFUSE");
+        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinNotOpened(31, "complete", false)) == Classification.REFUSE,
+                "windows: other OpenProcess error -> REFUSE");
+        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinFailed("no answer within the 20000 ms deadline")) == Classification.REFUSE,
+                "windows: deadline missed -> REFUSE");
+        check(clsWin(null, new gateb.identity.OsProcessIdentity.WinNotOpened(87, "complete", false)) == Classification.REFUSE,
+                "windows: legacy token -> REFUSE even when the pid is absent");
+        check(clsWin("gas-pid/1;linux;boot=" + BOOT + ";pid=4242;ticks=1", new gateb.identity.OsProcessIdentity.WinNotOpened(87, "complete", false))
+                == Classification.REFUSE, "windows: linux token -> REFUSE");
+    }
+
+    static FakeHost withOwn(FakeHost h, long own) {
+        h.own = own;
+        h.links.put("/proc/self", Long.toString(own));
+        h.files.put("/proc/self/status", "NSpid:\t" + own + "\n");
+        return h;
+    }
+
+    static Classification clsWin(String rec, gateb.identity.OsProcessIdentity.WinAnswer a) {
+        FakeHost h = new FakeHost();
+        h.windows = true;
+        h.win.add(a);
+        return cls(h, rec);
     }
 
     static void classifier() {

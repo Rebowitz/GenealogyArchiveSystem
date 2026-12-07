@@ -165,7 +165,7 @@ final class Proof1Recovery {
             String perVersion = r.read("SELECT string_agg(version || 'x' || n, ',' ORDER BY version) FROM (SELECT version, count(*) n "
                     + "FROM gas.flyway_schema_history WHERE version LIKE '900%' GROUP BY version) q");
             e.put("history rows per version", perVersion);
-            if (!perVersion.equals("9001x1,9002x1,9003x1,9004x1,9005x1")) {
+            if (!perVersion.equals("9001x1,9002x1,9002.1x1,9003x1,9004x1,9005x1")) { // 9002.1: D4-40 FP-02 identity column
                 fails.add("concurrent migrators did not apply each version exactly once: " + perVersion);
             }
             String m = r.read(membership);
@@ -609,7 +609,7 @@ final class Proof1Recovery {
             boolean effectFollowsHistory = variant.isEmpty() || effect.startsWith(decided == Decision.COMMITTED ? "1 " : "0 ");
             boolean ok = effectFollowsHistory && whileAlive == Decision.UNDECIDED_BACKEND_PRESENT && decided == expected && rec == Recovery.INSIDE_ATTEMPT
                     && reused.equals(attempt) && a4.equals(attempt) && "9004".equals(afterTwo)
-                    && history.equals("9001:true,9002:true,9003:true,9004:true,9005:true")
+                    && history.equals("9001:true,9002:true,9002.1:true,9003:true,9004:true,9005:true")
                     && r.read("SELECT mode FROM gas.installation_state").equals("READY");
             String after = "effect at the decision " + effect + " (follows history: " + effectFollowsHistory + "); after step 2 history top " + afterTwo + "; re-entry read " + rec + " and reused attempt " + reused.equals(attempt)
                     + "; history " + history + "; " + reconciliation;

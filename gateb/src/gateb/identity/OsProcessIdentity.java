@@ -7,83 +7,106 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-import java.util.List;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.time.Duration;
 import java.util.Locale;
 import java.util.Optional;
-import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 /**
- * TEST-ONLY <b>CANDIDATE</b> process identity for E-1 (D4-39 CW-1; GB-IR-01, GAS-GB-PREP-009). Not adopted: the
- * accepted mechanism under test remains {@link ProcessIdentityClassifier#JAVA}, whose adverse observations are preserved.
+ * TEST-ONLY. The ADOPTED feasibility-branch E-1 process identity (D4-40 FP-02; GB-IR-01, PREP-009; owner approval D-1:
+ * OS-native identity, Linux boot identity and kernel start ticks, versioned representation, trusted observation,
+ * conservative Windows refusal, separate service accounts preserved). Adoption is within the feasibility branch only.
+ * The former baseline ({@link ProcessIdentityClassifier#JAVA}) remains selectable only as an explicitly labelled
+ * diagnostic control.
  * <p>
- * The candidate replaces the two facts the baseline mis-reads:
- * <ul>
- *   <li><b>Linux, wall-clock dependence.</b> Java derives {@code startInstant} from the boot time in {@code /proc/stat},
- *       which the kernel recomputes from the wall clock, so a clock step changes a live process's "start" (SD-07 P1
- *       point 5). The candidate uses the kernel's own start time, field 22 of {@code /proc/<pid>/stat}, in clock ticks
- *       since boot: it is never recomputed. The token stores it in {@code effect_owner_started_at} as
- *       {@code 1970-01-01T00:00:00Z + ticks µs}, an opaque encoding (equality only), so the accepted column type is
- *       kept; using the column this way is a <b>representation change that needs an owner decision</b>.</li>
- *   <li><b>Windows, access denial read as absence.</b> {@code ProcessHandle.of} opens the process with
- *       query-limited rights; for a process of another virtual service account this is denied and Java returns
- *       empty, which the baseline classifies ABSENT (SD-07, SD-11/13 Proof 2 (f)). The candidate opens the process
- *       the same way, and when that fails consults the system process list, which is complete regardless of access
- *       (Toolhelp snapshot through {@code ProcessHandle.allProcesses()}, corroborated by {@code tasklist.exe}). Only a
- *       PID missing from both lists is ABSENT; a listed but unopenable PID is UNKNOWN, so E-1 refuses.</li>
- * </ul>
- * No privilege, account change, native library or dependency is introduced. An inaccessible, malformed or ambiguous
- * observation is never absence.
+ * Outcomes: {@code SAME} (the recorded process is observed), {@code DIFFERENT} (the PID is observed with another
+ * identity: reused), {@code ABSENT} (authoritative absence of the recorded process) and {@code REFUSE} (anything
+ * else). Only ABSENT and DIFFERENT satisfy the process-identity part of E-1; every other E-1, E-2, fence, transaction,
+ * host-binding and target-I/O condition still applies to a reclaim. An observation never turns uncertainty into
+ * absence: an unreadable, malformed, timed-out, incomplete or unsupported observation is REFUSE.
  * <p>
- * Linux namespace policy (candidate): a recorded PID is only comparable inside the PID namespace that recorded it.
- * The candidate records and compares only in the <b>initial</b> PID namespace (inode {@code 0xEFFFFFFC}, the kernel's
- * {@code PROC_PID_INIT_INO}); elsewhere it refuses. A procfs mounted with {@code hidepid} or {@code subset=pid}
- * hides processes, so a missing entry is then UNKNOWN. Boot identity: after a reboot every recorded process has
- * ended, and the only misreading a new boot can cause is a PID with identical start ticks read as SAME, which refuses
- * (availability, never safety); a permanent representation would add {@code /proc/sys/kernel/random/boot_id}.
+ * <b>Linux</b> (initial PID namespace, trusted procfs). Before and after any negative observation the observer
+ * verifies its observation context: {@code /proc/self/ns/pid} is the initial PID namespace; {@code /proc/self} names
+ * this process's own PID and {@code /proc/self/status} lists exactly one NSpid equal to it (the procfs shows this
+ * PID namespace's view); the TOPMOST mount at {@code /proc} is a {@code proc} filesystem of root {@code /}, without
+ * {@code hidepid} (other than 0/off) or {@code subset=pid}; nothing is mounted on {@code /proc/<pid>},
+ * {@code /proc/self}, {@code /proc/thread-self} or {@code /proc/sys/kernel}; the boot identity is a well-formed UUID.
+ * A recorded identity of another boot is ABSENT (every process of an ended boot has ended). Within the boot, field 22
+ * of {@code /proc/<pid>/stat} decides SAME or DIFFERENT; ABSENT requires {@code ENOENT} for {@code /proc/<pid>} itself
+ * (read without following links) with the context re-verified afterwards. Any other error is REFUSE. Residual (out of
+ * scope): an adversary with root can fabricate any procfs view.
+ * <p>
+ * <b>Windows</b> ({@link WindowsProcessQuery}): the process is opened with query-limited access and its creation time
+ * read with {@code GetProcessTimes} on that handle, so the identity is tied to the opened process. ABSENT requires
+ * BOTH kernel-authoritative facts: {@code OpenProcess} failed with {@code ERROR_INVALID_PARAMETER} (no process object
+ * has that PID; an existing process the caller may not open yields {@code ERROR_ACCESS_DENIED}) AND a complete
+ * {@code EnumProcesses} list (buffer not filled) omits the PID. A continuously present owner can therefore never read
+ * ABSENT: it is SAME (openable) or REFUSE (access denied, as across the separate service accounts). Access denial,
+ * an incomplete or failed enumeration, disagreement, a malformed answer or a missed deadline is REFUSE. A dead
+ * owner's PID reused by a process this account cannot open is REFUSE until that process ends (availability only).
  */
 public final class OsProcessIdentity {
 
     /** The inode of the initial PID namespace (Linux {@code PROC_PID_INIT_INO}). */
     public static final String INITIAL_PID_NAMESPACE = "pid:[4026531836]";
 
+    /** Bound on one Windows observation, including helper output collection (FP-02 §8.5). */
+    public static final Duration WINDOWS_DEADLINE = Duration.ofSeconds(20);
+
     public sealed interface Observation permits Present, Absent, Unknown {
         long pid();
     }
 
-    /** The process exists and its identity was read. */
-    public record Present(long pid, Instant encodedStart, String basis) implements Observation {
+    /** The process exists and its identity was read (tied to the observed process). */
+    public record Present(long pid, ProcessIdentityToken identity, boolean exited, String basis) implements Observation {
     }
 
-    /** Absence established: the PID is in no complete process list visible to this observer. */
+    /** Authoritative absence: no process with this PID exists (or the recorded boot has ended). */
     public record Absent(long pid, String basis) implements Observation {
     }
 
-    /** Neither presence with identity nor absence established (access, namespace, hidepid, malformed, error). */
+    /** Neither identity nor authoritative absence established. */
     public record Unknown(long pid, String reason) implements Observation {
     }
 
-    /** Seams for the self-check (synthetic procfs text and process lists); production reads the real host. */
+    /** Result of a Windows query (from {@link WindowsProcessQuery}). */
+    public sealed interface WinAnswer permits WinOpened, WinNotOpened, WinFailed {
+    }
+
+    /** Opened: creation FILETIME read on the handle; exit code {@code STILL_ACTIVE} (259) or another value, or unknown. */
+    public record WinOpened(long created, String exit) implements WinAnswer {
+    }
+
+    /** Not opened: the Win32 error of OpenProcess and the enumeration state ({@code complete}, {@code incomplete}, {@code failed}). */
+    public record WinNotOpened(int error, String enumeration, Boolean listed) implements WinAnswer {
+    }
+
+    /** No usable answer (helper unavailable, deadline, malformed output). */
+    public record WinFailed(String reason) implements WinAnswer {
+    }
+
+    /** Seams for the self-check (synthetic procfs and Windows answers); production reads the real host. */
     public interface Host {
         boolean windows();
 
-        Optional<String> ownPidNamespace();
+        long ownPid();
 
-        Optional<String> procHiding();
+        /** Target of a symbolic link (e.g. {@code /proc/self/ns/pid}); empty when it cannot be read. */
+        Optional<String> readLink(String path);
 
-        String readStat(long pid) throws IOException;
+        String readText(String path) throws IOException;
 
-        boolean procEntryExists(long pid);
+        /** {@code /proc/<pid>} without following links: PRESENT, NO_ENTRY (ENOENT) or ERROR (anything else). */
+        EntryState procEntry(long pid);
 
-        Optional<Optional<Instant>> javaOpen(long pid);
-
-        Optional<Boolean> listedByJava(long pid);
-
-        Optional<Boolean> listedByTasklist(long pid);
+        WinAnswer windowsQuery(long pid);
     }
+
+    public enum EntryState { PRESENT, NO_ENTRY, ERROR }
 
     private static final Host REAL = new RealHost();
 
@@ -92,33 +115,50 @@ public final class OsProcessIdentity {
 
     /** This process's identity, to record in its token; {@link Unknown} means it must not acquire. */
     public static Observation self() {
-        return observe(REAL, ProcessHandle.current().pid());
+        return self(REAL);
+    }
+
+    public static Observation self(Host host) {
+        return observe(host, host.ownPid());
+    }
+
+    /** This process's canonical identity, or an exception naming why it cannot be established (no acquisition). */
+    public static String selfToken() {
+        Observation o = self();
+        if (o instanceof Present p && !p.exited()) {
+            return p.identity().canonical();
+        }
+        throw new IllegalStateException("own OS-native process identity unavailable: " + o);
     }
 
     public static Observation observe(long pid) {
         return observe(REAL, pid);
     }
 
-    /** The E-1 decision for a recorded {@code (pid, encoded start)}: same contract as the baseline classifier. */
-    public static Result classify(long recordedPid, Instant recordedStart) {
-        return classify(REAL, recordedPid, recordedStart);
+    /** The E-1 process-identity decision for a recorded versioned identity (null: a legacy token). */
+    public static Result classify(String recordedIdentity) {
+        return classify(REAL, recordedIdentity);
     }
 
-    public static Result classify(Host host, long recordedPid, Instant recordedStart) {
-        if (recordedPid <= 0 || recordedStart == null || !recordedStart.equals(StartInstants.canonical(recordedStart))) {
-            return new Result(Classification.REFUSE, "invalid recorded token", Optional.empty());
+    public static Result classify(Host host, String recordedIdentity) {
+        ProcessIdentityToken.Parsed parsed = ProcessIdentityToken.parse(recordedIdentity);
+        if (!(parsed instanceof ProcessIdentityToken.Valid v)) {
+            return refuse("recorded identity not usable: " + parsed);
         }
-        Observation o = observe(host, recordedPid);
-        if (o instanceof Absent a) {
-            return new Result(Classification.ABSENT, a.basis(), Optional.empty());
+        ProcessIdentityToken rec = v.token();
+        try {
+            if (host.windows() != (rec instanceof ProcessIdentityToken.Windows)) {
+                return refuse("recorded identity is for another platform: " + rec.canonical());
+            }
+            return host.windows() ? classifyWindows(host, (ProcessIdentityToken.Windows) rec)
+                    : classifyLinux(host, (ProcessIdentityToken.Linux) rec);
+        } catch (RuntimeException e) {
+            return refuse("observation error " + e.getClass().getSimpleName() + ": " + e.getMessage());
         }
-        if (o instanceof Unknown u) {
-            return new Result(Classification.REFUSE, "identity unknown: " + u.reason(), Optional.empty());
-        }
-        Present p = (Present) o;
-        return p.encodedStart().equals(recordedStart)
-                ? new Result(Classification.SAME, "start identity equal (" + p.basis() + ")", Optional.of(p.encodedStart()))
-                : new Result(Classification.DIFFERENT, "start identity differs (" + p.basis() + ")", Optional.of(p.encodedStart()));
+    }
+
+    private static Result refuse(String why) {
+        return new Result(Classification.REFUSE, why, Optional.empty());
     }
 
     public static Observation observe(Host host, long pid) {
@@ -126,7 +166,14 @@ public final class OsProcessIdentity {
             return new Unknown(pid, "invalid pid");
         }
         try {
-            return host.windows() ? windows(host, pid) : linux(host, pid);
+            if (host.windows()) {
+                return windowsObservation(pid, host.windowsQuery(pid));
+            }
+            Context ctx = linuxContext(host);
+            if (ctx.problem() != null) {
+                return new Unknown(pid, ctx.problem());
+            }
+            return linuxObserve(host, pid, ctx.bootId());
         } catch (RuntimeException e) {
             return new Unknown(pid, "observation error " + e.getClass().getSimpleName() + ": " + e.getMessage());
         }
@@ -134,36 +181,144 @@ public final class OsProcessIdentity {
 
     // ---- Linux ----------------------------------------------------------------------------------------------------
 
-    static Observation linux(Host host, long pid) {
-        Optional<String> ns = host.ownPidNamespace();
+    /** The verified observation context: the boot identity, or the reason it is not trusted. */
+    record Context(String bootId, String problem) {
+    }
+
+    private static final Pattern NUMERIC_PROC = Pattern.compile("/proc/([0-9]+|self|thread-self|sys/kernel)(/.*)?");
+
+    static Context linuxContext(Host host) {
+        Optional<String> ns = host.readLink("/proc/self/ns/pid");
         if (ns.isEmpty()) {
-            return new Unknown(pid, "own PID namespace unreadable");
+            return new Context(null, "own PID namespace unreadable");
         }
         if (!ns.get().equals(INITIAL_PID_NAMESPACE)) {
-            return new Unknown(pid, "observer not in the initial PID namespace (" + ns.get() + "); recorded PIDs are not comparable");
+            return new Context(null, "observer not in the initial PID namespace (" + ns.get() + ")");
         }
-        Optional<String> hiding = host.procHiding();
+        long own = host.ownPid();
+        Optional<String> selfLink = host.readLink("/proc/self");
+        if (selfLink.isEmpty() || !selfLink.get().equals(Long.toString(own))) {
+            return new Context(null, "/proc/self does not name this process (" + selfLink.orElse("unreadable") + " vs " + own
+                    + "): procfs of another PID view");
+        }
+        try {
+            String nspid = null;
+            for (String line : host.readText("/proc/self/status").split("\n")) {
+                if (line.startsWith("NSpid:")) {
+                    nspid = line.substring(6).strip();
+                }
+            }
+            if (nspid == null || !nspid.equals(Long.toString(own))) {
+                return new Context(null, "NSpid " + nspid + " is not exactly this process's PID " + own + " (nested PID namespace)");
+            }
+            String mounts = mountProblem(host.readText("/proc/self/mountinfo"));
+            if (mounts != null) {
+                return new Context(null, mounts);
+            }
+            String boot = host.readText("/proc/sys/kernel/random/boot_id").strip();
+            if (!ProcessIdentityToken.BOOT_ID.matcher(boot).matches()) {
+                return new Context(null, "boot identity malformed");
+            }
+            return new Context(boot, null);
+        } catch (IOException e) {
+            return new Context(null, "observation context unreadable: " + e.getClass().getSimpleName());
+        }
+    }
+
+    /** Null when the topmost {@code /proc} mount is a trusted procfs view without overmounts; else the problem. */
+    static String mountProblem(String mountinfo) {
+        String[] top = null;
+        String topSuper = null;
+        for (String line : mountinfo.split("\n")) {
+            if (line.isBlank()) {
+                continue;
+            }
+            int dash = line.indexOf(" - ");
+            if (dash < 0) {
+                return "mountinfo line malformed";
+            }
+            String[] f = line.substring(0, dash).split(" ");
+            String[] tail = line.substring(dash + 3).split(" ");
+            if (f.length < 6 || tail.length < 3) {
+                return "mountinfo line malformed";
+            }
+            String mountPoint = f[4].replace("\\040", " ");
+            if (mountPoint.equals("/proc")) {
+                top = new String[] {f[3], f[5], tail[0]};
+                topSuper = tail[2];
+            } else if (NUMERIC_PROC.matcher(mountPoint).matches()) {
+                return "a filesystem is mounted on " + mountPoint + " (procfs view overmounted)";
+            }
+        }
+        if (top == null) {
+            return "no /proc mount";
+        }
+        if (!top[2].equals("proc")) {
+            return "the topmost /proc mount is " + top[2] + ", not proc";
+        }
+        if (!top[0].equals("/")) {
+            return "the topmost /proc mount has root " + top[0] + ", not /";
+        }
+        for (String o : (top[1] + "," + topSuper).split(",")) {
+            if (o.equals("subset=pid") || (o.startsWith("hidepid=") && !o.equals("hidepid=0") && !o.equals("hidepid=off"))) {
+                return "procfs hides processes (" + o + ")";
+            }
+        }
+        return null;
+    }
+
+    static Result classifyLinux(Host host, ProcessIdentityToken.Linux rec) {
+        Context ctx = linuxContext(host);
+        if (ctx.problem() != null) {
+            return refuse("observation context not trusted: " + ctx.problem());
+        }
+        if (!ctx.bootId().equals(rec.bootId())) {
+            return new Result(Classification.ABSENT, "recorded boot " + rec.bootId() + " has ended (current boot "
+                    + ctx.bootId() + "); every process of it has ended", Optional.empty());
+        }
+        Observation o = linuxObserve(host, rec.pid(), ctx.bootId());
+        if (o instanceof Unknown u) {
+            return refuse("identity unknown: " + u.reason());
+        }
+        if (o instanceof Absent a) {
+            Context after = linuxContext(host);
+            if (after.problem() != null || !after.bootId().equals(ctx.bootId())) {
+                return refuse("observation context changed during a negative observation: " + after.problem());
+            }
+            return new Result(Classification.ABSENT, a.basis(), Optional.empty());
+        }
+        Present p = (Present) o;
+        return p.identity().equals(rec)
+                ? new Result(Classification.SAME, "kernel start ticks equal (" + p.basis() + ")", Optional.empty())
+                : new Result(Classification.DIFFERENT, "PID " + rec.pid() + " now has " + p.identity().canonical()
+                        + " (" + p.basis() + ")", Optional.empty());
+    }
+
+    static Observation linuxObserve(Host host, long pid, String bootId) {
         String text;
         try {
-            text = host.readStat(pid);
+            text = host.readText("/proc/" + pid + "/stat");
         } catch (NoSuchFileException e) {
-            return hiding.isPresent()
-                    ? new Unknown(pid, "no procfs entry, but procfs hides processes (" + hiding.get() + ")")
-                    : new Absent(pid, "no /proc/" + pid + " in the initial PID namespace (procfs lists every process)");
+            return entryGone(host, pid, "no /proc/" + pid);
         } catch (AccessDeniedException e) {
             return new Unknown(pid, "procfs entry not readable (access denied)");
         } catch (IOException e) {
-            // ESRCH and similar when the process ends during the read: absent only if its entry is now gone.
-            if (hiding.isEmpty() && !host.procEntryExists(pid)) {
-                return new Absent(pid, "ended during the observation (procfs entry gone)");
-            }
-            return new Unknown(pid, "procfs read failed: " + e.getClass().getSimpleName());
+            // ESRCH while the process ends during the read: absent only if its entry itself is now gone (ENOENT).
+            return entryGone(host, pid, "ended during the observation");
         }
-        return parseStat(pid, text);
+        return parseStat(pid, text, bootId);
+    }
+
+    private static Observation entryGone(Host host, long pid, String what) {
+        return switch (host.procEntry(pid)) {
+            case NO_ENTRY -> new Absent(pid, what + " (ENOENT for /proc/" + pid + " in the verified initial-namespace view)");
+            case PRESENT -> new Unknown(pid, "/proc/" + pid + " exists but its stat could not be read");
+            case ERROR -> new Unknown(pid, "/proc/" + pid + " could not be examined (not treated as absence)");
+        };
     }
 
     /** Field 22 ({@code starttime}) of a {@code /proc/<pid>/stat} line; the command name may contain spaces and ')'. */
-    public static Observation parseStat(long pid, String text) {
+    public static Observation parseStat(long pid, String text, String bootId) {
         if (text == null) {
             return new Unknown(pid, "empty stat");
         }
@@ -187,33 +342,58 @@ public final class OsProcessIdentity {
         } catch (NumberFormatException e) {
             return new Unknown(pid, "malformed stat (starttime " + f[19] + ")");
         }
-        if (ticks < 0 || ticks > 9_000_000_000_000_000L) {
+        if (ticks < 0) {
             return new Unknown(pid, "starttime out of range " + ticks);
         }
-        return new Present(pid, Instant.EPOCH.plus(ticks, ChronoUnit.MICROS),
-                "kernel starttime " + ticks + " ticks since boot, state " + f[0]);
+        // A zombie (state Z) has ended but keeps its PID until reaped: reported SAME (conservative refusal) until then.
+        return new Present(pid, new ProcessIdentityToken.Linux(bootId, pid, ticks), false,
+                "kernel starttime " + ticks + " ticks since boot " + bootId + ", state " + f[0]);
     }
 
     // ---- Windows --------------------------------------------------------------------------------------------------
 
-    static Observation windows(Host host, long pid) {
-        Optional<Optional<Instant>> opened = host.javaOpen(pid);
-        if (opened.isPresent()) {
-            return opened.get().<Observation>map(s -> new Present(pid, StartInstants.canonical(s),
-                            "process opened (query-limited); creation time"))
-                    .orElseGet(() -> new Unknown(pid, "process opened but its creation time is unavailable"));
+    static Observation windowsObservation(long pid, WinAnswer a) {
+        if (a instanceof WinOpened o) {
+            if (o.exit() == null || o.exit().equals("UNKNOWN")) {
+                return new Unknown(pid, "opened, creation FILETIME " + o.created() + ", exit state unreadable");
+            }
+            // Exit code 259 is STILL_ACTIVE: a process that exited with 259 is indistinguishable, so it is treated as live.
+            boolean exited = !o.exit().equals("STILL_ACTIVE") && !o.exit().equals("259");
+            return new Present(pid, new ProcessIdentityToken.Windows(pid, o.created()), exited,
+                    "opened (query-limited); creation FILETIME " + o.created() + " read on the handle; exit " + o.exit());
         }
-        Optional<Boolean> java = host.listedByJava(pid);
-        Optional<Boolean> tasklist = host.listedByTasklist(pid);
-        if (java.isEmpty() || tasklist.isEmpty()) {
-            return new Unknown(pid, "not openable, and the system process list is unavailable (java "
-                    + java.map(String::valueOf).orElse("error") + ", tasklist " + tasklist.map(String::valueOf).orElse("error") + ")");
+        if (a instanceof WinNotOpened n) {
+            if (n.error() == 87 && "complete".equals(n.enumeration()) && Boolean.FALSE.equals(n.listed())) {
+                return new Absent(pid, "OpenProcess ERROR_INVALID_PARAMETER (no process object has this PID) and absent from "
+                        + "a complete EnumProcesses list");
+            }
+            if (n.error() == 5) {
+                return new Unknown(pid, "access denied (an existing process this account may not open; enumeration "
+                        + n.enumeration() + ", listed " + n.listed() + "): not absence");
+            }
+            return new Unknown(pid, "not opened (error " + n.error() + "), enumeration " + n.enumeration() + ", listed "
+                    + n.listed() + ": no authoritative absence");
         }
-        if (java.get() || tasklist.get()) {
-            return new Unknown(pid, "listed in the system process list (java " + java.get() + ", tasklist " + tasklist.get()
-                    + ") but not openable by this account: access denied, not absence");
+        return new Unknown(pid, "Windows observation failed: " + ((WinFailed) a).reason());
+    }
+
+    static Result classifyWindows(Host host, ProcessIdentityToken.Windows rec) {
+        Observation o = windowsObservation(rec.pid(), host.windowsQuery(rec.pid()));
+        if (o instanceof Unknown u) {
+            return refuse("identity unknown: " + u.reason());
         }
-        return new Absent(pid, "absent from the complete system process list (Toolhelp snapshot and tasklist)");
+        if (o instanceof Absent a) {
+            return new Result(Classification.ABSENT, a.basis(), Optional.empty());
+        }
+        Present p = (Present) o;
+        if (!p.identity().equals(rec)) {
+            return new Result(Classification.DIFFERENT, "PID " + rec.pid() + " now has " + p.identity().canonical() + " ("
+                    + p.basis() + ")", Optional.empty());
+        }
+        return p.exited()
+                ? new Result(Classification.ABSENT, "the recorded process has exited (its object is still referenced; "
+                        + p.basis() + ")", Optional.empty())
+                : new Result(Classification.SAME, "creation time equal (" + p.basis() + ")", Optional.empty());
     }
 
     // ---- the real host --------------------------------------------------------------------------------------------
@@ -225,88 +405,46 @@ public final class OsProcessIdentity {
         }
 
         @Override
-        public Optional<String> ownPidNamespace() {
+        public long ownPid() {
+            return ProcessHandle.current().pid();
+        }
+
+        @Override
+        public Optional<String> readLink(String path) {
             try {
-                return Optional.of(Files.readSymbolicLink(Path.of("/proc/self/ns/pid")).toString());
-            } catch (IOException | UnsupportedOperationException e) {
+                return Optional.of(Files.readSymbolicLink(Path.of(path)).toString());
+            } catch (IOException | UnsupportedOperationException | SecurityException e) {
                 return Optional.empty();
             }
         }
 
         @Override
-        public Optional<String> procHiding() {
-            List<String> lines;
+        public String readText(String path) throws IOException {
+            return Files.readString(Path.of(path), StandardCharsets.ISO_8859_1);
+        }
+
+        @Override
+        public EntryState procEntry(long pid) {
             try {
-                lines = Files.readAllLines(Path.of("/proc/self/mountinfo"), StandardCharsets.UTF_8);
-            } catch (IOException e) {
-                return Optional.of("mountinfo unreadable");
-            }
-            boolean found = false;
-            for (String line : lines) {
-                String[] f = line.split(" ");
-                if (f.length < 5 || !f[4].equals("/proc")) {
-                    continue;
-                }
-                found = true;
-                int dash = line.indexOf(" - ");
-                String opts = (dash < 0 ? line : line.substring(dash)) + "," + f[Math.min(5, f.length - 1)];
-                for (String o : opts.split("[ ,]")) {
-                    if ((o.startsWith("hidepid=") && !o.equals("hidepid=0") && !o.equals("hidepid=off")) || o.equals("subset=pid")) {
-                        return Optional.of(o);
-                    }
-                }
-            }
-            return found ? Optional.empty() : Optional.of("no /proc mount found");
-        }
-
-        @Override
-        public String readStat(long pid) throws IOException {
-            return Files.readString(Path.of("/proc", Long.toString(pid), "stat"), StandardCharsets.ISO_8859_1);
-        }
-
-        @Override
-        public boolean procEntryExists(long pid) {
-            return Files.exists(Path.of("/proc", Long.toString(pid)));
-        }
-
-        @Override
-        public Optional<Optional<Instant>> javaOpen(long pid) {
-            return ProcessHandle.of(pid).map(h -> h.info().startInstant());
-        }
-
-        @Override
-        public Optional<Boolean> listedByJava(long pid) {
-            try {
-                return Optional.of(ProcessHandle.allProcesses().anyMatch(h -> h.pid() == pid));
-            } catch (RuntimeException e) {
-                return Optional.empty();
+                BasicFileAttributes a = Files.readAttributes(Path.of("/proc", Long.toString(pid)), BasicFileAttributes.class,
+                        LinkOption.NOFOLLOW_LINKS);
+                return a.isDirectory() ? EntryState.PRESENT : EntryState.ERROR;
+            } catch (NoSuchFileException e) {
+                return EntryState.NO_ENTRY;
+            } catch (IOException | RuntimeException e) {
+                return EntryState.ERROR;
             }
         }
 
         @Override
-        public Optional<Boolean> listedByTasklist(long pid) {
-            try {
-                Process p = new ProcessBuilder("tasklist.exe", "/NH", "/FO", "CSV", "/FI", "PID eq " + pid)
-                        .redirectErrorStream(true).start();
-                String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-                if (!p.waitFor(30, TimeUnit.SECONDS) || p.exitValue() != 0) {
-                    return Optional.empty();
-                }
-                for (String line : out.split("\\R")) {
-                    String[] c = line.split("\",\"");
-                    if (c.length > 1 && c[1].replace("\"", "").strip().equals(Long.toString(pid))) {
-                        return Optional.of(true);
-                    }
-                }
-                // "INFO: No tasks are running which match the specified criteria." (localised text is not parsed:
-                // only the absence of a matching CSV row counts, and an unexpected output is not read as absence).
-                return out.strip().startsWith("INFO:") ? Optional.of(false) : Optional.empty();
-            } catch (IOException e) {
-                return Optional.empty();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return Optional.empty();
-            }
+        public WinAnswer windowsQuery(long pid) {
+            return WindowsProcessQuery.query(pid, WINDOWS_DEADLINE);
         }
+    }
+
+    /** For evidence: the Linux observation context of this process (null problem when trusted). */
+    public static String linuxContextReport() {
+        Context c = linuxContext(REAL);
+        return c.problem() == null ? "trusted boot=" + c.bootId() : "NOT TRUSTED: " + c.problem();
     }
 }

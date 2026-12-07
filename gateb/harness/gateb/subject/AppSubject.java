@@ -128,18 +128,19 @@ public final class AppSubject {
         EffectOwnerTokens tokens = new EffectOwnerTokens(used, services.preservation().context().operations(),
                 UUID.fromString(env.get("GATEB_INSTALLATION_ID")), env.get("GATEB_HOST_ID"));
         Instant start = ProcessHandle.current().info().startInstant().orElseThrow();
-        Instant ownStart;
+        Owner self;
         try {
-            ownStart = gateb.app.IdentityMode.ownStart(); // baseline: canonical Java start; candidate: OS identity (CW-1)
+            // D4-40 FP-02: the adopted OS-native identity (versioned token); the Java baseline only as a labelled diagnostic.
+            self = gateb.app.IdentityMode.owner(UUID.randomUUID(), env.get("GATEB_HOST_ID"));
         } catch (IllegalStateException e) {
             say("IDENTITY REFUSED " + e.getMessage());
             Runtime.getRuntime().halt(3);
             return;
         }
-        Owner self = new Owner(UUID.randomUUID(), env.get("GATEB_HOST_ID"), ProcessHandle.current().pid(), ownStart);
         EffectIntervals.install(tokens, self, recorded -> {
-            var x = gateb.app.IdentityMode.exclusion(recorded.pid(), recorded.startedAt());
-            say("E-1 check pid=" + recorded.pid() + " -> " + x.reason() + " established=" + x.established());
+            var x = gateb.app.IdentityMode.exclusion(recorded);
+            say("E-1 check pid=" + recorded.pid() + " identity=" + recorded.processIdentity() + " -> " + x.reason()
+                    + " established=" + x.established());
             return x;
         }, Duration.ofSeconds(10), 2000);
         Actor actor = Actor.user(UUID.fromString(env.get("GATEB_ACTOR_ID")), env.get("GATEB_ACTOR_NAME"),
@@ -154,7 +155,7 @@ public final class AppSubject {
             say("FENCE HELD shared");
         }
         say("READY pid=" + self.pid() + " start=" + start + " user=" + System.getProperty("user.name") + " role=app identity=" + gateb.app.IdentityMode.name() + " instance="
-                + self.instance() + " startedAt=" + self.startedAt());
+                + self.instance() + " startedAt=" + self.startedAt() + " processIdentity=" + self.processIdentity());
 
         Path cmdFile = work.resolve(name + ".cmd");
         while (true) {

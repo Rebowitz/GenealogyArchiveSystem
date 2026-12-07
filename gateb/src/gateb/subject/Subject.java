@@ -31,7 +31,7 @@ import java.util.List;
  *   <li>{@code fence-exclusive <fence> <anchor>}: one non-blocking exclusive attempt, reported, released, exit (P2);</li>
  *   <li>{@code fence-provision <fence>}: provisions the fence object and its anchor (run as the admin account);</li>
  *   <li>{@code idle}: does nothing but answer commands (P1 subject, P2 grandchild);</li>
- *   <li>{@code observe <pid> <canonical-start>}: P1 classification of another process from this JVM and account;</li>
+ *   <li>{@code observe <pid> <canonical-start> [<identity>|legacy-null|none]}: P1 classification of another process from this\n *       JVM and account, by the labelled Java baseline diagnostic and by the adopted OS-native mechanism (D4-40 FP-02);</li>
  *   <li>{@code machine-id}: reads the OS machine identifier (V-H), reports, exits.</li>
  * </ul>
  * Commands: {@code gc}, {@code second-channel <path>} (P2 negative control), {@code spawn <name>} (an {@code idle}
@@ -47,7 +47,7 @@ public final class Subject {
     }
 
     static String osid(gateb.identity.OsProcessIdentity.Observation o) {
-        return o instanceof gateb.identity.OsProcessIdentity.Present p ? "present start=" + p.encodedStart()
+        return o instanceof gateb.identity.OsProcessIdentity.Present p && !p.exited() ? "present identity=" + p.identity().canonical()
                 : "unavailable reason=" + o.toString().replace(' ', '_');
     }
 
@@ -60,7 +60,7 @@ public final class Subject {
         String start = ProcessHandle.current().info().startInstant().map(Instant::toString).orElse("unavailable");
         say("READY pid=" + pid + " start=" + start + " user=" + System.getProperty("user.name") + " role=" + role
                 + " nanoTime=" + System.nanoTime());
-        say("OSID " + osid(gateb.identity.OsProcessIdentity.self())); // D4-39 CW-1 candidate identity of this process
+        say("OSID " + osid(gateb.identity.OsProcessIdentity.self())); // D4-40 FP-02 adopted OS-native identity of this process
         switch (role) {
             case "fence-holder", "fence-partial" -> {
                 InstallationFence.Outcome o = InstallationFence.holdSharedForLife(Path.of(args[3]), Path.of(args[4]));
@@ -97,14 +97,20 @@ public final class Subject {
                         .classify(target, recorded);
                 say("OBSERVE present=" + h.isPresent() + " start=" + seen + " class=" + r.classification()
                         + " detail=" + r.detail().replace(' ', '_'));
-                if (args.length > 5 && !args[5].equals("none")) {
-                    // CW-1 candidate on the same target from the same JVM and account (OsProcessIdentity).
-                    var c = gateb.identity.OsProcessIdentity.classify(target, Instant.parse(args[5]));
-                    say("CANDIDATE class=" + c.classification() + " observed=" + c.observedCanonicalStart().map(Instant::toString)
-                            .orElse("none") + " detail=" + c.detail().replace(' ', '_'));
-                } else {
-                    say("CANDIDATE class=NOT-RUN observed=none detail=no_candidate_record");
+                if (!System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("windows")) {
+                    say("CONTEXT " + gateb.identity.OsProcessIdentity.linuxContextReport().replace(' ', '_'));
                 }
+                if (args.length > 5 && !args[5].equals("none")) {
+                    // D4-40 FP-02: the adopted OS-native mechanism on the same target from the same JVM and account.
+                    String recordedIdentity = args[5].equals("legacy-null") ? null : args[5];
+                    long t0 = System.nanoTime();
+                    var c = gateb.identity.OsProcessIdentity.classify(recordedIdentity);
+                    say("ADOPTED class=" + c.classification() + " ms=" + (System.nanoTime() - t0) / 1_000_000
+                            + " detail=" + c.detail().replace(' ', '_'));
+                } else {
+                    say("ADOPTED class=NOT-RUN ms=0 detail=no_recorded_identity");
+                }
+                gateb.identity.WindowsProcessQuery.close();
                 return;
             }
             case "machine-id" -> {

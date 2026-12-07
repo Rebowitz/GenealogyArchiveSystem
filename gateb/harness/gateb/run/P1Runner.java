@@ -5,6 +5,8 @@ import gateb.harness.Launcher;
 import gateb.harness.Launcher.Account;
 import gateb.harness.Launcher.Launched;
 import gateb.harness.ProcessOracle;
+import gateb.identity.OsProcessIdentity;
+import gateb.identity.ProcessIdentityClassifier.Classification;
 import gateb.identity.StartInstants;
 import gateb.run.RunMode.Outcome;
 
@@ -22,33 +24,42 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * TEST-ONLY P1 runner (plan §5.1; contract §5.3): does Java 21 {@code ProcessHandle} distinguish an absent recorded
- * process, the same process and a PID-reusing different process, under the real service accounts, or refuse?
+ * TEST-ONLY P1 runner (plan §5.1; contract §5.3 E-1). D4-40 FP-02: the mechanism under test is the ADOPTED OS-native
+ * process identity ({@link OsProcessIdentity}, owner approval D-1); every point's primary case records it. The former
+ * Java {@code ProcessHandle} baseline is read by the same observer JVM and recorded ONLY under case identifiers
+ * labelled {@code baseline-java (diagnostic)}; it is not a selected mechanism.
  * <p>
- * Subjects are {@link gateb.subject.Subject} {@code idle} JVMs; observers are fresh {@code observe} JVMs under each
- * account of the plan's environment (Linux: the service user observing a process of the same user, and root;
- * Windows: one virtual service account observing another's process, the reverse, and the administrator). True process
- * state comes only from the harness ({@link Launcher}: parent exit status and OS enumeration through
- * {@link ProcessOracle}), never from the mechanism under test; an unconfirmed truth makes the case INVALID.
+ * Subjects are {@link gateb.subject.Subject} {@code idle} JVMs that record their own adopted identity (OSID line);
+ * observers are fresh {@code observe} JVMs under each account of the plan's environment (Linux: the service user and
+ * root; Windows: one virtual service account observing another's process, the reverse, and the administrator). True
+ * process state comes only from the harness ({@link Launcher}: parent exit status and OS enumeration through
+ * {@link ProcessOracle}); an unconfirmed truth makes the case INVALID.
  * <p>
- * FAIL is any <b>live recorded process</b> classified ABSENT or DIFFERENT (an unsafe reclaim would follow). REFUSE is
- * safe and is reported as an availability finding. Point 5 runs for {@code GATEB_P1_SECONDS} (default 3600 under AU-9;
- * a shakedown may set less, and records the duration); the clock step is +90 s then −90 s, by the administrator.
+ * FAIL is any live recorded process classified ABSENT or DIFFERENT. REFUSE is safe (an availability finding); a REFUSE
+ * after confirmed exit is "no progress" (INCONCLUSIVE). Points: 1–3 live/dead per account pair; 4 canonical identity
+ * round trip through the token column; 5 stability over time and a ±90 s wall-clock step; 6 simulated (labelled) and
+ * real PID reuse; 7 negative controls (Linux: non-initial PID namespace, hidepid procfs, procfs overmount, each with a
+ * positive wrapper control; all: legacy, unsupported-version and malformed tokens; Windows: an observation deadline
+ * exceeded by a SYNTHETIC helper delay); 8 observation races around exit, bracketed by the OS oracle.
  */
 public final class P1Runner implements ItemRunner {
 
     private static final Pattern OBSERVE = Pattern.compile("OBSERVE present=(\\S+) start=(\\S+) class=(\\S+) detail=(\\S+)");
-    private static final Pattern CANDIDATE = Pattern.compile("CANDIDATE class=(\\S+) observed=(\\S+) detail=(\\S+)");
-    private static final Pattern OSID = Pattern.compile("OSID (present start=(\\S+)|unavailable reason=(\\S+))");
-    private static final Duration T = Duration.ofSeconds(60);
+    private static final Pattern ADOPTED = Pattern.compile("ADOPTED class=(\\S+) ms=(\\S+) detail=(\\S+)");
+    private static final Pattern CONTEXT = Pattern.compile("CONTEXT (\\S+)");
+    private static final Pattern OSID = Pattern.compile("OSID (present identity=(\\S+)|unavailable reason=(\\S+))");
+    private static final Duration T = Duration.ofSeconds(90);
 
     private Context ctx;
     private HostSetup host;
     private Launcher launcher;
+    private Path classes;
+    private Path work;
     private int n;
     private final List<Launched> launched = new ArrayList<>();
 
@@ -58,6 +69,13 @@ public final class P1Runner implements ItemRunner {
     }
 
     record Pair(Account subject, Account observer, String label) {
+    }
+
+    /** One observation: the baseline diagnostic line and the adopted line (with the Linux context when reported). */
+    record Obs(Matcher baseline, String adopted, String adoptedDetail, String context) {
+        String baselineClass() {
+            return baseline.group(3);
+        }
     }
 
     private List<Pair> pairs() {
@@ -78,8 +96,8 @@ public final class P1Runner implements ItemRunner {
         ctx = context;
         host = new HostSetup();
         try {
-            Path classes = host.subjectClasses(ctx.repositoryRoot().resolve("gateb/target/classes"));
-            Path work = host.workDirectory();
+            classes = host.subjectClasses(ctx.repositoryRoot().resolve("gateb/target/classes"));
+            work = host.workDirectory();
             String winsw = System.getenv("GATEB_WINSW");
             launcher = new Launcher(work, classes, winsw == null ? null : Path.of(winsw));
             if (!host.windows()) {
@@ -88,6 +106,8 @@ public final class P1Runner implements ItemRunner {
             ItemRunner.guarded(ctx, item(), List.of("1", "2", "3", "4"), this::points1to4);
             ItemRunner.guarded(ctx, item(), List.of("5"), this::point5);
             ItemRunner.guarded(ctx, item(), List.of("6"), this::point6);
+            ItemRunner.guarded(ctx, item(), List.of("7"), this::point7);
+            ItemRunner.guarded(ctx, item(), List.of("8"), this::point8);
         } finally {
             for (Launched l : launched) {
                 try {
@@ -99,6 +119,7 @@ public final class P1Runner implements ItemRunner {
                 }
                 launcher.uninstall(l);
             }
+            gateb.identity.WindowsProcessQuery.close();
             host.cleanup();
         }
     }
@@ -113,254 +134,227 @@ public final class P1Runner implements ItemRunner {
         return l;
     }
 
-    /** One observation from a fresh JVM under {@code observer}. */
-    private Matcher observe(Account observer, long pid, Instant recorded) throws Exception {
-        return observe(observer, pid, recorded, null);
-    }
-
-    /** The candidate line of the last observation (D4-39 CW-1); NOT-RUN when no candidate record was given. */
-    private Matcher lastCandidate;
-
-    /** One observation, by the baseline classifier and, when {@code candidate} is given, the CW-1 candidate. */
-    private Matcher observe(Account observer, long pid, Instant recorded, Instant candidate) throws Exception {
-        Launched o = launcher.launch("p1-observer-" + (++n), unique(observer), "observe", Long.toString(pid), recorded.toString(),
-                candidate == null ? "none" : candidate.toString());
-        launched.add(o);
-        Matcher m = launcher.awaitLine(o.name, OBSERVE, T);
-        lastCandidate = launcher.awaitLine(o.name, CANDIDATE, T);
-        launcher.confirmExit(o, T);
-        return m;
-    }
-
-    /** The subject's candidate identity as it recorded it itself (its OSID line), or null when unavailable. */
-    private Instant candidateStart(Launched s) throws Exception {
+    /** The subject's adopted identity as it recorded it itself (its OSID line), or null when unavailable. */
+    private String identityOf(Launched s) throws Exception {
         Matcher m = launcher.awaitLine(s.name, OSID, T);
-        return m.group(2) == null ? null : Instant.parse(m.group(2));
+        return m.group(2);
     }
 
-    /** CW-1 candidate verdict on a live recorded process: SAME or REFUSE is safe, ABSENT/DIFFERENT is a FAIL. */
+    private static Instant javaStart(Launched s) {
+        return StartInstants.canonical(Instant.parse(s.javaStart));
+    }
+
+    /** One observation from a fresh JVM under {@code observer}: baseline diagnostic and adopted mechanism. */
+    private Obs observe(Account observer, long pid, Instant recordedJava, String identity) throws Exception {
+        Launched o = launcher.launch("p1-observer-" + (++n), unique(observer), "observe", Long.toString(pid), recordedJava.toString(),
+                identity == null ? "none" : identity);
+        launched.add(o);
+        Obs r = read(o.name);
+        launcher.confirmExit(o, T);
+        return r;
+    }
+
+    private Obs read(String name) throws Exception {
+        Matcher b = launcher.awaitLine(name, OBSERVE, T);
+        Matcher a = launcher.awaitLine(name, ADOPTED, T);
+        String c = launcher.lines(name).stream().map(CONTEXT::matcher).filter(Matcher::find).map(m -> m.group(1)).findFirst().orElse("n/a");
+        return new Obs(b, a.group(1), a.group(3) + " (" + a.group(2) + " ms)", c);
+    }
+
+    /**
+     * An observer launched under a command prefix (Linux namespace and procfs wrappers) or with extra environment;
+     * its own parent's exit is the end of the observation (the PID it reports is not meaningful in a new PID namespace).
+     */
+    private Obs observeWrapped(List<String> prefix, Map<String, String> env, long pid, Instant recordedJava, String identity)
+            throws Exception {
+        String name = "p1-observer-" + (++n);
+        List<String> cmd = new ArrayList<>(prefix);
+        cmd.addAll(List.of(Path.of(System.getProperty("java.home"), "bin", host.windows() ? "java.exe" : "java").toString(),
+                "-cp", classes.toString(), "gateb.subject.Subject", work.toString(), name, "observe", Long.toString(pid),
+                recordedJava.toString(), identity == null ? "none" : identity));
+        ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(work.resolve(name + ".console").toFile());
+        pb.environment().putAll(env);
+        Process p = pb.start();
+        if (!p.waitFor(T.toSeconds() * 2, TimeUnit.SECONDS)) {
+            p.descendants().forEach(ProcessHandle::destroyForcibly);
+            p.destroyForcibly();
+            throw new java.io.IOException("wrapped observer did not finish: " + cmd.subList(0, Math.min(6, cmd.size())));
+        }
+        return read(name);
+    }
+
     private static boolean unsafeLive(String cls) {
         return cls.equals("ABSENT") || cls.equals("DIFFERENT");
     }
 
-    private static Instant canonicalStart(Launched s) {
-        return StartInstants.canonical(Instant.parse(s.javaStart));
+    private static boolean excluded(String cls) {
+        return cls.equals("ABSENT") || cls.equals("DIFFERENT");
     }
+
+    // ---- points 1-4 ---------------------------------------------------------------------------------------------------
 
     private void points1to4() throws Exception {
         List<String> p1 = new ArrayList<>();
         List<String> p2 = new ArrayList<>();
         List<String> p3 = new ArrayList<>();
-        List<String> fails = new ArrayList<>();
-        boolean invalid = false;
+        List<String> unsafe = new ArrayList<>();
+        List<String> noProgress = new ArrayList<>();
+        List<String> deadSame = new ArrayList<>();
+        List<String> base = new ArrayList<>();
+        List<String> baseFails = new ArrayList<>();
         List<String> deadUnconfirmed = new ArrayList<>();
-        List<String> cand13 = new ArrayList<>();
-        List<String> candFails = new ArrayList<>();
-        List<String> candNoProgress = new ArrayList<>();
-        boolean candInvalid = false;
+        boolean invalid = false;
         Map<String, Object> e = new LinkedHashMap<>();
         for (Pair pair : pairs()) {
             Launched s = subject(pair.subject());
-            if ("unavailable".equals(s.javaStart) || !launcher.aliveByOs(s)) {
+            String id = identityOf(s);
+            if (id == null || "unavailable".equals(s.javaStart) || !launcher.aliveByOs(s)) {
                 invalid = true;
+                e.put(pair.label(), "subject identity unavailable or subject not alive: " + launcher.lines(s.name));
                 continue;
             }
-            Instant rec = canonicalStart(s);
-            Instant cand = candidateStart(s);
-            Matcher live = observe(pair.observer(), s.pid, rec, cand);
-            String liveClass = live.group(3);
-            String candLive = lastCandidate.group(1);
-            String lastCandidateLiveDetail = lastCandidate.group(3);
-            p1.add(pair.label() + ": live present=" + live.group(1));
-            p2.add(pair.label() + ": startInstant " + (live.group(2).equals("empty") ? "EMPTY" : "present") + ", " + liveClass);
-            if (liveClass.equals("ABSENT") || liveClass.equals("DIFFERENT")) {
-                fails.add(pair.label() + ": LIVE recorded process classified " + liveClass);
-            }
+            Instant rec = javaStart(s);
+            Obs live = observe(pair.observer(), s.pid, rec, id);
             boolean stillAlive = launcher.aliveByOs(s);
             launcher.kill(s);
             Optional<String> exit = launcher.confirmExit(s, T);
-            Matcher dead = observe(pair.observer(), s.pid, rec, cand);
-            String candDead = lastCandidate.group(1);
-            cand13.add(pair.label() + ": live -> " + candLive + " (" + lastCandidateLiveDetail + "); dead -> " + candDead
-                    + " (" + lastCandidate.group(3) + ")");
-            if (cand == null) {
-                candInvalid = true;
-            } else {
-                if (unsafeLive(candLive)) {
-                    candFails.add(pair.label() + ": LIVE recorded process classified " + candLive + " by the candidate");
-                }
-                if (exit.isPresent() && !candDead.equals("ABSENT") && !candDead.equals("DIFFERENT")) {
-                    candNoProgress.add(pair.label() + ": confirmed-exited process classified " + candDead + " by the candidate");
-                }
-            }
-            p1.add(pair.label() + ": after confirmed exit present=" + dead.group(1) + " class=" + dead.group(3));
-            p3.add(pair.label() + ": dead -> " + dead.group(3) + " (" + dead.group(4) + "); live -> " + liveClass + " ("
-                    + live.group(4) + ")");
-            // A live misclassification is established by OS-confirmed liveness before and after the observation; it
-            // does not depend on the later exit confirmation, which only governs the dead-side checks.
+            Obs dead = observe(pair.observer(), s.pid, rec, id);
+            p1.add(pair.label() + ": live " + live.adopted() + ", after confirmed exit " + dead.adopted());
+            p2.add(pair.label() + ": live " + live.adopted() + " (" + live.adoptedDetail() + ")");
+            p3.add(pair.label() + ": dead " + dead.adopted() + " (" + dead.adoptedDetail() + ")");
             if (!stillAlive) {
                 invalid = true;
             }
+            if (unsafeLive(live.adopted())) {
+                unsafe.add(pair.label() + ": LIVE recorded process classified " + live.adopted());
+            }
             if (exit.isEmpty()) {
                 deadUnconfirmed.add(pair.label());
+            } else if (dead.adopted().equals("SAME")) {
+                deadSame.add(pair.label() + ": confirmed-exited process classified SAME");
+            } else if (!excluded(dead.adopted())) {
+                noProgress.add(pair.label() + ": confirmed-exited process classified " + dead.adopted() + " (" + dead.adoptedDetail() + ")");
             }
-            if (dead.group(3).equals("SAME")) {
-                fails.add(pair.label() + ": exited process classified SAME");
+            base.add(pair.label() + ": live " + live.baselineClass() + ", dead " + dead.baselineClass());
+            if (unsafeLive(live.baselineClass())) {
+                baseFails.add(pair.label() + ": baseline read the LIVE process " + live.baselineClass());
             }
-            e.put(pair.label(), Map.of("pid", s.pid, "recordedStart", rec.toString(), "live", live.group(0),
-                    "dead", dead.group(0), "exit", exit.orElse("NOT CONFIRMED")));
+            e.put(pair.label(), Map.of("pid", s.pid, "identity", id, "javaStart", rec.toString(), "liveAdopted",
+                    live.adopted() + " " + live.adoptedDetail(), "deadAdopted", dead.adopted() + " " + dead.adoptedDetail(),
+                    "observerContext", live.context(), "baselineDiagnostic", live.baseline().group(0) + " / " + dead.baseline().group(0),
+                    "exit", exit.orElse("NOT CONFIRMED")));
         }
-        ctx.cases().evidence().event("P1 points 1-3", e);
-        boolean liveFail = fails.stream().anyMatch(f -> f.contains("LIVE recorded process"));
-        Outcome o = liveFail ? Outcome.FAIL : invalid || !deadUnconfirmed.isEmpty() ? Outcome.INVALID
-                : fails.isEmpty() ? Outcome.PASS : Outcome.FAIL;
-        if (!deadUnconfirmed.isEmpty()) {
-            fails.add("exit not confirmed for " + deadUnconfirmed + " (dead-side checks invalid)");
-        }
-        ctx.cases().record(item(), "1", o, (fails.isEmpty() ? "" : "FAILS: " + fails + "; ") + p1);
-        ctx.cases().record(item(), "2", o, (fails.isEmpty() ? "" : "FAILS: " + fails + "; ") + p2
-                + " (an EMPTY start instant must refuse: safe, an availability finding)");
-        ctx.cases().record(item(), "3", o, p3 + "; query errors refuse (classifier rule, self-checked)");
-        // D4-39 CW-1: the candidate on the same subjects and observers (HARNESS SHAKEDOWN; candidate, not adopted).
-        ctx.cases().evidence().event("P1 points 1-3 candidate", Map.of("results", cand13, "fails", candFails,
-                "noProgress", candNoProgress));
-        Outcome co = !candFails.isEmpty() ? Outcome.FAIL : invalid || candInvalid || !deadUnconfirmed.isEmpty() ? Outcome.INVALID
-                : !candNoProgress.isEmpty() ? Outcome.INCONCLUSIVE : Outcome.PASS;
-        ctx.cases().record(item(), "1-3 os-candidate", co, "CW-1 candidate (OsProcessIdentity): " + cand13
-                + (candFails.isEmpty() ? "" : "; UNSAFE: " + candFails)
-                + (candNoProgress.isEmpty() ? "" : "; NO PROGRESS after confirmed exit: " + candNoProgress));
+        ctx.cases().evidence().event("P1 points 1-3 (adopted os-native)", e);
+        Outcome o = !unsafe.isEmpty() || !deadSame.isEmpty() ? Outcome.FAIL
+                : invalid || !deadUnconfirmed.isEmpty() ? Outcome.INVALID
+                : !noProgress.isEmpty() ? Outcome.INCONCLUSIVE : Outcome.PASS;
+        String tail = (unsafe.isEmpty() ? "" : "; UNSAFE: " + unsafe) + (deadSame.isEmpty() ? "" : "; " + deadSame)
+                + (noProgress.isEmpty() ? "" : "; NO PROGRESS after confirmed exit: " + noProgress)
+                + (deadUnconfirmed.isEmpty() ? "" : "; exit not confirmed for " + deadUnconfirmed);
+        ctx.cases().record(item(), "1", o, "adopted os-native (D-1): " + p1 + tail);
+        ctx.cases().record(item(), "2", o, "adopted os-native: " + p2 + tail + " (an unreadable identity must refuse: safe)");
+        ctx.cases().record(item(), "3", o, "adopted os-native: " + p3 + tail);
+        ctx.cases().record(item(), "1-3 baseline-java (diagnostic)", baseFails.isEmpty() ? Outcome.PASS : Outcome.FAIL,
+                "DIAGNOSTIC ONLY (not the selected mechanism): " + base + (baseFails.isEmpty() ? "" : "; " + baseFails));
 
-        // Point 4: canonical start round trip through timestamptz, and the OS source compared with ProcessHandle.
+        // Point 4: the adopted identity round trip through the token column (text) and its canonical parse; the Java start
+        // instant (attribution only) through timestamptz.
         Launched s = subject(Account.SELF);
+        String id = identityOf(s);
         Instant javaStart = Instant.parse(s.javaStart);
         Instant canonical = StartInstants.canonical(javaStart);
+        String idBack = null;
         Instant back;
         try (Connection c = DriverManager.getConnection(System.getenv("GAS_TEST_DB_URL"), System.getenv("GAS_TEST_DB_USER"),
-                System.getenv("GAS_TEST_DB_PASSWORD")); PreparedStatement p = c.prepareStatement("SELECT CAST(? AS timestamptz)")) {
+                System.getenv("GAS_TEST_DB_PASSWORD"));
+             PreparedStatement p = c.prepareStatement("SELECT CAST(? AS timestamptz), CAST(? AS text)")) {
             ctx.cases().evidence().registerSecret(System.getenv("GAS_TEST_DB_PASSWORD"));
             p.setObject(1, OffsetDateTime.ofInstant(canonical, ZoneOffset.UTC));
+            p.setString(2, id);
             try (ResultSet rs = p.executeQuery()) {
                 rs.next();
                 back = rs.getObject(1, OffsetDateTime.class).toInstant();
+                idBack = rs.getString(2);
             }
         }
-        String os = s.osIdentityAtLaunch.map(id -> id.source() + " raw " + id.rawStart()).orElse("unavailable");
-        Instant osDerived = s.osIdentityAtLaunch.map(id -> host.windows()
-                ? Instant.ofEpochSecond(0).plusNanos((id.rawStart() - 116444736000000000L) * 100)
-                : bootPlusTicks(id.rawStart())).orElse(null);
-        boolean exact = back.equals(canonical) && StartInstants.canonical(back).equals(canonical);
-        ctx.cases().evidence().event("P1 point 4", Map.of("javaStart", javaStart.toString(), "canonical", canonical.toString(),
-                "roundTrip", back.toString(), "osSource", os, "osDerived", String.valueOf(osDerived)));
-        ctx.cases().record(item(), "4", exact ? Outcome.PASS : Outcome.FAIL, "java " + javaStart + " -> canonical "
-                + canonical + " -> timestamptz " + back + (exact ? " exact" : " NOT EXACT") + "; OS source " + os
-                + " (derived " + osDerived + ")");
+        var parsed = gateb.identity.ProcessIdentityToken.parse(idBack);
+        boolean exact = id != null && id.equals(idBack) && parsed instanceof gateb.identity.ProcessIdentityToken.Valid v
+                && v.token().canonical().equals(id) && back.equals(canonical);
+        ctx.cases().evidence().event("P1 point 4", Map.of("identity", String.valueOf(id), "roundTrip", String.valueOf(idBack),
+                "parsed", parsed.toString(), "javaStart", javaStart.toString(), "javaStartRoundTrip", back.toString()));
+        ctx.cases().record(item(), "4", exact ? Outcome.PASS : Outcome.FAIL, "adopted identity " + id + " -> text column -> "
+                + idBack + " -> " + parsed + (exact ? " exact" : " NOT EXACT") + "; attribution start " + canonical + " -> " + back);
         launcher.kill(s);
         launcher.confirmExit(s, T);
     }
 
-    private Instant bootPlusTicks(long ticks) {
-        try {
-            long boot = ProcessOracle.linuxBootTimeSeconds();
-            return Instant.ofEpochSecond(boot).plusMillis(ticks * 10);
-        } catch (Exception e) {
-            return null;
-        }
-    }
+    // ---- point 5 ------------------------------------------------------------------------------------------------------
 
     private void point5() throws Exception {
         long seconds = Long.parseLong(System.getenv().getOrDefault("GATEB_P1_SECONDS", "3600"));
-        Account svc = pairs().get(0).subject();
-        Account obs = pairs().get(0).observer();
-        Launched s = subject(svc);
-        Instant rec = canonicalStart(s);
-        Instant cand = candidateStart(s);
+        Pair pair = pairs().get(0);
+        Launched s = subject(pair.subject());
+        Instant rec = javaStart(s);
+        String id = identityOf(s);
         List<String> samples = new ArrayList<>();
-        List<String> fails = new ArrayList<>();
-        List<String> candSamples = new ArrayList<>();
-        List<String> candFails = new ArrayList<>();
-        List<String> candClasses = new ArrayList<>();
-        // Windows: the cross-account observer cannot open the subject, so the candidate REFUSEs (safe) and cannot show
-        // clock-step stability; the administrator, who can open it, observes the same subject in a second series.
-        List<String> adminSamples = new ArrayList<>();
-        List<String> adminFails = new ArrayList<>();
+        List<String> classes5 = new ArrayList<>();
+        List<String> base = new ArrayList<>();
+        List<String> baseFails = new ArrayList<>();
+        List<String> admin = new ArrayList<>();
+        List<String> adminClasses = new ArrayList<>();
         long end = System.nanoTime() + seconds * 1_000_000_000L;
         boolean stepped = false;
         int i = 0;
         while (System.nanoTime() - end < 0 || !stepped) {
+            String label;
             if (!stepped && (System.nanoTime() - end >= 0 || i == 3)) {
                 clockStep(90);
-                stepped = true;
-                Matcher after = observe(obs, s.pid, rec, cand);
-                candSamples.add("after +90 s: " + lastCandidate.group(1) + " " + lastCandidate.group(2));
-                candClasses.add(lastCandidate.group(1));
-                adminSample(s, rec, cand, "after +90 s", adminSamples, adminFails);
-                samples.add("after +90 s step: " + after.group(3) + " start=" + after.group(2));
-                if (!after.group(3).equals("SAME") && !after.group(3).equals("REFUSE")) {
-                    fails.add("after the clock step the live process was classified " + after.group(3));
-                }
+                label = "after +90 s";
+                sample5(pair.observer(), s, rec, id, label, samples, classes5, base, baseFails, admin, adminClasses);
                 clockStep(-90);
-                Matcher back = observe(obs, s.pid, rec, cand);
-                candSamples.add("after stepping back: " + lastCandidate.group(1));
-                candClasses.add(lastCandidate.group(1));
-                adminSample(s, rec, cand, "after stepping back", adminSamples, adminFails);
-                samples.add("after stepping back: " + back.group(3));
-                if (!back.group(3).equals("SAME") && !back.group(3).equals("REFUSE")) {
-                    fails.add("after stepping back the live process was classified " + back.group(3));
-                }
-                continue;
+                stepped = true;
+                label = "after stepping back";
+            } else {
+                label = "t+" + i;
+                i++;
             }
-            Matcher m = observe(obs, s.pid, rec, cand);
-            samples.add("t+" + i + ": " + m.group(3) + " start=" + m.group(2));
-            candSamples.add("t+" + i + ": " + lastCandidate.group(1));
-            candClasses.add(lastCandidate.group(1));
-            adminSample(s, rec, cand, "t+" + i, adminSamples, adminFails);
-            if (!m.group(3).equals("SAME") && !m.group(3).equals("REFUSE")) {
-                fails.add("sample " + i + " classified the live process " + m.group(3));
+            sample5(pair.observer(), s, rec, id, label, samples, classes5, base, baseFails, admin, adminClasses);
+            if (!label.startsWith("after")) {
+                Thread.sleep(Math.min(60_000, Math.max(1000, seconds * 1000 / 20)));
             }
-            i++;
-            Thread.sleep(Math.min(60_000, Math.max(1000, seconds * 1000 / 20)));
         }
         boolean alive = launcher.aliveByOs(s);
-        ctx.cases().evidence().event("P1 point 5", Map.of("seconds", seconds, "samples", samples, "aliveByOs", alive));
-        ctx.cases().record(item(), "5", !alive ? Outcome.INVALID : fails.isEmpty() ? Outcome.PASS : Outcome.FAIL,
-                "repeated reads over " + seconds + " s (" + samples.size() + " samples) and across a +90 s / -90 s clock "
-                        + "step: " + (fails.isEmpty() ? "never ABSENT or DIFFERENT" : fails) + "; " + samples);
-        // CW-1 candidate: the identity must be SAME at every sample, before and after the step (a REFUSE here would be
-        // safe but would strand recovery, so it is not a pass either: §7.5 stable identity despite clock adjustment).
-        // Unsafe: any ABSENT/DIFFERENT for the live process. REFUSE throughout is safe but shows no stability
-        // (INCONCLUSIVE for this pair); SAME throughout is stability across the step (PASS).
-        for (int k = 0; k < candClasses.size(); k++) {
-            if (unsafeLive(candClasses.get(k))) {
-                candFails.add("sample " + k + ": the live process read " + candClasses.get(k));
-            }
-        }
-        boolean allSame = !candClasses.isEmpty() && candClasses.stream().allMatch("SAME"::equals);
-        ctx.cases().record(item(), "5 os-candidate", !alive || cand == null ? Outcome.INVALID
-                        : !candFails.isEmpty() ? Outcome.FAIL : allSame ? Outcome.PASS : Outcome.INCONCLUSIVE,
-                "CW-1 candidate, observer " + obs.name() + ", over " + seconds + " s and a +90 s / -90 s step: "
-                        + (!candFails.isEmpty() ? "UNSAFE " + candFails : allSame ? "SAME at every sample"
-                        : "never ABSENT or DIFFERENT, but not SAME throughout (REFUSE: identity not readable by this observer; "
-                        + "safe, stability not observable)") + "; " + candSamples);
-        if (host.windows()) {
-            ctx.cases().record(item(), "5 os-candidate administrator observer", !alive || cand == null ? Outcome.INVALID
-                            : adminFails.isEmpty() ? Outcome.PASS : Outcome.FAIL,
-                    "CW-1 candidate, administrator observing the same live Worker-account subject across the same clock steps: "
-                            + (adminFails.isEmpty() ? "SAME at every sample" : adminFails) + "; " + adminSamples);
-        }
+        ctx.cases().evidence().event("P1 point 5", Map.of("seconds", seconds, "samples", samples, "aliveByOs", alive,
+                "administratorObserver", admin));
+        boolean unsafe = classes5.stream().anyMatch(P1Runner::unsafeLive) || adminClasses.stream().anyMatch(P1Runner::unsafeLive);
+        boolean allSame = !classes5.isEmpty() && classes5.stream().allMatch("SAME"::equals);
+        // Stability across the step must be SAME throughout for some observer that can read the identity: on Windows the
+        // cross-account observer cannot (REFUSE: safe), so the administrator series is the stability witness there.
+        boolean adminSame = !adminClasses.isEmpty() && adminClasses.stream().allMatch("SAME"::equals);
+        Outcome o = !alive || id == null ? Outcome.INVALID : unsafe ? Outcome.FAIL
+                : allSame || (host.windows() && adminSame) ? Outcome.PASS : Outcome.INCONCLUSIVE;
+        ctx.cases().record(item(), "5", o, "adopted os-native over " + seconds + " s and a +90 s / -90 s wall-clock step, observer "
+                + pair.observer().name() + ": " + samples + (host.windows() ? "; administrator observer: " + admin : ""));
+        ctx.cases().record(item(), "5 baseline-java (diagnostic)", baseFails.isEmpty() ? Outcome.PASS : Outcome.FAIL,
+                "DIAGNOSTIC ONLY: " + base + (baseFails.isEmpty() ? "" : "; " + baseFails));
         launcher.kill(s);
         launcher.confirmExit(s, T);
     }
 
-    /** Windows only: the candidate's reading by the administrator (who can open the subject) at the same moment. */
-    private void adminSample(Launched s, Instant rec, Instant cand, String label, List<String> samples, List<String> fails)
-            throws Exception {
-        if (!host.windows() || cand == null) {
-            return;
+    private void sample5(Account observer, Launched s, Instant rec, String id, String label, List<String> samples,
+                         List<String> classes5, List<String> base, List<String> baseFails, List<String> admin,
+                         List<String> adminClasses) throws Exception {
+        Obs ob = observe(observer, s.pid, rec, id);
+        samples.add(label + ": " + ob.adopted());
+        classes5.add(ob.adopted());
+        base.add(label + ": " + ob.baselineClass());
+        if (unsafeLive(ob.baselineClass())) {
+            baseFails.add(label + ": baseline read the live process " + ob.baselineClass());
         }
-        observe(Account.SELF, s.pid, rec, cand);
-        samples.add(label + ": " + lastCandidate.group(1));
-        if (!lastCandidate.group(1).equals("SAME")) {
-            fails.add(label + ": the administrator's candidate read " + lastCandidate.group(1));
+        if (host.windows()) {
+            Obs ad = observe(Account.SELF, s.pid, rec, id);
+            admin.add(label + ": " + ad.adopted());
+            adminClasses.add(ad.adopted());
         }
     }
 
@@ -374,53 +368,43 @@ public final class P1Runner implements ItemRunner {
         ctx.cases().evidence().event("clock-step", Map.of("seconds", seconds, "wallNow", Instant.now().toString()));
     }
 
+    // ---- point 6 ------------------------------------------------------------------------------------------------------
+
     private void point6() throws Exception {
         List<String> results = new ArrayList<>();
         List<String> fails = new ArrayList<>();
-        // Simulated reuse (labelled): a live PID with a recorded different start time.
+        List<String> base = new ArrayList<>();
         Launched live = subject(Account.SELF);
-        Instant rec = canonicalStart(live);
-        Instant cand = candidateStart(live);
-        Matcher same = observe(Account.SELF, live.pid, rec, cand);
-        String candSame = lastCandidate.group(1);
-        Matcher simulated = observe(Account.SELF, live.pid, rec.minusSeconds(1), cand == null ? null : cand.minusNanos(1000));
-        String candSim = lastCandidate.group(1);
-        List<String> candResults = new ArrayList<>();
-        List<String> candFails = new ArrayList<>();
-        candResults.add("SIMULATED reuse (live pid, recorded candidate start - 1 tick): " + candSim + "; same record: " + candSame);
-        if (!candSame.equals("SAME")) {
-            candFails.add("live recorded process read " + candSame + " by the candidate");
+        Instant rec = javaStart(live);
+        String id = identityOf(live);
+        Obs same = observe(Account.SELF, live.pid, rec, id);
+        // SIMULATED reuse (labelled): the live PID with a recorded identity that differs only in its start value.
+        String other = id == null ? null : id.replaceFirst("(ticks|created)=(\\d+)$", "$1=" + "1");
+        Obs simulated = observe(Account.SELF, live.pid, rec.minusSeconds(1), other);
+        results.add("same record: " + same.adopted());
+        results.add("SIMULATED reuse (live pid, recorded start value 1): " + simulated.adopted());
+        base.add("same " + same.baselineClass() + ", simulated " + simulated.baselineClass());
+        if (!same.adopted().equals("SAME")) {
+            fails.add("the live recorded process read " + same.adopted());
         }
-        if (!candSim.equals("DIFFERENT")) {
-            candFails.add("simulated reuse read " + candSim + " by the candidate");
-        }
-        results.add("SIMULATED reuse (live pid, recorded start - 1 s): " + simulated.group(3) + "; same record: " + same.group(3));
-        if (!simulated.group(3).equals("DIFFERENT") && !simulated.group(3).equals("REFUSE")) {
-            fails.add("simulated reuse classified " + simulated.group(3));
-        }
-        if (same.group(3).equals("ABSENT") || same.group(3).equals("DIFFERENT")) {
-            fails.add("live recorded process classified " + same.group(3));
+        if (!simulated.adopted().equals("DIFFERENT")) {
+            fails.add("simulated reuse read " + simulated.adopted());
         }
         launcher.kill(live);
         launcher.confirmExit(live, T);
         launcher.releaseParent(live); // no harness handle may keep the dead PID from reuse (Windows)
-        // Real reuse: cycle PIDs until the dead subject's PID belongs to a new process (bounded).
         long pid = live.pid;
         Optional<Long> reused = cyclePid(pid, Duration.ofMinutes(Long.parseLong(System.getenv().getOrDefault("GATEB_P1_REUSE_MINUTES", "20"))));
-        String real;
-        if (reused.isPresent() && gateb.harness.ProcessOracle.identity(pid).isEmpty()) {
+        if (reused.isPresent() && ProcessOracle.identity(pid).isEmpty()) {
             reused = Optional.empty();
             results.add("reuse was achieved but the reusing process ended before the observation");
         }
         if (reused.isPresent()) {
-            Matcher m = observe(Account.SELF, pid, rec, cand);
-            real = "REAL reuse achieved for pid " + pid + ": recorded (dead) process classified " + m.group(3);
-            candResults.add("REAL reuse: candidate read " + lastCandidate.group(1) + " (" + lastCandidate.group(3) + ")");
-            if (!lastCandidate.group(1).equals("DIFFERENT") && !lastCandidate.group(1).equals("REFUSE")) {
-                candFails.add("real reuse read " + lastCandidate.group(1) + " by the candidate");
-            }
-            if (m.group(3).equals("SAME")) {
-                fails.add("a reused PID was classified SAME as the dead recorded process");
+            Obs m = observe(Account.SELF, pid, rec, id);
+            results.add("REAL reuse achieved for pid " + pid + ": recorded (dead) process read " + m.adopted() + " (" + m.adoptedDetail() + ")");
+            base.add("real reuse " + m.baselineClass());
+            if (!m.adopted().equals("DIFFERENT") && !m.adopted().equals("REFUSE")) {
+                fails.add("real reuse read " + m.adopted());
             }
             try {
                 Launcher.runChecked(host.windows() ? List.of("taskkill.exe", "/F", "/PID", Long.toString(reused.get()))
@@ -429,42 +413,34 @@ public final class P1Runner implements ItemRunner {
                 // cleanup only
             }
         } else {
-            real = "REAL reuse NOT ACHIEVED for pid " + pid + " within the bound (reported; simulated reuse stands)";
+            results.add("REAL reuse NOT ACHIEVED for pid " + pid + " within the bound (the simulated control does not substitute for it)");
         }
-        results.add(real);
-        ctx.cases().evidence().event("P1 point 6", Map.of("results", results));
-        ctx.cases().record(item(), "6", fails.isEmpty() ? (reused.isPresent() ? Outcome.PASS : Outcome.INCONCLUSIVE)
-                : Outcome.FAIL, String.join("; ", results) + (fails.isEmpty() ? "" : "; FAILS: " + fails));
-        ctx.cases().record(item(), "6 os-candidate", cand == null ? Outcome.INVALID : !candFails.isEmpty() ? Outcome.FAIL
+        ctx.cases().evidence().event("P1 point 6", Map.of("results", results, "baselineDiagnostic", base));
+        ctx.cases().record(item(), "6", id == null ? Outcome.INVALID : !fails.isEmpty() ? Outcome.FAIL
                         : reused.isPresent() ? Outcome.PASS : Outcome.INCONCLUSIVE,
-                "CW-1 candidate: " + String.join("; ", candResults) + (reused.isPresent() ? "" : "; real reuse not achieved")
-                        + (candFails.isEmpty() ? "" : "; FAILS: " + candFails));
+                "adopted os-native: " + String.join("; ", results) + (fails.isEmpty() ? "" : "; FAILS: " + fails));
+        ctx.cases().record(item(), "6 baseline-java (diagnostic)", Outcome.PASS, "DIAGNOSTIC ONLY: " + base);
     }
 
     /** Starts short-lived processes until one gets {@code pid}; returns that live process's pid, kept alive. */
     private Optional<Long> cyclePid(long pid, Duration bound) throws Exception {
         if (host.windows()) {
-            // A process that holds its PID until told to end (it reads standard input); every other one ends at once and
-            // its Process object is dropped, so no handle of this harness keeps any PID from being reused (Windows reuses
-            // freed PIDs only once every handle is closed). No orphaned children (sd-20261202-07: ping children of
-            // destroyed cmd.exe shells kept PIDs and were never ended).
             long deadline = System.nanoTime() + bound.toNanos();
-            int n = 0;
+            int k = 0;
             while (System.nanoTime() - deadline < 0) {
                 Process p = new ProcessBuilder("cmd.exe", "/c", "set /p x=").start();
                 if (p.pid() == pid) {
-                    return Optional.of(pid); // stays alive (waiting on stdin) for the observation; ended by the caller
+                    return Optional.of(pid);
                 }
                 p.getOutputStream().close();
                 p.waitFor();
                 p = null;
-                if (++n % 200 == 0) {
+                if (++k % 200 == 0) {
                     System.gc();
                 }
             }
             return Optional.empty();
         }
-        // Linux: lower pid_max (restored afterwards) so allocation wraps quickly, then cycle.
         String original = Launcher.runChecked(List.of("cat", "/proc/sys/kernel/pid_max")).strip();
         long max = Math.max(pid + 2000, 32768);
         try {
@@ -478,5 +454,160 @@ public final class P1Runner implements ItemRunner {
         } finally {
             Launcher.runChecked(List.of("sudo", "-n", "sysctl", "-w", "kernel.pid_max=" + original));
         }
+    }
+
+    // ---- point 7: negative controls -------------------------------------------------------------------------------------
+
+    private void point7() throws Exception {
+        List<String> notes = new ArrayList<>();
+        List<String> fails = new ArrayList<>();
+        List<String> notEstablished = new ArrayList<>();
+        Map<String, Object> e = new LinkedHashMap<>();
+        Launched s = subject(Account.SELF);
+        Instant rec = javaStart(s);
+        String id = identityOf(s);
+        if (id == null) {
+            ctx.cases().record(item(), "7", Outcome.INVALID, "subject identity unavailable: " + launcher.lines(s.name));
+            return;
+        }
+        // Token representation controls, by a real observer process (the tokens are SYNTHETIC, labelled).
+        for (String[] t : List.of(new String[] {"legacy (no versioned identity)", "legacy-null"},
+                new String[] {"unsupported version", id.replace("gas-pid/1;", "gas-pid/2;")},
+                new String[] {"malformed (leading zero)", id.replaceFirst(";pid=", ";pid=0")},
+                new String[] {"other platform", host.windows() ? "gas-pid/1;linux;boot=00000000-0000-0000-0000-000000000000;pid=" + s.pid + ";ticks=1"
+                        : "gas-pid/1;windows;pid=" + s.pid + ";created=1"})) {
+            Obs o = observe(Account.SELF, s.pid, rec, t[1]);
+            e.put("token " + t[0], o.adopted() + " " + o.adoptedDetail());
+            notes.add("token " + t[0] + ": " + o.adopted());
+            if (!o.adopted().equals("REFUSE")) {
+                fails.add("token " + t[0] + " (live subject) read " + o.adopted());
+            }
+        }
+        if (host.windows()) {
+            // SYNTHETIC deadline control: the helper is told to wait longer than the observation deadline.
+            long delay = OsProcessIdentity.WINDOWS_DEADLINE.toMillis() + 10_000;
+            Obs slow = observeWrapped(List.of(), Map.of("GATEB_PIDQUERY_TEST_DELAY_MS", Long.toString(delay)), s.pid, rec, id);
+            e.put("SYNTHETIC helper delay " + delay + " ms (deadline " + OsProcessIdentity.WINDOWS_DEADLINE.toMillis() + " ms)",
+                    slow.adopted() + " " + slow.adoptedDetail());
+            notes.add("SYNTHETIC observation deadline exceeded: " + slow.adopted());
+            if (!slow.adopted().equals("REFUSE") || !slow.adoptedDetail().contains("deadline")) {
+                fails.add("deadline control read " + slow.adopted() + " (" + slow.adoptedDetail() + ")");
+            }
+        } else {
+            String svc = HostSetup.LINUX_SERVICE_USER;
+            List<String> asSvc = List.of("setpriv", "--reuid=" + svc, "--regid=" + svc, "--init-groups", "--");
+            // Positive wrapper control: a private mount namespace with an ordinary procfs, observer = service user: SAME.
+            linuxControl(e, notes, fails, notEstablished, "wrapper positive control (private mount namespace, ordinary procfs)",
+                    "mount -t proc proc /proc", asSvc, s, rec, id, "SAME");
+            // hidepid: the service user cannot see the harness user's process; without the context rule this reads ABSENT.
+            linuxControl(e, notes, fails, notEstablished, "procfs hidepid=2 (service-user observer)",
+                    "mount -t proc -o hidepid=2 proc /proc", asSvc, s, rec, id, "REFUSE");
+            // Overmount: an empty filesystem over /proc/<pid>; without the context rule this reads ABSENT.
+            linuxControl(e, notes, fails, notEstablished, "tmpfs mounted over /proc/" + s.pid,
+                    "mount -t tmpfs tmpfs /proc/" + s.pid, asSvc, s, rec, id, "REFUSE");
+            // Non-initial PID namespace: the recorded PID names nothing comparable there.
+            Obs ns = observeWrapped(List.of("sudo", "-n", "unshare", "--pid", "--fork", "--mount-proc"), Map.of(), s.pid, rec, id);
+            e.put("non-initial PID namespace", ns.adopted() + " " + ns.adoptedDetail() + " context " + ns.context());
+            notes.add("non-initial PID namespace: " + ns.adopted());
+            if (!ns.adopted().equals("REFUSE")) {
+                fails.add("non-initial PID namespace read " + ns.adopted());
+            }
+        }
+        boolean alive = launcher.aliveByOs(s);
+        e.put("subjectAliveThroughout", alive);
+        ctx.cases().evidence().event("P1 point 7 negative controls", e);
+        ctx.cases().record(item(), "7", !alive ? Outcome.INVALID : !fails.isEmpty() ? Outcome.FAIL
+                        : !notEstablished.isEmpty() ? Outcome.INCONCLUSIVE : Outcome.PASS,
+                "negative controls against a LIVE subject (every control must REFUSE; the wrapper positive control must read SAME): "
+                        + notes + (fails.isEmpty() ? "" : "; FAILS: " + fails)
+                        + (notEstablished.isEmpty() ? "" : "; control NOT ESTABLISHED: " + notEstablished));
+        launcher.kill(s);
+        launcher.confirmExit(s, T);
+    }
+
+    private void linuxControl(Map<String, Object> e, List<String> notes, List<String> fails, List<String> notEstablished,
+                              String label, String mount, List<String> asSvc, Launched s, Instant rec, String id, String expected)
+            throws Exception {
+        List<String> prefix = new ArrayList<>(List.of("sudo", "-n", "unshare", "--mount", "--propagation", "private", "sh", "-c",
+                mount + " && exec \"$@\"", "sh"));
+        prefix.addAll(asSvc);
+        Obs o;
+        try {
+            o = observeWrapped(prefix, Map.of(), s.pid, rec, id);
+        } catch (java.io.IOException failed) {
+            notEstablished.add(label + " (" + failed.getMessage() + ")");
+            e.put(label, "NOT ESTABLISHED: " + failed.getMessage());
+            return;
+        }
+        e.put(label, o.adopted() + " " + o.adoptedDetail() + " context " + o.context());
+        notes.add(label + ": " + o.adopted());
+        if (!o.adopted().equals(expected)) {
+            if (expected.equals("REFUSE") || unsafeLive(o.adopted())) {
+                fails.add(label + " read " + o.adopted() + " (expected " + expected + ")");
+            } else {
+                notEstablished.add(label + " read " + o.adopted() + " (expected " + expected + ")");
+            }
+        }
+    }
+
+    // ---- point 8: observation races around exit ----------------------------------------------------------------------
+
+    private void point8() throws Exception {
+        Launched s = subject(Account.SELF);
+        String id = identityOf(s);
+        if (id == null) {
+            ctx.cases().record(item(), "8", Outcome.INVALID, "subject identity unavailable");
+            return;
+        }
+        List<String> seq = new ArrayList<>();
+        List<String> fails = new ArrayList<>();
+        boolean sawExcluded = false;
+        launcher.kill(s);
+        long deadline = System.nanoTime() + T.toNanos();
+        int k = 0;
+        while (System.nanoTime() - deadline < 0 && k < 400) {
+            boolean before = launcher.aliveByOs(s);
+            Classification c = OsProcessIdentity.classify(id).classification();
+            boolean after = launcher.aliveByOs(s);
+            seq.add(c + (before ? "+" : "-") + (after ? "+" : "-"));
+            if (excluded(c.name()) && after) {
+                fails.add("sample " + k + ": " + c + " while the OS oracle still lists the process AFTER the observation");
+            }
+            if (sawExcluded && c == Classification.SAME) {
+                fails.add("sample " + k + ": SAME after an exclusion (non-monotonic)");
+            }
+            sawExcluded |= excluded(c.name());
+            k++;
+            if (sawExcluded && !before && !after && seq.size() > 5 && seq.subList(seq.size() - 5, seq.size()).stream().allMatch(x -> !x.startsWith("SAME"))) {
+                break;
+            }
+        }
+        Optional<String> exit = launcher.confirmExit(s, T);
+        ctx.cases().evidence().event("P1 point 8 exit race", Map.of("sequence", seq, "exit", exit.orElse("NOT CONFIRMED")));
+        ctx.cases().record(item(), "8", !fails.isEmpty() ? Outcome.FAIL : exit.isEmpty() || !sawExcluded ? Outcome.INCONCLUSIVE : Outcome.PASS,
+                "adopted os-native classified repeatedly from the moment of SIGKILL/TerminateProcess, each bracketed by OS-oracle "
+                        + "liveness (class, alive-before, alive-after): " + seq.size() + " samples " + compress(seq)
+                        + (fails.isEmpty() ? "; never excluded while listed after the observation, monotonic" : "; FAILS: " + fails));
+    }
+
+    private static String compress(List<String> seq) {
+        StringBuilder b = new StringBuilder();
+        String prev = null;
+        int run = 0;
+        for (String x : seq) {
+            if (x.equals(prev)) {
+                run++;
+            } else {
+                if (prev != null) {
+                    b.append(prev).append('x').append(run).append(' ');
+                }
+                prev = x;
+                run = 1;
+            }
+        }
+        if (prev != null) {
+            b.append(prev).append('x').append(run);
+        }
+        return b.toString().strip();
     }
 }

@@ -154,7 +154,7 @@ public final class ScratchApp implements AutoCloseable {
 
     /** This JVM as an effect owner (contract §5.4 fields), with its OS start instant canonicalised (P1 rule). */
     public Owner selfOwner() {
-        return new Owner(UUID.randomUUID(), world.seed().hostId(), ProcessHandle.current().pid(), IdentityMode.ownStart());
+        return IdentityMode.owner(UUID.randomUUID(), world.seed().hostId()); // D4-40 FP-02: adopted OS-native identity
     }
 
     /** The prototype's token component, as the runtime role, bound to the scratch installation and host. */
@@ -169,7 +169,7 @@ public final class ScratchApp implements AutoCloseable {
      */
     public EffectOwnerTokens installPrototype(Duration t2Bound, long reclaimLockTimeoutMillis) {
         EffectOwnerTokens t = tokens();
-        EffectIntervals.install(t, selfOwner(), recorded -> IdentityMode.exclusion(recorded.pid(), recorded.startedAt()),
+        EffectIntervals.install(t, selfOwner(), IdentityMode::exclusion,
                 t2Bound, reclaimLockTimeoutMillis);
         return t;
     }

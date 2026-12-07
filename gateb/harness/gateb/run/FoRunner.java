@@ -421,7 +421,7 @@ public final class FoRunner implements ItemRunner {
                         SELECT (jsonb_populate_record(NULL::gas.file_operation, to_jsonb(f) || jsonb_build_object(
                                 'operation_id', ?::text, 'item_key', f.item_key || '-late', 'effect_interval_id', NULL,
                                 'effect_owner_instance', NULL, 'effect_owner_host', NULL, 'effect_owner_pid', NULL,
-                                'effect_owner_started_at', NULL, 'file_id', NULL, 'content_id', NULL, 'target_created', true))).*
+                                'effect_owner_started_at', NULL, 'effect_owner_process_identity', NULL, 'file_id', NULL, 'content_id', NULL, 'target_created', true))).*
                           FROM gas.file_operation f WHERE operation_id = ?""")) {
                     ps.setString(1, late.toString());
                     ps.setObject(2, op);
@@ -531,7 +531,7 @@ public final class FoRunner implements ItemRunner {
                     SELECT (jsonb_populate_record(NULL::gas.file_operation, to_jsonb(f) || jsonb_build_object(
                             'operation_id', ?::text, 'item_key', f.item_key || '-prior', 'effect_interval_id', NULL,
                             'effect_owner_instance', NULL, 'effect_owner_host', NULL, 'effect_owner_pid', NULL,
-                            'effect_owner_started_at', NULL, 'target_created', true))).*
+                            'effect_owner_started_at', NULL, 'effect_owner_process_identity', NULL, 'target_created', true))).*
                       FROM gas.file_operation f WHERE operation_id = ?""")) {
                 ps.setString(1, prior.toString());
                 ps.setObject(2, repair);
