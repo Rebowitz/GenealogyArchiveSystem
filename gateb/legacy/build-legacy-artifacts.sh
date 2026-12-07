@@ -37,7 +37,7 @@ for name in phase3-accepted phase4-legacy; do
   MAVEN_USER_HOME="$muh" bash "$REPO/gateb/ci/bootstrap-maven.sh" "$work" > "$OUT/bootstrap-$name.log" 2>&1 \
     || { cat "$OUT/bootstrap-$name.log"; echo "::error title=AU-6 legacy build::verified Maven bootstrap failed for $name"; exit 1; }
   mvnver="$(grep -m1 '^Apache Maven ' "$OUT/bootstrap-$name.log" | tr -d '\r')"
-  (cd "$work" && MAVEN_USER_HOME="$muh" sh ./mvnw -B -q -ntp -Dmaven.repo.local="$M2" -DskipTests package)
+  (cd "$work" && MAVEN_USER_HOME="$muh" bash "$REPO/gateb/ci/maven-resolve-retry.sh" "legacy-$name" sh ./mvnw -B -q -ntp -Dmaven.repo.local="$M2" -DskipTests package)
   jar="$OUT/genealogy-archive-${name}-${commit:0:7}.jar"
   cp "$work/target/genealogy-archive.jar" "$jar"
   wrapper="$(grep -E '^distributionUrl=' "$work/.mvn/wrapper/maven-wrapper.properties" | cut -d= -f2- | tr -d '\r')"

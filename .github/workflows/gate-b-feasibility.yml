@@ -67,11 +67,11 @@ jobs:
           bash gateb/ci/bootstrap-maven-selftest.sh "$GAS_MAVEN_DIST_CACHE"
       - name: Compile the Spring-dependent harness (Maven profile gateb; non-proof, no tests run)
         shell: bash
-        run: ./mvnw -B -ntp -Pgateb -DskipTests test-compile
+        run: bash gateb/ci/maven-resolve-retry.sh harness ./mvnw -B -ntp -Pgateb -DskipTests test-compile
       - name: Print proof-runner readiness (runs nothing)
         shell: bash
         run: |
-          ./mvnw -B -q -ntp dependency:build-classpath -Dmdep.outputFile=gateb-cp.txt -Dmdep.includeScope=test
+          bash gateb/ci/maven-resolve-retry.sh classpath ./mvnw -B -q -ntp dependency:build-classpath -Dmdep.outputFile=gateb-cp.txt -Dmdep.includeScope=test
           SEP=":"; [ "$RUNNER_OS" = "Windows" ] && SEP=";"
           java -cp "target/test-classes${SEP}target/classes${SEP}$(cat gateb-cp.txt)" gateb.run.GateBRunner --readiness
 
@@ -296,7 +296,7 @@ jobs:
       - name: Build harness (profile gateb) and the dependency-free subject classes
         shell: bash
         run: |
-          bash gateb/ci/run-annotated.sh build ./mvnw -B -ntp -Pgateb -DskipTests test-compile
+          bash gateb/ci/run-annotated.sh build bash gateb/ci/maven-resolve-retry.sh harness ./mvnw -B -ntp -Pgateb -DskipTests test-compile
           bash gateb/ci/run-annotated.sh subjects bash gateb/build.sh
       - name: Fetch and verify pinned WinSW (virtual-account subjects; fail closed)
         if: runner.os == 'Windows'
@@ -320,7 +320,7 @@ jobs:
       - name: Run the shakedown (observations only; records under test-evidence/gate-b-shakedown)
         shell: bash
         run: |
-          ./mvnw -B -q -ntp dependency:build-classpath -Dmdep.outputFile=gateb-cp.txt -Dmdep.includeScope=test
+          bash gateb/ci/maven-resolve-retry.sh classpath ./mvnw -B -q -ntp dependency:build-classpath -Dmdep.outputFile=gateb-cp.txt -Dmdep.includeScope=test
           SEP=":"; [ "$RUNNER_OS" = "Windows" ] && SEP=";"
           bash gateb/ci/run-annotated.sh shakedown java -cp "target/test-classes${SEP}target/classes${SEP}$(cat gateb-cp.txt)" gateb.run.ShakedownRunner ${{ matrix.cell }}
       - name: Publish the observations as annotations (sanitized summaries only)
