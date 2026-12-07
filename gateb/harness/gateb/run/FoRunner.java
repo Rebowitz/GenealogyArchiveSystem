@@ -472,57 +472,74 @@ public final class FoRunner implements ItemRunner {
     }
 
     /**
-     * D4-39 CW-5 (GB-IR-05, GAS-GB-PREP-007 limitation 2): cross-operation settlement by a real REPAIR operation.
+     * D4-39 CW-5, corrected by D4-40 FP-06 (GB-IR-05, GAS-GB-PREP-007 limitations 1 and 2): cross-operation settlement
+     * by a real REPAIR operation R. The adverse history (sd-16, sd-18, sd-19, sd-20 INVALID; sd-21 executed nothing) is
+     * preserved. Every step below is a HARD gate; a missing observation makes the case INVALID, a demonstrated unsafe
+     * observation FAIL, and a later success never compensates for a first attempt that missed the contention.
      * <ol>
-     *   <li>Content ingested and completed; a REPAIR R of it is received (RepairService) and staged.</li>
-     *   <li>R's first worker is killed mid-copy (DURING_COPY), leaving a partial object at R's target; R's next worker
-     *       must quarantine it, and that settlement releases every claim at R's target.</li>
-     *   <li>Fixture: a PRIOR operation A with an operation id LOWER than R's (PostgreSQL uuid order) claims the same
-     *       target (target_created), and a live owner L holds A's interval (T-1 by a real subject).</li>
-     *   <li>R's worker processes R: the settlement's complete set is {A, R}; establishing A's interval is refused while L
-     *       lives, so nothing may change: the quarantine record, unresolved records, every claim at the target and the
-     *       files on the volume are compared before and after (a database and filesystem snapshot).</li>
-     *   <li>L is killed and its exit confirmed; R's worker processes R again: A's interval is reclaimed, the settlement EDT
-     *       takes the prefix [A, R] in ascending uuid order before anything else, the object is QUARANTINED and A's claim
-     *       released.</li>
-     *   <li>Detector controls (sensitivity, labelled): the snapshot comparison reports a deliberate harness change, and
-     *       the F-O analyzer reports a premature write inserted before the prefix of the recorded settlement EDT.</li>
+     *   <li>Content ingested; recorded DAMAGED (labelled fixture); R received with the original bytes and staged; R's first
+     *       worker killed mid-copy (exit confirmed): the target holds a partial object and R's state is recorded.</li>
+     *   <li>Prior operation A (labelled fixture: a clone of R with a LOWER uuid) claims the same target; a live owner L
+     *       holds A's interval (T-1 by a real subject; L's PID and OS-native identity recorded).</li>
+     *   <li>First attempt by W2 (timeline on): gated by {@link gateb.fo.RepairSettlementCheck#firstAttempt} (refused for
+     *       A's live-owner contention, with W2's own E-1 line naming L's PID and identity reading SAME); no prohibited Q, U,
+     *       claim, state or content write in W2's timeline window; no row-version (xmin) change of A, Q or U rows; no event
+     *       from a filesystem watch on every directory of the volume, staging and cache; content hashes and file
+     *       identities unchanged (corroboration). L alive before and after.</li>
+     *   <li>L killed; its exit CONFIRMED by the OS oracle (required).</li>
+     *   <li>W2 processes R again: R COMPLETED, A's interval reclaimed by W2, ONE committed settlement transaction with the
+     *       exact prefix [A, R], R's quarantine entry QUARANTINED and A's claim released
+     *       ({@link gateb.fo.RepairSettlementCheck#settlement}); the target's bytes equal the content's recorded SHA-256.</li>
+     *   <li>Detector controls (labelled, in-run): a transient file (created and deleted) and a same-size content change
+     *       with the modification time restored are reported by the watch and the hash snapshot; the analyzer reports a
+     *       premature write inserted before the prefix; the window check reports an inserted Q write.</li>
      * </ol>
+     * The separately observed late-discovery rollback is the "late" case of this runner.
      */
     private void crossOperationRepair() throws Exception {
+        String caseId = "cross-operation repair";
         try (Rig r = new Rig("xop")) {
             Map<String, Object> e = new LinkedHashMap<>();
             List<String> fails = new ArrayList<>();
+            List<String> invalid = new ArrayList<>();
             Launched w0 = r.subject("W0xo", Map.of());
             UUID first = staged(r.launcher, w0, "xo-1");
             String p0 = call(r.launcher, w0, "process " + first);
             String content = scalar(r.w, "SELECT content_id::text FROM gas.file_operation WHERE operation_id = '" + first + "'");
-            e.put("ingest", p0 + " content " + content);
-            // Labelled fixture (sd-20261204-16: repair of ACTIVE content is refused by the accepted rule): the content is
-            // recorded DAMAGED, the state a fixity check would record, so the accepted RepairService path is taken.
+            String contentSha = scalar(r.w, "SELECT encode(sha256, 'hex') FROM gas.file_content WHERE content_id = '" + content + "'");
+            e.put("ingest", p0 + " content " + content + " sha256 " + contentSha);
             try (Connection s = r.w.superConnection(r.w.database()); Statement st = s.createStatement()) {
-                e.put("damagedFixture", st.executeUpdate("UPDATE gas.file_content SET state = 'DAMAGED' WHERE content_id = '" + content + "'"));
+                e.put("damagedFixture (labelled)", st.executeUpdate("UPDATE gas.file_content SET state = 'DAMAGED' WHERE content_id = '" + content + "'"));
             }
             Launched w1 = r.subject("W1xo", Map.of());
             String rr = call(r.launcher, w1, "repair " + content + " " + SIZE + " xo-1"); // the original bytes
             Matcher m = Pattern.compile("op=(\\S+) state=STAGED").matcher(rr);
             if (!m.find()) {
-                ctx.cases().record(item(), "cross-operation repair", Outcome.INVALID, "the repair was not staged: " + rr);
+                ctx.cases().record(item(), caseId, Outcome.INVALID, "the repair was not staged: " + rr);
                 return;
             }
             UUID repair = UUID.fromString(m.group(1));
-            // sd-18/19/20: with the original bytes a repair is planned and copied within one processing call (sd-18/19
-            // failed only because different bytes were rejected at planning), so the copy is blocked before that call.
             call(r.launcher, w1, "block DURING_COPY");
             r.launcher.send(w1, "process " + repair);
             r.launcher.awaitLine(w1.name, Pattern.compile("BLOCKED DURING_COPY op=" + repair), T);
             r.launcher.kill(w1);
-            e.put("w1Exit", r.launcher.confirmExit(w1, T).orElse("NOT CONFIRMED"));
-            // Prior operation A: a lower uuid than R (R's id with its first byte decreased), the same target, claimed.
+            String w1Exit = r.launcher.confirmExit(w1, T).orElse(null);
+            e.put("w1Exit", String.valueOf(w1Exit));
+            if (w1Exit == null) {
+                invalid.add("R's first worker's exit not confirmed");
+            }
+            String target = scalar(r.w, "SELECT target_path FROM gas.file_operation WHERE operation_id = '" + repair + "'");
+            Path targetFile = r.app.volumeRoot.resolve(target);
+            String repairState = scalar(r.w, "SELECT state || '/' || target_created FROM gas.file_operation WHERE operation_id = '" + repair + "'");
+            e.put("(1) repair target before the attempt", target + " exists " + Files.exists(targetFile) + " size "
+                    + (Files.exists(targetFile) ? Files.size(targetFile) : -1) + "; R " + repairState);
+            if (!Files.isRegularFile(targetFile) || !repairState.endsWith("/true")) {
+                invalid.add("(1) the partial object at R's target was not established (" + repairState + ")");
+            }
             String rid = repair.toString();
             int b0 = Integer.parseInt(rid.substring(0, 2), 16);
             if (b0 == 0) {
-                ctx.cases().record(item(), "cross-operation repair", Outcome.INVALID, "R's id cannot be lowered: " + rid);
+                ctx.cases().record(item(), caseId, Outcome.INVALID, "R's id cannot be lowered: " + rid);
                 return;
             }
             UUID prior = UUID.fromString(String.format("%02x", b0 - 1) + rid.substring(2));
@@ -535,133 +552,245 @@ public final class FoRunner implements ItemRunner {
                       FROM gas.file_operation f WHERE operation_id = ?""")) {
                 ps.setString(1, prior.toString());
                 ps.setObject(2, repair);
-                e.put("priorClaimantInserted", ps.executeUpdate());
+                e.put("(2) prior claimant inserted (labelled fixture)", ps.executeUpdate());
             }
-            e.put("order", "prior " + prior + " < repair " + repair + " (uuid order): "
-                    + scalar(r.w, "SELECT ('" + prior + "'::uuid < '" + repair + "'::uuid)::text"));
-            // Live owner L holds A's interval.
+            e.put("(2) order", "prior " + prior + " < repair " + repair + ": " + scalar(r.w, "SELECT ('" + prior + "'::uuid < '" + repair + "'::uuid)::text"));
             Launched owner = r.subject("Lxo", Map.of());
             String held = call(r.launcher, owner, "reclaim-hold " + prior);
-            e.put("ownerOfPrior", held);
-            if (!held.contains("HELD interval=")) {
-                ctx.cases().record(item(), "cross-operation repair", Outcome.INVALID, "the live owner did not hold A: " + held);
+            String ownerIdentity = r.launcher.lines(owner.name).stream().map(x -> {
+                Matcher im = Pattern.compile("processIdentity=(\\S+)").matcher(x);
+                return im.find() ? im.group(1) : null;
+            }).filter(java.util.Objects::nonNull).findFirst().orElse("none");
+            String priorToken = scalar(r.w, "SELECT effect_owner_pid || '/' || effect_owner_process_identity || '/' || effect_interval_id FROM gas.file_operation WHERE operation_id = '" + prior + "'");
+            e.put("(2) live owner L of A", held + "; L pid " + owner.pid + " identity " + ownerIdentity + "; A's token " + priorToken);
+            if (!held.contains("HELD interval=") || !priorToken.startsWith(owner.pid + "/" + ownerIdentity + "/")) {
+                ctx.cases().record(item(), caseId, Outcome.INVALID, "the live owner did not hold A with its recorded identity: " + held + " / " + priorToken);
                 return;
             }
             Launched w2 = r.subject("W2xo", r.timelineEnv("W2xo"));
-            String target = scalar(r.w, "SELECT target_path FROM gas.file_operation WHERE operation_id = '" + repair + "'");
-            String before = snapshot(r, repair, prior, target);
+            // (3) first attempt, with every witness armed
+            String rows0 = rowVersions(r, repair, prior);
+            String fs0 = fileSnapshot(r);
+            FsWatch watch = FsWatch.start(List.of(r.app.volumeRoot, r.app.staging, r.app.cache));
+            int tl0 = Files.exists(r.timeline(w2)) ? Files.readAllLines(r.timeline(w2), StandardCharsets.UTF_8).size() : 0;
+            int log0 = r.launcher.lines(w2.name).size();
+            boolean aliveBefore = r.launcher.aliveByOs(owner);
             String refused = call(r.launcher, w2, "process " + repair);
-            String during = snapshot(r, repair, prior, target);
-            boolean ownerAlive = r.launcher.aliveByOs(owner);
-            e.put("whileOwnerLives", refused);
-            e.put("ownerAliveDuring", ownerAlive);
-            e.put("snapshotUnchanged", before.equals(during));
-            if (!before.equals(during)) {
-                fails.add("a mutation happened while A's owner lived: before " + before + " / after " + during);
+            boolean aliveAfter = r.launcher.aliveByOs(owner);
+            List<String> events = watch.drain(1500);
+            List<String> window = Files.readAllLines(r.timeline(w2), StandardCharsets.UTF_8);
+            window = window.subList(Math.min(tl0, window.size()), window.size());
+            List<String> w2Lines = r.launcher.lines(w2.name);
+            List<String> e1 = w2Lines.subList(Math.min(log0, w2Lines.size()), w2Lines.size()).stream().filter(x -> x.contains("E-1 check")).toList();
+            String rows1 = rowVersions(r, repair, prior);
+            String fs1 = fileSnapshot(r);
+            List<String> gate = gateb.fo.RepairSettlementCheck.firstAttempt(refused, prior.toString(), repair.toString(), owner.pid,
+                    ownerIdentity, e1);
+            List<String> early = gateb.fo.RepairSettlementCheck.prohibitedWrites(window);
+            e.put("(3) first attempt response", refused);
+            e.put("(3) W2's E-1 observations in the attempt", e1);
+            e.put("(3) first-attempt gate", gate.isEmpty() ? "PASSED" : gate);
+            e.put("(3) prohibited writes in W2's timeline window (" + window.size() + " lines)", early);
+            e.put("(3) row versions (A, Q, U) before / after", rows0 + " / " + rows1);
+            e.put("(3) filesystem watch events during the attempt", events);
+            e.put("(3) content and identity snapshot unchanged", fs0.equals(fs1));
+            e.put("(3) L alive before / after (OS oracle)", aliveBefore + " / " + aliveAfter);
+            if (!aliveBefore || !aliveAfter) {
+                invalid.add("(3) L did not stay alive through the first attempt");
             }
-            if (!ownerAlive) {
-                ctx.cases().record(item(), "cross-operation repair", Outcome.INVALID, "the live owner died during the refusal window");
-                return;
+            if (!gate.isEmpty()) {
+                if (refused.contains("COMPLETED")) {
+                    fails.add("(3) R completed while A's live owner held A: " + refused);
+                } else {
+                    invalid.add("(3) the intended contention was not exercised: " + gate);
+                }
             }
-            // Snapshot detector sensitivity control: a deliberate harness change must be reported.
-            Path probe = r.app.volumeRoot.resolve(target).resolveSibling("gateb-detector-control.txt");
-            Files.writeString(probe, "detector control", StandardCharsets.UTF_8);
-            boolean detectorSees = !snapshot(r, repair, prior, target).equals(during);
-            Files.delete(probe);
-            e.put("snapshotDetectorControl", detectorSees ? "a deliberate file change was reported" : "NOT REPORTED");
-            if (!detectorSees) {
-                fails.add("snapshot detector control: a deliberate change was not reported (detector insensitive)");
+            if (!early.isEmpty() || !rows0.equals(rows1) || !events.isEmpty() || !fs0.equals(fs1)) {
+                fails.add("(3) a mutation was observed before the complete ownership set was held: writes " + early + ", rows "
+                        + rows0.equals(rows1) + ", fs events " + events + ", snapshot " + fs0.equals(fs1));
             }
+            // (6, part) detector controls: transient file and same-size content change with mtime restored.
+            Path dirOfTarget = targetFile.getParent();
+            FsWatch cw = FsWatch.start(List.of(r.app.volumeRoot));
+            String c0 = fileSnapshot(r);
+            Path transientFile = dirOfTarget.resolve("gateb-detector-transient.tmp");
+            Files.writeString(transientFile, "x");
+            Files.delete(transientFile);
+            byte[] bytes = Files.readAllBytes(targetFile);
+            java.nio.file.attribute.FileTime mt = Files.getLastModifiedTime(targetFile);
+            byte[] flipped = bytes.clone();
+            flipped[bytes.length / 2] ^= 0x5a;
+            Files.write(targetFile, flipped);
+            Files.setLastModifiedTime(targetFile, mt);
+            List<String> controlEvents = cw.drain(1500);
+            String c1 = fileSnapshot(r);
+            Files.write(targetFile, bytes); // the partial object is put back exactly (bytes and time)
+            Files.setLastModifiedTime(targetFile, mt);
+            boolean watchSees = controlEvents.stream().anyMatch(x -> x.contains("gateb-detector-transient")) && controlEvents.stream().anyMatch(x -> x.contains("MODIFY"));
+            boolean hashSees = !c0.equals(c1);
+            e.put("(6) detector control: transient file + same-size change with mtime restored", "watch " + controlEvents + "; hash snapshot changed " + hashSees);
+            if (!watchSees || !hashSees) {
+                fails.add("(6) detector control not sensitive: watch " + watchSees + ", hash " + hashSees);
+            }
+            List<String> injected = new ArrayList<>(window);
+            injected.add("0\tt\tc\tEXEC\tUPDATE gas.quarantine_object SET detail = ? WHERE quarantine_id = ? || []");
+            if (gateb.fo.RepairSettlementCheck.prohibitedWrites(injected).isEmpty()) {
+                fails.add("(6) window control: an inserted Q write was not reported");
+            }
+            // (4) L's exit, confirmed
             r.launcher.kill(owner);
-            e.put("ownerExit", r.launcher.confirmExit(owner, T).orElse("NOT CONFIRMED"));
+            String ownerExit = r.launcher.confirmExit(owner, T).orElse(null);
+            e.put("(4) L exit (OS oracle)", String.valueOf(ownerExit));
+            if (ownerExit == null) {
+                invalid.add("(4) L's exit was not confirmed: no owner-exit witness");
+            }
+            // (5) resumed settlement
             String after = call(r.launcher, w2, "process " + repair);
-            for (int i = 0; i < 5 && !after.contains("COMPLETED") && !after.contains("PROMOT"); i++) {
+            for (int i = 0; i < 5 && !after.contains("COMPLETED"); i++) {
                 after = call(r.launcher, w2, "process " + repair);
             }
-            String q = scalar(r.w, "SELECT string_agg(state, ',') FROM gas.quarantine_object WHERE operation_id = '" + repair + "'");
-            String priorClaim = scalar(r.w, "SELECT target_created::text FROM gas.file_operation WHERE operation_id = '" + prior + "'");
-            String reclaimed = scalar(r.w, "SELECT count(*)::text FROM gas.file_operation_event WHERE operation_id = '" + prior
-                    + "' AND detail LIKE 'EFFECT_OWNER_RECLAIMED%'");
+            String q = scalar(r.w, "SELECT string_agg(quarantine_id || ':' || state, ',') FROM gas.quarantine_object WHERE operation_id = '" + repair + "'");
+            String qid = q == null || q.equals("null") ? "" : q.split(":")[0];
+            String priorClaim = scalar(r.w, "SELECT target_created::text || '/' || coalesce(effect_interval_id::text, 'no-interval') FROM gas.file_operation WHERE operation_id = '" + prior + "'");
+            String reclaimed = scalar(r.w, "SELECT count(*)::text FROM gas.file_operation_event WHERE operation_id = '" + prior + "' AND detail LIKE 'EFFECT_OWNER_RECLAIMED%'");
+            String finalR = scalar(r.w, "SELECT state FROM gas.file_operation WHERE operation_id = '" + repair + "'");
+            String targetSha = Files.isRegularFile(targetFile) ? sha256(targetFile) : "absent";
             r.launcher.send(w2, "halt");
             List<String> lines = Files.readAllLines(r.timeline(w2), StandardCharsets.UTF_8);
             FoAnalyzer.Verdict v = FoAnalyzer.evaluate(lines);
-            // The committed settlement EDT: prefix rows for exactly {A, R}, A first.
-            List<String> settlement = new ArrayList<>();
             List<FoAnalyzer.Tx> txs = FoAnalyzer.transactions(lines);
-            FoAnalyzer.Tx settled = null;
-            for (FoAnalyzer.Tx tx : txs) {
-                boolean revalidate = tx.statements().stream().anyMatch(st -> st.contains("WHERE volume_id = ? AND target_path = ? AND target_created"));
-                if (revalidate && tx.end().equals("COMMIT")) {
-                    settled = tx;
-                    settlement.add(String.join(" ;; ", tx.statements().subList(0, Math.min(4, tx.statements().size()))));
-                }
-            }
-            List<String> prefixOps = new ArrayList<>();
-            if (settled != null) {
-                for (String st : settled.statements()) {
-                    Matcher pm = Pattern.compile("FOR NO KEY UPDATE\\s*\\|\\| \\[([0-9a-f-]{36}),").matcher(st);
-                    if (pm.find()) {
-                        prefixOps.add(pm.group(1));
-                    } else {
-                        break;
-                    }
-                }
-            }
-            boolean completeOrderedPrefix = prefixOps.equals(List.of(prior.toString(), repair.toString()));
-            // Analyzer sensitivity control: the same settlement EDT with a write inserted before its prefix must FAIL.
-            String analyzerControl = "no settlement EDT recorded";
-            if (settled != null) {
-                List<String> mutated = new ArrayList<>();
-                boolean injected = false;
-                for (String line : lines) {
-                    mutated.add(line);
-                    String[] f = line.split("\t", 5);
-                    if (!injected && f.length >= 4 && f[2].equals(settled.conn()) && f[3].equals("BEGIN")
-                            && lines.indexOf(line) == firstBeginOf(lines, settled)) {
-                        mutated.add(f[0] + "\t" + f[1] + "\t" + f[2] + "\tEXEC\tUPDATE gas.quarantine_object SET detail = ? WHERE quarantine_id = ?");
-                        injected = true;
-                    }
-                }
-                FoAnalyzer.Verdict cv = FoAnalyzer.evaluate(mutated);
-                analyzerControl = injected && cv.outcome().equals("FAIL") ? "premature write before the prefix reported FAIL"
-                        : "NOT DETECTED (" + cv.outcome() + ", injected " + injected + ")";
-                if (!(injected && cv.outcome().equals("FAIL"))) {
-                    fails.add("analyzer control: a premature write before the prefix was not detected");
-                }
-            }
-            e.put("afterOwnerExit", after);
-            e.put("quarantine", q);
-            e.put("priorClaimAfter", priorClaim);
-            e.put("priorReclaimEvents", reclaimed);
-            e.put("settlementPrefix", prefixOps);
-            e.put("settlementEdt", settlement);
-            e.put("analyzerControl", analyzerControl);
-            e.put("violations", v.violations());
-            e.put("unclassified", v.unclassified());
-            ctx.cases().evidence().event("F-O cross-operation repair", e);
-            Files.copy(r.timeline(w2), ctx.cases().runDir().resolve("F-O-cross-operation-W2-timeline.tsv"));
-            if (!refused.contains("REFUS") && !refused.contains("WAIT") && !refused.contains("not") && refused.contains("COMPLETED")) {
-                fails.add("R completed while A's live owner held A: " + refused);
-            }
-            if (!completeOrderedPrefix) {
-                fails.add("settlement prefix " + prefixOps + " is not the complete ascending set [" + prior + ", " + repair + "]");
-            }
-            if (!"false".equals(priorClaim)) {
-                fails.add("A's claim was not released by the settlement: " + priorClaim);
+            List<String> settlement = gateb.fo.RepairSettlementCheck.settlement(txs, prior.toString(), repair.toString(), qid);
+            e.put("(5) after L's confirmed exit", after);
+            e.put("(5) R state / target sha256 / content sha256", finalR + " / " + targetSha + " / " + contentSha);
+            e.put("(5) quarantine", q);
+            e.put("(5) A's claim / interval after", priorClaim);
+            e.put("(5) A reclaimed by W2 (events)", reclaimed);
+            e.put("(5) settlement attribution", settlement.isEmpty() ? "one committed transaction: prefix [A, R], R's Q entry QUARANTINED, A's claim released" : settlement);
+            e.put("F-O violations", v.violations());
+            e.put("F-O unclassified", v.unclassified());
+            if (!"COMPLETED".equals(finalR) || !targetSha.equals(contentSha)) {
+                fails.add("(5) no positive completion with the original bytes: R " + finalR + ", target " + targetSha);
             }
             if (q == null || !q.contains("QUARANTINED")) {
-                fails.add("the partial object was not QUARANTINED: " + q);
+                fails.add("(5) the partial object was not QUARANTINED: " + q);
+            }
+            if (!priorClaim.startsWith("false/")) {
+                fails.add("(5) A's claim was not released: " + priorClaim);
+            }
+            if ("0".equals(reclaimed)) {
+                fails.add("(5) A's interval was never reclaimed after L's exit");
+            }
+            if (!settlement.isEmpty()) {
+                fails.add("(5) settlement not attributed: " + settlement);
             }
             if (!v.violations().isEmpty()) {
                 fails.add("F-O violations: " + v.violations());
             }
-            ctx.cases().record(item(), "cross-operation repair", fails.isEmpty() ? Outcome.PASS : Outcome.FAIL,
-                    "real REPAIR " + repair + " settling a quarantine move whose claimant set includes PRIOR operation " + prior
-                            + " (lower uuid; fixture-inserted claim at the same target) held by a live owner: while it lived R "
-                            + refused + ", snapshot unchanged " + before.equals(during) + "; after its confirmed exit R " + after
-                            + ", prefix " + prefixOps + ", quarantine " + q + ", A's claim " + priorClaim + "; detector controls: "
-                            + e.get("snapshotDetectorControl") + " / " + analyzerControl
-                            + (fails.isEmpty() ? "" : "; FAILURES: " + fails));
+            // (6) analyzer control on the recorded settlement
+            List<String> mutated = new ArrayList<>();
+            boolean inserted = false;
+            for (String line : lines) {
+                String[] f = line.split("\t", 5);
+                mutated.add(line);
+                if (!inserted && f.length >= 5 && f[3].equals("EXEC") && f[4].startsWith("SELECT operation_id FROM gas.file_operation WHERE operation_id = ? AND effect_interval_id = ? FOR NO KEY UPDATE")
+                        && f[4].contains(prior.toString())) {
+                    mutated.add(mutated.size() - 1, f[0] + "\t" + f[1] + "\t" + f[2] + "\tEXEC\tUPDATE gas.quarantine_object SET detail = ? WHERE quarantine_id = ? || []");
+                    inserted = true;
+                }
+            }
+            String analyzerControl = inserted && FoAnalyzer.evaluate(mutated).outcome().equals("FAIL") ? "premature write before the prefix reported FAIL"
+                    : "NOT DETECTED (inserted " + inserted + ")";
+            e.put("(6) analyzer control", analyzerControl);
+            if (!analyzerControl.startsWith("premature")) {
+                fails.add("(6) analyzer control: " + analyzerControl);
+            }
+            ctx.cases().evidence().event("F-O cross-operation repair", e);
+            Files.copy(r.timeline(w2), ctx.cases().runDir().resolve("F-O-cross-operation-W2-timeline.tsv"));
+            Outcome o = !fails.isEmpty() ? Outcome.FAIL : !invalid.isEmpty() ? Outcome.INVALID : Outcome.PASS;
+            ctx.cases().record(item(), caseId, o, "real REPAIR " + repair + " and PRIOR claimant " + prior
+                    + " (labelled fixture) held by live owner pid " + owner.pid + ": " + e
+                    + (fails.isEmpty() ? "" : "; FAILURES: " + fails) + (invalid.isEmpty() ? "" : "; NOT ESTABLISHED: " + invalid));
+        }
+    }
+
+    /** xmin/ctid of A's row and of every Q and U row: any committed update (even to equal values) changes them. */
+    private static String rowVersions(Rig r, UUID repair, UUID prior) throws Exception {
+        return scalar(r.w, "SELECT 'A=' || (SELECT xmin::text || ctid::text FROM gas.file_operation WHERE operation_id = '" + prior + "')"
+                + " || ' Q=' || coalesce((SELECT string_agg(quarantine_id || '@' || xmin::text || ctid::text, ',' ORDER BY quarantine_id) FROM gas.quarantine_object), 'none')"
+                + " || ' U=' || coalesce((SELECT string_agg(unresolved_id || '@' || xmin::text || ctid::text, ',' ORDER BY unresolved_id) FROM gas.unresolved_object), 'none')");
+    }
+
+    /** Path, size, SHA-256 and file identity of every regular file under the volume, staging and cache. */
+    private static String fileSnapshot(Rig r) throws Exception {
+        StringBuilder b = new StringBuilder();
+        for (Path root : List.of(r.app.volumeRoot, r.app.staging, r.app.cache)) {
+            if (!Files.isDirectory(root)) {
+                continue;
+            }
+            try (var files = Files.walk(root)) {
+                for (Path f : files.filter(Files::isRegularFile).sorted().toList()) {
+                    var a = Files.readAttributes(f, java.nio.file.attribute.BasicFileAttributes.class);
+                    b.append(root.relativize(f)).append('=').append(a.size()).append(':').append(sha256(f)).append(':')
+                            .append(a.fileKey()).append(';');
+                }
+            }
+        }
+        return b.toString();
+    }
+
+    private static String sha256(Path f) throws Exception {
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+        try (var in = Files.newInputStream(f)) {
+            byte[] buf = new byte[1 << 16];
+            for (int n; (n = in.read(buf)) > 0; ) {
+                md.update(buf, 0, n);
+            }
+        }
+        return java.util.HexFormat.of().formatHex(md.digest());
+    }
+
+    /** A filesystem watch on every directory under the given roots (inotify on Linux, ReadDirectoryChangesW on Windows). */
+    private static final class FsWatch {
+        private final java.nio.file.WatchService ws;
+        private final Map<java.nio.file.WatchKey, Path> dirs = new LinkedHashMap<>();
+
+        private FsWatch(java.nio.file.WatchService ws) {
+            this.ws = ws;
+        }
+
+        static FsWatch start(List<Path> roots) throws java.io.IOException {
+            FsWatch w = new FsWatch(java.nio.file.FileSystems.getDefault().newWatchService());
+            for (Path root : roots) {
+                if (!Files.isDirectory(root)) {
+                    continue;
+                }
+                try (var all = Files.walk(root)) {
+                    for (Path d : all.filter(Files::isDirectory).toList()) {
+                        w.dirs.put(d.register(w.ws, java.nio.file.StandardWatchEventKinds.ENTRY_CREATE,
+                                java.nio.file.StandardWatchEventKinds.ENTRY_DELETE, java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY), d);
+                    }
+                }
+            }
+            return w;
+        }
+
+        /** Every event seen up to now plus a settling interval; closes the watch. OVERFLOW is reported as an event. */
+        List<String> drain(long settleMillis) throws Exception {
+            List<String> out = new ArrayList<>();
+            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(settleMillis);
+            while (true) {
+                long left = deadline - System.nanoTime();
+                java.nio.file.WatchKey k = left > 0 ? ws.poll(left, TimeUnit.NANOSECONDS) : ws.poll();
+                if (k == null) {
+                    break;
+                }
+                for (var ev : k.pollEvents()) {
+                    out.add(ev.kind().name().replace("ENTRY_", "") + " " + dirs.getOrDefault(k, Path.of("?")).resolve(String.valueOf(ev.context())));
+                }
+                k.reset();
+            }
+            ws.close();
+            return out;
         }
     }
 
@@ -680,23 +809,6 @@ public final class FoRunner implements ItemRunner {
             }
         }
         return begin;
-    }
-
-    /** Database rows and volume files the refused settlement must not change (Q, U, claims, filesystem). */
-    private static String snapshot(Rig r, UUID repair, UUID prior, String target) throws Exception {
-        StringBuilder b = new StringBuilder();
-        b.append(scalar(r.w, "SELECT coalesce(string_agg(state || ':' || source_path || ':' || coalesce(detail, ''), ',' ORDER BY created_at), 'none') "
-                + "FROM gas.quarantine_object WHERE operation_id = '" + repair + "'")).append(" | ");
-        b.append(scalar(r.w, "SELECT coalesce(string_agg(status || ':' || path, ',' ORDER BY path), 'none') FROM gas.unresolved_object")).append(" | ");
-        b.append(scalar(r.w, "SELECT string_agg(operation_id || ':' || target_created || ':' || state, ',' ORDER BY operation_id) "
-                + "FROM gas.file_operation WHERE operation_id IN ('" + repair + "','" + prior + "')")).append(" | ");
-        try (var files = Files.walk(r.app.volumeRoot)) {
-            for (Path f : files.filter(Files::isRegularFile).sorted().toList()) {
-                b.append(r.app.volumeRoot.relativize(f)).append('=').append(Files.size(f)).append(':')
-                        .append(Files.getLastModifiedTime(f).toMillis()).append(';');
-            }
-        }
-        return b.toString();
     }
 
     /** A rolled-back settlement whose statements are only prefix rows and the unlocked claimant re-read. */

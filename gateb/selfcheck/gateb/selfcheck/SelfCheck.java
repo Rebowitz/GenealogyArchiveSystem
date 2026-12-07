@@ -61,6 +61,7 @@ public final class SelfCheck {
         fenceIdentity();
         approvedExecutables();
         migrationAdmission();
+        repairSettlementChecks();
         System.out.println(checks + " self-checks, " + failures + " failure(s)");
         if (failures > 0) {
             System.exit(1);
@@ -155,6 +156,54 @@ public final class SelfCheck {
             }
         }
         check(admitted > 25, "admission: the real chains were scanned (" + admitted + " admitted)");
+    }
+
+    /** D4-40 FP-06 (GB-IR-05): the repair fixture's hard gates reject each false-pass route the review identified. */
+    static void repairSettlementChecks() {
+        String a = "0aaaaaaa-0000-4000-8000-000000000001";
+        String r = "1aaaaaaa-0000-4000-8000-000000000001";
+        String q = "2aaaaaaa-0000-4000-8000-000000000001";
+        String id = "gas-pid/1;linux;boot=0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0;pid=4242;ticks=1";
+        String good = "lockHeld=true refusal=" + a + ":_former_writer_not_excluded:_os-native_SAME:_kernel_start_ticks_equal state=COPYING x";
+        List<String> e1 = List.of("2026-12-07T00:00:00Z E-1 check pid=4242 identity=" + id + " -> os-native SAME: kernel start ticks equal established=false");
+        check(gateb.fo.RepairSettlementCheck.firstAttempt(good, a, r, 4242, id, e1).isEmpty(), "repair: the intended live-owner refusal passes");
+        check(!gateb.fo.RepairSettlementCheck.firstAttempt("lockHeld=true refusal=none state=COMPLETED x", a, r, 4242, id, e1).isEmpty(),
+                "repair: a completed first attempt fails");
+        check(!gateb.fo.RepairSettlementCheck.firstAttempt("ERROR java.lang.IllegalStateException: boom", a, r, 4242, id, e1).isEmpty(),
+                "repair: a generic error fails");
+        check(!gateb.fo.RepairSettlementCheck.firstAttempt(good.replace(a + ":_former_writer_not_excluded", a + ":_installation_not_READY"), a, r, 4242, id, e1).isEmpty(),
+                "repair: an unrelated refusal reason fails");
+        check(!gateb.fo.RepairSettlementCheck.firstAttempt(good.replace("refusal=" + a, "refusal=" + r), a, r, 4242, id, e1).isEmpty(),
+                "repair: a refusal of another operation fails");
+        check(!gateb.fo.RepairSettlementCheck.firstAttempt(good, a, r, 4243, id, e1).isEmpty(), "repair: E-1 of another pid is not attribution");
+        check(!gateb.fo.RepairSettlementCheck.firstAttempt(good, a, r, 4242, id, List.of()).isEmpty(), "repair: a missing E-1 observation fails");
+        check(!gateb.fo.RepairSettlementCheck.firstAttempt(good, a, r, 4242, id,
+                List.of(e1.get(0).replace("SAME: kernel", "REFUSE: identity unknown"))).isEmpty(), "repair: an E-1 REFUSE (unknown) is not the live-owner SAME");
+        List<String> window = List.of("1\tt\tc\tBEGIN\t", "2\tt\tc\tEXEC\tUPDATE gas.file_operation SET effect_owner_instance = ?, x || []",
+                "3\tt\tc\tEXEC\tINSERT INTO gas.file_operation_event (a) SELECT ? || [EFFECT_OWNER_RECLAIMED old_interval=x]",
+                "4\tt\tc\tEXEC\tSELECT operation_id FROM gas.file_operation WHERE volume_id = ? AND target_path = ? AND target_created || []");
+        check(gateb.fo.RepairSettlementCheck.prohibitedWrites(window).isEmpty(), "repair: token CAS, reclaim event and reads are not prohibited writes");
+        for (String bad : new String[] {"UPDATE gas.quarantine_object SET detail = ? WHERE quarantine_id = ? || []",
+                "INSERT INTO gas.unresolved_object (a) VALUES (?) || []", "UPDATE gas.file_operation SET target_created = false WHERE x || []",
+                "UPDATE gas.file_operation SET state = ? WHERE operation_id = ? || []", "update gas.file_content set state = ? || []"}) {
+            List<String> w = new ArrayList<>(window);
+            w.add("5\tt\tc\tEXEC\t" + bad);
+            check(gateb.fo.RepairSettlementCheck.prohibitedWrites(w).size() == 1, "repair: early prohibited write detected: " + bad);
+        }
+        String pre = "SELECT operation_id FROM gas.file_operation WHERE operation_id = ? AND effect_interval_id = ? FOR NO KEY UPDATE || [";
+        String qUpd = "UPDATE gas.quarantine_object SET state = ?, detail = coalesce(?, detail), updated_at = clock_timestamp() WHERE quarantine_id = ? AND state = ? || [QUARANTINED, d, " + q + ", INTENDED]";
+        String rel = "UPDATE gas.file_operation SET target_created = false, updated_at = clock_timestamp() WHERE volume_id = ? AND target_path = ? AND target_created AND operation_id IN (?, ?) || [v, p, " + a + ", " + r + "]";
+        java.util.function.Function<List<String>, List<String>> st = sts -> gateb.fo.RepairSettlementCheck.settlement(
+                List.of(new gateb.fo.FoAnalyzer.Tx("c", "t", sts, "COMMIT")), a, r, q);
+        check(st.apply(List.of(pre + a + ", i1]", pre + r + ", i2]", qUpd, rel)).isEmpty(), "repair: the attributed settlement passes");
+        check(!st.apply(List.of(pre + r + ", i2]", pre + a + ", i1]", qUpd, rel)).isEmpty(), "repair: a descending prefix fails");
+        check(!st.apply(List.of(pre + r + ", i2]", qUpd, rel)).isEmpty(), "repair: an incomplete prefix fails");
+        check(!st.apply(List.of("SELECT 1 || []", pre + a + ", i1]", pre + r + ", i2]", qUpd, rel)).isEmpty(), "repair: a statement before the prefix fails");
+        check(!st.apply(List.of(pre + a + ", i1]", pre + r + ", i2]", qUpd)).isEmpty(), "repair: no release of A's claim in the transaction fails");
+        check(!st.apply(List.of(pre + a + ", i1]", pre + r + ", i2]", qUpd.replace(q, "3aaaaaaa-0000-4000-8000-000000000001"), rel)).isEmpty(),
+                "repair: a settlement of another quarantine entry is not attributed");
+        check(!gateb.fo.RepairSettlementCheck.settlement(List.of(new gateb.fo.FoAnalyzer.Tx("c", "t",
+                List.of(pre + a + ", i1]", pre + r + ", i2]", qUpd, rel), "ROLLBACK")), a, r, q).isEmpty(), "repair: a rolled-back settlement fails");
     }
 
     interface Refusable {
