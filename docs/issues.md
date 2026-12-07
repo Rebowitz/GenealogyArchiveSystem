@@ -894,3 +894,12 @@ restated here.
 | Cause | Escape sequences (`\t`, `\v`) had replaced parts of `gateb\target\classes` and `C:\gas-evidence\vh-records.txt` in the Windows V-H recording command. |
 | Fix | Repaired. Commit `8acc4bf`. |
 | Status | **CORRECTED**. |
+
+### GAS-P4-013 — MINOR — FP-02 harness regression: subject start-up identity read delayed fence roles (Windows)
+
+| | |
+|---|---|
+| Found | 2026-12-07, sd-20261207-26 W18 (P2 6 FAIL; the dispatcher's dependency stop then held Proof 1 NOT RUN) |
+| Cause | FP-02 made every `gateb.subject.Subject` record its OS-native identity at start-up, before its role action. On Windows the first read starts the OS PowerShell helper (~5 s), which pushed a fence holder's start-to-lock time to 5977 ms, above P2 6's 5 s serialisation criterion, without any fence serialisation. |
+| Fix | Only the `idle` role (whose identity P1 and the VM recorder read) reports OSID; the P2 criterion is unchanged. Commit `b1ba249`. sd-27 P2 1–9 PASS on all four cells. |
+| Status | **CORRECTED** (feasibility branch). |
