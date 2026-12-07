@@ -74,7 +74,8 @@ public final class ServiceFreeze {
     /** An absolute path that never exists on a test host; the condition can therefore never be met. */
     static final String DROPIN_CONDITION = "/nonexistent/gas-maintenance-exclusion-in-force";
 
-    private static volatile LinuxExclusion linuxExclusion = "dropin".equals(System.getenv("GATEB_LINUX_EXCLUSION"))
+    /** D4-40 FP-04 (D-3): MASK is adopted; DROPIN remains only as the labelled historical diagnostic (not adopted). */
+    private static volatile LinuxExclusion linuxExclusion = "dropin-diagnostic".equals(System.getenv("GATEB_LINUX_EXCLUSION"))
             ? LinuxExclusion.DROPIN : LinuxExclusion.MASK;
 
     public static LinuxExclusion linuxExclusion() {
@@ -132,8 +133,11 @@ public final class ServiceFreeze {
     /** The current configuration of one service, or a refusal. Read-only. */
     public ServiceConfig.Parsed capture(String service) throws IOException {
         if (platform == ServiceConfig.Platform.SYSTEMD) {
-            return ServiceConfig.parseSystemd(service, shell.run(true,
-                    List.of("systemctl", "show", "-p", "UnitFileState,Restart,ActiveState", service)));
+            String show = shell.run(true, List.of("systemctl", "show", "-p",
+                    "UnitFileState,Restart,ActiveState,FragmentPath,DropInPaths", service));
+            java.util.regex.Matcher fp = java.util.regex.Pattern.compile("(?m)^FragmentPath=(\\S+)$").matcher(show);
+            String stat = fp.find() ? shell.run(true, List.of("stat", "-c", "%U:%G:%a", fp.group(1))).strip() : "";
+            return ServiceConfig.parseSystemd(service, show + "\nFragmentStat=" + stat + "\n");
         }
         return ServiceConfig.parseWindows(service, shell.run(true, List.of("sc.exe", "qc", service)),
                 shell.run(true, List.of("sc.exe", "qfailure", service)),
@@ -165,6 +169,14 @@ public final class ServiceFreeze {
                 ServiceConfig.Parsed p = capture(s);
                 if (!p.ok()) {
                     throw new IOException("M-2 refused before any change: " + p.refusal());
+                }
+                // D4-40 FP-04 (D-3): a unit whose file is a regular file in /etc/systemd/system (the former layout) cannot
+                // be masked natively; refuse before any change rather than discover it half-frozen.
+                String frag = p.config().values().getOrDefault("FragmentPath", "");
+                if (platform == ServiceConfig.Platform.SYSTEMD && linuxExclusion == LinuxExclusion.MASK
+                        && frag.startsWith("/etc/systemd/system/") && !"masked".equals(p.config().values().get("UnitFileState"))) {
+                    throw new IOException("M-2 refused before any change: " + s + " is installed in the former layout ("
+                            + frag + "); upgrade it to the vendor layout with the installer first");
                 }
                 snapshot.add(p.config());
             }

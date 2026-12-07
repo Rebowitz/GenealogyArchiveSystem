@@ -177,7 +177,7 @@ final class Proof1Services {
 
         static Service install(String base, List<String> cmd, String linuxUser, boolean restart, boolean virtualAccount, Launcher l,
                                Path work) throws IOException {
-            return install(base, cmd, linuxUser, restart, virtualAccount, l, work, "/etc/systemd/system");
+            return install(base, cmd, linuxUser, restart, virtualAccount, l, work, "/usr/local/lib/systemd/system"); // D4-40 FP-04: adopted vendor layout (D-3)
         }
 
         /** {@code unitDir}: /etc/systemd/system (the accepted installer's layout) or a vendor unit directory. */
@@ -345,7 +345,7 @@ final class Proof1Services {
             e.put("negativeControl", Map.of("killedPid", pid1, "entry", negative, "restartedPid", restartedPid));
             // Supported path: frozen at M-2, entry completes, exact restoration at X-3 (d), restart (X-4 analogue).
             Map<String, Object> first = supported(w, dir, archive, fence, svc, "P1g", log, l);
-            e.put("supported (" + (ProcessOracle.windows() ? "WinSW" : "accepted layout /etc/systemd/system") + ")", first);
+            e.put("supported (" + (ProcessOracle.windows() ? "WinSW" : "adopted vendor layout /usr/local/lib/systemd/system, native mask") + ")", first);
             Map<String, Object> second = null;
             if (!ProcessOracle.windows() && String.valueOf(first.get("entry")).contains("mask")) {
                 // GAS-GB-PREP-011: the accepted unit location cannot be masked. The restoration is still exercised on a real
@@ -357,32 +357,13 @@ final class Proof1Services {
                 second = supported(w, dir, archive, fence, svc, "P1g2", log, l);
                 e.put("supported (vendor layout /usr/local/lib/systemd/system)", second);
             }
-            Map<String, Object> third = null;
-            if (!ProcessOracle.windows()) {
-                // D4-39 CW-3 candidate: the ACCEPTED layout (/etc/systemd/system) with the drop-in exclusion instead of mask.
-                svc.remove();
-                List<String> cmd3 = List.of(java, "-cp", cp, "gateb.subject.AppSubject", work.toString(), "P1g3", envFile.toString());
-                svc = Service.install("gateb-p1g", cmd3, HostSetup.LINUX_SERVICE_USER, true, true, l, work, "/etc/systemd/system");
-                l.awaitLine("P1g3", Pattern.compile("FENCE HELD"), T);
-                ServiceFreeze.linuxExclusion(ServiceFreeze.LinuxExclusion.DROPIN);
-                try {
-                    third = supported(w, dir, archive, fence, svc, "P1g3", log, l);
-                } finally {
-                    ServiceFreeze.linuxExclusion(ServiceFreeze.LinuxExclusion.MASK);
-                }
-                e.put("CW-3 candidate: accepted layout /etc/systemd/system with the drop-in exclusion", third);
-            }
+            // D4-40 FP-04: the CW-3 drop-in candidate is not adopted and no longer run (its sd-16 observations are preserved).
             e.put("toolLog", log);
             ctx.cases().evidence().event("Proof 1 (g)", e);
             if (second != null) {
                 ctx.cases().record(item, "(g) CW-3 vendor-layout candidate", Boolean.TRUE.equals(second.get("ok")) ? Outcome.PASS
                         : Outcome.FAIL, "DIAGNOSTIC CANDIDATE, not the accepted layout (GB-IR-03): units in /usr/local/lib/systemd/system, "
                         + "native disable+mask: " + second);
-            }
-            if (third != null) {
-                ctx.cases().record(item, "(g) CW-3 drop-in candidate", Boolean.TRUE.equals(third.get("ok")) ? Outcome.PASS : Outcome.FAIL,
-                        "CANDIDATE on the accepted layout /etc/systemd/system: exclusion drop-in (ConditionPathExists never met, "
-                        + "RefuseManualStart) + disable --now instead of mask (a departure from disable-and-mask: owner decision): " + third);
             }
             boolean negOk = negative.startsWith("M-4 refused") && negative.contains("able to run or restart");
             Map<String, Object> decisive = second != null ? second : first;

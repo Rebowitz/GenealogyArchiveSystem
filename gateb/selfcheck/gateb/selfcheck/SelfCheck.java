@@ -239,6 +239,31 @@ public final class SelfCheck {
         check(l.ok() && l.config().restoreCommands().equals(List.of(List.of("systemctl", "unmask", "u.service"),
                 List.of("systemctl", "disable", "u.service"))), "service config: a disabled unit is restored disabled, not enabled");
         check(!ServiceConfig.parseSystemd("u.service", "Restart=no\n").ok(), "service config: missing UnitFileState refuses");
+        // D4-40 FP-04: active state, fragment identity and pre-existing masks.
+        ServiceConfig act = ServiceConfig.parseSystemd("u.service", "UnitFileState=enabled\nRestart=on-failure\nActiveState=active\n"
+                + "FragmentPath=/usr/local/lib/systemd/system/u.service\nDropInPaths=/etc/systemd/system/u.service.d/a.conf\nFragmentStat=root:root:644\n").config();
+        check(act.restoreCommands().equals(List.of(List.of("systemctl", "unmask", "u.service"), List.of("systemctl", "enable", "u.service"),
+                List.of("systemctl", "start", "u.service"))), "service config: an enabled active unit is re-enabled and started (exact, not generic)");
+        check(act.values().get("DropInPaths").contains("a.conf") && act.values().get("FragmentStat").equals("root:root:644"),
+                "service config: drop-ins and unit-file owner/mode recorded");
+        ServiceConfig stopped = ServiceConfig.parseSystemd("u.service", "UnitFileState=enabled\nRestart=on-failure\nActiveState=inactive\n"
+                + "FragmentPath=/usr/local/lib/systemd/system/u.service\nDropInPaths=/etc/systemd/system/u.service.d/a.conf\nFragmentStat=root:root:644\n").config();
+        check(act.differenceFrom(stopped).isPresent() && stopped.differenceFrom(act).isPresent(),
+                "service config: an active/inactive mismatch after restoration is a difference");
+        ServiceConfig premasked = ServiceConfig.parseSystemd("u.service", "UnitFileState=masked\nRestart=on-failure\nActiveState=inactive\n").config();
+        check(premasked.restoreCommands().equals(List.of(List.of("systemctl", "unmask", "u.service"), List.of("systemctl", "mask", "u.service"))),
+                "service config: a pre-existing mask is restored as a mask, never started");
+        ServiceFreeze.Shell oldLayout = (allowFailure, cmd) -> cmd.get(0).equals("systemctl") && cmd.get(1).equals("show")
+                ? "UnitFileState=enabled\nRestart=on-failure\nActiveState=active\nFragmentPath=/etc/systemd/system/u.service\n" : "";
+        Path oldDir = Files.createTempDirectory("gateb-selfcheck-oldlayout");
+        boolean oldRefused = false;
+        try {
+            new ServiceFreeze(ServiceConfig.Platform.SYSTEMD, oldLayout, oldDir).freeze(List.of("u.service"));
+        } catch (java.io.IOException e) {
+            oldRefused = e.getMessage().contains("former layout");
+        }
+        check(oldRefused && !Files.exists(oldDir.resolve(ServiceFreeze.SNAPSHOT)),
+                "service freeze: a unit in the former /etc layout is refused before any change (no snapshot written)");
 
         // A fake service manager: freeze changes state; restore puts back whatever the commands say.
         Path dir = Files.createTempDirectory("gateb-selfcheck-freeze");

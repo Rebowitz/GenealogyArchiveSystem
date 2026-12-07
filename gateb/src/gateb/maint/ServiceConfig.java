@@ -41,7 +41,12 @@ public record ServiceConfig(String service, Platform platform, Map<String, Strin
 
     private static final Pattern KV = Pattern.compile("(?m)^([A-Za-z]+)=(.*)$");
 
-    /** From {@code systemctl show -p UnitFileState,Restart,ActiveState <unit>}. */
+    /**
+     * From {@code systemctl show -p UnitFileState,Restart,ActiveState,FragmentPath,DropInPaths <unit>}, plus a
+     * {@code FragmentStat=<owner:group:mode>} line added by the caller (D4-40 FP-04: the effective unit identity, the
+     * administrator drop-ins and the unit file's ownership and permissions are part of the exactly restored
+     * configuration; the active state is restored on Linux).
+     */
     public static Parsed parseSystemd(String unit, String show) {
         Map<String, String> kv = new LinkedHashMap<>();
         Matcher m = KV.matcher(show);
@@ -58,6 +63,9 @@ public record ServiceConfig(String service, Platform platform, Map<String, Strin
         Map<String, String> v = new LinkedHashMap<>();
         v.put("UnitFileState", state);
         v.put("Restart", kv.getOrDefault("Restart", ""));
+        v.put("FragmentPath", kv.getOrDefault("FragmentPath", ""));
+        v.put("DropInPaths", kv.getOrDefault("DropInPaths", ""));
+        v.put("FragmentStat", kv.getOrDefault("FragmentStat", ""));
         return new Parsed(new ServiceConfig(unit, Platform.SYSTEMD, v, List.of(), kv.getOrDefault("ActiveState", "")), null);
     }
 
@@ -126,6 +134,11 @@ public record ServiceConfig(String service, Platform platform, Map<String, Strin
                 case "masked" -> c.add(List.of("systemctl", "mask", service));
                 default -> { } // static, indirect, generated, alias: not changed by enable/disable; unmask suffices
             }
+            // D4-40 FP-04: the recorded active state is restored (an active unit is started again; an inactive one stays
+            // stopped); never a generic enable-and-start.
+            if ("active".equals(runningState) && !"masked".equals(state)) {
+                c.add(List.of("systemctl", "start", service));
+            }
             return c;
         }
         c.add(List.of("sc.exe", "config", service, "start=", values.get("start")));
@@ -134,10 +147,16 @@ public record ServiceConfig(String service, Platform platform, Map<String, Strin
         return c;
     }
 
-    /** The configuration fields that must match after restoration (running state excluded). */
+    /**
+     * The configuration fields that must match after restoration. Windows: the running state is excluded (unchanged
+     * accepted behaviour). systemd (D4-40 FP-04): an active recorded unit must be active again, an inactive one must not.
+     */
     public Optional<String> differenceFrom(ServiceConfig other) {
-        if (!values.equals(other.values) || !actions.equals(other.actions)) {
-            return Optional.of(service + ": recorded " + values + " " + actions + ", now " + other.values + " " + other.actions);
+        boolean activeMismatch = platform == Platform.SYSTEMD
+                && "active".equals(runningState) != "active".equals(other.runningState);
+        if (!values.equals(other.values) || !actions.equals(other.actions) || activeMismatch) {
+            return Optional.of(service + ": recorded " + values + " " + actions + " " + runningState + ", now " + other.values
+                    + " " + other.actions + " " + other.runningState);
         }
         return Optional.empty();
     }

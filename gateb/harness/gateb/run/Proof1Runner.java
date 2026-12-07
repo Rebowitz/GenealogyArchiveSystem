@@ -51,6 +51,7 @@ public final class Proof1Runner implements ItemRunner {
         ItemRunner.guarded(ctx, item(), List.of("(m)"), this::caseM);
         new Proof1Recovery(ctx, item()).run();
         new Proof1Services(ctx, item()).run();
+        new Proof1Installer(ctx, item()).run(); // D4-40 FP-04 (Linux unit layout, installer, exclusion, restoration)
     }
 
     private record Rig(ScratchWorld w, ScratchApp app, Path dir, MaintenanceTool.Config cfg, UUID archive) implements AutoCloseable {
