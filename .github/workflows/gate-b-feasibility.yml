@@ -102,6 +102,28 @@ jobs:
           # The build script exits non-zero (fail closed) unless both JARs carry the approved D-6 digests of
           # gateb/legacy/AU-6-approved-digests.txt; a workstation-identity or any other digest is never approved here.
           grep -q '^AU-6 RESULT approved=true$' legacy-artifacts.txt
+      - name: AU-6 refusal controls (D4-40 FP-08; copies only; nothing is launched) — tampered, swapped and missing artifacts refused
+        shell: bash
+        run: |
+          set -uo pipefail
+          chk="$RUNNER_TEMP/au6-chk"; mkdir -p "$chk"
+          javac --release 21 -d "$chk" gateb/src/gateb/legacy/ApprovedExecutables.java
+          p3=genealogy-archive-phase3-accepted-c494d6a.jar; p4=genealogy-archive-phase4-legacy-9eb66ea.jar
+          fails=0
+          control() { # label, directory: the verifier must refuse (exit non-zero)
+            if java -cp "$chk" gateb.legacy.ApprovedExecutables "$GITHUB_WORKSPACE" "$2" > "$RUNNER_TEMP/au6-$1.txt" 2>&1; then
+              echo "::error title=AU-6 refusal control::$1 was NOT refused"; fails=$((fails + 1))
+            else
+              echo "AU-6 CONTROL $1 refused: $(grep -o 'failed prerequisite)::.*' "$RUNNER_TEMP/au6-$1.txt" | cut -c1-300)"
+            fi
+          }
+          mk() { d="$RUNNER_TEMP/au6-$1"; rm -rf "$d"; mkdir -p "$d"; cp "$RUNNER_TEMP/legacy/$p3" "$RUNNER_TEMP/legacy/$p4" "$d/"; echo "$d"; }
+          d="$(mk tampered)"; printf 'x' >> "$d/$p4"; control tampered "$d"
+          d="$(mk swapped)"; mv "$d/$p3" "$d/tmp"; mv "$d/$p4" "$d/$p3"; mv "$d/tmp" "$d/$p4"; control swapped "$d"
+          d="$(mk missing)"; rm "$d/$p3"; control missing "$d"
+          d="$(mk genuine)"; java -cp "$chk" gateb.legacy.ApprovedExecutables "$GITHUB_WORKSPACE" "$d" || { echo "::error::genuine copies not verified"; fails=$((fails + 1)); }
+          [ "$fails" -eq 0 ] && echo "::notice title=AU-6 refusal controls::tampered, swapped and missing artifacts refused; genuine copies verified (nothing launched)"
+          exit "$fails"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
