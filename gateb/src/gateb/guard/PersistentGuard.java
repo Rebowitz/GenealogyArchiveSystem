@@ -230,53 +230,6 @@ public final class PersistentGuard {
         return evaluate(text, System.getenv(ENV), au9, shakedown, rq);
     }
 
-    /**
-     * The request for this process: the clean HEAD commit of {@code repositoryRoot} (git), the SHA-256 of
-     * {@code gateb/vm/README.md}, the SHA-256 of this machine's identifier and the current time.
-     */
-    public static Request requestFor(Path repositoryRoot, String schedule, String operation, String guest, boolean hostSide) {
-        String head;
-        boolean clean = false;
-        try {
-            head = run(repositoryRoot, "git", "-C", repositoryRoot.toString(), "rev-parse", "HEAD").strip();
-            clean = run(repositoryRoot, "git", "-C", repositoryRoot.toString(), "status", "--porcelain").isBlank();
-        } catch (IOException e) {
-            head = "unreadable";
-        }
-        String procedure;
-        try {
-            procedure = sha256(Files.readAllBytes(repositoryRoot.resolve("gateb/vm/README.md")));
-        } catch (IOException e) {
-            procedure = "unreadable";
-        }
-        String machine;
-        try {
-            var m = gateb.identity.MachineIdentifier.read();
-            machine = m instanceof gateb.identity.MachineIdentifier.Valid v ? sha256(v.value().getBytes(StandardCharsets.UTF_8)) : "refused";
-        } catch (RuntimeException e) {
-            machine = "unreadable";
-        }
-        return new Request(schedule, operation, guest, hostSide, machine, head, clean, procedure, Instant.now());
-    }
-
-    private static String run(Path dir, String... cmd) throws IOException {
-        Process p = new ProcessBuilder(cmd).directory(dir.toFile()).redirectErrorStream(true).start();
-        try {
-            if (!p.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)) {
-                p.destroyForcibly();
-                throw new IOException("timed out: " + String.join(" ", cmd));
-            }
-            String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-            if (p.exitValue() != 0) {
-                throw new IOException(String.join(" ", cmd) + " exited " + p.exitValue());
-            }
-            return out;
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IOException("interrupted");
-        }
-    }
-
     /** Exits the JVM with status 3 unless the persistent-preparation authority covers {@code rq}. */
     public static Verdict require(Path repositoryRoot, Request rq) {
         Verdict v = evaluate(repositoryRoot, rq);

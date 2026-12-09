@@ -1,4 +1,6 @@
-package gateb.guard;
+package gateb.identity;
+
+import gateb.guard.PersistentGuard;
 
 import java.nio.file.Path;
 
@@ -19,7 +21,7 @@ public final class PersistentGuardMain {
             System.exit(64);
         }
         Path repo = Path.of(args[0]).toAbsolutePath();
-        PersistentGuard.require(repo, PersistentGuard.requestFor(repo, args[1].equals("-") ? null : args[1], args[2],
+        PersistentGuard.require(repo, PersistentRequests.requestFor(repo, args[1].equals("-") ? null : args[1], args[2],
                 args[3].equals("-") ? null : args[3], args[4].equals("host")));
         System.exit(0);
     }

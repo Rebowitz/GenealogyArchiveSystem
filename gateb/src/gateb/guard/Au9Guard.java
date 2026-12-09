@@ -21,6 +21,9 @@ public final class Au9Guard {
 
     public static final String RECORD = "gateb/AU-9.authorization";
     public static final String ENV = "GAS_GATEB_AU9";
+    /** D4-41 CP-06: the persistent-preparation record and variable (equal to PersistentGuard's; self-checked). */
+    public static final String PERSISTENT_RECORD = "gateb/PERSISTENT-PREPARATION.authorization";
+    public static final String PERSISTENT_ENV = "GAS_GATEB_PV";
     private static final Pattern DECISION = Pattern.compile("(?m)^decision=(D4-[0-9]{2,3})\\s*$");
     private static final Pattern ID = Pattern.compile("D4-[0-9]{2,3}");
 
@@ -65,8 +68,8 @@ public final class Au9Guard {
         } catch (IOException e) {
             return new Verdict(false, "AU-9 record unreadable: " + e.getClass().getSimpleName());
         }
-        if (PersistentGuard.contextPresent(repositoryRoot)) {
-            return new Verdict(false, "a persistent-preparation context (" + PersistentGuard.RECORD + " or " + PersistentGuard.ENV
+        if (System.getenv(PERSISTENT_ENV) != null || Files.exists(repositoryRoot.resolve(PERSISTENT_RECORD))) {
+            return new Verdict(false, "a persistent-preparation context (" + PERSISTENT_RECORD + " or " + PERSISTENT_ENV
                     + ") is present; formal execution refuses it (D4-41 CP-06)");
         }
         return evaluate(content, System.getenv(ENV));

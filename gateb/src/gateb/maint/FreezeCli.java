@@ -28,7 +28,7 @@ public final class FreezeCli {
         }
         Path repo = Path.of(args[0]).toAbsolutePath();
         String op = args[2].equals("unfreeze") ? "resume" : "record";
-        PersistentGuard.require(repo, PersistentGuard.requestFor(repo, "D-8-linux-exclusion", op, args[1], false));
+        PersistentGuard.require(repo, gateb.identity.PersistentRequests.requestFor(repo, "D-8-linux-exclusion", op, args[1], false));
         ServiceFreeze f = ServiceFreeze.forThisHost(Path.of(args[3]));
         List<String> units = List.of(args).subList(4, args.length);
         System.out.println("LABEL=" + PersistentGuard.CLASSIFICATION);

@@ -41,7 +41,7 @@ public final class VmVhRecord {
             System.exit(64);
         }
         // D4-41 CP-06: the separate persistent-preparation authority (never AU-9).
-        PersistentGuard.require(repo, PersistentGuard.requestFor(repo, args[4], "record", args[3], false));
+        PersistentGuard.require(repo, gateb.identity.PersistentRequests.requestFor(repo, args[4], "record", args[3], false));
         String event = args[1];
         Path records = Path.of(args[2]);
         HostSetup host = new HostSetup();

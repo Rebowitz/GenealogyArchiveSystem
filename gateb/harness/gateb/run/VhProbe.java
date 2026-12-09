@@ -19,7 +19,7 @@ public final class VhProbe {
             System.exit(64);
         }
         Path repo = Path.of("").toAbsolutePath();
-        PersistentGuard.require(repo, PersistentGuard.requestFor(repo, args[1], "record", args[0], false));
+        PersistentGuard.require(repo, gateb.identity.PersistentRequests.requestFor(repo, args[1], "record", args[0], false));
         System.out.println("LABEL=" + PersistentGuard.CLASSIFICATION);
         String account = System.getProperty("user.name");
         MachineIdentifier.Result r = MachineIdentifier.read();

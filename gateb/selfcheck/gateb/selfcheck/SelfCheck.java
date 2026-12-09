@@ -423,6 +423,8 @@ public final class SelfCheck {
         check(!gateb.guard.PersistentGuard.contextPresent(Path.of("..")) || System.getenv(gateb.guard.PersistentGuard.ENV) != null,
                 "this checkout holds no persistent-preparation record");
         check(!Files.exists(Path.of("..").resolve(gateb.guard.PersistentGuard.RECORD)), "no operative persistent record is committed");
+        check(gateb.guard.Au9Guard.PERSISTENT_RECORD.equals(gateb.guard.PersistentGuard.RECORD)
+                && gateb.guard.Au9Guard.PERSISTENT_ENV.equals(gateb.guard.PersistentGuard.ENV), "AU-9's persistent-context constants equal the persistent guard's");
     }
 
     /** D4-41 CP-05 (GAS-P4-010): formal fail-closed prerequisite eligibility; labelled diagnostic continuation. */

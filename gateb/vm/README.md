@@ -156,7 +156,7 @@ refuses a missing, malformed, duplicated, unknown, expired or not-yet-valid reco
 schedule, operation or guest; a guest configuration other than the approved one; a dirty tree or another commit; a
 changed procedure; another host (host-side operations) or another guest machine (guest-side recorders); a workspace
 or evidence path outside `F:\GAS-GateB`. Resume, checkpoint, export and cleanup are separate operations. Digests
-(read-only): `java -cp gateb/target/classes gateb.guard.MachineDigestMain`.
+(read-only): `java -cp gateb/target/classes gateb.identity.MachineDigestMain`.
 
 **Host operations and their checks.** `01-CreateFolders.ps1 -Repo` (setup; records the F: volume identity),
 `02-VerifyMedia.ps1 -Repo` (media), `03-CreateVms.ps1 -Repo -VmName -Iso` (provision; ONE named VM; records its

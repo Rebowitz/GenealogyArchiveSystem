@@ -137,7 +137,7 @@ function Assert-GateBAuthority {
     $java = Join-Path $env:JAVA_HOME 'bin\java.exe'
     if (-not (Test-Path -LiteralPath $java)) { throw "JAVA_HOME\bin\java.exe not found ($java)." }
     $classes = Join-Path $Repo 'gateb\target\classes'
-    & $java -cp $classes gateb.guard.PersistentGuardMain $Repo $Schedule $Operation $Guest host
+    & $java -cp $classes gateb.identity.PersistentGuardMain $Repo $Schedule $Operation $Guest host
     if ($LASTEXITCODE -ne 0) { throw "Persistent-preparation authority REFUSED operation '$Operation' (exit $LASTEXITCODE). Nothing changed." }
 }
 

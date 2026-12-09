@@ -1,6 +1,7 @@
-package gateb.guard;
+package gateb.identity;
 
-import gateb.identity.MachineIdentifier;
+import gateb.guard.PersistentGuard;
+
 
 import java.nio.charset.StandardCharsets;
 

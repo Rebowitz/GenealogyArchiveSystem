@@ -68,7 +68,7 @@ public final class VmIdentityRecord {
         Path repo = Path.of(args[1]).toAbsolutePath();
         String guest = args[4];
         String scenario = args[5];
-        PersistentGuard.require(repo, PersistentGuard.requestFor(repo, "D-8-identity", "record", guest, false));
+        PersistentGuard.require(repo, gateb.identity.PersistentRequests.requestFor(repo, "D-8-identity", "record", guest, false));
         String mode = args[0];
         Path state = Path.of(args[2]);
         Path records = Path.of(args[3]);
