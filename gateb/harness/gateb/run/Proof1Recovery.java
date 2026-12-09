@@ -180,34 +180,10 @@ final class Proof1Recovery {
             if (!(refusal.contains("CW-2") || refusal.contains("FP-03 admission")) || !"0".equals(v9006) || !"0".equals(index)) {
                 fails.add("non-transactional migration not refused cleanly: " + e.get("non-transactional V9006"));
             }
-            // (5) D4-40 FP-03 admission controls: scripts that would split the managed transaction, in a test-only
-            // location, are refused before anything is applied (no history row, no effect).
-            for (String[] bad : List.of(new String[] {"explicit COMMIT", "CREATE TABLE gas.gateb_adm_commit (id int);\nCOMMIT;\n"},
-                    new String[] {"commented and lower-case commit", "CREATE TABLE gas.gateb_adm_c2 (id int); /* x */\n  commit /* y */;\n"},
-                    new String[] {"Flyway directive", "-- flyway:executeInTransaction=false\nCREATE TABLE gas.gateb_adm_dir (id int);\n"},
-                    new String[] {"repeatable migration file", null})) {
-                Path loc = Files.createDirectories(r.dir.resolve("adm-" + UUID.randomUUID()).resolve("sql").resolve("migration-adm"));
-                if (bad[1] == null) {
-                    Files.writeString(loc.resolve("R__gateb_test_only_repeatable.sql"), "SELECT 1;\n");
-                } else {
-                    Files.writeString(loc.resolve("V9007__gateb_test_only_admission_control.sql"), bad[1]);
-                }
-                List<Path> with = new ArrayList<>(r.extra);
-                with.add(loc);
-                String why;
-                try {
-                    GatebFlyway.migrate(r.w.dataSource(r.w.admin()), ctx.repositoryRoot(), r.w.seed(), null, with);
-                    why = "NOT REFUSED";
-                } catch (RuntimeException x) {
-                    why = Dispatcher.describe(x);
-                }
-                String h = r.read("SELECT count(*) FROM gas.flyway_schema_history WHERE version = '9007'");
-                String t = r.read("SELECT count(*) FROM pg_tables WHERE schemaname = 'gas' AND tablename LIKE 'gateb_adm%'");
-                e.put("admission control: " + bad[0], why + "; history rows 9007 " + h + "; tables " + t);
-                if (!why.contains("FP-03 admission") || !"0".equals(h) || !"0".equals(t)) {
-                    fails.add("admission control " + bad[0] + " not refused cleanly: " + e.get("admission control: " + bad[0]));
-                }
-            }
+            // (5) D4-41 CP-02 exact-admission controls. Each must be refused BEFORE anything is applied (no history row
+            // 9007, no gateb_adm% table). SYNTHETIC approvals (a scratch root with its own manifest) are labelled; the
+            // classpath root stays bound to the reviewed checkout. The positive control runs last.
+            admissionControls(r, e, fails);
             // (6) the adopted configuration's admission of the real chains (production V0001... and test-only) is clean
             e.put("admission of the real chains", GatebFlyway.admission(GatebFlyway.configure(r.w.dataSource(r.w.admin()),
                     ctx.repositoryRoot(), r.w.seed(), null, r.extra)));
@@ -219,6 +195,186 @@ final class Proof1Recovery {
                 "adopted single-connection configuration (D-2, flyway.postgresql.transactional.lock=false; baseline only as a "
                         + "labelled diagnostic characterisation): " + e
                         + (fails.isEmpty() ? "" : "; FAILURES: " + fails));
+    }
+
+    /** One admission control outcome: the refusal text (or NOT REFUSED) and the residue it left. */
+    private String admissionOutcome(Rig r, java.util.concurrent.Callable<Object> attempt) throws Exception {
+        String why;
+        try {
+            Object res = attempt.call();
+            why = "NOT REFUSED (" + res + ")";
+        } catch (RuntimeException x) {
+            why = Dispatcher.describe(x);
+        }
+        return why + "; history rows 9007 " + r.read("SELECT count(*) FROM gas.flyway_schema_history WHERE version = '9007'")
+                + "; tables " + r.read("SELECT count(*) FROM pg_tables WHERE schemaname = 'gas' AND tablename LIKE 'gateb_adm%'");
+    }
+
+    private static boolean refusedClean(String outcome, String reason) {
+        return outcome.contains("FP-03 admission") && outcome.contains(reason) && outcome.endsWith("history rows 9007 0; tables 0");
+    }
+
+    /**
+     * A SYNTHETIC approved root: copies of the approved gateb/sql roots plus {@code gateb/sql/migration-adm} holding
+     * {@code files}; its manifest is the real one plus {@code approved} lines (script -> bytes whose digest is approved).
+     */
+    private GatebFlyway.Approval syntheticApproval(Path root, Map<String, String> files, Map<String, String> approved) throws Exception {
+        Path sql = Files.createDirectories(root.resolve("gateb").resolve("sql"));
+        for (String d : List.of("migration", "migration-proof1e", "migration-cw2-nontx")) {
+            Path to = Files.createDirectories(sql.resolve(d));
+            try (var st = Files.list(ctx.repositoryRoot().resolve("gateb").resolve("sql").resolve(d))) {
+                for (Path f : st.toList()) {
+                    Files.copy(f, to.resolve(f.getFileName().toString()));
+                }
+            }
+        }
+        Path adm = Files.createDirectories(sql.resolve("migration-adm"));
+        for (var f : files.entrySet()) {
+            Files.writeString(adm.resolve(f.getKey()), f.getValue());
+        }
+        StringBuilder m = new StringBuilder(Files.readString(ctx.repositoryRoot().resolve(gateb.db.MigrationCorpus.MANIFEST)));
+        for (var a : approved.entrySet()) {
+            m.append("gateb/sql/migration-adm\t").append(a.getKey()).append('\t')
+                    .append(gateb.db.MigrationCorpus.sha256(a.getValue().getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                    .append("\tAPPROVED\n");
+        }
+        Path manifest = root.resolve(gateb.db.MigrationCorpus.MANIFEST);
+        Files.writeString(manifest, m.toString());
+        return new GatebFlyway.Approval(root.toRealPath(), manifest, gateb.db.MigrationCorpus.sha256(Files.readAllBytes(manifest)), true);
+    }
+
+    private void admissionControls(Rig r, Map<String, Object> e, List<String> fails) throws Exception {
+        String v = "V9007__gateb_test_only_admission_control.sql";
+        Map<String, String> outcomes = new LinkedHashMap<>();
+        // (a) wrong resource root: identical bytes of an approved root at another real path (real approval)
+        Path copy = Files.createDirectories(r.dir.resolve("wrong-root-" + UUID.randomUUID()).resolve("sql").resolve("migration-proof1e"));
+        try (var st = Files.list(GatebFlyway.proof1eLocation(ctx.repositoryRoot()))) {
+            for (Path f : st.toList()) {
+                Files.copy(f, copy.resolve(f.getFileName().toString()));
+            }
+        }
+        outcomes.put("wrong resource root (approved bytes, unapproved real path)", admissionOutcome(r, () ->
+                GatebFlyway.migrate(r.w.dataSource(r.w.admin()), ctx.repositoryRoot(), r.w.seed(), null, List.of(copy)).migrationsExecuted));
+        String expectWrongRoot = "not an approved migration root";
+        // synthetic-approval controls: {label, files..., approved..., expected reason}
+        String ok = "CREATE TABLE gas.gateb_adm_ok (id int);\n";
+        Object[][] synthetic = {
+            {"unexpected file beside an approved script", Map.of(v, ok, "V9008__gateb_test_only_unexpected.sql", "SELECT 1;\n"), Map.of(v, ok), "unapproved file"},
+            {"modified approved script", Map.of(v, "CREATE TABLE gas.gateb_adm_mod (id int);\n"), Map.of(v, ok), "modified script"},
+            {"repeatable migration file", Map.of(v, ok, "R__gateb_test_only_repeatable.sql", "SELECT 1;\n"), Map.of(v, ok), "unapproved file"},
+            {"placeholder in code context", Map.of(v, "CREATE TABLE gas.gateb_adm_ph (id text DEFAULT ${gateb_host_id});\n"),
+                Map.of(v, "CREATE TABLE gas.gateb_adm_ph (id text DEFAULT ${gateb_host_id});\n"), "unapproved context (code)"},
+            {"placeholder in a line comment", Map.of(v, "-- ${gateb_recorded_statements}\nCREATE TABLE gas.gateb_adm_cm (id int);\n"),
+                Map.of(v, "-- ${gateb_recorded_statements}\nCREATE TABLE gas.gateb_adm_cm (id int);\n"), "unapproved context (line comment)"},
+            {"placeholder in an escape string", Map.of(v, "CREATE TABLE gas.gateb_adm_es (id text DEFAULT E'${gateb_host_id}');\n"),
+                Map.of(v, "CREATE TABLE gas.gateb_adm_es (id text DEFAULT E'${gateb_host_id}');\n"), "unapproved context (escape string literal)"},
+            {"unapproved placeholder", Map.of(v, "CREATE TABLE gas.gateb_adm_fu (id text DEFAULT '${flyway:user}');\n"),
+                Map.of(v, "CREATE TABLE gas.gateb_adm_fu (id text DEFAULT '${flyway:user}');\n"), "not approved"},
+            {"lexical setting changed by the script", Map.of(v, "SET standard_conforming_strings = off;\nCREATE TABLE gas.gateb_adm_lx (id int);\n"),
+                Map.of(v, "SET standard_conforming_strings = off;\nCREATE TABLE gas.gateb_adm_lx (id int);\n"), "STANDARD_CONFORMING_STRINGS"},
+            {"explicit COMMIT", Map.of(v, "CREATE TABLE gas.gateb_adm_commit (id int);\nCOMMIT;\n"),
+                Map.of(v, "CREATE TABLE gas.gateb_adm_commit (id int);\nCOMMIT;\n"), "transaction control COMMIT"},
+            {"commented and lower-case commit", Map.of(v, "CREATE TABLE gas.gateb_adm_c2 (id int); /* x */\n  commit /* y */;\n"),
+                Map.of(v, "CREATE TABLE gas.gateb_adm_c2 (id int); /* x */\n  commit /* y */;\n"), "transaction control COMMIT"},
+            {"Flyway directive", Map.of(v, "-- flyway:executeInTransaction=false\nCREATE TABLE gas.gateb_adm_dir (id int);\n"),
+                Map.of(v, "-- flyway:executeInTransaction=false\nCREATE TABLE gas.gateb_adm_dir (id int);\n"), "Flyway script directive"}};
+        Map<String, String> expected = new LinkedHashMap<>();
+        expected.put("wrong resource root (approved bytes, unapproved real path)", expectWrongRoot);
+        for (Object[] c : synthetic) {
+            @SuppressWarnings("unchecked") Map<String, String> files = (Map<String, String>) c[1];
+            @SuppressWarnings("unchecked") Map<String, String> approved = (Map<String, String>) c[2];
+            Path root = r.dir.resolve("synthetic-" + UUID.randomUUID());
+            GatebFlyway.Approval ap = syntheticApproval(root, files, approved);
+            List<Path> extra = List.of(root.resolve("gateb/sql/migration-proof1e"), root.resolve("gateb/sql/migration-adm"));
+            String label = "SYNTHETIC approval: " + c[0];
+            outcomes.put(label, admissionOutcome(r, () -> GatebFlyway.withSyntheticApproval(ap, null, () ->
+                    GatebFlyway.migrate(r.w.dataSource(r.w.admin()), root, r.w.seed(), null, extra).migrationsExecuted)));
+            expected.put(label, (String) c[3]);
+        }
+        // (b) unsafe effective configuration (admission only; never migrated)
+        Map<String, java.util.function.UnaryOperator<org.flywaydb.core.api.configuration.FluentConfiguration>> unsafe = new LinkedHashMap<>();
+        unsafe.put("init SQL", c -> c.initSql("SET standard_conforming_strings = off"));
+        unsafe.put("placeholder prefix", c -> c.placeholderPrefix("#{"));
+        unsafe.put("extra placeholder", c -> {
+            Map<String, String> ph = new java.util.HashMap<>(c.getPlaceholders());
+            ph.put("gateb_unapproved", "x");
+            return c.placeholders(ph);
+        });
+        unsafe.put("encoding", c -> c.encoding(java.nio.charset.StandardCharsets.ISO_8859_1));
+        unsafe.put("out of order", c -> c.outOfOrder(true));
+        unsafe.put("transactional lock", c -> c.configuration(Map.of("flyway.postgresql.transactional.lock", "true")));
+        Map<String, String> unsafeReason = Map.of("init SQL", "init SQL", "placeholder prefix", "placeholder delimiters",
+                "extra placeholder", "placeholder set differs", "encoding", "encoding", "out of order", "unapproved execution options",
+                "transactional lock", "transactional.lock");
+        for (var u : unsafe.entrySet()) {
+            List<String> pr = GatebFlyway.admission(GatebFlyway.configureOverriddenForControl(r.w.dataSource(r.w.admin()),
+                    ctx.repositoryRoot(), r.w.seed(), r.extra, u.getValue()));
+            String label = "SYNTHETIC unsafe configuration: " + u.getKey();
+            outcomes.put(label, "admission " + pr);
+            if (pr.stream().noneMatch(x -> x.contains(unsafeReason.get(u.getKey())))) {
+                fails.add(label + " not refused: " + pr);
+            }
+        }
+        // (c) unsupported lexical setting of the migration database (scratch database only; reset afterwards)
+        String lex;
+        try {
+            r.exec("DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET standard_conforming_strings = off', current_database()); END $$");
+            try {
+                lex = "admission " + GatebFlyway.admission(GatebFlyway.configure(r.w.dataSource(r.w.admin()), ctx.repositoryRoot(),
+                        r.w.seed(), null, r.extra));
+            } finally {
+                r.exec("DO $$ BEGIN EXECUTE format('ALTER DATABASE %I RESET standard_conforming_strings', current_database()); END $$");
+            }
+            if (!lex.contains("unsupported lexical settings")) {
+                fails.add("database standard_conforming_strings=off not refused: " + lex);
+            }
+        } catch (SQLException x) {
+            lex = "NOT ESTABLISHED: " + x.getSQLState() + " " + x.getMessage();
+            fails.add("lexical-setting control could not be established: " + lex);
+        }
+        outcomes.put("database standard_conforming_strings=off", lex);
+        // (d) admission-to-execution mismatch: admitted bytes replaced after admission, before execution
+        Path mmRoot = r.dir.resolve("synthetic-mismatch-" + UUID.randomUUID());
+        GatebFlyway.Approval mm = syntheticApproval(mmRoot, Map.of(v, ok), Map.of(v, ok));
+        Path mmFile = mmRoot.resolve("gateb/sql/migration-adm").resolve(v);
+        List<Path> mmExtra = List.of(mmRoot.resolve("gateb/sql/migration-proof1e"), mmRoot.resolve("gateb/sql/migration-adm"));
+        String mismatch = admissionOutcome(r, () -> GatebFlyway.withSyntheticApproval(mm, () -> {
+            try {
+                Files.writeString(mmFile, "CREATE TABLE gas.gateb_adm_swapped (id int);\n");
+            } catch (java.io.IOException x) {
+                throw new java.io.UncheckedIOException(x);
+            }
+        }, () -> GatebFlyway.migrate(r.w.dataSource(r.w.admin()), mmRoot, r.w.seed(), null, mmExtra).migrationsExecuted));
+        outcomes.put("SYNTHETIC admission-to-execution mismatch", mismatch);
+        if (!mismatch.contains("admission-to-execution mismatch") || !mismatch.endsWith("history rows 9007 0; tables 0")) {
+            fails.add("admission-to-execution mismatch not refused cleanly: " + mismatch);
+        }
+        for (var x : expected.entrySet()) {
+            String out = outcomes.get(x.getKey());
+            if (!refusedClean(out, x.getValue())) {
+                fails.add("admission control " + x.getKey() + " not refused cleanly (expected '" + x.getValue() + "'): " + out);
+            }
+        }
+        // (e) POSITIVE: an approved, valid migration under a synthetic approval is admitted and applied with its history row
+        Path posRoot = r.dir.resolve("synthetic-positive-" + UUID.randomUUID());
+        String pos = "CREATE TABLE gas.gateb_pos_ok (id int);\nINSERT INTO gas.gateb_pos_ok VALUES (1);\n";
+        GatebFlyway.Approval pa = syntheticApproval(posRoot, Map.of(v, pos), Map.of(v, pos));
+        List<Path> posExtra = List.of(posRoot.resolve("gateb/sql/migration-proof1e"), posRoot.resolve("gateb/sql/migration-adm"));
+        String positive;
+        try {
+            int executed = GatebFlyway.withSyntheticApproval(pa, null, () ->
+                    GatebFlyway.migrate(r.w.dataSource(r.w.admin()), posRoot, r.w.seed(), null, posExtra).migrationsExecuted);
+            String same = r.read("SELECT (h.xmin = t.xmin)::text FROM gas.flyway_schema_history h, gas.gateb_pos_ok t WHERE h.version = '9007'");
+            positive = "executed " + executed + "; history and effect in one transaction " + same;
+            if (executed != 1 || !"true".equals(same)) {
+                fails.add("positive admission control: " + positive);
+            }
+        } catch (RuntimeException x) {
+            positive = "REFUSED " + Dispatcher.describe(x);
+            fails.add("positive admission control refused: " + positive);
+        }
+        outcomes.put("SYNTHETIC positive: approved valid migration", positive);
+        e.put("D4-41 CP-02 admission controls", outcomes);
     }
 
     /** Access to the guard's evidence list. */
@@ -491,6 +647,13 @@ final class Proof1Recovery {
                     return "relation absent";
                 }
                 throw e;
+            }
+        }
+
+        /** One statement on a fresh admin connection of the scratch database (controls only). */
+        void exec(String sql) throws SQLException {
+            try (Connection c = w.connect(w.admin(), w.database(), "harness-control"); Statement s = c.createStatement()) {
+                s.execute(sql);
             }
         }
 

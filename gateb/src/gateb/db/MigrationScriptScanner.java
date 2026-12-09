@@ -35,11 +35,53 @@ public final class MigrationScriptScanner {
 
     private static final Pattern DIRECTIVE = Pattern.compile("(?i)flyway\\s*:");
 
+    /** Settings that change how PostgreSQL (and this lexer) read string literals and bytes. */
+    private static final java.util.Set<String> LEXICAL = java.util.Set.of("STANDARD_CONFORMING_STRINGS", "BACKSLASH_QUOTE",
+            "CLIENT_ENCODING", "ESCAPE_STRING_WARNING");
+
     private MigrationScriptScanner() {
+    }
+
+    /** A Flyway placeholder occurrence ({@code ${name}}) and its lexical context. */
+    public record Placeholder(String name, String context, int offset) {
+    }
+
+    /** Lexical contexts of placeholders: only {@link #STRING} (a standard single-quoted literal) is admitted. */
+    public static final String STRING = "standard string literal";
+
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\$\\{([^}]*)}");
+
+    /**
+     * D4-41 CP-02: every placeholder occurrence in the RAW script, with its lexical context (code, comment, standard
+     * string, escape string, quoted identifier, dollar-quoted body). Flyway substitutes placeholders in the whole text,
+     * so a placeholder outside a standard string literal could change the statement structure.
+     */
+    public static List<Placeholder> placeholders(String script) {
+        List<Placeholder> out = new ArrayList<>();
+        scan(script, out);
+        return out;
+    }
+
+    private static void collect(List<Placeholder> out, String region, int base, String context) {
+        if (out == null) {
+            return;
+        }
+        var m = PLACEHOLDER.matcher(region);
+        while (m.find()) {
+            out.add(new Placeholder(m.group(1), context, base + m.start()));
+        }
+        int unterminated = region.lastIndexOf("${");
+        if (unterminated >= 0 && region.indexOf('}', unterminated) < 0) {
+            out.add(new Placeholder(region.substring(unterminated), "unterminated placeholder", base + unterminated));
+        }
     }
 
     /** The problems of one script; empty when it is admitted. */
     public static List<String> problems(String script) {
+        return scan(script, null);
+    }
+
+    private static List<String> scan(String script, List<Placeholder> placeholders) {
         List<String> problems = new ArrayList<>();
         StringBuilder code = new StringBuilder();
         List<String> comments = new ArrayList<>();
@@ -64,6 +106,7 @@ public final class MigrationScriptScanner {
                 int e = script.indexOf('\n', i);
                 e = e < 0 ? n : e;
                 comments.add(script.substring(i, e));
+                collect(placeholders, script.substring(i, e), i, "line comment");
                 code.append(' ');
                 i = e;
             } else if (c == '/' && i + 1 < n && script.charAt(i + 1) == '*') {
@@ -90,6 +133,7 @@ public final class MigrationScriptScanner {
                     return problems;
                 }
                 comments.add(body.toString());
+                collect(placeholders, script.substring(i, j), i, "block comment");
                 code.append(' ');
                 i = j;
             } else if (c == '\'') {
@@ -117,6 +161,7 @@ public final class MigrationScriptScanner {
                     problems.add("unterminated string literal at offset " + i);
                     return problems;
                 }
+                collect(placeholders, script.substring(i + 1, j), i + 1, escapes ? "escape string literal" : STRING);
                 code.append(" '' ");
                 i = j + 1;
             } else if (c == '"') {
@@ -137,8 +182,15 @@ public final class MigrationScriptScanner {
                     problems.add("unterminated quoted identifier at offset " + i);
                     return problems;
                 }
+                collect(placeholders, script.substring(i + 1, j), i + 1, "quoted identifier");
                 code.append(" ident ");
                 i = j + 1;
+            } else if (c == '$' && i + 1 < n && script.charAt(i + 1) == '{') {
+                int close = script.indexOf('}', i);
+                int stop = close < 0 ? n : close + 1;
+                collect(placeholders, script.substring(i, stop), i, "code");
+                code.append(" placeholder ");
+                i = stop;
             } else if (c == '$' && (i == 0 || !isIdent(script.charAt(i - 1)))) {
                 int j = i + 1;
                 while (j < n && isIdent(script.charAt(j)) && !(j == i + 1 && Character.isDigit(script.charAt(j)))) {
@@ -151,6 +203,7 @@ public final class MigrationScriptScanner {
                         problems.add("unterminated dollar quote " + tag + " at offset " + i);
                         return problems;
                     }
+                    collect(placeholders, script.substring(i, end + tag.length()), i, "dollar-quoted body");
                     code.append(" $body$ ");
                     i = end + tag.length();
                 } else {
@@ -211,6 +264,26 @@ public final class MigrationScriptScanner {
         }
         if ((a.equals("CREATE") || a.equals("DROP")) && (b.equals("DATABASE") || b.equals("TABLESPACE"))) {
             return a + " " + b + " cannot run in a transaction block";
+        }
+        // D4-41 CP-02: the scanner (and Flyway's parser) assume PostgreSQL's lexical defaults; a script may not change them.
+        if (a.equals("SET") || a.equals("RESET")) {
+            String[] words = s.split("[ =(]+");
+            int k = 1;
+            if (k < words.length && (words[k].equals("LOCAL") || words[k].equals("SESSION"))) {
+                k++;
+            }
+            String setting = k < words.length ? words[k] : "";
+            if (LEXICAL.contains(setting) || setting.equals("ALL") || setting.equals("NAMES") || setting.equals("ROLE")
+                    || setting.equals("SESSION_AUTHORIZATION")) {
+                return a + " " + setting + " (lexical or session settings are fixed during migration)";
+            }
+        }
+        if (s.contains("SET_CONFIG")) {
+            return "set_config (settings are fixed during migration)";
+        }
+        if (a.equals("ALTER") && (b.equals("DATABASE") || b.equals("ROLE") || b.equals("USER"))
+                && LEXICAL.stream().anyMatch(x -> s.contains(" " + x))) {
+            return "ALTER " + b + " of a lexical setting";
         }
         if (a.equals("ALTER") && b.equals("SYSTEM")) {
             return "ALTER SYSTEM cannot run in a transaction block";

@@ -156,6 +156,94 @@ public final class SelfCheck {
             }
         }
         check(admitted > 25, "admission: the real chains were scanned (" + admitted + " admitted)");
+        corpus(root);
+    }
+
+    /** D4-41 CP-02: the authenticated corpus, exact root binding, placeholder contexts and lexical-setting refusals. */
+    static void corpus(Path root) throws Exception {
+        var mc = gateb.db.MigrationCorpus.load(root.resolve(gateb.db.MigrationCorpus.MANIFEST),
+                gateb.db.MigrationCorpus.APPROVED_MANIFEST_SHA256);
+        check(mc.problem() == null, "corpus: the reviewed manifest authenticates (" + mc.problem() + ")");
+        check(gateb.db.MigrationCorpus.load(root.resolve(gateb.db.MigrationCorpus.MANIFEST), "0".repeat(64)).problem() != null,
+                "corpus: a manifest with another digest is refused");
+        check(gateb.db.MigrationCorpus.locateRepositoryRoot(root.resolve("gateb/src")) != null, "corpus: repository root located");
+        for (String id : List.of("gateb/sql/migration", "gateb/sql/migration-proof1e", "gateb/sql/migration-cw2-nontx")) {
+            String[] out = new String[1];
+            List<String> pr = gateb.db.MigrationCorpus.checkDirectory(mc, root, root.resolve(id), out);
+            check(pr.isEmpty() && id.equals(out[0]), "corpus: approved root " + id + " matches exactly " + pr);
+        }
+        var cp = mc.byRoot().get(gateb.db.MigrationCorpus.CLASSPATH_ROOT);
+        try (var st = Files.list(root.resolve("src/main/resources/db/migration"))) {
+            List<Path> files = st.sorted().toList();
+            boolean all = files.size() == cp.size();
+            for (Path f : files) {
+                var en = cp.get(f.getFileName().toString());
+                all &= en != null && en.sha256().equals(gateb.db.MigrationCorpus.sha256(Files.readAllBytes(f)));
+            }
+            check(all, "corpus: the authentic chain (" + files.size() + " scripts) is exactly the approved classpath corpus");
+        }
+        // scratch roots: a copy at another real path, extra, modified, missing and linked files
+        Path tmp = Files.createTempDirectory("gateb-corpus");
+        try {
+            Path copy = Files.createDirectories(tmp.resolve("gateb/sql/migration-proof1e"));
+            try (var st = Files.list(root.resolve("gateb/sql/migration-proof1e"))) {
+                for (Path f : st.toList()) {
+                    Files.copy(f, copy.resolve(f.getFileName().toString()));
+                }
+            }
+            String[] out = new String[1];
+            check(gateb.db.MigrationCorpus.checkDirectory(mc, root, copy, out).stream().anyMatch(x -> x.contains("not an approved migration root")),
+                    "corpus: identical bytes at an unapproved real path are refused");
+            check(gateb.db.MigrationCorpus.checkDirectory(mc, tmp, copy, out).isEmpty(), "corpus: the copy matches when ITS root is the approved root (synthetic)");
+            Files.writeString(copy.resolve("V9099__gateb_test_only_extra.sql"), "SELECT 1;\n");
+            check(gateb.db.MigrationCorpus.checkDirectory(mc, tmp, copy, out).stream().anyMatch(x -> x.contains("unapproved file")),
+                    "corpus: an extra file is refused");
+            Files.delete(copy.resolve("V9099__gateb_test_only_extra.sql"));
+            Path step1 = copy.resolve("V9003__gateb_test_only_proof1e_step1.sql");
+            byte[] orig = Files.readAllBytes(step1);
+            Files.writeString(step1, Files.readString(step1) + "\n-- changed\n");
+            check(gateb.db.MigrationCorpus.checkDirectory(mc, tmp, copy, out).stream().anyMatch(x -> x.contains("modified script")),
+                    "corpus: a modified script is refused");
+            Files.delete(step1);
+            check(gateb.db.MigrationCorpus.checkDirectory(mc, tmp, copy, out).stream().anyMatch(x -> x.contains("missing")),
+                    "corpus: a missing approved script is refused");
+            Files.write(step1, orig);
+            check(gateb.db.MigrationCorpus.checkDirectory(mc, tmp, copy, out).isEmpty(), "corpus: restored copy matches again");
+        } finally {
+            try (var w = Files.walk(tmp)) {
+                for (Path x : w.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                    Files.deleteIfExists(x);
+                }
+            }
+        }
+        String sha = "a".repeat(64);
+        for (String bad : new String[] {"x\tV1__a.sql\t" + sha + "\tAPPROVED", "gateb/sql/migration\tR__a.sql\t" + sha + "\tAPPROVED",
+                "gateb/sql/migration\tV1__a.sql\tshort\tAPPROVED", "gateb/sql/migration\tV1__a.sql\t" + sha + "\tMAYBE",
+                "gateb/sql/migration\tV1__a.sql\t" + sha + "\tAPPROVED\ngateb/sql/migration\tV1__a.sql\t" + sha + "\tAPPROVED",
+                "gateb/sql/migration\tV1__a.sql\t" + sha + "\tAPPROVED\ngateb/sql/migration-x\tV1__b.sql\t" + sha + "\tAPPROVED", ""}) {
+            check(gateb.db.MigrationCorpus.parse(bad).problem() != null, "corpus: malformed or ambiguous manifest refused: " + bad.replace('\n', '|'));
+        }
+        // placeholder contexts
+        String v9002 = Files.readString(root.resolve("gateb/sql/migration/V9002__gateb_test_only_installation_state_and_receipts.sql"));
+        var phs = gateb.db.MigrationScriptScanner.placeholders(v9002);
+        check(!phs.isEmpty() && phs.stream().allMatch(x -> x.context().equals(gateb.db.MigrationScriptScanner.STRING)),
+                "placeholders: every V9002 placeholder is in a standard string literal (" + phs.size() + ")");
+        String[][] ctx = {{"SELECT ${a};", "code"}, {"-- ${a}\nSELECT 1;", "line comment"}, {"/* ${a} */ SELECT 1;", "block comment"},
+            {"SELECT E'${a}';", "escape string literal"}, {"SELECT \"${a}\";", "quoted identifier"},
+            {"DO $$ BEGIN PERFORM '${a}'; END $$;", "dollar-quoted body"}, {"SELECT '${a}';", gateb.db.MigrationScriptScanner.STRING}};
+        for (String[] c : ctx) {
+            var found = gateb.db.MigrationScriptScanner.placeholders(c[0]);
+            check(found.size() == 1 && found.get(0).context().equals(c[1]) && found.get(0).name().equals("a"),
+                    "placeholders: '" + c[0].replace('\n', '|') + "' -> " + c[1] + " " + found);
+        }
+        check(gateb.db.MigrationScriptScanner.placeholders("SELECT '${unterminated';").stream().anyMatch(x -> x.context().equals("unterminated placeholder")),
+                "placeholders: unterminated placeholder reported");
+        for (String bad : new String[] {"SET standard_conforming_strings = off;", "set local client_encoding to 'LATIN1';",
+                "RESET ALL;", "SELECT set_config('standard_conforming_strings', 'off', true);", "SET NAMES 'LATIN1';",
+                "ALTER DATABASE x SET standard_conforming_strings = off;", "SET SESSION backslash_quote = on;", "SET ROLE other;"}) {
+            check(!gateb.db.MigrationScriptScanner.problems(bad).isEmpty(), "lexical/session setting refused: " + bad);
+        }
+        check(gateb.db.MigrationScriptScanner.problems("SET search_path = gas;").isEmpty(), "ordinary SET still admitted");
     }
 
     /** D4-40 FP-06 (GB-IR-05): the repair fixture's hard gates reject each false-pass route the review identified. */

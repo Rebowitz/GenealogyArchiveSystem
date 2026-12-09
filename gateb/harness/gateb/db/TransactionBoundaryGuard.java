@@ -44,6 +44,10 @@ public final class TransactionBoundaryGuard implements Callback {
                 throw new FlywayException("TEST-ONLY CW-2: migration " + version + " would run outside a transaction "
                         + "(its history row could not share its commit, E-5); refused");
             }
+            if (event == Event.BEFORE_EACH_MIGRATE) {
+                // D4-41 CP-02: the bytes about to execute are those admitted (admission-to-execution binding).
+                GatebFlyway.verifyAdmitted(context.getMigrationInfo(), context.getConfiguration().getClassLoader());
+            }
             if (event == Event.AFTER_EACH_MIGRATE) {
                 try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery(
                         "SELECT pg_backend_pid(), pg_current_xact_id_if_assigned()::text")) {
