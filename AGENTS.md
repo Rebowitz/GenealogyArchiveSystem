@@ -34,6 +34,7 @@ These rules supplement, and do not weaken, the convergence triggers and review-i
 - **Gate B plan:** `docs/PHASE-4-WP1-GATE-B-PLAN.md` Revision 6 is ACCEPTED as the governing planning baseline (D4-36, 2026-11-19). Independent Codex disposition: ACCEPT CORRECTIONS; GB-P1, GB-N1 and GB-N2 CLOSED. **D4-36 is the authoritative plan-acceptance record**, notwithstanding the accepted plan's unchanged DRAFT header.
 - **D4-35** governs the F-R monotonic-clock (`System.nanoTime()`) measurement convention.
 - **Gate B execution preparation:** AUTHORIZED by **D4-37** (2026-11-26) on branch `phase-4-gate-b-feasibility` (AU-3 to AU-7, AU-10, OD-R5, OD-R10). **AU-9 proof execution is NOT AUTHORIZED.** Nothing from that branch is merged into `phase-4`, `main` or an accepted tag.
+- **Gate B preparation continued:** D4-38 (2026-12-01, non-evidentiary hosted shakedowns, never Gate B evidence), D4-39 (2026-12-04, consolidated corrective work) and D4-40 (2026-12-07, consolidated final preparation; conditional feasibility-branch approvals D-1…D-9) are recorded in `docs/PHASE-4-DECISIONS.md` (administrative transcription under D4-41G, 2026-12-09). Proposed governing amendments remain PROPOSED.
 - **Gate B:** feasibility proofs NOT EXECUTED; Gate B NOT ACCEPTED.
 - **Gate C:** implementation NOT AUTHORIZED. Existing WP1 implementation remains unaccepted.
 - **WP1 unaccepted. WP2 HOLD.**

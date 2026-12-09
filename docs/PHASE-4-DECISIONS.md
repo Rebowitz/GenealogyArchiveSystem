@@ -19,6 +19,11 @@ the owner on 2026-11-19; see its section below. It is a measurement-method decis
 owner on 2026-11-19; see its section below. It accepts the plan, not Gate B, and executes no proof.
 **D4-37** (WP1 Gate B execution preparation: AU-3 to AU-7, AU-10, OD-R5, OD-R10) was approved by the owner on
 2026-11-26; see its section below. It authorizes preparation only. AU-9 proof execution is not granted.
+**D4-38** (2026-12-01: preparation continuation and non-evidentiary hosted shakedowns), **D4-39** (2026-12-04:
+consolidated corrective work) and **D4-40** (2026-12-07: consolidated final preparation, with the conditional
+feasibility-branch approvals D-1…D-9) were approved by the owner and recorded on branch
+`phase-4-gate-b-feasibility`; they are transcribed below administratively under D4-41G (2026-12-09). None of
+them accepts Gate B, authorizes AU-9 or transfers feasibility implementation.
 
 Approval of the decisions does **not** authorize implementation. Phase 4 coding still requires a separate owner
 instruction. See [`PHASE-4-PLAN.md`](PHASE-4-PLAN.md).
@@ -407,6 +412,157 @@ decisions within this authorization need no further owner approval.
 |---|---|
 | **A: architectural contract** | **ACCEPTED, 2026-11-18** (D4-33) |
 | **B: feasibility** | Plan ACCEPTED (D4-36). Execution preparation AUTHORIZED (this entry). Proof execution (AU-9) **NOT AUTHORIZED**. Gate B **NOT ACCEPTED**. |
+| **C: implementation** | **NOT AUTHORIZED** |
+| **WP2** | **HOLD** |
+
+---
+
+## Administrative transcription (D4-41G, 2026-12-09): D4-38, D4-39 and D4-40
+
+**Administrative only.** The three entries that follow are copied **verbatim** from `docs/PHASE-4-DECISIONS.md` on branch `phase-4-gate-b-feasibility` at commit `a9870d1e1b9938ff6cdc507162ad81074fb2ae22`, under the owner's D4-41G authorization (2026-12-09; recorded on that branch): "an administrative-only phase-4 change to reconcile D4-38 through D4-40 and corresponding status text, naming exact refs and preserving all holds. No feasibility implementation transfer." No wording is changed; statements inside them such as "recorded on branch `phase-4-gate-b-feasibility` only" and "`phase-4` is not modified" describe the situation when each was approved. Section SHA-256 (UTF-8, from its heading to the next entry's heading): D4-38 `ba122cd4f4b65a757b21ffd7274614dd6e504dfa41f60abd64c468d16d6763f9`; D4-39 `8165a555327af381180d0dba72f2ce2bd5445ef2714a2b4b0042a5d2b1f28881`; D4-40 `0044046b948aa23a1856b998907293131390aaea9a07bb23d6704b67cbcdd83f`. Target base: `phase-4` at `776af970c506a22314938f1a5397341709d1574f`. Nothing else is transcribed: no implementation, migration, test, harness code, workflow, substantive contract or plan amendment, and not the proposed governing amendments (they remain PROPOSED). D4-41 itself stays on the feasibility branch. Relative links inside the copied entries name documents that exist on the feasibility branch at the source commit.
+
+**Holds (unchanged):** AU-9 NOT AUTHORIZED; Gate B UNACCEPTED; Gate C NOT AUTHORIZED; WP2 HOLD; persistent VM provisioning and execution NOT AUTHORIZED; implementation transfers NOT AUTHORIZED.
+
+---
+
+## Approved decision (owner, 2026-12-01): D4-38 WP1 Gate B preparation continuation and shakedown authorization
+
+**Status: APPROVED by the owner on 2026-12-01.** Recorded on branch `phase-4-gate-b-feasibility` only. The
+corresponding administrative update of `phase-4` is **deferred** (the owner's instruction: `phase-4` and `main` are
+not modified by this assignment).
+
+**Basis.** The Gate B preparation report of 2026-11-27
+([`PHASE-4-WP1-GATE-B-PREPARATION-REPORT.md`](PHASE-4-WP1-GATE-B-PREPARATION-REPORT.md)) and the owner's
+continuation assignment of 2026-12-01. D4-37 remains in force; this decision adds to it and changes no accepted
+requirement.
+
+| Part | Decision |
+|---|---|
+| **A: GAS-GB-PREP-008** | **Option B APPROVED.** Separately authorized, **non-evidentiary shakedown** testing before AU-9, solely to exercise and debug prototype mechanics, runners, infrastructure and evidence collection. Disposable GitHub-hosted cells only (Ubuntu 24.04, Windows Server 2025, PostgreSQL 16 and 18), scratch databases and manufactured data; never the owner's workstation or persistent local VMs. A distinct, explicit, fail-closed shakedown authorization that does **not** satisfy the AU-9 guard; ordinary publication must not start a shakedown; formal proof entry points keep requiring AU-9. Every run and output labelled **HARNESS SHAKEDOWN — NOT GATE B EVIDENCE**, kept apart from `test-evidence/gate-b/` (in `test-evidence/gate-b-shakedown/`), unsuccessful runs retained; no shakedown result is credited toward Gate B. Previously approved destructive actions only within the disposable GitHub environment and the D4-37 and plan safety boundaries; no new destructive operation or environment. No paid GitHub Actions capacity. |
+| **B: GAS-P4-006** | **APPROVED.** Correct `RecoveryIT.requirement1_aSlowButActiveUploadIsNeverDiscardedByRecovery` and `Phase2AuditCorrectionsIT.gasP2_001_aLiveReceiverBlockedLongerThanTheTimeoutKeepsItsUpload` (accepted Phase 2 test code), preserving GAS-P2-001; separate commit; subject to independent verification before incorporation into an accepted application baseline. Transfer into the governing application branch remains separately controlled. |
+| **C: Publication** | **APPROVED.** Publish the five recovered commits (`ac3a971`…`13e0c74`) to `origin/phase-4-gate-b-feasibility`, and subsequent commits of this assignment to that branch for authorized CI and shakedown activity. Fast-forward only. No merge, integration pull request, acceptance tag or change to `phase-4` or `main`. |
+
+**Still NOT AUTHORIZED:** AU-9 proof execution; `gateb/AU-9.authorization`; setting `GAS_GATEB_AU9`; formal Gate B
+dispositions from shakedowns; Gate B acceptance; Gate C; WP2; changes to `main` or `phase-4`; merging the feasibility
+branch; force-push or history rewrite; acceptance tags; genealogy or archival data; destructive testing on the owner's
+workstation; local Hyper-V VM installation or manipulation; new external dependencies; NFS execution (AU-7 deferral);
+any incremental expenditure.
+
+**Gate boundaries:**
+
+| Gate | Status |
+|---|---|
+| **A: architectural contract** | **ACCEPTED, 2026-11-18** (D4-33) |
+| **B: feasibility** | Plan ACCEPTED (D4-36). Execution preparation AUTHORIZED (D4-37), continued with non-evidentiary shakedown (this entry). Proof execution (AU-9) **NOT AUTHORIZED**. Gate B **NOT ACCEPTED**. |
+| **C: implementation** | **NOT AUTHORIZED** |
+| **WP2** | **HOLD** |
+
+---
+
+## Approved decision (owner, 2026-12-04): D4-39 WP1 Gate B consolidated corrective-work authorization
+
+**Status: APPROVED by the owner on 2026-12-04.** Identifier D4-39 confirmed available (D4-38 was the last recorded
+entry). Recorded on branch `phase-4-gate-b-feasibility` only. **Administrative reconciliation required:** D4-38 and
+D4-39 are to be copied into the `phase-4` register when the owner next authorizes a change to that branch; `phase-4`
+and `main` are not modified by this assignment.
+
+**Basis.** The consolidated independent (Codex) Gate B preparation review of 2026-12-03, preserved unaltered as
+[`PHASE-4-WP1-GATE-B-INDEPENDENT-PREPARATION-REVIEW.md`](PHASE-4-WP1-GATE-B-INDEPENDENT-PREPARATION-REVIEW.md)
+(SHA-256 `06c0215380a6bdd1de480ea699d3a61726fd84578b53c32d021112dd9f73b05e`, identical to the owner-supplied
+`Gate-B-Independent-Preparation-Review.md`), reviewing `cf000438416f65b6a90ff85ac89979366820d36f`; and the owner's
+"Gate B Consolidated Corrective-Work Assignment" of 2026-12-04. Starting commit verified:
+`cf000438416f65b6a90ff85ac89979366820d36f` (local = remote; clean; `phase-4` `776af970…`, `main` `20d68c13…`).
+
+| Part | Decision |
+|---|---|
+| **A: Review acceptance** | The owner accepts the independent review and its **REVISIONS REQUIRED** verdict. Its finding dispositions and severities are the corrective-work baseline: PREP-001 PARTIALLY CLOSED; PREP-002, -003, -004, -005, -008 CLOSED; PREP-006 PARTIALLY CLOSED; PREP-007 OPEN; PREP-009 OPEN; PREP-010 OPEN; PREP-011 PARTIALLY CLOSED; GB-IR-01…04 BLOCKING; GB-IR-05…08 and GB-IR-10 MAJOR; GB-IR-09 MINOR; GAS-P4-006 CLOSED (test-only correction); GAS-P4-007 OPEN, MAJOR; GAS-P4-008 OPEN, MAJOR. Not acceptance of Gate B preparation or Gate B. |
+| **B: Process identity** | Preserve separate Windows service accounts. Investigate stable OS-derived process identities and narrowly scoped observation rights. No blanket privilege, shared service account, new runtime dependency or permanent identity-contract change without further owner approval. |
+| **C: Migration atomicity** | Investigate supported Flyway configuration and transaction boundaries before any change to E-5 or the accepted recovery architecture; candidates may be evaluated in the isolated feasibility environment. Permanent migration-policy changes that alter accepted deployment requirements need further owner approval. |
+| **D: Linux service layout** | Evaluate the systemd vendor-directory layout and native masking against accepted installation, upgrade, exclusion and restoration requirements. Permanent layout approval deferred until supported by evidence. |
+| **E: PostgreSQL backend identity** | Investigate and implement a narrowly scoped correction within existing runtime privilege boundaries; no broader statistics, signalling or administrative authority. |
+| **F: Windows filesystem stall scope** | Retain the real-kernel obligations; correct the unsupported attribution of Windows Proof 2 (g) to OD-R5; the Java-seam authorization is not extended. |
+| **G: Legacy executable provenance** | Preserve both workstation and hosted binary identities; investigate the difference; the formal executable identity policy is deferred. |
+| **H: Regression and remaining corrections** | GAS-P4-006 accepted for eventual separately controlled transfer. Isolated correction and investigation of GAS-P4-007, GAS-P4-008 and the remaining routine harness, evidence, coverage and preparation findings authorized. |
+| **I: Consolidated corrective assignment** | This assignment is authorized, including bounded disposable hosted shakedowns within the D4-38 limits. AU-9, persistent VM preparation, Gate C and WP2 holds retained. Investigative authority is not permanent architectural approval. |
+
+**Still NOT AUTHORIZED:** AU-9 proof execution; `gateb/AU-9.authorization`; `GAS_GATEB_AU9`; formal Gate B
+dispositions from shakedowns; Gate B acceptance; Gate C; WP2; persistent VM provisioning or execution; AU-7 NFS/NAS
+execution; changes to `main` or `phase-4`; merging the feasibility branch; pull requests; force-push or history
+rewrite; acceptance tags; genealogy or archival data; destructive testing on the owner's workstation; new
+dependencies; permanent changes to the token representation, identity model, privilege boundary, namespace policy,
+service accounts, migration policy or Linux layout; any incremental expenditure.
+
+**Gate boundaries:**
+
+| Gate | Status |
+|---|---|
+| **A: architectural contract** | **ACCEPTED, 2026-11-18** (D4-33) |
+| **B: feasibility** | Plan ACCEPTED (D4-36). Preparation: **REVISIONS REQUIRED** (independent review, accepted by D4-39). Corrective work AUTHORIZED (this entry). AU-9 **NOT AUTHORIZED**. Gate B **NOT ACCEPTED**. |
+| **C: implementation** | **NOT AUTHORIZED** |
+| **WP2** | **HOLD** |
+
+---
+
+## Approved decision (owner, 2026-12-07): D4-40 WP1 Gate B consolidated final preparation authorization
+
+**Status: APPROVED by the owner on 2026-12-07.** Identifier D4-40 confirmed available before recording (D4-39 was the
+last recorded entry; no other occurrence of "D4-40" existed in the repository at `edd08a8`). Recorded on branch
+`phase-4-gate-b-feasibility` only. **Administrative reconciliation required:** D4-38, D4-39 and D4-40 are to be copied
+into the `phase-4` register when the owner next authorizes a change to that branch; the proposed text is in
+[`PHASE-4-WP1-GATE-B-PROPOSED-GOVERNING-AMENDMENTS.md`](PHASE-4-WP1-GATE-B-PROPOSED-GOVERNING-AMENDMENTS.md).
+`phase-4` and `main` are not modified by this assignment.
+
+**Basis.** The independent (Codex) Gate B consolidated corrective-work review of 2026-12-07, preserved unaltered as
+[`PHASE-4-WP1-GATE-B-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md`](PHASE-4-WP1-GATE-B-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md)
+(SHA-256 `c3ad4c72ec972362b133aa11854bb80afff2d9969184ae7196f74bfcb057b11f`, identical to the owner-supplied
+`Gate-B-Independent-Corrective-Work-Review.md`), reviewing `edd08a896c94e65e918f9d4993aa396154b527e4` against
+`cf000438416f65b6a90ff85ac89979366820d36f`; and the owner's "D4-40 Consolidated Final Preparation Assignment" of
+2026-12-07. Starting state verified: branch `phase-4-gate-b-feasibility` at `edd08a8…` (local = published; clean);
+`phase-4` `776af970…`; `main` (published) `20d68c13…`; local `main` 36 commits ahead of its tracking branch (unrelated
+owner history, untouched); contract `5cfb0b4…` and plan Revision 6 `709da2c…` present.
+
+| Part | Decision |
+|---|---|
+| **D4-40A: Review acceptance** | The independent corrective-work review and its **REVISIONS REQUIRED** verdict are accepted; its findings and remaining obligations govern the final preparation assignment. Not acceptance of the reviewed implementation. |
+| **D4-40B: Architecture C** | Retained, with the eight conditional candidate approvals D-1, D-2, D-3, D-5, D-6, D-7, D-8, D-9 (below). No fundamental redesign. A specific premise is investigated only on new material evidence of a defect. |
+| **D4-40C: Final preparation** | FP-01…FP-12 authorized on the feasibility branch, including the additional safety, correctness and verification requirements identified by the review. |
+| **D4-40D: Hosted shakedowns** | Bounded, non-evidentiary hosted verification under D4-38; all D4-37/D4-38 restrictions, prerequisite enforcement, evidence classifications and stop conditions preserved. |
+| **D4-40E: GAS-P4-007 residual** | The unresolved historical failure cause is accepted as nonblocking for continued preparation; the original finding and evidence are preserved; no undirected repetitions; further investigation only on recurrence or new discriminating evidence. |
+| **D4-40F: Archive preservation** | The independent verification of all 85 archived ZIP files is accepted; originals preserved unchanged; no repair, repacking, replacement or redownload. |
+| **D4-40G: Administrative reconciliation** | Exact decision records and proposed governing-document amendments are prepared; `phase-4` is not modified. |
+| **D4-40H: Persistent VM preparation** | Expanded persistent VM procedures and schedules (reboot, maintenance exclusion) are prepared; no persistent VM is provisioned or executed. |
+| **D4-40I: Holds** | Independent review of the completed preparation is required before further authorization. AU-9 NOT AUTHORIZED; Gate B unaccepted; Gate C NOT AUTHORIZED; WP2 HOLD. |
+
+**Conditional candidate approvals (owner, recorded with D4-40; proposals in
+[`PHASE-4-WP1-GATE-B-OWNER-DECISION-PROPOSALS.md`](PHASE-4-WP1-GATE-B-OWNER-DECISION-PROPOSALS.md)).** Adoption is
+within the feasibility branch only; none is a permanent product acceptance or a governing-text amendment.
+
+| ID | Approval and conditions |
+|---|---|
+| **D-1** | OS-native process identity (Alternative A): Linux boot identity and kernel process-start ticks; versioned identity representation; trusted process observation; conservative Windows refusal; separate service accounts preserved. Persistent reboot verification required. |
+| **D-2** | Flyway `flyway.postgresql.transactional.lock=false` (Alternative A): supported single-connection path and session advisory lock; managed transactional migrations, migration/history and SEED atomicity, recovery classifications, concurrent serialization and the single Archive ID preserved; connection loss and installation-fence behaviour verified independently. |
+| **D-3** | Linux units in `/usr/local/lib/systemd/system` (Alternative A); native systemd masking retained; safe upgrade, administrator configuration protection, restartable recovery, exact restoration; persistent reboot verification required. |
+| **D-4** | PostgreSQL backend identity: a correction within the existing contract; no owner decision; remaining safety and verification work completed. |
+| **D-5** | Bounded disposable-hosted-runner oplock experiment for a genuinely stalled rename with an attributable kernel-wait witness. No OD-R5 extension, no waiver of the real stalled-copy obligation, no driver, privilege expansion or new dependency. |
+| **D-6** | Legacy build JVM time zone pinned to UTC (Alternative 3); both historical digest sets and the source pins preserved; approved UTC digests (`3ec9680e…`, `9b9ec112…`) required before proof launch; same-run identity verification preserved. |
+| **D-7** | Official `actions/cache` pinned to an exact commit SHA; caching initially restricted to the approved pristine Maven distribution archive; restored archive integrity verified before extraction and execution. No mirror, version, checksum or unrelated dependency change. |
+| **D-8** | Expanded persistent verification prepared: process identity across reboot; Linux maintenance exclusion and restoration across reboot. Provisioning and execution deferred. |
+| **D-9** | Reconciliation of D4-38, D4-39 and subsequent approvals prepared; modification of `phase-4` separately held. |
+
+**Still NOT AUTHORIZED:** AU-9 proof execution; `gateb/AU-9.authorization`; `GAS_GATEB_AU9`; formal Gate B
+dispositions from shakedowns; Gate B acceptance; Gate C; WP2; persistent VM provisioning, execution or media
+acquisition; AU-7 NFS/NAS execution; changes to `main` or `phase-4`; merging the feasibility branch; pull requests;
+force-push or history rewrite; branch deletion; acceptance tags; genealogy or archival data; destructive testing on
+the owner's workstation; host networking, service or PostgreSQL changes; new dependencies, drivers, brokers, services
+or privileges; Java, Maven, Flyway or PostgreSQL version changes; a Maven mirror; silent replacement of approved
+executable digests; transfer of feasibility corrections to governing branches; any incremental expenditure.
+
+**Gate boundaries:**
+
+| Gate | Status |
+|---|---|
+| **A: architectural contract** | **ACCEPTED, 2026-11-18** (D4-33) |
+| **B: feasibility** | Plan ACCEPTED (D4-36). Corrective work: **REVISIONS REQUIRED** (independent review, accepted by D4-40A). Final preparation AUTHORIZED (this entry). AU-9 **NOT AUTHORIZED**. Gate B **NOT ACCEPTED**. |
 | **C: implementation** | **NOT AUTHORIZED** |
 | **WP2** | **HOLD** |
 
