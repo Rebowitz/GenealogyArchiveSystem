@@ -352,6 +352,33 @@ public final class ServiceFreeze {
      * could still run or be restarted.
      */
     public Optional<String> notFrozen(String service) throws IOException {
+        if (platform == ServiceConfig.Platform.SYSTEMD) {
+            // D4-41 CP-03 (sd-20261209-28): M-4 verification reads the state as reported; the exact-restorability
+            // restrictions apply to the pre-freeze snapshot only. A masked unit that is inactive or failed is frozen;
+            // activating, reloading and every other state is not.
+            String show = shell.run(true, List.of("systemctl", "show", "-p", "UnitFileState,ActiveState,Restart", service));
+            java.util.Map<String, String> kv = new java.util.HashMap<>();
+            for (String line : show.split("\n")) {
+                int eq = line.indexOf('=');
+                if (eq > 0) {
+                    kv.put(line.substring(0, eq).strip(), line.substring(eq + 1).strip());
+                }
+            }
+            String state = kv.get("UnitFileState");
+            String active = kv.getOrDefault("ActiveState", "");
+            boolean inactive = active.equals("inactive") || active.equals("failed");
+            if (state == null) {
+                return Optional.of(service + ": state unreadable");
+            }
+            if (linuxExclusion == LinuxExclusion.DROPIN) {
+                boolean inForce = dropInInForce(service);
+                return inForce && !"enabled".equals(state) && inactive ? Optional.empty()
+                        : Optional.of(service + " exclusion drop-in in force=" + inForce + " UnitFileState=" + state
+                        + " ActiveState=" + active + " Restart=" + kv.get("Restart"));
+            }
+            return "masked".equals(state) && inactive ? Optional.empty()
+                    : Optional.of(service + " UnitFileState=" + state + " ActiveState=" + active + " Restart=" + kv.get("Restart"));
+        }
         ServiceConfig.Parsed p = capture(service);
         if (!p.ok()) {
             return Optional.of(p.refusal());

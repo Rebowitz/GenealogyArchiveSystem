@@ -573,6 +573,13 @@ public final class SelfCheck {
 
     static void serviceFreeze() throws Exception {
         serviceFreezeExact();
+        // sd-20261209-28: M-4 verification reads the reported state (failed is frozen when masked; activating is not)
+        for (String[] c : new String[][] {{"masked", "failed", "frozen"}, {"masked", "inactive", "frozen"}, {"masked", "activating", "not"},
+                {"enabled", "inactive", "not"}, {"disabled", "failed", "not"}}) {
+            ServiceFreeze.Shell sh = (allowFailure, cmd) -> "UnitFileState=" + c[0] + "\nActiveState=" + c[1] + "\nRestart=on-failure\n";
+            boolean frozen = new ServiceFreeze(ServiceConfig.Platform.SYSTEMD, sh, Path.of(".")).notFrozen("u.service").isEmpty();
+            check(frozen == c[2].equals("frozen"), "service freeze: M-4 verification " + c[0] + "/" + c[1] + " -> " + c[2]);
+        }
         String qc = "SERVICE_NAME: W\n        TYPE               : 10  WIN32_OWN_PROCESS\n"
                 + "        START_TYPE         : 2   AUTO_START  (DELAYED)\n";
         String qf = "SERVICE_NAME: W\n        RESET_PERIOD (in seconds)    : 3600\n        REBOOT_MESSAGE               :\n"

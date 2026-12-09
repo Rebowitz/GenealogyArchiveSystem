@@ -173,6 +173,10 @@ public final class P1Runner implements ItemRunner {
                 "-cp", classes.toString(), "gateb.subject.Subject", work.toString(), name, "observe", Long.toString(pid),
                 recordedJava.toString(), identity == null ? "none" : identity));
         ProcessBuilder pb = new ProcessBuilder(cmd).redirectErrorStream(true).redirectOutput(work.resolve(name + ".console").toFile());
+        // Windows environment names are case-insensitive but ProcessBuilder's map is not: replace any spelling first.
+        for (String k : env.keySet()) {
+            pb.environment().keySet().removeIf(x -> x.equalsIgnoreCase(k));
+        }
         pb.environment().putAll(env);
         Process p = pb.start();
         if (!p.waitFor(T.toSeconds() * 2, TimeUnit.SECONDS)) {

@@ -141,7 +141,8 @@ final class Proof1Installer {
                     + " wants=$(find /etc/systemd/system -path '*.wants/*' -name " + unit + " -printf '%l ' 2>/dev/null)").out()
                     .replace('\n', ' '));
         }
-        m.put("journal", root("ls /var/lib/genealogy-archive-installer 2>/dev/null | tr '\\n' ' '").out());
+        // The serialization lock file is not unit-layout state (D4-41 CP-03).
+        m.put("journal", root("ls /var/lib/genealogy-archive-installer 2>/dev/null | grep -vx lock | tr '\\n' ' '").out());
         return m;
     }
 
@@ -446,8 +447,9 @@ final class Proof1Installer {
         List<String> fails = new ArrayList<>();
         Map<String, String> former = formerLayout(true);
         // (1) contention: another run holds the lock; both scripts refuse with nothing changed
-        Process holder = new ProcessBuilder("sudo", "-n", "flock", "/var/lib/genealogy-archive-installer/lock", "sleep", "60")
-                .redirectErrorStream(true).start();
+        // The state directory is removed by reset(); create it (root 0700, as the installer does) before holding the lock.
+        Process holder = new ProcessBuilder("sudo", "-n", "sh", "-c", "install -d -m 0700 -o root -g root /var/lib/genealogy-archive-installer "
+                + "&& exec flock /var/lib/genealogy-archive-installer/lock sleep 60").redirectErrorStream(true).start();
         Thread.sleep(2000);
         try {
             Ran i = install(null);

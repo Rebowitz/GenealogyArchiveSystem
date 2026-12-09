@@ -154,6 +154,17 @@ unsupported() {
   fi
 }
 
+# Runtime, control or other-precedence configuration (also checked again on resume).
+unsupported_runtime() {
+  local unit="genealogy-archive-$1.service" p
+  for p in /run/systemd/system/$unit /run/systemd/system/$unit.d /run/systemd/transient/$unit /run/systemd/generator/$unit \
+           /run/systemd/generator.early/$unit /run/systemd/generator.late/$unit /etc/systemd/system.control/$unit \
+           /etc/systemd/system.control/$unit.d /run/systemd/system.control/$unit /run/systemd/system.control/$unit.d \
+           /usr/lib/systemd/system/$unit /lib/systemd/system/$unit; do
+    if [ -e "$p" ] || [ -L "$p" ]; then echo "; $p exists (runtime, control or other-precedence configuration is not supported)"; fi
+  done
+}
+
 # Exact verification against the captured state. $2: expected fragment path; $3: install | rollback (a unit that was
 # not installed is expected disabled after an install and not installed after a rollback). Prints differences.
 differences() {
@@ -213,6 +224,10 @@ resume_preflight() {
         problems="$problems; $OLD_DIR/$unit changed since it was captured"
       fi
     fi
+    if [ "$(captured "$u" old | cut -d: -f1)" = known ] && step_done "remove-old-$u" && { [ -e "$OLD_DIR/$unit" ] || [ -L "$OLD_DIR/$unit" ]; }; then
+      problems="$problems; $OLD_DIR/$unit appeared after the installer removed it (administrator object)"
+    fi
+    problems="$problems$(unsupported_runtime "$u")"
     if ! step_done "vendor-$u"; then
       if [ -L "$VENDOR_DIR/$unit" ]; then problems="$problems; $VENDOR_DIR/$unit is a link"
       elif [ -e "$VENDOR_DIR/$unit" ]; then
