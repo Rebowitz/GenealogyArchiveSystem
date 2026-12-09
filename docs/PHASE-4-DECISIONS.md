@@ -559,6 +559,56 @@ executable digests; transfer of feasibility corrections to governing branches; a
 
 ---
 
+## Approved decision (owner, 2026-12-09): D4-41 WP1 Gate B consolidated corrective implementation and verification
+
+**Status: APPROVED by the owner on 2026-12-09** (all ten proposed D4-41 recommendations, without modification).
+Identifier D4-41 confirmed available before recording (D4-40 was the last recorded entry; no occurrence of "D4-41"
+existed in the repository at `cf0c4fb`). Recorded on branch `phase-4-gate-b-feasibility`. The administrative
+transcription of D4-38…D4-40 into `phase-4` authorized by D4-41G is a separate, administrative-only change.
+
+**Basis.** The independent (Codex) Gate B final preparation review of 2026-12-08, preserved unaltered as
+[`PHASE-4-WP1-GATE-B-INDEPENDENT-FINAL-PREPARATION-REVIEW.md`](PHASE-4-WP1-GATE-B-INDEPENDENT-FINAL-PREPARATION-REVIEW.md)
+(SHA-256 `3b46ee7fe79d938e44f0b5b6c6b302e8d24e07a97cddd045b739d308bf29128b`, identical to the owner-supplied
+`Gate-B-Independent-Final-Preparation-Review.md`), reviewing `edd08a896c94e65e918f9d4993aa396154b527e4` →
+`cf0c4fbe7247e6830a08c40793a8f2ba71592ac8` (implementation `b1ba249e…`, tested `8eff11f6…`); verdict **REVISIONS
+REQUIRED**, Architecture C viable with conditions (15 CLOSED, 11 PARTIALLY CLOSED, 3 OPEN existing findings; new
+FP-IR-01 OPEN). And the owner's "D4-41 Consolidated Corrective Implementation and Verification Assignment" of
+2026-12-09 (CP-01…CP-08). Starting state verified: feasibility `cf0c4fb…` (local = published; clean); `phase-4`
+`776af970c506a22314938f1a5397341709d1574f`; published `main` `20d68c13bc2f23cb5f0d258aef3ba6bce224a4b4` (local `main`
+36 commits ahead: unrelated owner history, untouched); contract `5cfb0b4…` and plan Revision 6 `709da2c…` present.
+
+| Part | Decision |
+|---|---|
+| **D4-41A: Independent review disposition** | The REVISIONS REQUIRED verdict, the independent finding dispositions and the continued viability of Architecture C are accepted. |
+| **D4-41B: Consolidated corrective implementation** | One bounded CP-01…CP-08 corrective assignment on the feasibility branch, including targeted non-proof verification under existing restrictions (D4-38 hosted shakedowns; NOT GATE B EVIDENCE). |
+| **D4-41C: Windows stalled-rename witness** | The bounded native rename preparation witness (D-5) is accepted. All formal product-path requirements and OD-R5 are retained unchanged. |
+| **D4-41D: Windows stalled-copy verification direction** | The dedicated-VHDX and ETW calibration direction is adopted conditionally. Execution authorization is deferred until the reviewed persistent environment is ready. |
+| **D4-41E: Legacy-token reconciliation** | Preparation of a narrowly scoped, auditable offline reconciliation procedure is authorized. No execution, token erasure or automatic reclamation. |
+| **D4-41F: Governing amendments** | The independent amendment dispositions and replacement language are adopted; a revised package is prepared without substantive governing-branch changes. |
+| **D4-41G: Administrative reconciliation** | A separate administrative-only `phase-4` change recording D4-38…D4-40 and the corresponding status text is authorized, preserving exact provenance and all holds. No implementation transfer. |
+| **D4-41H: Persistent VM preparation and authority** | Procedure and guard corrections, including hard resource limits, are authorized. Media acquisition, provisioning, operative authorization records and execution are deferred. |
+| **D4-41I: Maven dependency reliability** | Bounded classified infrastructure retries within included capacity are retained. No dependency cache; no automatic retry of test failures. |
+| **D4-41J: Correction transfers and independent review** | Implementation transfers are deferred. Independent verification of the corrective package is required before further execution authorization. All existing gates and holds retained. |
+
+**Still NOT AUTHORIZED:** AU-9 proof execution and any operative AU-9 or persistent-verification record; formal Gate B
+schedules; Gate B acceptance; Gate C; WP2; persistent VM provisioning, execution or media acquisition; Windows
+stalled-copy calibration; AU-7 network-filesystem verification; drivers, filters, new dependencies, privileges,
+brokers, ledgers or infrastructure; a Maven dependency cache; automatic retry of behavioural failures; transfer of
+feasibility implementation to governing branches (GAS-P4-006/008/009 included); pull requests, merges, tags,
+force-push, history rewrite, branch or evidence deletion; actual archival data; destructive workstation experiments;
+host networking, security or service changes; any additional expenditure.
+
+**Gate boundaries:**
+
+| Gate | Status |
+|---|---|
+| **A: architectural contract** | **ACCEPTED, 2026-11-18** (D4-33) |
+| **B: feasibility** | Plan ACCEPTED (D4-36). Final preparation: **REVISIONS REQUIRED** (independent review, accepted by D4-41A). Corrective package AUTHORIZED (this entry). AU-9 **NOT AUTHORIZED**. Gate B **NOT ACCEPTED**. |
+| **C: implementation** | **NOT AUTHORIZED** |
+| **WP2** | **HOLD** |
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 
