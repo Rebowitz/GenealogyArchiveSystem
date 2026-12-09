@@ -1,6 +1,7 @@
 package org.genealogyarchive.files;
 
 import org.genealogyarchive.platform.SafeFiles;
+import org.genealogyarchive.platform.WindowsTrustedChain;
 
 import java.io.IOException;
 import java.nio.channels.FileChannel;
@@ -64,13 +65,19 @@ public final class StagingArea {
                 throw new StagingUnavailableException("the staging directory's parent is not protected ("
                         + String.join("; ", parentProblems) + ")");
             }
-            if (!Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) {
-                if (SafeFiles.broadPrincipalsMayCreateIn(parent)) {
-                    // Windows: a broad group could plant the directory first; the installer must create it.
-                    throw new StagingUnavailableException("the staging directory is missing and its parent allows other "
-                            + "users to create entries; it must be created by the installer");
+            boolean posix = dir.getFileSystem().supportedFileAttributeViews().contains("posix");
+            if (!posix && !Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) {
+                // D4-41 CP-04 (GAS-P4-008): the Windows trusted-chain rule (supported SIDs only; ownership, replacement
+                // and, while the directory is missing, creation authority over the whole chain). The directory itself
+                // and the chain are checked again below, on every use.
+                List<String> chain = WindowsTrustedChain.problems(dir);
+                if (!chain.isEmpty()) {
+                    throw new StagingUnavailableException("the staging directory's chain is not protected for the supported "
+                            + "accounts (" + String.join("; ", chain) + ")"
+                            + (Files.exists(dir, LinkOption.NOFOLLOW_LINKS) ? "" : "; it must be created by the installer"));
                 }
-                boolean posix = dir.getFileSystem().supportedFileAttributeViews().contains("posix");
+            }
+            if (!Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) {
                 try {
                     if (posix) {
                         // GAS-P4-008: owner-only from the moment it exists (the umask can only remove bits from 0700).
@@ -91,6 +98,13 @@ public final class StagingArea {
             List<String> owner = SafeFiles.ownerProblems(dir); // POSIX: a planted directory (another user's) is refused
             if (!owner.isEmpty()) {
                 throw new StagingUnavailableException("the staging directory has an unexpected owner (" + String.join("; ", owner) + ")");
+            }
+            if (!posix) {
+                List<String> chain = WindowsTrustedChain.problems(dir); // now the directory itself: no untrusted write right
+                if (!chain.isEmpty()) {
+                    throw new StagingUnavailableException("the staging directory is writable or replaceable by other "
+                            + "users (" + String.join("; ", chain) + ")");
+                }
             }
             List<String> problems = SafeFiles.broadAccessProblems(dir);
             if (!problems.isEmpty()) {

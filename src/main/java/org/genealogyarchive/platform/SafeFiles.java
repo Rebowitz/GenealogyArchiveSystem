@@ -232,9 +232,7 @@ public final class SafeFiles {
      *       junction or other reparse point, or not a directory;</li>
      *   <li>POSIX: {@code parent} and every ancestor is owned by root or by this process's user, and is writable by
      *       group or others only with the sticky bit set (then only an entry's owner can rename or remove it);</li>
-     *   <li>Windows: no well-known broad group (Everyone, Users, Authenticated Users) is allowed to delete children,
-     *       delete, change ownership or change permissions of {@code parent} (best effort by name, as
-     *       {@link #broadAccessProblems}; the installer sets the authoritative permissions by SID).</li>
+     *   <li>Windows: see {@link WindowsTrustedChain} (D4-41 CP-04: supported SIDs only, whole chain, every use).</li>
      * </ul>
      * An attribute that cannot be read is a problem (fail closed), never an assumption of safety.
      */
@@ -275,24 +273,10 @@ public final class SafeFiles {
                 }
             }
         }
-        if (!posix) {
-            problems.addAll(broadAclProblems(abs, Set.of(AclEntryPermission.DELETE_CHILD, AclEntryPermission.DELETE,
-                    AclEntryPermission.WRITE_OWNER, AclEntryPermission.WRITE_ACL), "may replace its entries"));
-        }
+        // Windows: ownership, replacement and creation rights over the chain are the trusted-chain rule of
+        // WindowsTrustedChain (D4-41 CP-04), enforced by StagingArea on every use; the former broad-group name match is
+        // no longer the assurance.
         return problems;
-    }
-
-    /**
-     * Windows: a broad group may create entries in {@code parent} (so a missing directory could be planted there
-     * before this process creates it). Always false on POSIX, where {@link #protectedParentProblems} already refuses
-     * a parent writable by others without the sticky bit, and the owner of the created directory is checked.
-     */
-    public static boolean broadPrincipalsMayCreateIn(Path parent) throws IOException {
-        if (posix(parent)) {
-            return false;
-        }
-        return !broadAclProblems(parent, Set.of(AclEntryPermission.WRITE_DATA, AclEntryPermission.APPEND_DATA),
-                "may create entries").isEmpty();
     }
 
     /** POSIX: the owner of {@code path} is root or this process's user. */
@@ -384,7 +368,7 @@ public final class SafeFiles {
         throw last;
     }
 
-    private static boolean isWindowsReparsePoint(Path path) throws IOException {
+    static boolean isWindowsReparsePoint(Path path) throws IOException {
         if (HOST != HostPlatform.WINDOWS) {
             return false;
         }

@@ -9,6 +9,7 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -88,8 +89,10 @@ class StagingAreaTest {
             Files.setPosixFilePermissions(parent, PosixFilePermissions.fromString("rwx------"));
         } else {
             grantEveryone(parent, java.nio.file.attribute.AclEntryPermission.DELETE_CHILD);
+            // D4-41 CP-04: refused by the trusted-chain rule, naming the untrusted SID (Everyone) and the right.
             assertThatThrownBy(() -> new StagingArea(target).verify())
-                    .isInstanceOf(StagingArea.StagingUnavailableException.class).hasMessageContaining("parent is not protected");
+                    .isInstanceOf(StagingArea.StagingUnavailableException.class)
+                    .hasMessageContaining("chain is not protected").hasMessageContaining("S-1-1-0 holds delete-child");
             assertThat(Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS)).isFalse();
         }
     }
@@ -147,6 +150,111 @@ class StagingAreaTest {
         grantEveryone(dir, java.nio.file.attribute.AclEntryPermission.READ_DATA);
         assertThatThrownBy(() -> new StagingArea(dir).verify())
                 .isInstanceOf(StagingArea.StagingUnavailableException.class).hasMessageContaining("other users");
+    }
+
+    // ---- D4-41 CP-04: Windows trusted-chain controls (real ACLs; supported SIDs only) ----------------------------------
+
+    private static java.nio.file.attribute.UserPrincipal principal(Path p, String name, boolean group) {
+        var ls = p.getFileSystem().getUserPrincipalLookupService();
+        try {
+            return group ? ls.lookupPrincipalByGroupName(name) : ls.lookupPrincipalByName(name);
+        } catch (IOException e) {
+            org.junit.jupiter.api.Assumptions.abort("principal " + name + " not available on this host: " + e);
+            return null;
+        }
+    }
+
+    private static void grant(Path dir, java.nio.file.attribute.UserPrincipal who, boolean inheritOnly,
+                              java.nio.file.attribute.AclEntryPermission... rights) throws IOException {
+        var view = Files.getFileAttributeView(dir, java.nio.file.attribute.AclFileAttributeView.class);
+        var acl = new java.util.ArrayList<>(view.getAcl());
+        var b = java.nio.file.attribute.AclEntry.newBuilder().setType(java.nio.file.attribute.AclEntryType.ALLOW)
+                .setPrincipal(who).setPermissions(rights);
+        if (inheritOnly) {
+            b.setFlags(java.nio.file.attribute.AclEntryFlag.FILE_INHERIT, java.nio.file.attribute.AclEntryFlag.DIRECTORY_INHERIT,
+                    java.nio.file.attribute.AclEntryFlag.INHERIT_ONLY);
+        }
+        acl.add(0, b.build());
+        view.setAcl(acl);
+    }
+
+    private void assertWindowsRefused(Path staging, String fragment) {
+        assertThatThrownBy(() -> new StagingArea(staging).verify())
+                .isInstanceOf(StagingArea.StagingUnavailableException.class).hasMessageContaining(fragment);
+    }
+
+    @Test
+    void windowsANamedUserWithDeleteOnTheStagingDirectoryIsRefused() throws IOException {
+        Path dir = Files.createDirectory(temp.resolve("named-user"));
+        if (posix(dir)) {
+            return;
+        }
+        new StagingArea(dir).verify(); // positive control: the private directory is accepted
+        grant(dir, principal(dir, "Guest", false), false, java.nio.file.attribute.AclEntryPermission.DELETE);
+        assertWindowsRefused(dir, "untrusted principal");
+    }
+
+    @Test
+    void windowsAGroupOrAliasedTrusteeThatMayWriteIsRefused() throws IOException {
+        for (String[] g : new String[][] {{"Users", "users"}, {"INTERACTIVE", "interactive"}, {"Everyone", "everyone"}}) {
+            Path dir = Files.createDirectory(temp.resolve("group-" + g[1]));
+            if (posix(dir)) {
+                return;
+            }
+            grant(dir, principal(dir, g[0], true), false, java.nio.file.attribute.AclEntryPermission.ADD_FILE);
+            assertWindowsRefused(dir, "untrusted principal");
+        }
+    }
+
+    @Test
+    void windowsAnInheritedDangerousRightIsRefused() throws IOException {
+        Path parent = Files.createDirectory(temp.resolve("inheriting-parent"));
+        if (posix(parent)) {
+            return;
+        }
+        grant(parent, principal(parent, "Users", true), true, java.nio.file.attribute.AclEntryPermission.DELETE);
+        Path staging = Files.createDirectory(parent.resolve("staging")); // inherits DELETE for Users
+        assertWindowsRefused(staging, "untrusted principal");
+    }
+
+    @Test
+    void windowsAncestorReplacementAuthorityIsRefusedAndNothingIsCreated() throws IOException {
+        Path grand = Files.createDirectory(temp.resolve("custom-grand"));
+        if (posix(grand)) {
+            return;
+        }
+        Path parent = Files.createDirectory(grand.resolve("custom-parent"));
+        grant(grand, principal(grand, "Users", true), false, java.nio.file.attribute.AclEntryPermission.DELETE_CHILD);
+        assertWindowsRefused(parent.resolve("staging"), "custom-grand");
+        assertThat(Files.exists(parent.resolve("staging"))).isFalse();
+    }
+
+    @Test
+    void windowsChildDeletionAndPermissionAuthorityOnTheParentIsRefused() throws IOException {
+        for (var right : List.of(java.nio.file.attribute.AclEntryPermission.DELETE, java.nio.file.attribute.AclEntryPermission.WRITE_ACL,
+                java.nio.file.attribute.AclEntryPermission.WRITE_OWNER)) {
+            Path parent = Files.createDirectory(temp.resolve("parent-" + right.name().toLowerCase(java.util.Locale.ROOT)));
+            if (posix(parent)) {
+                return;
+            }
+            Path staging = Files.createDirectory(parent.resolve("staging"));
+            grant(parent, principal(parent, "Users", true), false, right);
+            assertWindowsRefused(staging, "untrusted principal");
+        }
+    }
+
+    @Test
+    void windowsAnUnexpectedOwnerIsRefused() throws IOException {
+        Path dir = Files.createDirectory(temp.resolve("foreign-owner"));
+        if (posix(dir)) {
+            return;
+        }
+        try {
+            Files.setOwner(dir, principal(dir, "Guest", false));
+        } catch (IOException e) {
+            org.junit.jupiter.api.Assumptions.abort("cannot assign another owner on this host (privilege): " + e);
+        }
+        assertWindowsRefused(dir, "is not a trusted principal");
     }
 
     private static void grantEveryone(Path dir, java.nio.file.attribute.AclEntryPermission right) throws IOException {
