@@ -90,6 +90,16 @@ class WindowsTrustedChainTest {
     }
 
     @Test
+    void machineRelativeAliasesResolveOnlyWithTheMachineSid() {
+        String sddl = "D:(A;OICI;FA;;;LA)";
+        assertThat(problems(sddl, REPLACE)).as("unresolved LA").anyMatch(p -> p.contains("uninterpretable trustee 'LA'"));
+        var resolved = WindowsTrustedChain.parse(sddl, java.util.Map.of("LA", "S-1-5-21-1-2-3-500"));
+        assertThat(WindowsTrustedChain.daclProblems("X", resolved, WindowsTrustedChain.trustedSids("S-1-5-21-1-2-3-500"), REPLACE, true))
+                .as("LA is the process's own account").isEmpty();
+        assertThat(WindowsTrustedChain.daclProblems("X", resolved, TRUSTED, REPLACE, true)).as("LA is another account").isNotEmpty();
+    }
+
+    @Test
     void ownerRightsDependOnTheOwner() {
         String sddl = "D:(A;;WD;;;OW)";
         assertThat(WindowsTrustedChain.daclProblems("X", WindowsTrustedChain.parse(sddl), TRUSTED, REPLACE, true)).isEmpty();

@@ -136,8 +136,16 @@ public final class WindowsTrustedChain {
     private WindowsTrustedChain() {
     }
 
-    /** Parses the DACL part ({@code D:...}) of an SDDL string. Pure; public for tests. */
+    /** Parses the DACL part ({@code D:...}) of an SDDL string with the fixed aliases only. Pure; public for tests. */
     public static Dacl parse(String sddl) {
+        return parse(sddl, Map.of());
+    }
+
+    /**
+     * As {@link #parse(String)}, with machine-relative aliases ({@code LA}: the built-in local Administrator, RID 500;
+     * {@code LG}: the built-in Guest, RID 501) resolved from {@code machineAliases} when the machine SID is known.
+     */
+    public static Dacl parse(String sddl, Map<String, String> machineAliases) {
         if (sddl == null) {
             return new Dacl(List.of(), false, "no security descriptor");
         }
@@ -180,6 +188,8 @@ public final class WindowsTrustedChain {
             String sid = m.group(6);
             if (ALIASES.containsKey(sid)) {
                 sid = ALIASES.get(sid);
+            } else if (machineAliases.containsKey(sid)) {
+                sid = machineAliases.get(sid);
             } else if (!SID.matcher(sid).matches()) {
                 return new Dacl(List.of(), prot, "uninterpretable trustee '" + sid + "'");
             }
@@ -342,7 +352,7 @@ public final class WindowsTrustedChain {
                 List<java.nio.file.attribute.AclEntry> javaAcl = view.getAcl();
                 Read r = CACHE.get(p);
                 if (r == null || !r.owner().equals(owner) || !r.javaAcl().equals(javaAcl) || System.nanoTime() - r.at() > REFRESH_NANOS) {
-                    Dacl dacl = parse(readDacl(icacls, p));
+                    Dacl dacl = parse(readDacl(icacls, p), machineAliases());
                     Set<UserPrincipal> mapped = new java.util.HashSet<>();
                     String mapping = dacl.problem() == null ? mapEntries(p, dacl, javaAcl, trusted, mapped) : null;
                     r = new Read(owner, javaAcl, dacl, mapping, Set.copyOf(mapped), System.nanoTime());
@@ -387,7 +397,7 @@ public final class WindowsTrustedChain {
             return b;
         }
         Path dir = icacls.getParent();
-        Dacl d = parse(readDacl(icacls, dir));
+        Dacl d = parse(readDacl(icacls, dir), machineAliases());
         if (d.problem() != null) {
             throw new IOException(d.problem());
         }
@@ -418,6 +428,27 @@ public final class WindowsTrustedChain {
             }
         }
         return null;
+    }
+
+    /**
+     * Machine-relative aliases, resolvable only when this process runs as a LOCAL account (its domain is this computer):
+     * then the account's domain SID is the machine SID. Otherwise empty (such aliases stay uninterpretable: refused).
+     */
+    static Map<String, String> machineAliases() {
+        try {
+            Class<?> nt = Class.forName("com.sun.security.auth.module.NTSystem");
+            Object o = nt.getConstructor().newInstance();
+            String domain = (String) nt.getMethod("getDomain").invoke(o);
+            String domainSid = (String) nt.getMethod("getDomainSID").invoke(o);
+            String computer = System.getenv("COMPUTERNAME");
+            if (domain != null && computer != null && domain.equalsIgnoreCase(computer) && domainSid != null
+                    && domainSid.matches("S-1-5-21-[0-9]+-[0-9]+-[0-9]+")) {
+                return Map.of("LA", domainSid + "-500", "LG", domainSid + "-501");
+            }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
+            // not resolvable: the aliases stay uninterpretable (fail closed)
+        }
+        return Map.of();
     }
 
     /** This process's user SID (JDK jdk.security.auth NTSystem); empty when it cannot be read. */
