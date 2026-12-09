@@ -40,7 +40,7 @@ public final class Dispatcher {
         String runId = (mode.kind() == RunMode.Kind.SHAKEDOWN ? "shakedown-" : "proof-") + cell + "-" + System.currentTimeMillis();
         Map<String, ItemRunner> runners = runners();
         boolean missing = false;
-        Map<String, String> status = new LinkedHashMap<>();
+        Map<String, Eligibility.ItemResult> status = new LinkedHashMap<>();
         for (var item : Matrix.items().entrySet()) {
             if (scope != null && !scope.contains(item.getKey())) {
                 continue;
@@ -52,31 +52,23 @@ public final class Dispatcher {
                 ItemRunner runner = runners.get(item.getKey());
                 boolean anyImplemented = item.getValue().stream().anyMatch(c -> c.state() == Matrix.State.IMPLEMENTED);
                 String aborted = null;
-                // D4-40 FP-11 / plan §7 dependency stops: a failed prerequisite stops every dependent case on this cell.
-                List<String> failedPrereq = new ArrayList<>();
-                List<String> prereqNotes = new ArrayList<>();
-                for (String pre : PREREQUISITES.getOrDefault(item.getKey(), List.of())) {
-                    String st = status.getOrDefault(pre, "NOT EVALUATED in this run (out of scope of the targeted schedule)");
-                    if (st.startsWith("FAILED")) {
-                        failedPrereq.add(pre + " " + st);
-                    } else {
-                        prereqNotes.add(pre + ": " + st);
-                    }
-                }
-                if (!PREREQUISITES.getOrDefault(item.getKey(), List.of()).isEmpty()) {
-                    ev.event("prerequisites", Map.of("failed", failedPrereq, "others", prereqNotes));
-                }
-                if (!failedPrereq.isEmpty()) {
-                    for (Matrix.Case c : item.getValue()) {
-                        if (c.state() == Matrix.State.IMPLEMENTED) {
-                            cases.record(item.getKey(), c.id(), Outcome.NOT_RUN, "failed prerequisite on this cell (plan §7 dependency stop): "
-                                    + failedPrereq);
+                // D4-41 CP-05 (GAS-P4-010): prerequisite eligibility per item and cell (Eligibility). Formal: every
+                // applicable prerequisite must be an established PASS on this cell. Diagnostic: FAIL/INVALID stops, other
+                // states continue under the labelled preparation rule with no readiness inference.
+                if (!Eligibility.PREREQUISITES.getOrDefault(item.getKey(), List.of()).isEmpty()) {
+                    Eligibility.Decision d = Eligibility.decide(mode.kind(), item.getKey(), cell, status);
+                    ev.event("prerequisites", Map.of("execute", d.execute(), "basis", d.basis(), "notEstablished", d.notEstablished()));
+                    if (!d.execute()) {
+                        for (Matrix.Case c : item.getValue()) {
+                            if (c.state() == Matrix.State.IMPLEMENTED) {
+                                cases.record(item.getKey(), c.id(), Outcome.NOT_RUN, d.basis());
+                            }
                         }
+                        anyImplemented = false;
+                    } else {
+                        cases.record(item.getKey(), "prerequisites", d.readinessInference() ? Outcome.PASS : Outcome.INCONCLUSIVE,
+                                "prerequisite status on this cell (not a plan case): " + d.basis());
                     }
-                    anyImplemented = false;
-                } else if (!PREREQUISITES.getOrDefault(item.getKey(), List.of()).isEmpty()) {
-                    cases.record(item.getKey(), "prerequisites", prereqNotes.stream().allMatch(x -> x.endsWith(": PASS")) ? Outcome.PASS
-                            : Outcome.INCONCLUSIVE, "prerequisite status on this cell (not a plan case): " + prereqNotes);
                 }
                 if (runner != null && anyImplemented) {
                     try {
@@ -88,11 +80,23 @@ public final class Dispatcher {
                     }
                 }
                 Set<String> recorded = new HashSet<>();
-                cases.results().forEach(r -> recorded.add(String.valueOf(r.get("case"))));
+                Map<String, Object> wildcard = null;
+                for (Map<String, Object> r : cases.results()) {
+                    recorded.add(String.valueOf(r.get("case")));
+                    if ("*".equals(String.valueOf(r.get("case")))) {
+                        wildcard = r;
+                    }
+                }
                 for (Matrix.Case c : item.getValue()) {
                     switch (c.state()) {
                         case IMPLEMENTED -> {
-                            if (!recorded.contains(c.id()) && !recorded.contains("*")) {
+                            if (!recorded.contains(c.id()) && wildcard != null) {
+                                // D4-41 CP-05: an item-level result is mapped to an attributable per-case record.
+                                String w = String.valueOf(wildcard.get("result")).replace("OBSERVED-", "").replace('-', '_');
+                                Outcome o = w.contains("PASS") ? Outcome.INVALID : w.contains("NOT_RUN") ? Outcome.NOT_RUN : Outcome.INVALID;
+                                cases.record(item.getKey(), c.id(), o, "not individually executed: covered only by the item-level "
+                                        + "record '*' (" + wildcard.get("result") + ": " + wildcard.get("basis") + ")");
+                            } else if (!recorded.contains(c.id())) {
                                 cases.record(item.getKey(), c.id(), Outcome.INVALID,
                                         "harness defect: the runner ended without recording this case"
                                                 + (aborted == null ? "" : " (runner aborted: " + aborted + ")"));
@@ -107,39 +111,15 @@ public final class Dispatcher {
                         case DEFERRED_AU7 -> cases.record(item.getKey(), c.id(), Outcome.NOT_RUN, "D4-37 AU-7 (NFS deferred)");
                     }
                 }
-                status.put(item.getKey(), itemStatus(cases.results()));
+                List<Eligibility.CaseResult> cr = new ArrayList<>();
+                for (Map<String, Object> r : cases.results()) {
+                    cr.add(new Eligibility.CaseResult(String.valueOf(r.get("case")), String.valueOf(r.get("result")),
+                            String.valueOf(r.get("basis"))));
+                }
+                status.put(item.getKey(), Eligibility.status(item.getKey(), cell, cr, Matrix.items()));
             }
         }
         return missing;
-    }
-
-    /** Plan §7: Proof 1 after P2, V-R and V-H; Proof 2 and F-O after P1, V-R and F-T; §12.1 and F-R after P1. */
-    static final Map<String, List<String>> PREREQUISITES = Map.of(
-            "Proof 1", List.of("P2", "V-R", "V-H"),
-            "Proof 2", List.of("P1", "V-R", "F-T"),
-            "F-O", List.of("P1", "V-R", "F-T"),
-            "12.1", List.of("P1"),
-            "F-R", List.of("P1"));
-
-    /** FAILED (a FAIL or INVALID case, diagnostics excluded), NOT FULLY ESTABLISHED (INCONCLUSIVE/NOT_RUN) or PASS. */
-    static String itemStatus(List<Map<String, Object>> results) {
-        List<String> failed = new ArrayList<>();
-        List<String> open = new ArrayList<>();
-        for (Map<String, Object> r : results) {
-            String id = String.valueOf(r.get("case"));
-            String o = String.valueOf(r.get("result")).replace('-', '_');
-            if (id.contains("(diagnostic)") || id.equals("prerequisites")) {
-                continue;
-            }
-            if (o.contains("FAIL") || o.contains("INVALID")) {
-                failed.add(id + "=" + o);
-            } else if (o.contains("INCONCLUSIVE") || o.contains("NOT_RUN")) {
-                if (!o.contains("NOT_RUN") || !String.valueOf(r.get("basis")).contains("AU-7") && !String.valueOf(r.get("basis")).contains("owner-hosted")) {
-                    open.add(id + "=" + o);
-                }
-            }
-        }
-        return !failed.isEmpty() ? "FAILED " + failed : !open.isEmpty() ? "NOT FULLY ESTABLISHED " + open : "PASS";
     }
 
     /** The exception and the harness frames where it arose (for the record; no secret is ever in a message here). */

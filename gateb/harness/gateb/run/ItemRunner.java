@@ -30,6 +30,10 @@ public interface ItemRunner {
      */
     static void guarded(Context ctx, String item, java.util.List<String> caseIds, Step step) throws java.io.IOException {
         java.util.Map<String, java.util.List<String>> f = CaseFilter.requested;
+        if (f != null && ctx.mode().kind() == RunMode.Kind.PROOF) {
+            // D4-41 CP-05: caller-injected shakedown filtering can never alter formal execution requirements.
+            throw new IllegalStateException("a shakedown case filter is present in a formal proof run; refused");
+        }
         if (f != null && f.containsKey(item) && caseIds.stream().noneMatch(id -> f.get(item).stream().anyMatch(id::startsWith))) {
             for (String id : caseIds) {
                 ctx.cases().record(item, id, RunMode.Outcome.NOT_RUN, "not in the targeted shakedown schedule (cases= "

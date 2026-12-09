@@ -47,6 +47,7 @@ public final class SelfCheck {
     public static void main(String[] args) throws Exception {
         guard();
         shakedownSeparation();
+        eligibility();
         serviceFreeze();
         vhEvaluator();
         foAnalyzer();
@@ -355,6 +356,71 @@ public final class SelfCheck {
     }
 
     /** GAS-GB-PREP-007 limitation 6: the recorded pre-freeze configuration is restored and verified, never a substitute. */
+    /** D4-41 CP-05 (GAS-P4-010): formal fail-closed prerequisite eligibility; labelled diagnostic continuation. */
+    static void eligibility() {
+        var matrix = gateb.run.Matrix.items();
+        java.util.function.BiFunction<String, String, gateb.run.Eligibility.ItemResult> pass = (item, cell) ->
+                new gateb.run.Eligibility.ItemResult(item, cell, gateb.run.Eligibility.Status.PASS, List.of());
+        Map<String, gateb.run.Eligibility.ItemResult> all = new java.util.HashMap<>();
+        for (String it : List.of("P1", "P2", "V-R", "V-H", "F-T")) {
+            all.put(it, pass.apply(it, "L16"));
+        }
+        var formal = gateb.run.RunMode.Kind.PROOF;
+        var diag = gateb.run.RunMode.Kind.SHAKEDOWN;
+        check(gateb.run.Eligibility.decide(formal, "Proof 1", "L16", all).execute(), "eligibility: formal, all prerequisites PASS -> executes");
+        for (var st : gateb.run.Eligibility.Status.values()) {
+            if (st == gateb.run.Eligibility.Status.PASS) {
+                continue;
+            }
+            Map<String, gateb.run.Eligibility.ItemResult> m = new java.util.HashMap<>(all);
+            m.put("V-H", new gateb.run.Eligibility.ItemResult("V-H", "L16", st, List.of("5=" + st)));
+            var f = gateb.run.Eligibility.decide(formal, "Proof 1", "L16", m);
+            check(!f.execute() && f.basis().contains("V-H=" + st), "eligibility: formal, prerequisite " + st + " -> dependent NOT RUN");
+            var d = gateb.run.Eligibility.decide(diag, "Proof 1", "L16", m);
+            boolean stops = st == gateb.run.Eligibility.Status.FAIL || st == gateb.run.Eligibility.Status.INVALID;
+            check(d.execute() != stops && !d.readinessInference() && (stops || d.basis().startsWith(gateb.run.Eligibility.NO_READINESS)),
+                    "eligibility: diagnostic, prerequisite " + st + (stops ? " -> stop" : " -> labelled continuation, no readiness inference"));
+        }
+        Map<String, gateb.run.Eligibility.ItemResult> missing = new java.util.HashMap<>(all);
+        missing.remove("P2");
+        check(!gateb.run.Eligibility.decide(formal, "Proof 1", "L16", missing).execute(), "eligibility: formal, missing prerequisite record -> NOT RUN");
+        Map<String, gateb.run.Eligibility.ItemResult> wrongCell = new java.util.HashMap<>(all);
+        wrongCell.put("P2", pass.apply("P2", "L18"));
+        var wc = gateb.run.Eligibility.decide(formal, "Proof 1", "L16", wrongCell);
+        check(!wc.execute() && wc.basis().contains("record of cell L18"), "eligibility: formal, another cell's PASS is not evidence here");
+        check(gateb.run.Eligibility.decide(formal, "P1", "L16", Map.of()).execute(), "eligibility: an item without prerequisites is independent");
+        check(gateb.run.Eligibility.decide(formal, "12.1", "L16", Map.of("P1", pass.apply("P1", "L16"))).execute()
+                && !gateb.run.Eligibility.decide(formal, "12.1", "L16", Map.of("P2", pass.apply("P2", "L16"))).execute(),
+                "eligibility: only the applicable prerequisites matter (12.1 after P1)");
+        check(gateb.run.Eligibility.APPROVED_PRIOR_EVIDENCE.isEmpty(), "eligibility: no prior evidence is approved for formal use");
+        // item status: exemptions explicit; absent records never exempt
+        List<gateb.run.Eligibility.CaseResult> vh = new ArrayList<>();
+        for (String c : List.of("1", "3", "4")) {
+            vh.add(new gateb.run.Eligibility.CaseResult(c, "OBSERVED-PASS", ""));
+        }
+        vh.add(new gateb.run.Eligibility.CaseResult("2", "OBSERVED-NOT-RUN", "Windows-only"));
+        vh.add(new gateb.run.Eligibility.CaseResult("5", "OBSERVED-NOT-RUN", "owner-hosted"));
+        var lin = gateb.run.Eligibility.status("V-H", "L16", vh, matrix);
+        check(lin.status() == gateb.run.Eligibility.Status.NOT_RUN && lin.openCases().equals(List.of("5=NOT_RUN")),
+                "eligibility: V-H on Linux: case 2 exempt (plan scope), owner-VM case 5 NOT exempt (" + lin.openCases() + ")");
+        var win = gateb.run.Eligibility.status("V-H", "W16", vh, matrix);
+        check(win.openCases().contains("2=NOT_RUN"), "eligibility: V-H 2 is not exempt on a Windows cell");
+        check(gateb.run.Eligibility.status("P1", "L16", List.of(), matrix).status() == gateb.run.Eligibility.Status.MISSING,
+                "eligibility: no records -> MISSING (never inferred)");
+        var withDiag = gateb.run.Eligibility.status("P1", "L16", List.of(new gateb.run.Eligibility.CaseResult("1", "OBSERVED-PASS", ""),
+                new gateb.run.Eligibility.CaseResult("x (diagnostic)", "OBSERVED-FAIL", ""),
+                new gateb.run.Eligibility.CaseResult("prerequisites", "OBSERVED-INCONCLUSIVE", "")), matrix);
+        check(withDiag.status() == gateb.run.Eligibility.Status.PASS, "eligibility: labelled diagnostics and the prerequisites record are excluded");
+        String au7 = matrix.get("Proof 1").stream().filter(c -> c.state() == gateb.run.Matrix.State.DEFERRED_AU7).map(gateb.run.Matrix.Case::id)
+                .findFirst().orElse(null);
+        check(au7 != null && gateb.run.Eligibility.status("Proof 1", "L16", List.of(new gateb.run.Eligibility.CaseResult("(a)", "PASS", ""),
+                new gateb.run.Eligibility.CaseResult(au7, "NOT_RUN", "AU-7")), matrix).status() == gateb.run.Eligibility.Status.PASS,
+                "eligibility: AU-7 deferred case exempt via the matrix (owner-approved deferral)");
+        var inv = gateb.run.Eligibility.status("F-T", "L16", List.of(new gateb.run.Eligibility.CaseResult("1", "PASS", ""),
+                new gateb.run.Eligibility.CaseResult("2", "FAIL", ""), new gateb.run.Eligibility.CaseResult("3", "INVALID", "")), matrix);
+        check(inv.status() == gateb.run.Eligibility.Status.INVALID && inv.openCases().size() == 2, "eligibility: INVALID dominates, all open cases attributed");
+    }
+
     static final String EXTRAS_NONE = "FragmentSha256=none\nDropIns=\nLinks=\nRuntimeOverrides=none\n";
 
     /** D4-41 CP-03: exact-state support, content drift before restoration, and retryable partial restoration. */
