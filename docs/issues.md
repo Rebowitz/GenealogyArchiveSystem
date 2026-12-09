@@ -939,3 +939,12 @@ restated here.
 | Cause | Counting every disk at its maximum and a checkpoint at the full virtual size of the disks it differences: Windows base 6 + 80 + 2 GB evidence = 88 GB; one checkpoint +82 GB = 170 GB > 140 GB. Both guests fully grown together (with ISOs) also exceed 140 GB. |
 | Fix | Admission stays hard; provisioning is sequential (one guest at a time). The Windows checkpoint conflict needs an owner decision (smaller Windows disk, export instead of checkpoint, or no Windows checkpoint). |
 | Status | **OPEN — OWNER DECISION**. |
+
+### GAS-P4-018 — MAJOR (blocking CP-04 closure; owner decision) — trusted-chain rule refuses the accepted Windows service test's placement and the harness's shared staging
+
+| | |
+|---|---|
+| Found | 2026-12-09, CI 48278043071 (`a9870d1`): unit 459 and integration 411 tests PASS on W16 and W18; the WINDOWS SERVICE TEST failed: "the staging directory is writable or replaceable by other users (D:\: owner NT AUTHORITY\NETWORK SERVICE is not a trusted principal)". Linux cells (incl. SYSTEMD SERVICE TEST with the new installer) PASS. |
+| Cause | Not a defect of the rule: the accepted CI service test installs with `-DataDir $env:RUNNER_TEMP\…` on the runner's `D:` data volume, whose root is owned by NETWORK SERVICE (S-1-5-20, shared by many services; as owner it can rewrite `D:\`'s DACL and replace the chain). The product default `%ProgramData%\GenealogyArchive` is a different, supported placement. Likewise the Gate B harness's shared work directory `C:\gateb-work-*` deliberately grants Users and SERVICE Modify for its cross-account schedules, so harness staging on Windows is refused. |
+| Options (owner) | (a) Run the CI service test at the supported default placement (`%ProgramData%`) — a change to accepted CI test infrastructure (placement only; assertions unchanged); (b) a narrowly configured per-installation trusted SID (e.g. a recorded volume-root owner) — a model extension; (c) keep the rule and declare such placements unsupported. Trusting NETWORK SERVICE generally is not proposed. The harness needs a protected staging chain whose writers are only the supported SIDs (redesign of its shared staging for cross-account cases). |
+| Status | **OPEN — OWNER DECISION** (stop condition "Windows staging protection cannot be established within the supported trusted-account model" reached for these placements; not resolved by weakening the rule). |
