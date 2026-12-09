@@ -903,3 +903,39 @@ restated here.
 | Cause | FP-02 made every `gateb.subject.Subject` record its OS-native identity at start-up, before its role action. On Windows the first read starts the OS PowerShell helper (~5 s), which pushed a fence holder's start-to-lock time to 5977 ms, above P2 6's 5 s serialisation criterion, without any fence serialisation. |
 | Fix | Only the `idle` role (whose identity P1 and the VM recorder read) reports OSID; the P2 criterion is unchanged. Commit `b1ba249`. sd-27 P2 1–9 PASS on all four cells. |
 | Status | **CORRECTED** (feasibility branch). |
+
+### GAS-P4-014 — MINOR — D4-40 report omitted a failed guarded run at the documentation head
+
+| | |
+|---|---|
+| Found | 2026-12-09, D4-41 start-up verification |
+| Cause | The push of documentation head `cf0c4fb` (2026-12-07) triggered guarded run 47835579192, whose AU-6 legacy job 146685494648 failed with Maven Central HTTP 429 after the bounded retries (dependency resolution; infrastructure). The D4-40 report and terminal summary named only the earlier successful runs at `8eff11f`. |
+| Fix | Disclosed in the D4-41 report (correction of the D4-40 record). No code change; no rerun (no executable change after `8eff11f`). |
+| Status | **CORRECTED (disclosure)**. |
+
+### GAS-P4-015 — MINOR — CP-04 first Windows CI run: machine-relative SDDL alias LA uninterpretable
+
+| | |
+|---|---|
+| Found | 2026-12-09, CI 48272803472 (W16/W18 StagingAreaTest: 4 failures, 7 errors) |
+| Cause | `icacls /save` writes the built-in local Administrator as the machine-relative alias `LA`; the runner's account is that Administrator. The trusted-chain rule correctly failed closed ("uninterpretable trustee 'LA'") because it could not expand a machine-relative alias. |
+| Fix | `LA`/`LG` are resolved from the machine SID only when the process runs as a local account (NTSystem domain = COMPUTERNAME); otherwise they stay uninterpretable. Commit `1eb519c`; +1 test. |
+| Status | **CORRECTED** (feasibility branch), pending CI confirmation. |
+
+### GAS-P4-016 — MINOR — CP-06 guard package briefly depended on gateb.identity
+
+| | |
+|---|---|
+| Found | 2026-12-09, guarded run 48277076728 (shakedown-guard and AU-9-guard jobs did not compile) |
+| Cause | The workflow compiles `gateb/src/gateb/guard` alone (and the AU-9 job only `Au9Guard` + `Au9GuardMain`); the new persistent guard imported `gateb.identity`. Build failure only; no guard accepted anything. |
+| Fix | Request builder and CLIs moved to `gateb.identity`; `Au9Guard` carries its own persistent constants (self-checked). Commit `a9870d1`; guarded run 48278043071… success. |
+| Status | **CORRECTED**. |
+
+### GAS-P4-017 — MAJOR (owner decision) — hard worst-case VM admission: no Windows checkpoint fits the 140 GB budget
+
+| | |
+|---|---|
+| Found | 2026-12-09, D4-41 CP-06 (converting projected-growth warnings into hard admission) |
+| Cause | Counting every disk at its maximum and a checkpoint at the full virtual size of the disks it differences: Windows base 6 + 80 + 2 GB evidence = 88 GB; one checkpoint +82 GB = 170 GB > 140 GB. Both guests fully grown together (with ISOs) also exceed 140 GB. |
+| Fix | Admission stays hard; provisioning is sequential (one guest at a time). The Windows checkpoint conflict needs an owner decision (smaller Windows disk, export instead of checkpoint, or no Windows checkpoint). |
+| Status | **OPEN — OWNER DECISION**. |
