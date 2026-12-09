@@ -57,7 +57,17 @@ Every builder status is pending independent verification (D4-41J).
 
 ## 3. D4-41 hosted verification (NOT GATE B EVIDENCE)
 
-Filled from the D4-41 targeted shakedown and CI (see the D4-41 report and `RETRIEVAL-INVENTORY-D4-41.csv`).
+| Request | Run / attempt | Commit | Scope | Outcome |
+|---|---|---|---|---|
+| sd-20261209-28 | 48284167441 / 2 (attempt 1 lost to HTTP 429 in Ubuntu prepare) | `6266f65` | full, unfiltered | **L16/L18:** P1 1–8, Proof 1 (e) admission probe and both connection-loss variants, Proof 2 (f)(g)(p), F-O cross-operation repair, F-R, §12.1 A–C PASS; 8 of 12 installer cases PASS; FAIL: Proof 1 (a), (g) and four installer cases (GAS-P4-019). **W16/W18:** P1 1–6 and 8, Proof 1 (e) admission and both connection-loss variants PASS; P1 7 FAIL (harness, GAS-P4-019); Proof 2, F-O, §12.1 and F-R held **NOT RUN by the CP-05 diagnostic dependency stop** (P1 FAIL). |
+| sd-20261209-29 | 48293477308 / 1 | `908943f` | P1 7, Proof 1 (a), (g) | L16/L18: (a) and all 12 installer cases PASS; (g) INVALID (harness abort, refusal hidden). W16/W18: P1 7 FAIL (assertion text only; the control read REFUSE). |
+| sd-20261209-30 | 48299566954 / 1 | `285a7f0` | P1 7, Proof 1 (g) | W16/W18: P1 7 PASS. L16/L18: (g) FAIL, revealing GAS-P4-020. |
+| **sd-20261209-31** | **48305798696 / 1** | **`de131ad`** (final code) | Proof 1 (a), (g) incl. 12 installer cases | **PASS on all four cells** ((a), (g); L16/L18 all 12 installer cases); no FAIL/INVALID anywhere. |
+
+Not observed on the final code on Windows: Proof 2, F-O, §12.1, F-R (held by the dependency stop in sd-28; the
+harness's shared Windows staging is refused under the new rule, GAS-P4-018). Not re-run on the final code after sd-28:
+the Linux upload-dependent items (their sd-28 PASS predates only the GAS-P4-019/020 maintenance-tool corrections).
+Retrieval inventory: `test-evidence/gate-b-shakedown/RETRIEVAL-INVENTORY-D4-41.csv` (20 artifacts; expire 2027-03-09).
 
 ## 4. Remaining obligations
 
@@ -66,7 +76,7 @@ Filled from the D4-41 targeted shakedown and CI (see the D4-41 report and `RETRI
 - **Persistent (DEFERRED PENDING AUTHORIZATION):** V-H 5–6; D-8 identity across restart (Step 8); D-8 Linux exclusion and
   restoration across reboot (Step 9).
 - **Network (DEFERRED BY OWNER, AU-7):** P3; NAS-labelled Proof 1; Proof 2 (b)/(g) NFS.
-- **Owner decisions:** the Windows checkpoint under hard admission (GAS-P4-017); governing amendments Revision 2
+- **Owner decisions:** Windows staging placement for the CI service test and the harness (GAS-P4-018, blocking CP-04 closure); the Windows checkpoint under hard admission (GAS-P4-017); governing amendments Revision 2
   approval; persistent-preparation record; calibration authority; transfers.
 - **Formal execution:** NOT RUN for every item (AU-9 NOT AUTHORIZED). Formal eligibility (CP-05) requires every
   applicable prerequisite PASS on the same cell.
