@@ -24,6 +24,9 @@ $f = Get-Volume -DriveLetter F
 "F: {0} ({1}), {2:N1} GB free of {3:N1} GB" -f $f.FileSystemLabel, $f.FileSystem, ($f.SizeRemaining/1GB), ($f.Size/1GB)
 $dyn = Get-Disk | Where-Object { $_.IsBoot -or $_.IsSystem } | Select-Object Number, FriendlyName, PartitionStyle
 "Boot/system disks (informational):"; $dyn | Format-Table -AutoSize | Out-String | Write-Host
-# Worst case of the base setup: ISOs (about 12 GB) + both VHDX at maximum (120 GB) = about 132 GB.
-Assert-GateBStorage -AdditionalBytes (12GB + 40GB + 80GB) -Step 'Preflight (base setup fully grown)'
-'PREFLIGHT OK'
+# D4-41 CP-06 hard worst-case admission (every disk at its maximum, 5 GB headroom). The two guests are provisioned and
+# run ONE AT A TIME (03-CreateVms.ps1 -VmName); both fully grown together (ISOs ~12 GB + 120 GB + evidence disks) do not
+# fit the 140 GB budget, and a checkpoint counts its differencing disks at their full virtual size.
+'Worst cases (GB, fully grown, before headroom): Linux base 3+40+2=45, with one checkpoint +42=87; Windows base 6+80+2=88, with one checkpoint +82=170 (exceeds 140: no Windows checkpoint is admissible at the approved 80 GB disk)'
+Assert-GateBStorage -AdditionalBytes (3GB + 40GB + 2GB) -Step 'Preflight (Linux guest base, fully grown)'
+'PREFLIGHT OK (read-only; nothing changed)'

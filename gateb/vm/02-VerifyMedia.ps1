@@ -5,10 +5,12 @@
 #  Windows Server 2025 Evaluation: Microsoft does not publish a checksum on the Evaluation Center page, so the
 #          SHA-256 is RECORDED, and the boot and setup files inside the mounted ISO must carry valid Microsoft
 #          Authenticode signatures.
-param([Parameter(Mandatory)][string]$UbuntuIso, [Parameter(Mandatory)][string]$WindowsIso)
+param([Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$UbuntuIso, [Parameter(Mandatory)][string]$WindowsIso)
 Import-Module (Join-Path $PSScriptRoot 'GateBVm.psm1') -Force
 Assert-Elevated
 $ErrorActionPreference = 'Stop'
+Assert-GateBAuthority -Repo $Repo -Operation media   # D4-41 CP-06
+Assert-GateBWorkspace
 $UbuntuIso = Assert-UnderRoot $UbuntuIso
 $WindowsIso = Assert-UnderRoot $WindowsIso
 $out = New-Object System.Collections.Generic.List[string]

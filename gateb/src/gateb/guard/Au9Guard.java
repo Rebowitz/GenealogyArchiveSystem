@@ -35,6 +35,11 @@ public final class Au9Guard {
         if (recordContent == null) {
             return new Verdict(false, "AU-9 record " + RECORD + " is absent: proof execution NOT AUTHORIZED");
         }
+        // D4-41 CP-06: a persistent-preparation record (or its fields) never satisfies AU-9.
+        if (recordContent.contains("record=PV-") || recordContent.contains("classification=PERSISTENT")
+                || recordContent.contains("owner_decision=")) {
+            return new Verdict(false, "AU-9 record carries persistent-preparation fields; persistent authority never satisfies AU-9");
+        }
         Matcher m = DECISION.matcher(recordContent);
         if (!m.find()) {
             return new Verdict(false, "AU-9 record has no decision=D4-nn line");
@@ -59,6 +64,10 @@ public final class Au9Guard {
             content = Files.isRegularFile(record) ? Files.readString(record) : null;
         } catch (IOException e) {
             return new Verdict(false, "AU-9 record unreadable: " + e.getClass().getSimpleName());
+        }
+        if (PersistentGuard.contextPresent(repositoryRoot)) {
+            return new Verdict(false, "a persistent-preparation context (" + PersistentGuard.RECORD + " or " + PersistentGuard.ENV
+                    + ") is present; formal execution refuses it (D4-41 CP-06)");
         }
         return evaluate(content, System.getenv(ENV));
     }

@@ -48,6 +48,7 @@ public final class SelfCheck {
         guard();
         shakedownSeparation();
         eligibility();
+        persistentGuard();
         serviceFreeze();
         vhEvaluator();
         foAnalyzer();
@@ -356,6 +357,74 @@ public final class SelfCheck {
     }
 
     /** GAS-GB-PREP-007 limitation 6: the recorded pre-freeze configuration is restored and verified, never a substitute. */
+    /** D4-41 CP-06 (FP-IR-01): the separate persistent-preparation guard, with SYNTHETIC records only. */
+    static void persistentGuard() {
+        String commit = "a".repeat(40);
+        String proc = "b".repeat(64);
+        String host = "c".repeat(64);
+        String guestSha = "d".repeat(64);
+        String rec = String.join("\n", "# SYNTHETIC self-check record (never committed)", "record=PV-01", "owner_decision=D4-99",
+                "classification=" + gateb.guard.PersistentGuard.CLASSIFICATION, "grants=" + gateb.guard.PersistentGuard.GRANTS,
+                "implementation_commit=" + commit, "procedure_sha256=" + proc, "host_machine_sha256=" + host,
+                "guests=GAS-GateB-Linux:ubuntu-24.04:2:4096:40:" + guestSha + ",GAS-GateB-Windows:windows-server-2025:2:6144:80:unprovisioned",
+                "media=ubuntu-24.04.iso:" + "e".repeat(64), "schedules=D-8-identity,D-8-linux-exclusion", "operations=record,resume",
+                "workspace=F:\\GAS-GateB", "evidence=F:\\GAS-GateB\\evidence\\pv-01",
+                "resources=workspace_gb=140,free_floor_gb=30,active_guests=1",
+                "valid_from=2026-12-01T00:00:00Z", "valid_until=2026-12-31T00:00:00Z") + "\n";
+        String digest = gateb.guard.PersistentGuard.sha256(rec.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        java.time.Instant now = java.time.Instant.parse("2026-12-10T00:00:00Z");
+        var ok = new gateb.guard.PersistentGuard.Request("D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, commit, true, proc, now);
+        check(gateb.guard.PersistentGuard.evaluate(rec, digest, false, false, ok).authorized(), "persistent guard: synthetic in-scope record authorizes");
+        java.util.function.BiConsumer<String, Boolean> refused = (label, auth) -> check(!auth, "persistent guard: " + label + " -> refused");
+        refused.accept("absent record", gateb.guard.PersistentGuard.evaluate(null, digest, false, false, ok).authorized());
+        refused.accept("digest mismatch", gateb.guard.PersistentGuard.evaluate(rec, "0".repeat(64), false, false, ok).authorized());
+        refused.accept("no digest variable", gateb.guard.PersistentGuard.evaluate(rec, null, false, false, ok).authorized());
+        refused.accept("AU-9 context present", gateb.guard.PersistentGuard.evaluate(rec, digest, true, false, ok).authorized());
+        refused.accept("shakedown context present", gateb.guard.PersistentGuard.evaluate(rec, digest, false, true, ok).authorized());
+        String[][] mutations = {{"record=PV-01", "record=PV-01\nrecord=PV-02", "duplicate key"}, {"record=PV-01", "record=D4-41", "AU-9-style id"},
+            {"owner_decision=D4-99", "decision=D4-99", "decision= line"}, {"record=PV-01", "record=PV-01\nauthorization=D4-38", "authorization= line"},
+            {"record=PV-01", "record=PV-01\nextra=1", "unknown key"}, {"operations=record,resume\n", "", "missing key"},
+            {"classification=" + gateb.guard.PersistentGuard.CLASSIFICATION, "classification=GATE B EVIDENCE", "wrong classification"},
+            {"valid_until=2026-12-31T00:00:00Z", "valid_until=2026-12-05T00:00:00Z", "expired"},
+            {"valid_from=2026-12-01T00:00:00Z", "valid_from=2026-12-20T00:00:00Z", "not yet valid"},
+            {"schedules=D-8-identity,D-8-linux-exclusion", "schedules=D-8-linux-exclusion", "schedule out of scope"},
+            {"operations=record,resume", "operations=cleanup", "operation out of scope"},
+            {"operations=record,resume", "operations=record,format-disk", "unknown operation"},
+            {"resources=workspace_gb=140", "resources=workspace_gb=200", "resource ceiling over 140 GB"},
+            {"evidence=F:\\GAS-GateB\\evidence\\pv-01", "evidence=C:\\Users\\x", "evidence outside the workspace"},
+            {"evidence=F:\\GAS-GateB\\evidence\\pv-01", "evidence=F:\\GAS-GateB\\evidence\\..\\..\\x", "evidence path traversal"},
+            {"GAS-GateB-Linux:ubuntu-24.04:2:4096:40:", "GAS-GateB-Linux:ubuntu-24.04:9:4096:40:", "malformed guest configuration"},
+            {"grants=" + gateb.guard.PersistentGuard.GRANTS, "grants=everything", "grants widened"}};
+        for (String[] m : mutations) {
+            String bad = rec.replace(m[0], m[1]);
+            String d = gateb.guard.PersistentGuard.sha256(bad.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            refused.accept(m[2], gateb.guard.PersistentGuard.evaluate(bad, d, false, false, ok).authorized());
+        }
+        refused.accept("other guest", gateb.guard.PersistentGuard.evaluate(rec, digest, false, false, new gateb.guard.PersistentGuard.Request(
+                "D-8-identity", "record", "GAS-GateB-Other", false, guestSha, commit, true, proc, now)).authorized());
+        refused.accept("wrong guest machine", gateb.guard.PersistentGuard.evaluate(rec, digest, false, false, new gateb.guard.PersistentGuard.Request(
+                "D-8-identity", "record", "GAS-GateB-Linux", false, "f".repeat(64), commit, true, proc, now)).authorized());
+        refused.accept("unprovisioned guest as executing machine", gateb.guard.PersistentGuard.evaluate(rec, digest, false, false,
+                new gateb.guard.PersistentGuard.Request("D-8-identity", "record", "GAS-GateB-Windows", false, guestSha, commit, true, proc, now)).authorized());
+        refused.accept("other commit", gateb.guard.PersistentGuard.evaluate(rec, digest, false, false, new gateb.guard.PersistentGuard.Request(
+                "D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, "9".repeat(40), true, proc, now)).authorized());
+        refused.accept("dirty tree", gateb.guard.PersistentGuard.evaluate(rec, digest, false, false, new gateb.guard.PersistentGuard.Request(
+                "D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, commit, false, proc, now)).authorized());
+        refused.accept("changed procedure", gateb.guard.PersistentGuard.evaluate(rec, digest, false, false, new gateb.guard.PersistentGuard.Request(
+                "D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, commit, true, "0".repeat(64), now)).authorized());
+        refused.accept("host-side operation on another host", gateb.guard.PersistentGuard.evaluate(rec, digest, false, false,
+                new gateb.guard.PersistentGuard.Request("D-8-identity", "record", "GAS-GateB-Linux", true, "f".repeat(64), commit, true, proc, now)).authorized());
+        // mutual exclusion with AU-9 and the shakedown guard
+        check(!gateb.guard.Au9Guard.evaluate(rec, "D4-99").authorized(), "AU-9 refuses a persistent-preparation record (any variable)");
+        check(!gateb.guard.Au9Guard.evaluate("decision=D4-99\nrecord=PV-01\n", "D4-99").authorized(), "AU-9 refuses a record carrying PV fields");
+        check(!gateb.guard.ShakedownGuard.evaluate(rec, digest).authorized(), "the shakedown guard refuses a persistent record");
+        check(!gateb.guard.PersistentGuard.RECORD.equals(gateb.guard.Au9Guard.RECORD) && !gateb.guard.PersistentGuard.ENV.equals(gateb.guard.Au9Guard.ENV)
+                && !gateb.guard.PersistentGuard.RECORD.equals(gateb.guard.ShakedownGuard.RECORD), "persistent record and variable are distinct from AU-9 and shakedown");
+        check(!gateb.guard.PersistentGuard.contextPresent(Path.of("..")) || System.getenv(gateb.guard.PersistentGuard.ENV) != null,
+                "this checkout holds no persistent-preparation record");
+        check(!Files.exists(Path.of("..").resolve(gateb.guard.PersistentGuard.RECORD)), "no operative persistent record is committed");
+    }
+
     /** D4-41 CP-05 (GAS-P4-010): formal fail-closed prerequisite eligibility; labelled diagnostic continuation. */
     static void eligibility() {
         var matrix = gateb.run.Matrix.items();

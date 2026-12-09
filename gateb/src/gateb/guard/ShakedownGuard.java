@@ -91,6 +91,10 @@ public final class ShakedownGuard {
         } catch (IOException e) {
             return refuse("shakedown record unreadable: " + e.getClass().getSimpleName());
         }
+        if (PersistentGuard.contextPresent(repositoryRoot)) {
+            // D4-41 CP-06: hosted shakedown authority is never extended to, or mixed with, persistent preparation.
+            return refuse("a persistent-preparation context (" + PersistentGuard.RECORD + " or " + PersistentGuard.ENV + ") is present");
+        }
         return evaluate(content, System.getenv(ENV));
     }
 

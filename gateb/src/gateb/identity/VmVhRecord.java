@@ -1,6 +1,6 @@
 package gateb.identity;
 
-import gateb.guard.Au9Guard;
+import gateb.guard.PersistentGuard;
 import gateb.harness.HostSetup;
 import gateb.harness.Launcher;
 import gateb.harness.Launcher.Account;
@@ -36,7 +36,12 @@ public final class VmVhRecord {
 
     public static void main(String[] args) throws Exception {
         Path repo = Path.of(args[0]).toAbsolutePath();
-        Au9Guard.requireAuthorized(repo);
+        if (args.length != 5 || !(args[4].equals("V-H-5") || args[4].equals("V-H-6"))) {
+            System.err.println("usage: VmVhRecord <repo> <event> <records> <guest> V-H-5|V-H-6");
+            System.exit(64);
+        }
+        // D4-41 CP-06: the separate persistent-preparation authority (never AU-9).
+        PersistentGuard.require(repo, PersistentGuard.requestFor(repo, args[4], "record", args[3], false));
         String event = args[1];
         Path records = Path.of(args[2]);
         HostSetup host = new HostSetup();
@@ -58,7 +63,7 @@ public final class VmVhRecord {
                 Matcher m = launcher.awaitLine(l.name, MID, Duration.ofSeconds(90));
                 launcher.confirmExit(l, Duration.ofSeconds(60));
                 launcher.uninstall(l);
-                String line = "EVENT=" + event + " ACCOUNT=" + a.name() + " RESULT=" + (m.group(1).equals("VALID")
+                String line = "LABEL=" + PersistentGuard.CLASSIFICATION.replace(' ', '_') + " EVENT=" + event + " ACCOUNT=" + a.name() + " RESULT=" + (m.group(1).equals("VALID")
                         ? "VALID sha256=" + sha(m.group(4)) + " SOURCE=" + m.group(3).replace(' ', '_')
                         : "REFUSED REASON=" + m.group(5).strip().replace(' ', '_')) + " AT=" + Instant.now() + "\n";
                 Files.writeString(records, line, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);

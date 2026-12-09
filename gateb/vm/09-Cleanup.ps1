@@ -2,11 +2,26 @@
 # further runs are required, and verification that the evidence is permanently preserved in the repository.
 # Removes ONLY the two Gate B VMs and F:\GAS-GateB (VMs, disks, checkpoints, clones, media, temporary files).
 # Leaves Hyper-V host settings, switches, unrelated VMs and drive mirroring untouched. Reports recovered space.
-param([Parameter(Mandatory)][string]$ConfirmEvidencePreservedAtCommit,
+# D4-41 CP-06: requires the persistent-preparation authority for operation 'cleanup'; every exported evidence manifest
+# is re-verified before anything is removed; nothing is ever deleted automatically to make room.
+param([Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$ConfirmEvidencePreservedAtCommit,
       [switch]$KeepEvidenceFolder)
 Import-Module (Join-Path $PSScriptRoot 'GateBVm.psm1') -Force
 Assert-Elevated
 $ErrorActionPreference = 'Stop'
+Assert-GateBAuthority -Repo $Repo -Operation cleanup
+Assert-GateBWorkspace
+foreach ($m in (Get-ChildItem -LiteralPath (Join-Path (Get-GateBRoot) 'Evidence') -Recurse -Filter 'SHA256SUMS-exact.txt' -ErrorAction SilentlyContinue)) {
+    $base = Split-Path $m.FullName
+    foreach ($line in Get-Content -LiteralPath $m.FullName) {
+        $h, $rel = $line -split '  ', 2
+        if ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $base $rel)).Hash.ToLowerInvariant() -ne $h) {
+            throw "Evidence $rel does not match its manifest; nothing removed. Stop and report."
+        }
+    }
+    "verified evidence manifest $($m.FullName)"
+}
+foreach ($n in $VmNames) { if (Get-VM -Name $n -ErrorAction SilentlyContinue) { Assert-GateBVm $n | Out-Null } }
 if ($ConfirmEvidencePreservedAtCommit -notmatch '^[0-9a-f]{40}$') { throw 'Give the 40-hex evidence commit SHA.' }
 $root = Get-GateBRoot
 $before = Get-FFreeBytes
