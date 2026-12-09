@@ -502,7 +502,7 @@ public final class P1Runner implements ItemRunner {
             Obs badCtx = observeWrapped(List.of(), Map.of("windir", "C:\\GatebNotTheWindowsDirectory"), s.pid, rec, id);
             e.put("unsupported executable context (windir disagrees with SystemRoot)", badCtx.adopted() + " " + badCtx.adoptedDetail());
             notes.add("unsupported executable context: " + badCtx.adopted());
-            if (!badCtx.adopted().equals("REFUSE") || !badCtx.adoptedDetail().contains("not established")) {
+            if (!badCtx.adopted().equals("REFUSE") || !badCtx.adoptedDetail().replace('_', ' ').contains("not established")) {
                 fails.add("unsupported executable context read " + badCtx.adopted() + " (" + badCtx.adoptedDetail() + ")");
             }
             // D4-41 CP-01 start-up interruption: the exact helper Process object started must not survive.

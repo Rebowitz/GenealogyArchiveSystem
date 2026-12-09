@@ -440,8 +440,13 @@ final class Proof1Services {
                 restored = "RESTORATION FAILED: " + rf.getMessage();
             }
             after = String.join(" ", ServiceFreeze.forThisHost(dir.resolve("observer")).states(List.of(svc.name)));
-            svc.start();
-            pid = svc.awaitRestart(0, 60);
+            if (restored.startsWith("RESTORATION FAILED")) {
+                // sd-20261209-29: record the refusal (the unit stays excluded) instead of aborting on the restart.
+                m.put("restartAfterRestoration", "not attempted: restoration failed, the unit remains excluded");
+            } else {
+                svc.start();
+                pid = svc.awaitRestart(0, 60);
+            }
         } else {
             reopenAfterRefusal(t);
         }
