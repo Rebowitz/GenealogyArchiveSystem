@@ -1,4 +1,5 @@
 authorization=D4-38
 label=HARNESS SHAKEDOWN — NOT GATE B EVIDENCE
-request=sd-20261209-28
-scope=V-H,V-R,P1,P2,F-T,F-O,Proof 1,Proof 2,12.1,F-R
+request=sd-20261209-29
+scope=V-H,V-R,P1,P2,F-T,Proof 1
+cases=P1:7;Proof 1:(a);Proof 1:(g)
