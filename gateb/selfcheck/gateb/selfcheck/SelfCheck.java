@@ -506,6 +506,8 @@ public final class SelfCheck {
             check(!ServiceConfig.parseSystemd("u.service", base.replace("ActiveState=active", "ActiveState=" + ac)).ok(),
                     "service config: ActiveState '" + ac + "' refused (never treated as inactive)");
         }
+        check(ServiceConfig.parseSystemd("u.service", base.replace("ActiveState=active", "ActiveState=failed"), false).ok(),
+                "service config: an observation during maintenance records a failed state (only the snapshot is strict)");
         check(!ServiceConfig.parseSystemd("u.service", base + "RuntimeOverrides=/run/systemd/system/u.service.d \n").ok(),
                 "service config: runtime override refused");
         ServiceConfig a = ServiceConfig.parseSystemd("u.service", base + "FragmentSha256=aa\nDropIns=/x@11 \nLinks=/etc/systemd/system/multi-user.target.wants/u.service \nRuntimeOverrides=none\n").config();

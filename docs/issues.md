@@ -957,3 +957,12 @@ restated here.
 | Cause | (1) CP-03 applied the exact-restorability state restriction to M-4 *verification* (`ServiceFreeze.notFrozen` via `capture`), so frozen producers in state `failed` or `activating` were reported "not restorable" instead of frozen / not frozen — Proof 1 (a) and the (g) restart-policy negative control FAIL (L16/L18). (2) The resume preflight did not detect an administrator file placed at an old unit path the installer had already removed: resume wrote its own vendor file before refusing at verification (no administrator object was overwritten, but the refusal was not before mutation). (3) Harness: the "nothing changed" snapshot listed the new installer lock file; the contention control's lock holder could not open the lock (reset() removes the state directory); the Windows unsupported-executable-context control added `windir` beside the runner's differently-cased variable (Java's Windows ProcessBuilder map is case-sensitive), so the child kept the original value and read SAME. |
 | Fix | (1) `notFrozen` reads the reported state (masked and inactive/failed = frozen; anything else not frozen); the snapshot restriction is unchanged; +5 self-checks. (2) Resume preflight refuses an object at a removed old path and re-checks runtime/precedence configuration before any mutation. (3) Lock file excluded from the snapshot; holder creates the state directory; case-insensitive environment replacement. Targeted re-verification requested (sd-20261209-29). |
 | Status | **BUILDER-CORRECTED**, pending sd-29. |
+
+### GAS-P4-020 — MAJOR — CP-03 pre-restore drift check refused a legitimately failed (stopped) producer
+
+| | |
+|---|---|
+| Found | 2026-12-09, sd-20261209-30 (L16/L18 Proof 1 (g) FAIL; recorded after the sd-29 harness correction): "X-3 (d): the unit configuration changed during maintenance …: ActiveState 'failed' is not one the tool can restore exactly" |
+| Cause | Same class as GAS-P4-019 (1): the drift check and post-restore read-back used the strict snapshot parser; a producer stopped by M-2 is legitimately `failed` while excluded. |
+| Fix | `ServiceFreeze.observe` (reported state as it is) for the drift check and read-back; the snapshot stays strict; +1 self-check. Re-verified by sd-20261209-31. |
+| Status | **BUILDER-CORRECTED**, pending sd-31. |

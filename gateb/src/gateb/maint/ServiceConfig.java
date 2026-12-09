@@ -48,6 +48,15 @@ public record ServiceConfig(String service, Platform platform, Map<String, Strin
      * configuration; the active state is restored on Linux).
      */
     public static Parsed parseSystemd(String unit, String show) {
+        return parseSystemd(unit, show, true);
+    }
+
+    /**
+     * {@code strictActive}: the pre-freeze snapshot requires an exactly restorable active state (active or inactive);
+     * observations during and after maintenance (drift check, read-back) record the reported state as it is
+     * (sd-20261209-30: a stopped producer is legitimately {@code failed} while excluded).
+     */
+    public static Parsed parseSystemd(String unit, String show, boolean strictActive) {
         Map<String, String> kv = new LinkedHashMap<>();
         Matcher m = KV.matcher(show);
         while (m.find()) {
@@ -62,7 +71,7 @@ public record ServiceConfig(String service, Platform platform, Map<String, Strin
         }
         // D4-41 CP-03: every non-active state is not equivalent; only active and inactive are supported.
         String active = kv.getOrDefault("ActiveState", "");
-        if (!active.equals("active") && !active.equals("inactive")) {
+        if (strictActive && !active.equals("active") && !active.equals("inactive")) {
             return new Parsed(null, unit + ": ActiveState '" + active + "' is not one the tool can restore exactly");
         }
         if (kv.containsKey("RuntimeOverrides") && !kv.get("RuntimeOverrides").equals("none")) {

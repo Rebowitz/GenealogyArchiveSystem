@@ -146,6 +146,15 @@ public final class ServiceFreeze {
 
     /** The current configuration of one service, or a refusal. Read-only. */
     public ServiceConfig.Parsed capture(String service) throws IOException {
+        return capture(service, true);
+    }
+
+    /** As {@link #capture(String)}, recording the reported active state as it is (observations, not the snapshot). */
+    public ServiceConfig.Parsed observe(String service) throws IOException {
+        return capture(service, false);
+    }
+
+    private ServiceConfig.Parsed capture(String service, boolean strictActive) throws IOException {
         if (platform == ServiceConfig.Platform.SYSTEMD) {
             String show = shell.run(true, List.of("systemctl", "show", "-p",
                     "UnitFileState,Restart,ActiveState,FragmentPath,DropInPaths", service));
@@ -156,7 +165,7 @@ public final class ServiceFreeze {
             if (!extras.contains("RuntimeOverrides=")) {
                 return new ServiceConfig.Parsed(null, service + ": exact unit content and links could not be read");
             }
-            return ServiceConfig.parseSystemd(service, show + "\nFragmentStat=" + stat + "\n" + extras + "\n");
+            return ServiceConfig.parseSystemd(service, show + "\nFragmentStat=" + stat + "\n" + extras + "\n", strictActive);
         }
         return ServiceConfig.parseWindows(service, shell.run(true, List.of("sc.exe", "qc", service)),
                 shell.run(true, List.of("sc.exe", "qfailure", service)),
@@ -261,7 +270,7 @@ public final class ServiceFreeze {
             // re-applied: an administrator change during maintenance is reported and nothing is reopened.
             List<String> drift = new ArrayList<>();
             for (ServiceConfig c : snapshot) {
-                ServiceConfig.Parsed now = capture(c.service());
+                ServiceConfig.Parsed now = observe(c.service());
                 if (!now.ok()) {
                     drift.add(c.service() + ": " + now.refusal());
                     continue;
@@ -328,7 +337,7 @@ public final class ServiceFreeze {
         List<String> out = new ArrayList<>();
         List<String> differences = new ArrayList<>();
         for (ServiceConfig c : snapshot) {
-            ServiceConfig.Parsed now = capture(c.service());
+            ServiceConfig.Parsed now = observe(c.service());
             if (!now.ok()) {
                 differences.add(c.service() + ": configuration unreadable after restoration: " + now.refusal());
                 continue;
