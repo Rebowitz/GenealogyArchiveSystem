@@ -462,9 +462,13 @@ public final class SelfCheck {
             return Optional.ofNullable(links.get(path));
         }
 
+        Map<String, java.util.Deque<Object>> seq = new java.util.HashMap<>(); // successive answers, then files
+        Map<String, Long> devices = new java.util.HashMap<>();
+
         @Override
         public String readText(String path) throws java.io.IOException {
-            Object v = files.get(path);
+            java.util.Deque<Object> q = seq.get(path);
+            Object v = q != null && !q.isEmpty() ? q.poll() : files.get(path);
             if (v instanceof java.io.IOException e) {
                 throw e;
             }
@@ -480,6 +484,12 @@ public final class SelfCheck {
         }
 
         @Override
+        public java.util.OptionalLong device(String path) {
+            Long d = devices.containsKey(path) ? devices.get(path) : path.startsWith("/proc") ? PROC_DEV : null;
+            return d == null || d < 0 ? java.util.OptionalLong.empty() : java.util.OptionalLong.of(d);
+        }
+
+        @Override
         public gateb.identity.OsProcessIdentity.WinAnswer windowsQuery(long pid) {
             return win.isEmpty() ? new gateb.identity.OsProcessIdentity.WinFailed("no synthetic answer") : win.poll();
         }
@@ -487,17 +497,21 @@ public final class SelfCheck {
 
     static final String BOOT = "0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0";
     static final String STAT = "4242 (java (gas) x) S 1 4242 4242 0 -1 4194560 100 0 0 0 5 6 0 0 20 0 30 0 987654 123456 789 18446744073709551615";
-    static final String MOUNTS = "22 1 0:21 / /proc rw,nosuid,nodev,noexec,relatime shared:12 - proc proc rw\n"
+    static final String MOUNTS = "22 25 0:21 / /proc rw,nosuid,nodev,noexec,relatime shared:12 - proc proc rw\n"
             + "40 22 0:35 / /proc/sys/fs/binfmt_misc rw,relatime shared:21 - autofs systemd-1 rw\n"
             + "25 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw\n";
 
+    static final long PROC_DEV = gateb.identity.OsProcessIdentity.makedev(0, 21);
+    static final String MACHINE = "0123456789abcdef0123456789abcdef";
+
     static FakeHost trustedLinux() {
         FakeHost h = new FakeHost();
-        h.links.put("/proc/self/ns/pid", gateb.identity.OsProcessIdentity.INITIAL_PID_NAMESPACE);
+        h.links.put("/proc/777/ns/pid", gateb.identity.OsProcessIdentity.INITIAL_PID_NAMESPACE);
         h.links.put("/proc/self", "777");
-        h.files.put("/proc/self/status", "Name:\tjava\nNSpid:\t777\nPid:\t777\n");
-        h.files.put("/proc/self/mountinfo", MOUNTS);
+        h.files.put("/proc/777/status", "Name:\tjava\nNSpid:\t777\nPid:\t777\n");
+        h.files.put("/proc/777/mountinfo", MOUNTS);
         h.files.put("/proc/sys/kernel/random/boot_id", BOOT + "\n");
+        h.files.put("/etc/machine-id", MACHINE + "\n");
         h.files.put("/proc/4242/stat", STAT);
         return h;
     }
@@ -561,24 +575,37 @@ public final class SelfCheck {
             {"mountinfo", MOUNTS + "51 22 0:41 / /proc/self rw - tmpfs tmpfs rw\n"},
             {"mountinfo", MOUNTS + "52 22 0:42 / /proc/sys/kernel rw - tmpfs tmpfs rw\n"},
             {"mountinfo", MOUNTS + "53 22 0:43 / /proc rw - tmpfs tmpfs rw\n"},
-            {"mountinfo", MOUNTS.replace("22 1 0:21 / /proc", "22 1 0:21 /sub /proc")},
+            {"mountinfo", MOUNTS.replace("22 25 0:21 / /proc", "22 25 0:21 /sub /proc")},
             {"mountinfo", "garbage line\n"}, {"mountinfo", MOUNTS.replace(" /proc rw", " /prox rw")},
+            // D4-41 CP-01: ancestor overmounts of relevant paths, ambiguous stacked or misparented /proc, overmounted root
+            {"mountinfo", MOUNTS + "54 22 0:44 / /proc/sys rw - tmpfs tmpfs rw\n"},
+            {"mountinfo", MOUNTS + "55 22 0:45 / /proc/sys/kernel/random rw - tmpfs tmpfs rw\n"},
+            {"mountinfo", MOUNTS + "56 22 0:46 / /proc/sys/kernel/random/boot_id rw - tmpfs tmpfs rw\n"},
+            {"mountinfo", MOUNTS + "57 22 0:47 / /proc/777/ns rw - tmpfs tmpfs rw\n"},
+            {"mountinfo", MOUNTS + "58 22 0:48 / /proc/thread-self rw - tmpfs tmpfs rw\n"},
+            {"mountinfo", MOUNTS + "59 53 0:21 / /proc rw - proc proc rw\n53 1 0:43 / /proc rw - proc proc rw\n"},
+            {"mountinfo", MOUNTS.replace("22 25 0:21 / /proc", "22 30 0:21 / /proc") + "30 25 8:2 / /mnt rw - ext4 /dev/sda2 rw\n"},
+            {"mountinfo", MOUNTS.replace("22 25 0:21 / /proc", "22 99 0:21 / /proc")},
+            {"mountinfo", MOUNTS + "61 25 8:3 / / rw - ext4 /dev/sda3 rw\n"},
+            {"mountinfo", MOUNTS.replace("22 25 0:21", "22 25 x:21")},
+            {"status", "Name:\tjava\nNSpid:\t777\nNSpid:\t777\n"},
             {"boot", "not-a-uuid\n"}};
         for (String[] c : contexts) {
             FakeHost h = trustedLinux();
             h.files.remove("/proc/4242/stat");
             switch (c[0]) {
-                case "ns" -> { if (c[1] == null) { h.links.remove("/proc/self/ns/pid"); } else { h.links.put("/proc/self/ns/pid", c[1]); } }
+                case "ns" -> { if (c[1] == null) { h.links.remove("/proc/777/ns/pid"); } else { h.links.put("/proc/777/ns/pid", c[1]); } }
                 case "self" -> { if (c[1] == null) { h.links.remove("/proc/self"); } else { h.links.put("/proc/self", c[1]); } }
-                case "status" -> h.files.put("/proc/self/status", c[1]);
-                case "mountinfo" -> h.files.put("/proc/self/mountinfo", c[1]);
+                case "status" -> h.files.put("/proc/777/status", c[1]);
+                case "mountinfo" -> h.files.put("/proc/777/mountinfo", c[1]);
                 default -> h.files.put("/proc/sys/kernel/random/boot_id", c[1]);
             }
             check(cls(h, rec) == Classification.REFUSE, "linux: untrusted context " + c[0] + " " + String.valueOf(c[1]).replace('\n', '|') + " -> REFUSE");
         }
         FakeHost unreadableMounts = trustedLinux();
-        unreadableMounts.files.put("/proc/self/mountinfo", new java.io.IOException("EACCES"));
+        unreadableMounts.files.put("/proc/777/mountinfo", new java.io.IOException("EACCES"));
         check(cls(unreadableMounts, rec) == Classification.REFUSE, "linux: mountinfo unreadable -> REFUSE");
+        linuxContextControls(rec);
         for (String bad : new String[] {"4242 (java) S 1 2", "4243 (java) S 1 4242 4242 0 -1 4194560 100 0 0 0 5 6 0 0 20 0 30 0 987654 1",
                 STAT.replace(" 987654 ", " 98x654 "), STAT.replace(" 987654 ", " -1 "), "", "no parentheses"}) {
             FakeHost h = trustedLinux();
@@ -591,43 +618,164 @@ public final class SelfCheck {
         check(self instanceof gateb.identity.OsProcessIdentity.Present p && p.identity().canonical().equals(rec), "linux: self identity canonical");
         // Windows
         String wrec = "gas-pid/1;windows;pid=4242;created=134411015401991314";
-        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinOpened(134411015401991314L, "STILL_ACTIVE")) == Classification.SAME,
+        check(clsWin(wrec, gateb.identity.OsProcessIdentity.WinOpened.consistent(134411015401991314L, "STILL_ACTIVE")) == Classification.SAME,
                 "windows: opened, same creation, active -> SAME");
-        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinOpened(134411015401991314L, "259")) == Classification.SAME,
+        check(clsWin(wrec, gateb.identity.OsProcessIdentity.WinOpened.consistent(134411015401991314L, "259")) == Classification.SAME,
                 "windows: exit code 259 (= STILL_ACTIVE) is never read as an exit -> SAME");
-        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinOpened(134411015401991314L, "0")) == Classification.ABSENT,
+        check(clsWin(wrec, gateb.identity.OsProcessIdentity.WinOpened.consistent(134411015401991314L, "0")) == Classification.ABSENT,
                 "windows: opened, same creation, exited (object referenced) -> ABSENT");
-        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinOpened(134411015401991314L, "UNKNOWN")) == Classification.REFUSE,
+        check(clsWin(wrec, gateb.identity.OsProcessIdentity.WinOpened.consistent(134411015401991314L, "UNKNOWN")) == Classification.REFUSE,
                 "windows: exit state unreadable -> REFUSE");
-        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinOpened(134411015401991315L, "STILL_ACTIVE")) == Classification.DIFFERENT,
+        check(clsWin(wrec, gateb.identity.OsProcessIdentity.WinOpened.consistent(134411015401991315L, "STILL_ACTIVE")) == Classification.DIFFERENT,
                 "windows: opened, other creation -> DIFFERENT");
-        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinNotOpened(87, "complete", false)) == Classification.ABSENT,
+        check(clsWin(wrec, gateb.identity.OsProcessIdentity.WinNotOpened.both(87, "complete", false)) == Classification.ABSENT,
                 "windows: INVALID_PARAMETER and absent from a complete list -> ABSENT");
-        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinNotOpened(87, "complete", true)) == Classification.REFUSE,
+        check(clsWin(wrec, gateb.identity.OsProcessIdentity.WinNotOpened.both(87, "complete", true)) == Classification.REFUSE,
                 "windows: INVALID_PARAMETER but listed (disagreement) -> REFUSE");
-        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinNotOpened(87, "incomplete", null)) == Classification.REFUSE,
+        check(clsWin(wrec, gateb.identity.OsProcessIdentity.WinNotOpened.both(87, "incomplete", null)) == Classification.REFUSE,
                 "windows: incomplete enumeration -> REFUSE");
-        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinNotOpened(87, "failed", null)) == Classification.REFUSE,
+        check(clsWin(wrec, gateb.identity.OsProcessIdentity.WinNotOpened.both(87, "failed", null)) == Classification.REFUSE,
                 "windows: failed enumeration -> REFUSE");
-        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinNotOpened(5, "complete", false)) == Classification.REFUSE,
+        check(clsWin(wrec, gateb.identity.OsProcessIdentity.WinNotOpened.both(5, "complete", false)) == Classification.REFUSE,
                 "windows: access denied, even if unlisted -> REFUSE");
-        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinNotOpened(5, "complete", true)) == Classification.REFUSE,
+        check(clsWin(wrec, gateb.identity.OsProcessIdentity.WinNotOpened.both(5, "complete", true)) == Classification.REFUSE,
                 "windows: access denied and listed -> REFUSE");
-        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinNotOpened(31, "complete", false)) == Classification.REFUSE,
+        check(clsWin(wrec, gateb.identity.OsProcessIdentity.WinNotOpened.both(31, "complete", false)) == Classification.REFUSE,
                 "windows: other OpenProcess error -> REFUSE");
         check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinFailed("no answer within the 20000 ms deadline")) == Classification.REFUSE,
                 "windows: deadline missed -> REFUSE");
-        check(clsWin(null, new gateb.identity.OsProcessIdentity.WinNotOpened(87, "complete", false)) == Classification.REFUSE,
+        check(clsWin(null, gateb.identity.OsProcessIdentity.WinNotOpened.both(87, "complete", false)) == Classification.REFUSE,
                 "windows: legacy token -> REFUSE even when the pid is absent");
-        check(clsWin("gas-pid/1;linux;boot=" + BOOT + ";pid=4242;ticks=1", new gateb.identity.OsProcessIdentity.WinNotOpened(87, "complete", false))
+        check(clsWin("gas-pid/1;linux;boot=" + BOOT + ";pid=4242;ticks=1", gateb.identity.OsProcessIdentity.WinNotOpened.both(87, "complete", false))
                 == Classification.REFUSE, "windows: linux token -> REFUSE");
+        windowsAbsenceControls(wrec);
+    }
+
+    /** D4-41 CP-01: path binding, before/after context and ended-boot controls (each would otherwise permit a reclaim). */
+    static void linuxContextControls(String rec) {
+        String other = rec.replace("ticks=987654", "ticks=987655");
+        check(cls(trustedLinux(), "gas-pid/1;linux;boot=11111111-2222-3333-4444-555555555555;pid=4242;ticks=987654")
+                == Classification.ABSENT, "linux: recorded boot ended, machine identity established -> ABSENT");
+        String oldBoot = "gas-pid/1;linux;boot=11111111-2222-3333-4444-555555555555;pid=4242;ticks=987654";
+        String[] misbound = {"/proc/4242/stat", "/proc/4242", "/proc/sys/kernel/random/boot_id", "/proc/777/status",
+            "/proc/777/mountinfo", "/proc/777", "/proc/777/ns", "/proc"};
+        for (String path : misbound) {
+            FakeHost h = trustedLinux();
+            h.devices.put(path, PROC_DEV + 1);
+            check(cls(h, other) == Classification.REFUSE, "linux: misbound " + path + " (other device), would-be DIFFERENT -> REFUSE");
+            FakeHost u = trustedLinux();
+            u.devices.put(path, -1L);
+            check(cls(u, other) == Classification.REFUSE, "linux: device of " + path + " unknown, would-be DIFFERENT -> REFUSE");
+        }
+        FakeHost mb = trustedLinux();
+        mb.files.remove("/proc/4242/stat");
+        mb.devices.put("/proc/sys/kernel/random/boot_id", PROC_DEV + 7);
+        check(cls(mb, rec) == Classification.REFUSE, "linux: misbound boot identity path, would-be ABSENT -> REFUSE");
+        FakeHost mbBoot = trustedLinux();
+        mbBoot.devices.put("/proc/sys/kernel/random/boot_id", PROC_DEV + 7);
+        check(cls(mbBoot, oldBoot) == Classification.REFUSE, "linux: misbound boot identity path, would-be ended boot -> REFUSE");
+        // context changes between the before and after observations
+        String changedMounts = MOUNTS.replace("22 25 0:21 / /proc", "23 25 0:21 / /proc").replace("40 22 ", "40 23 ");
+        String[][] after = {
+            {"/proc/777/mountinfo", changedMounts, "mount id changed"},
+            {"/proc/777/mountinfo", MOUNTS.replace(" - proc proc rw", " - proc proc rw,hidepid=2"), "hidepid appeared"},
+            {"/proc/sys/kernel/random/boot_id", "22222222-2222-3333-4444-555555555555\n", "boot changed"},
+            {"/etc/machine-id", "fedcba9876543210fedcba9876543210\n", "machine identity changed"}};
+        for (String[] a : after) {
+            for (String[] variant : new String[][] {{"DIFFERENT", other}, {"ABSENT", rec}, {"ended boot", oldBoot}}) {
+                FakeHost h = trustedLinux();
+                if (variant[0].equals("ABSENT")) {
+                    h.files.remove("/proc/4242/stat");
+                }
+                Object first = h.files.get(a[0]);
+                h.seq.put(a[0], new java.util.ArrayDeque<>(List.of(first)));
+                h.files.put(a[0], a[1]);
+                check(cls(h, variant[1]) == Classification.REFUSE, "linux: context " + a[2] + " after a would-be " + variant[0] + " -> REFUSE");
+            }
+        }
+        FakeHost noMachine = trustedLinux();
+        noMachine.files.remove("/etc/machine-id");
+        check(cls(noMachine, oldBoot) == Classification.REFUSE, "linux: ended boot without an established machine identity -> REFUSE");
+        FakeHost badMachine = trustedLinux();
+        badMachine.files.put("/etc/machine-id", "not-hex\n");
+        check(cls(badMachine, oldBoot) == Classification.REFUSE, "linux: ended boot with a malformed machine identity -> REFUSE");
+        FakeHost untrustedOld = trustedLinux();
+        untrustedOld.files.put("/proc/777/mountinfo", MOUNTS.replace(" - proc proc rw", " - proc proc rw,hidepid=2"));
+        check(cls(untrustedOld, oldBoot) == Classification.REFUSE, "linux: ended boot under an untrusted context -> REFUSE");
+        FakeHost untrustedDiff = trustedLinux();
+        untrustedDiff.links.put("/proc/777/ns/pid", "pid:[4026532999]");
+        check(cls(untrustedDiff, other) == Classification.REFUSE, "linux: different identity under an untrusted context -> REFUSE");
+        FakeHost noBoot = trustedLinux();
+        noBoot.files.remove("/proc/sys/kernel/random/boot_id");
+        check(cls(noBoot, other) == Classification.REFUSE, "linux: boot identity missing -> REFUSE");
+        FakeHost noStatus = trustedLinux();
+        noStatus.files.remove("/proc/777/status");
+        check(cls(noStatus, other) == Classification.REFUSE, "linux: own status missing -> REFUSE");
+        check(gateb.identity.OsProcessIdentity.unescape("/a\\040b\\134c").equals("/a b\\c"), "linux: mountinfo octal escapes decoded");
+        check(gateb.identity.OsProcessIdentity.makedev(259, 1) == ((259L & 0xfffL) << 8 | 1), "linux: makedev encoding");
     }
 
     static FakeHost withOwn(FakeHost h, long own) {
         h.own = own;
         h.links.put("/proc/self", Long.toString(own));
-        h.files.put("/proc/self/status", "NSpid:\t" + own + "\n");
+        h.links.put("/proc/" + own + "/ns/pid", h.links.remove("/proc/777/ns/pid"));
+        h.files.put("/proc/" + own + "/status", "NSpid:\t" + own + "\n");
+        h.files.put("/proc/" + own + "/mountinfo", h.files.remove("/proc/777/mountinfo"));
         return h;
+    }
+
+    /** D4-41 CP-01: enumeration-primary absence, corroboration, same-handle termination, parsing and executable context. */
+    static void windowsAbsenceControls(String wrec) {
+        var sys = new gateb.identity.OsProcessIdentity.WinEnum("complete", false, "system");
+        var partial = new gateb.identity.OsProcessIdentity.WinEnum("complete", false, "partial");
+        var listed = new gateb.identity.OsProcessIdentity.WinEnum("complete", true, "system");
+        var incomplete = new gateb.identity.OsProcessIdentity.WinEnum("incomplete", null, "unknown");
+        Object[][] notOpened = {
+            {87, 87, sys, sys, Classification.ABSENT, "both complete system-wide lists omit, INVALID_PARAMETER twice"},
+            {87, 87, partial, sys, Classification.REFUSE, "first list scope not system-wide"},
+            {87, 87, sys, partial, Classification.REFUSE, "second list scope not system-wide"},
+            {87, 87, sys, listed, Classification.REFUSE, "second list names the PID (disagreement)"},
+            {87, 87, listed, sys, Classification.REFUSE, "first list names the PID (disagreement)"},
+            {87, 87, sys, incomplete, Classification.REFUSE, "second list incomplete"},
+            {87, 5, sys, sys, Classification.REFUSE, "second open access denied (contradiction)"},
+            {87, 0, sys, sys, Classification.REFUSE, "second open succeeded (contradiction)"},
+            {5, 5, sys, sys, Classification.REFUSE, "access denied though unlisted"},
+            {31, 31, sys, sys, Classification.REFUSE, "lists omit but OpenProcess error is not INVALID_PARAMETER"}};
+        for (Object[] c : notOpened) {
+            var a = new gateb.identity.OsProcessIdentity.WinNotOpened((Integer) c[0], (Integer) c[1],
+                    (gateb.identity.OsProcessIdentity.WinEnum) c[2], (gateb.identity.OsProcessIdentity.WinEnum) c[3]);
+            check(clsWin(wrec, a) == c[4], "windows: " + c[5] + " -> " + c[4]);
+        }
+        long created = 134411015401991314L;
+        Object[][] opened = {
+            {"STILL_ACTIVE", "signaled", Classification.ABSENT, "signaled handle (terminated object; exit code 259) -> ABSENT"},
+            {"0", "signaled", Classification.ABSENT, "signaled handle, retained object -> ABSENT"},
+            {"0", "unsignaled", Classification.REFUSE, "unsignaled but an exit code (contradiction) -> REFUSE"},
+            {"UNKNOWN", "unsignaled", Classification.REFUSE, "unsignaled, exit unreadable -> REFUSE"},
+            {"0", "unavailable", Classification.SAME, "no SYNCHRONIZE: termination never inferred from the exit code -> SAME (no reclaim)"},
+            {"STILL_ACTIVE", "unavailable", Classification.SAME, "no SYNCHRONIZE, active -> SAME"},
+            {"0", "error", Classification.REFUSE, "wait failed -> REFUSE"}};
+        for (Object[] c : opened) {
+            check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinOpened(created, (String) c[0], (String) c[1])) == c[2],
+                    "windows: " + c[3]);
+        }
+        check(clsWin(wrec, new gateb.identity.OsProcessIdentity.WinOpened(created + 1, "0", "signaled")) == Classification.DIFFERENT,
+                "windows: other creation time on the opened object (PID reuse) -> DIFFERENT");
+        String good = "GASPID NOTOPENED err=87 err2=87 enum=complete listed=false scope=system | enum=complete listed=false scope=system";
+        check(gateb.identity.WindowsProcessQuery.parse(good) instanceof gateb.identity.OsProcessIdentity.WinNotOpened,
+                "windows: helper answer parses");
+        for (String bad : new String[] {"GASPID NOTOPENED err=87 enum=complete listed=false count=12",
+                "GASPID OPENED created=1 exit=STILL_ACTIVE", good.replace(" | ", " "), good + " extra",
+                "GASPID OPENED created=1 exit=0 signal=maybe", "GASPID BADREQUEST", ""}) {
+            check(gateb.identity.WindowsProcessQuery.parse(bad) instanceof gateb.identity.OsProcessIdentity.WinFailed,
+                    "windows: malformed or former-format answer '" + bad + "' -> no answer");
+        }
+        for (String[] ctx : new String[][] {{null, "C:\\Windows"}, {"C:\\Windows", null}, {"C:\\Windows", "D:\\Windows"},
+                {"Windows", "Windows"}, {"\\\\server\\share", "\\\\server\\share"}, {"C:\\Windows\\..\\x", "C:\\Windows\\..\\x"},
+                {"C:\\GatebNoSuchRoot", "C:\\GatebNoSuchRoot"}}) {
+            check(gateb.identity.WindowsProcessQuery.powershell(ctx[0], ctx[1]) == null,
+                    "windows: unsupported executable context SystemRoot=" + ctx[0] + " windir=" + ctx[1] + " -> not established");
+        }
     }
 
     static Classification clsWin(String rec, gateb.identity.OsProcessIdentity.WinAnswer a) {

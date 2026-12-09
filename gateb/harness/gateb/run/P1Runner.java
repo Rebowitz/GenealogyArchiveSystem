@@ -493,15 +493,40 @@ public final class P1Runner implements ItemRunner {
             if (!slow.adopted().equals("REFUSE") || !slow.adoptedDetail().contains("deadline")) {
                 fails.add("deadline control read " + slow.adopted() + " (" + slow.adoptedDetail() + ")");
             }
+            // D4-41 CP-01 unsupported executable context: windir disagrees with SystemRoot, so the trusted OS PowerShell
+            // is not established and the observer must refuse (never absence) against the LIVE subject.
+            Obs badCtx = observeWrapped(List.of(), Map.of("windir", "C:\\GatebNotTheWindowsDirectory"), s.pid, rec, id);
+            e.put("unsupported executable context (windir disagrees with SystemRoot)", badCtx.adopted() + " " + badCtx.adoptedDetail());
+            notes.add("unsupported executable context: " + badCtx.adopted());
+            if (!badCtx.adopted().equals("REFUSE") || !badCtx.adoptedDetail().contains("not established")) {
+                fails.add("unsupported executable context read " + badCtx.adopted() + " (" + badCtx.adoptedDetail() + ")");
+            }
+            // D4-41 CP-01 start-up interruption: the exact helper Process object started must not survive.
+            String interrupted = gateb.identity.WindowsProcessQuery.startupInterruptionControl();
+            e.put("helper start-up interruption", interrupted);
+            notes.add("start-up interruption: " + interrupted);
+            if (interrupted.startsWith("FAIL")) {
+                fails.add("start-up interruption: " + interrupted);
+            } else if (!interrupted.startsWith("PASS")) {
+                notEstablished.add("start-up interruption: " + interrupted);
+            }
         } else {
             String svc = HostSetup.LINUX_SERVICE_USER;
             List<String> asSvc = List.of("setpriv", "--reuid=" + svc, "--regid=" + svc, "--init-groups", "--");
             // Positive wrapper control: a private mount namespace with an ordinary procfs, observer = service user: SAME.
-            linuxControl(e, notes, fails, notEstablished, "wrapper positive control (private mount namespace, ordinary procfs)",
-                    "mount -t proc proc /proc", asSvc, s, rec, id, "SAME");
+            // D4-41 CP-01: the replacement procfs is the ONLY /proc mount in the private namespace (the former one is
+            // detached first); a stacked second procfs is ambiguous and is itself a negative control below.
+            linuxControl(e, notes, fails, notEstablished, "wrapper positive control (private mount namespace, one ordinary procfs)",
+                    "umount -l /proc && mount -t proc proc /proc", asSvc, s, rec, id, "SAME");
             // hidepid: the service user cannot see the harness user's process; without the context rule this reads ABSENT.
             linuxControl(e, notes, fails, notEstablished, "procfs hidepid=2 (service-user observer)",
-                    "mount -t proc -o hidepid=2 proc /proc", asSvc, s, rec, id, "REFUSE");
+                    "umount -l /proc && mount -t proc -o hidepid=2 proc /proc", asSvc, s, rec, id, "REFUSE");
+            // D4-41 CP-01: ambiguous stacked procfs mounts at /proc.
+            linuxControl(e, notes, fails, notEstablished, "stacked procfs mounts at /proc (ambiguous visible mount)",
+                    "mount -t proc proc /proc", asSvc, s, rec, id, "REFUSE");
+            // D4-41 CP-01: an ancestor overmount of the boot identity path.
+            linuxControl(e, notes, fails, notEstablished, "tmpfs mounted over the ancestor /proc/sys",
+                    "mount -t tmpfs tmpfs /proc/sys", asSvc, s, rec, id, "REFUSE");
             // Overmount: an empty filesystem over /proc/<pid>; without the context rule this reads ABSENT.
             linuxControl(e, notes, fails, notEstablished, "tmpfs mounted over /proc/" + s.pid,
                     "mount -t tmpfs tmpfs /proc/" + s.pid, asSvc, s, rec, id, "REFUSE");
