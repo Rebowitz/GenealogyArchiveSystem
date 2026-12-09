@@ -1,16 +1,40 @@
-# Phase 4 WP1 — Gate B: proposed governing-document amendments (D4-40 FP-01, D-9)
+# Phase 4 WP1 — Gate B: proposed governing-document amendments — Revision 2 (D4-41F)
 
 **PROPOSED — NOT GOVERNING TEXT.** Nothing here amends the accepted Architecture C contract (Draft 7, `5cfb0b4`),
 the Gate B plan (Revision 6, `709da2c`, D4-36) or the `phase-4` decision register. Each item needs a separate owner
-decision and an authorized change to `phase-4`. The feasibility branch carries the prototype that the wording
-describes; HARNESS SHAKEDOWN observations are cited only as such and earn no Gate B credit. AU-9 NOT AUTHORIZED; Gate
-B unaccepted; Gate C NOT AUTHORIZED; WP2 HOLD.
+approval of this reconciled text, identified by its reviewed digest, and an authorized change to `phase-4`. The
+feasibility branch carries the prototype that the wording describes. HARNESS SHAKEDOWN observations are cited only
+as such and earn no Gate B credit. AU-9 NOT AUTHORIZED; Gate B unaccepted; Gate C NOT AUTHORIZED; WP2 HOLD.
 
-Preserved unchanged by every item below: process E-1 and E-2 (§5.4), migration E-5 (§7.1), T-2 and T-3 (§5.4), M-2,
-M-4 and X-3 (§6.4–6.5), Proof 2 (q), OD-R5 (Proof 2 (b) Windows Java seam only), OD-R10 (F-R fixed-rate, all criteria),
-AU-5 (OD-5 receipt stand-in, labelled; OD-4 exclusion) and AU-7 (NFS/NAS deferred; conservative route).
+**Provenance.** Revision 1 (`a059d16`, D4-40 FP-01/D-9) was reviewed in the independent final preparation review
+(`docs/PHASE-4-WP1-GATE-B-INDEPENDENT-FINAL-PREPARATION-REVIEW.md`, SHA-256 `3b46ee7f…`, section "Governing amendments
+and exact replacements"). D4-41F (owner, 2026-12-09) adopts the reviewer's dispositions and replacement language.
+Revision 2 applies them below. Where the reviewer gave replacement text it is reproduced **verbatim** as the proposed
+wording, followed by the builder's implementation note. Items accepted as written keep their Revision 1 text
+unchanged. **Source:** this file on `phase-4-gate-b-feasibility`. **Targets:**
+`docs/PHASE-4-WP1-ARCHITECTURE-C-BOUNDARY-CONTRACT.md` (B), `docs/PHASE-4-WP1-GATE-B-PLAN.md` (C), the readiness
+inventory (D), and `docs/PHASE-4-DECISIONS.md` on `phase-4` (A). The approval digest is the SHA-256 of this file at the
+commit that the D4-41 report names.
+
+| Item | Independent disposition (adopted by D4-41F) | Remaining verification dependency before governing use |
+|---|---|---|
+| A | ACCEPT AS WRITTEN | none (administrative; D4-41G authorizes the transcription separately) |
+| B-1 | ACCEPT AS WRITTEN | GB-IR-01 closure (Linux context, Windows absence rule, D-8 persistence) |
+| B-2 | ACCEPT WITH SPECIFIED REVISION | D4-41 CP-01 Linux corrections independently verified; D-8 reboot schedule |
+| B-3 | ACCEPT WITH SPECIFIED REVISION; operational reliance deferred pending FP-02 review | D4-41 CP-01 Windows corrections independently verified |
+| B-4 | ACCEPT WITH SPECIFIED REVISION (approval of wording authorizes no reconciliation) | separately authorized procedure (`PHASE-4-WP1-GATE-B-LEGACY-TOKEN-RECONCILIATION-PROCEDURE.md`) |
+| B-5 | ACCEPT WITH SPECIFIED REVISION | D4-41 CP-02 exact admission independently verified |
+| B-6 | ACCEPT AS WRITTEN | none beyond the retained independent observations |
+| B-7 | DEFER PENDING SPECIFIED VERIFICATION | D4-41 CP-03 no-reboot controls verified, then the persistent reboot schedules (Step 9) |
+| B-8 | ACCEPT AS WRITTEN | none (identify the dependency inventory as cumulative if used) |
+| C | ACCEPT WITH SPECIFIED REVISION | D4-41 CP-05 eligibility verified; CP-06 separate persistent authority verified |
+| D | ACCEPT WITH SPECIFIED REVISION | as for the prerequisites it names |
+
+Preserved unchanged by every item below: E-1, E-2, E-5, T-2, T-3, M-2, M-4, X-3, q, OD-R5, OD-R10, AU-5 and AU-7.
 
 ## A. Administrative reconciliation of the `phase-4` decision register (D-9)
+
+**Disposition: ACCEPT AS WRITTEN.** Authorise administrative transcription only. Record exact source and target commit provenance and current holds. (D4-41G authorizes this as a separate administrative-only `phase-4` change.)
 
 Copy verbatim from the feasibility branch's `docs/PHASE-4-DECISIONS.md` into `phase-4`'s register, in order, after
 D4-37: **D4-38** (2026-12-01), **D4-39** (2026-12-04), **D4-40** (2026-12-07, including the conditional approvals
@@ -21,6 +45,8 @@ commit; AU-9 NOT AUTHORIZED; Gate B unaccepted; Gate C NOT AUTHORIZED; WP2 HOLD)
 ## B. Contract amendments
 
 ### B-1. Versioned per-OS process identity (contract §5.1, §5.3, §5.4 token fields; P1; Proof 2 (f), (q)) — D-1
+
+**Disposition: ACCEPT AS WRITTEN.** Maintain binding to the designated host, canonical PID match and all other reclaim conditions. Revision 1 text unchanged:
 
 Replace the §5.3 "P1 hypothesis" paragraph (Java 21 `ProcessHandle`, `startInstant` through `timestamptz`) with:
 
@@ -42,52 +68,56 @@ Replace the §5.3 "P1 hypothesis" paragraph (Java 21 `ProcessHandle`, `startInst
 
 ### B-2. Linux observation context (§5.3) — D-1
 
-> A Linux observer classifies only from a **trusted observation context**, verified before and after any negative
-> observation: `/proc/self/ns/pid` is the initial PID namespace; `/proc/self` names the observer's own PID and its
-> `NSpid` has exactly that one value; the topmost `/proc` mount is a `proc` filesystem with root `/`, without
-> `hidepid` (other than 0/off) or `subset=pid`; nothing is mounted on `/proc/<pid>`, `/proc/self`, `/proc/thread-self` or
-> `/proc/sys/kernel`; the boot id is well formed. ABSENT requires `ENOENT` for `/proc/<pid>` itself; any other error,
-> an access denial, a malformed `stat` or an untrusted context is REFUSE. Containers and non-initial PID namespaces are
-> unsupported (refuse). Out of scope: an adversary with root, who can fabricate any procfs view.
+**Disposition: ACCEPT WITH SPECIFIED REVISION.** Proposed wording (reviewer's replacement, verbatim):
+
+> “Establish a trusted initial-namespace procfs view, including the actual resolved mounts of process, self and boot identity observations. Refuse stacked, hidden, substituted or ambiguous views unless their effective identity is established. Verify the same context before and after every observation permitting reclaim. Within a boot, only independently established ENOENT of the PID entry proves absence. A different boot is usable only after both trusted boot and unchanged designated host are established.”
+
+Implementation note (feasibility branch, D4-41 CP-01, `gateb/src/gateb/identity/OsProcessIdentity.java`): resolved
+`/proc/<own pid>` paths; exactly one `/proc` mount whose parent is the (not overmounted) root mount; refusal of
+overmounts on or above every relevant path (including `/proc/sys`); `st_dev` binding of `/proc`, the resolved self
+paths, the boot-identity path and the observed `/proc/<pid>` and its `stat` to that mount; the same context fingerprint
+(boot, mount id, device, options, machine identity) is re-established after ABSENT, DIFFERENT and ended-boot
+decisions; an ended boot also requires an established machine identity (host binding to the installation remains
+the caller's check before E-1).
 
 ### B-3. Windows authoritative absence and conservative refusal (§5.3) — D-1
 
-> Windows ABSENT requires **both** kernel-authoritative facts: `OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION)` fails
-> with `ERROR_INVALID_PARAMETER` (no process object has the PID; an existing process the observer may not open yields
-> `ERROR_ACCESS_DENIED`) **and** a complete `EnumProcesses` list (its buffer not filled) omits the PID. A process that is
-> opened is SAME or DIFFERENT by its creation time read on that handle; a recorded process that has exited while its
-> object is still referenced is ABSENT (exit code `STILL_ACTIVE`/259 is treated as live). Access denial (as across the
-> separate service accounts), an incomplete or failed enumeration, disagreement, an unrecognised answer or a missed
-> observation deadline is REFUSE. Consequence (availability only): a dead owner's PID reused by a process the
-> reclaimer cannot open delays reclamation until that process ends. Separate service accounts are kept; no debug
-> privilege, broker, driver or native dependency (the observation uses the OS's own PowerShell 5.1 P/Invoke).
+**Disposition: ACCEPT WITH SPECIFIED REVISION; operational reliance deferred pending FP-02 review.** Proposed
+wording (reviewer's replacement, verbatim):
+
+> “Bind an opened object's creation time and, if applicable, affirmative termination to the same native handle. Otherwise, a successful complete system-wide enumeration covering the designated owner must omit the PID, with independent corroboration and no disagreement. ERROR_INVALID_PARAMETER for a nonzero PID is corroborating only within the verified supported Windows scope. Access denial, incomplete scope, malformed answers and expired observations refuse. E-2 and target-I/O conditions still apply.”
+
+Implementation note (D4-41 CP-01, `WindowsProcessQuery.java`): two complete `EnumProcesses` lists with established
+system scope (System process and the helper's own PID present) must omit the PID, corroborated by
+`ERROR_INVALID_PARAMETER` on two `OpenProcess` attempts; any listing, access denial, disagreement or scope failure
+refuses; creation time and `WaitForSingleObject(h, 0)` termination are read on the same handle; termination is never
+inferred from an exit code alone; one end-to-end deadline. Termination is documented by Microsoft to complete only after
+pending I/O has completed or been cancelled; E-2 and the target-I/O conditions still apply to every reclaim.
 
 ### B-4. Legacy tokens and mixed versions (§5.4, §7) — D-1
 
-> Tokens written before the versioned identity are refused by the adopted classifier (never reinterpreted). A writer
-> that cannot record the versioned identity does not acquire. A mixed-version installation is not a supported
-> runtime state: the offline upgrade boundary (§6) excludes every former writer before the new representation is
-> used. *Owner decision required:* whether the offline procedure may clear refused legacy tokens of excluded writers
-> (an existing maintenance authority, not yet specified for tokens; no new authority is introduced by this proposal).
+**Disposition: ACCEPT WITH SPECIFIED REVISION.** Approval of wording does not authorise a reconciliation execution.
+Proposed wording (reviewer's replacement, verbatim):
+
+> “No automatic reclamation of legacy, ambiguous or malformed tokens and no mixed writer versions. An exceptional legacy operation may enter separately authorised offline reconciliation only after persistent producer exclusion, exclusive fence and independently established ended identity and target-I/O quiescence. Resume the existing recovery protocol using exact old-token/interval compare-and-set and durable before/after evidence. Refuse any ambiguity.”
+
+Procedure (proposed, not operative): `docs/PHASE-4-WP1-GATE-B-LEGACY-TOKEN-RECONCILIATION-PROCEDURE.md` (D4-41E).
 
 ### B-5. Migration configuration and managed-transaction admission (§7.1 E-3/E-5, §7.4, §9.2 SEED; Proof 1 (e), (h), (o)) — D-2
 
-Add to §7.1 after E-3:
+**Disposition: ACCEPT WITH SPECIFIED REVISION.** Retain configuration values and existing nontransactional and
+transaction-control refusal. Proposed wording (reviewer's replacement, verbatim):
 
-> **E-3a (configuration).** Flyway runs with `flyway.postgresql.transactional.lock=false` (the supported
-> single-connection path: each migration and its history row commit in one transaction on one connection; the lock is
-> a session advisory lock), `mixed=false`, `group=false`, `executeInTransaction=true`, SQL callback scripts skipped and
-> no callback other than the transaction-boundary guard.
-> **E-3b (admission, before anything is applied).** Only versioned SQL migrations in the approved locations are
-> admitted; any other file there (repeatable, undo, callback, `.conf`) refuses. Every script is lexed (comments,
-> strings, quoted identifiers and dollar quotes removed) and refused when a statement controls transactions (`BEGIN`,
-> `START`, `COMMIT`, `END`, `ROLLBACK`, `ABORT`, `SAVEPOINT`, `RELEASE`, `PREPARE TRANSACTION`, `SET TRANSACTION`,
-> `SET SESSION CHARACTERISTICS`), calls a procedure (`CALL`), cannot run in a transaction block (`VACUUM`,
-> `CONCURRENTLY`, `CREATE/DROP DATABASE|TABLESPACE`, `ALTER SYSTEM`), or carries a Flyway directive or psql
-> meta-command. Atomicity of each migration, its history row and the SEED is verified by transaction membership
-> (`xmin`) from a fresh session, not inferred from the shared connection.
+> “Before migration, admit the exact approved real resource roots and versioned SQL corpus, with authenticated effective statement bytes and approved typed substitutions. Enforce managed PostgreSQL transactions, supported lexical settings, approved callbacks only and Flyway parser transactionality. Reject out-of-policy inputs and modifications before use. Demonstrate migration effect, history and SEED transaction membership independently.”
+
+Implementation note (D4-41 CP-02): `gateb/sql/APPROVED-MIGRATION-CORPUS.tsv` authenticated by a digest pinned in
+reviewed code (`MigrationCorpus`); real-path root binding; exact per-root file sets; effective configuration,
+placeholder-context and lexical-setting checks; execution-time byte and checksum re-verification
+(`TransactionBoundaryGuard`). Flyway 12.4.0 with `flyway.postgresql.transactional.lock=false` unchanged; no new ledger.
 
 ### B-6. Connection loss and the installation fence (§5.6, §6.3, §7.4) — D-2
+
+**Disposition: ACCEPT AS WRITTEN.** Retain independent lock, fence and recovery observations and the procedure for both unknown-COMMIT cases. Revision 1 text unchanged:
 
 Add to §7.4:
 
@@ -101,20 +131,20 @@ Add to §7.4:
 
 ### B-7. Linux unit layout, safe upgrade and exact restoration (§6.4 M-2, M-4; §6.5 X-3; Proof 1 (g)) — D-3
 
-> **Supported layout.** Application-supplied units are installed in `/usr/local/lib/systemd/system`;
-> `/etc/systemd/system` is reserved for administrator drop-ins and for the native mask M-2 creates.
-> **Upgrade from the former layout.** Before any change the installer inspects both directories; a unit file is moved
-> only when byte-identical to a known application version (rendered with the installation's paths), `root:root 0644`
-> and a regular file; anything else is refused with nothing changed. The captured state (unit file state, active
-> state, restart policy, fragment, drop-ins, enablement links, backup and digest) is journaled once; each step is
-> journaled and idempotent; an interrupted run resumes or rolls back exactly; the effective fragment (or a preserved
-> mask) is verified after `daemon-reload`; the captured enabled/active state is restored and verified (never a generic
-> enable-and-start). Administrator drop-ins and existing masks are preserved.
-> **M-2/X-3 (d).** M-2 refuses before any change for a unit still in the former layout. The recorded configuration
-> includes the effective fragment, drop-ins and the unit file's owner and mode; X-3 (d) also restores the recorded
-> active state (start only if it was active and not masked) and verifies it. Windows restoration is unchanged.
+**Disposition: DEFER PENDING SPECIFIED VERIFICATION.** Not proposed for adoption yet. Proposed wording once verified
+(reviewer's replacement, verbatim):
+
+> “Serialize layout changes. Capture durably exact effective state, protected files and enablement links before mutation. Resume, rollback and uninstall compare against the exact journal-owned current objects and refuse unexpected administrator changes. Propagate failed steps. Verify exact prescribed state before declaring restored, and preserve pre-existing masks and overrides.”
+
+Verification dependencies: the D4-41 CP-03 no-reboot controls (Proof 1 (g) installer cases, hosted Linux) first, and
+then, separately, the persistent reboot schedules (`gateb/vm/README.md` Step 9). Scope note: the journaled transaction
+and `--rollback` cover the unit layout and the captured enabled/active state only. The application JAR replaced by the
+installer is outside the transaction and is not rolled back. If the governing requirements demand atomic JAR rollback,
+that is an owner design decision.
 
 ### B-8. Legacy executable identities (AU-6; Proof 1 (a), (k)) — D-6
+
+**Disposition: ACCEPT AS WRITTEN.** Use full source hashes in the operative record, the approved UTC digest mapping and mandatory three-stage verification; historic workstation hashes are preserved separately. The legacy build's second input list is a **cumulative job-local Maven-repository inventory**, not an exact per-build dependency graph, and is so identified if used. Revision 1 text unchanged:
 
 > AU-6 legacy JARs are built with the build JVM's time zone pinned to UTC. The approved identities are
 > `genealogy-archive-phase3-accepted-c494d6a.jar` from `c494d6ac…` SHA-256
@@ -128,22 +158,19 @@ Add to §7.4:
 
 ## C. Plan (Revision 6) amendments
 
-| Section | Proposed change |
-|---|---|
-| §5.1 P1 | Hypothesis restated for the adopted mechanism (B-1…B-3). Points 1–6 assess it; the Java baseline is a labelled diagnostic. Add point 7 (negative controls: non-initial PID namespace, hidepid, procfs overmount, legacy/unsupported/malformed tokens, observation deadline) and point 8 (observation races around exit, bracketed by the OS oracle). Point 4 becomes the identity round trip through the token column. |
-| §5.6 Proof 1 | Add (e) connection loss before COMMIT and lost acknowledgment after server COMMIT with the installation fence (B-6); the admission controls of B-5; and the Linux installer schedules (fresh install, former-layout upgrade, refusals, interruption with resume and rollback, preserved masks and drop-ins). |
-| §5.7 Proof 2 | (f) and (q) on the adopted identity; (p) adds the exact-backend fresh observation and the query-failure control; Windows (g): the stalled rename by the bounded D-5 oplock experiment (labelled), the stalled copy NOT RUN until a mechanism exists; OD-R5 unchanged. |
-| §5.8 F-O | Cross-operation repair: the hard gates (first-attempt live-owner contention attributed to the owner's PID and identity; no prohibited write in the window; row-version and filesystem-watch witnesses; confirmed owner exit; one committed settlement attributed to [A, R], R's quarantine entry and A's claim). |
-| §4.4 / §9 prerequisites | Verified Maven distribution (D-7: official `actions/cache` at `0057852b…`, distribution archive only, SHA-256 before extraction); AU-6 approved digests (B-8); the adopted Linux layout installed (B-7). |
-| §7 dependency stops | Implemented as written (FAIL or INVALID in a prerequisite stops every dependent case on the cell, NOT RUN with the reason). |
-| V-H / VM | Persistent schedules of D-8 (`gateb/vm/README.md` Steps 8–9): identity across reboot (unchanged host, changed boot, old tokens never SAME, PID reuse after reboot) and Linux exclusion and exact restoration across reboot, with interruption points. Still separately authorized. |
+**Disposition: ACCEPT WITH SPECIFIED REVISION.** Retain the accepted F-R timing and AU-5/AU-7 scope. Proposed wording
+(reviewer's replacement, verbatim):
+
+> “Apply required prerequisites per applicable case and cell. A failed, missing or inconclusive applicable prerequisite prevents dependent formal execution until it is established, with explicit permitted exemptions and NOT RUN reasons. F-O requires one committed settlement of A's older intended Q move of a path now claimed by R, with prefix [A,R]. Windows (g) retains separately attributed real rename and copy; an unmet copy remains NOT RUN. D-8 uses separately recorded persistent authority and grants no proof credit.”
+
+Nomenclature correction (reviewer): the older Q in the F-O cross-operation fixture is **A's intended quarantine move of
+a path now claimed by R**, with ordered prefix [A,R]. It is not R's Q entry associated with A's claim, and the ownership
+relationship is not reversed. Implementation note: D4-41 CP-05 (`gateb/src/gateb/run/Eligibility.java`) and CP-06
+(`gateb/src/gateb/guard/PersistentGuard.java`).
 
 ## D. Readiness-inventory prerequisites to add
 
-- A verified Maven distribution in every job (cold, warm and corrupt-cache refusal observed).
-- The approved AU-6 digests verified after transfer in each cell.
-- The adopted identity mechanism in effect in every subject (each subject reports `identity=os-native`; a mismatch is
-  INVALID).
-- The adopted Flyway configuration with the admission gate in every migration path.
-- On Linux cells, the vendor unit layout for every installed service.
-- Persistent (VM) obligations recorded separately and not inferred from hosted observations.
+**Disposition: ACCEPT WITH SPECIFIED REVISION.** Proposed wording (reviewer's replacement, verbatim):
+
+> “Establish effective selected identity in each writer/reclaimer and every E-1 subject. Fence-only subjects need not perform timed identity helper startup, but scope and mechanism must remain attributable. Require verified distribution, approved AU-6 digests, approved migration bytes and Linux effective layout, staging parent protection, settled applicable prerequisites, and independently authorised persistent readiness. Record any qualifying missing prerequisites as NOT RUN.”
+
