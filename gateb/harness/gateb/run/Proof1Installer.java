@@ -61,7 +61,10 @@ final class Proof1Installer {
     void run() throws Exception {
         List<String> ids = List.of("(g) installer: fresh install", "(g) installer: upgrade, exclusion and exact restoration",
                 "(g) installer: refusals", "(g) installer: interruption and resume", "(g) installer: interruption and rollback",
-                "(g) installer: pre-existing mask and uninstall");
+                "(g) installer: pre-existing mask and uninstall", "(g) installer: contention and journal integrity",
+                "(g) installer: administrator changes after interruption", "(g) installer: failed service command",
+                "(g) installer: unsupported configuration refused", "(g) installer: uninstall refusals",
+                "(g) installer: partial freeze, drift and restoration");
         if (ProcessOracle.windows()) {
             for (String id : ids) {
                 ctx.cases().record(item, id, Outcome.NOT_RUN, "platform-scoped: Linux systemd unit layout (D-3); Windows "
@@ -79,6 +82,12 @@ final class Proof1Installer {
             ItemRunner.guarded(ctx, item, List.of(ids.get(3)), () -> interruptions(false));
             ItemRunner.guarded(ctx, item, List.of(ids.get(4)), () -> interruptions(true));
             ItemRunner.guarded(ctx, item, List.of(ids.get(5)), this::maskAndUninstall);
+            ItemRunner.guarded(ctx, item, List.of(ids.get(6)), this::contentionAndJournal);
+            ItemRunner.guarded(ctx, item, List.of(ids.get(7)), this::adminChangesAfterInterruption);
+            ItemRunner.guarded(ctx, item, List.of(ids.get(8)), this::failedServiceCommand);
+            ItemRunner.guarded(ctx, item, List.of(ids.get(9)), this::unsupportedRefused);
+            ItemRunner.guarded(ctx, item, List.of(ids.get(10)), this::uninstallRefusals);
+            ItemRunner.guarded(ctx, item, List.of(ids.get(11)), this::partialFreezeAndRestoration);
         } finally {
             reset();
         }
@@ -97,6 +106,10 @@ final class Proof1Installer {
             return new Ran(-1, out + " (timed out)");
         }
         return new Ran(p.exitValue(), out);
+    }
+
+    private Ran installWith(String env) throws Exception {
+        return root(env + " bash " + q(repo.resolve("deploy/linux/install.sh")) + " " + q(jar) + " " + q(Path.of(javaExe)));
     }
 
     private Ran install(String interruptAfter) throws Exception {
@@ -146,6 +159,8 @@ final class Proof1Installer {
                     .append("rm -rf ").append(OLD).append(unit).append(".d; ")
                     .append("find /etc/systemd/system -path '*.wants/*' -name ").append(unit).append(" -delete; ");
         }
+        s.append("rm -rf /run/systemd/system/genealogy-archive-web.service.d /etc/gateb-admin-web.service; "
+                + "rm -f /etc/systemd/system/graphical.target.wants/genealogy-archive-web.service; ");
         s.append("rm -f /etc/systemd/system/gateb-dep.service; rm -rf /var/lib/genealogy-archive-installer; systemctl daemon-reload; "
                 + "systemctl reset-failed 2>/dev/null; true");
         root(s.toString());
@@ -417,5 +432,272 @@ final class Proof1Installer {
         }
         record("(g) installer: pre-existing mask and uninstall", e, fails, List.of(),
                 "administrator mask preserved by the installer; uninstall refuses unidentified units and keeps masks and drop-ins");
+    }
+
+    // ---- D4-41 CP-03 cases --------------------------------------------------------------------------------------------
+
+    private static String refusal(Ran r) {
+        return "exit " + r.exit() + ": " + r.out().lines().filter(l -> l.startsWith("REFUSED")).findFirst().orElse(r.out());
+    }
+
+    /** Installer/uninstaller contention, incomplete/inconsistent/foreign journals and durable step ordering. */
+    private void contentionAndJournal() throws Exception {
+        Map<String, Object> e = new LinkedHashMap<>();
+        List<String> fails = new ArrayList<>();
+        Map<String, String> former = formerLayout(true);
+        // (1) contention: another run holds the lock; both scripts refuse with nothing changed
+        Process holder = new ProcessBuilder("sudo", "-n", "flock", "/var/lib/genealogy-archive-installer/lock", "sleep", "60")
+                .redirectErrorStream(true).start();
+        Thread.sleep(2000);
+        try {
+            Ran i = install(null);
+            Ran u = uninstall();
+            Map<String, String> after = state();
+            e.put("install while another run holds the lock", refusal(i));
+            e.put("uninstall while another run holds the lock", refusal(u));
+            if (i.exit() != 2 || u.exit() != 2 || !i.out().contains("holds") || !u.out().contains("holds") || !after.equals(former)) {
+                fails.add("contention not refused with nothing changed: install " + refusal(i) + ", uninstall " + refusal(u));
+            }
+        } finally {
+            holder.descendants().forEach(ProcessHandle::destroyForcibly);
+            holder.destroyForcibly();
+            root("pkill -f 'flock /var/lib/genealogy-archive-installer/lock' || true");
+            Thread.sleep(1000);
+        }
+        // (2) journal integrity: incomplete capture, missing backup, foreign format; resume and rollback both refuse
+        String[][] damage = {
+            {"capture incomplete", "sed -i '/^CAPTURE-COMPLETE$/d' /var/lib/genealogy-archive-installer/unit-layout.journal"},
+            {"backup missing", "rm -f /var/lib/genealogy-archive-installer/backup-old-web.service"},
+            {"backup altered", "echo x >> /var/lib/genealogy-archive-installer/backup-old-web.service"},
+            {"former journal format", "sed -i '/^FORMAT /d' /var/lib/genealogy-archive-installer/unit-layout.journal"},
+            {"captured key missing", "sed -i '/^CAPTURED web links=/d' /var/lib/genealogy-archive-installer/unit-layout.journal"}};
+        for (String[] d : damage) {
+            formerLayout(true);
+            Ran r = install("capture");
+            if (r.exit() != 99) {
+                fails.add(d[0] + ": interruption after capture not reached (exit " + r.exit() + ")");
+                continue;
+            }
+            root(d[1]);
+            Map<String, String> before = state();
+            Ran resume = install(null);
+            Ran rb = rollback();
+            Map<String, String> after = state();
+            e.put("journal " + d[0], "resume " + refusal(resume) + "; rollback " + refusal(rb) + "; unchanged " + before.equals(after));
+            if (resume.exit() != 2 || rb.exit() != 2 || !before.equals(after)) {
+                fails.add("journal " + d[0] + ": resume/rollback not refused with nothing changed (" + e.get("journal " + d[0]) + ")");
+            }
+        }
+        // (3) durable ordering observed without reboot: after each interruption the last journal line is the step and its
+        // effect is present; the capture is published only with CAPTURE-COMPLETE and its backups
+        for (String step : List.of("capture", "stop-web", "disable-web", "remove-old-web", "vendor-web", "reload")) {
+            formerLayout(true);
+            Ran r = install(step);
+            String last = root("tail -1 /var/lib/genealogy-archive-installer/unit-layout.journal").out();
+            String effect = switch (step) {
+                case "capture" -> root("grep -c -x CAPTURE-COMPLETE /var/lib/genealogy-archive-installer/unit-layout.journal; "
+                        + "test -f /var/lib/genealogy-archive-installer/backup-old-web.service && echo backup").out().replace('\n', ' ');
+                case "stop-web" -> field("web", "ActiveState");
+                case "disable-web" -> field("web", "UnitFileState");
+                case "remove-old-web" -> root("test -e " + OLD + "genealogy-archive-web.service && echo present || echo absent").out();
+                case "vendor-web" -> root("test -f " + VENDOR + "genealogy-archive-web.service && echo present || echo absent").out();
+                default -> field("web", "FragmentPath");
+            };
+            String expectLast = step.equals("capture") ? "CAPTURE-COMPLETE" : "STEP " + step;
+            String expectEffect = switch (step) {
+                case "capture" -> "1 backup";
+                case "stop-web" -> "inactive";
+                case "disable-web" -> "disabled";
+                case "remove-old-web" -> "absent";
+                case "vendor-web" -> "present";
+                default -> VENDOR + "genealogy-archive-web.service";
+            };
+            e.put("ordering after " + step, "exit " + r.exit() + ", last journal line '" + last + "', effect '" + effect + "'");
+            if (r.exit() != 99 || !last.equals(expectLast) || !effect.equals(expectEffect)) {
+                fails.add("durable ordering after " + step + ": " + e.get("ordering after " + step) + " (expected '" + expectLast + "', '" + expectEffect + "')");
+            }
+            install(null);
+        }
+        record("(g) installer: contention and journal integrity", e, fails, List.of(),
+                "exclusive lock refuses concurrent install/uninstall; damaged, incomplete or foreign journals refuse resume and rollback "
+                        + "with nothing changed; each journaled step is recorded only after its effect");
+    }
+
+    /** Administrator changes after an interruption: resume and rollback compare before every write and refuse. */
+    private void adminChangesAfterInterruption() throws Exception {
+        Map<String, Object> e = new LinkedHashMap<>();
+        List<String> fails = new ArrayList<>();
+        String[][] variants = {
+            // {label, interrupt after, administrator change, which run (resume|rollback)}
+            {"old unit edited before its removal (resume)", "capture", "printf '# admin\\n' >> " + OLD + "genealogy-archive-web.service", "resume"},
+            {"vendor unit edited after installation (resume)", "vendor-web", "printf '# admin\\n' >> " + VENDOR + "genealogy-archive-web.service", "resume"},
+            {"administrator unit placed in /etc after removal (resume)", "remove-old-web",
+                "printf '[Service]\\nExecStart=/bin/true\\n' > " + OLD + "genealogy-archive-web.service", "resume"},
+            {"vendor unit edited after installation (rollback)", "vendor-web", "printf '# admin\\n' >> " + VENDOR + "genealogy-archive-web.service", "rollback"},
+            {"old path replaced by a link (rollback)", "remove-old-web", "ln -s /etc/gateb-admin-web.service " + OLD + "genealogy-archive-web.service", "rollback"}};
+        for (String[] v : variants) {
+            formerLayout(true);
+            Ran r = install(v[1]);
+            if (r.exit() != 99) {
+                fails.add(v[0] + ": interruption not reached (exit " + r.exit() + ")");
+                continue;
+            }
+            root(v[2]);
+            String before = root("sha256sum " + OLD + "genealogy-archive-web.service " + VENDOR + "genealogy-archive-web.service 2>&1; "
+                    + "readlink " + OLD + "genealogy-archive-web.service").out();
+            Ran run = v[3].equals("resume") ? install(null) : rollback();
+            String after = root("sha256sum " + OLD + "genealogy-archive-web.service " + VENDOR + "genealogy-archive-web.service 2>&1; "
+                    + "readlink " + OLD + "genealogy-archive-web.service").out();
+            e.put(v[0], v[3] + " " + refusal(run) + "; administrator objects unchanged " + before.equals(after));
+            if (run.exit() != 2 || !before.equals(after)) {
+                fails.add(v[0] + ": not refused, or an administrator object was overwritten (" + e.get(v[0]) + ")");
+            }
+        }
+        record("(g) installer: administrator changes after interruption", e, fails, List.of(),
+                "resume and rollback compare every object with the captured or journal-owned artifact and refuse administrator changes");
+    }
+
+    /** A failed service command is never recorded as done; the run stops; resume then converges. */
+    private void failedServiceCommand() throws Exception {
+        Map<String, Object> e = new LinkedHashMap<>();
+        List<String> fails = new ArrayList<>();
+        for (String step : List.of("stop-web", "disable-worker", "reload", "restore-web")) {
+            formerLayout(true);
+            Ran r = installWith("GAS_INSTALL_TEST_FAIL_STEP=" + step);
+            boolean recorded = root("grep -qx 'STEP " + step + "' /var/lib/genealogy-archive-installer/unit-layout.journal").exit() == 0;
+            boolean committed = root("ls /var/lib/genealogy-archive-installer | grep -q committed").exit() == 0;
+            Ran resume = install(null);
+            Thread.sleep(2000);
+            List<String> f2 = new ArrayList<>();
+            vendorLayoutWith("enabled", "active", f2, step);
+            e.put("SYNTHETIC failure of " + step, refusal(r) + "; step recorded " + recorded + "; committed " + committed
+                    + "; resume exit " + resume.exit() + " converged " + f2.isEmpty());
+            if (r.exit() != 2 || recorded || committed || resume.exit() != 0 || !f2.isEmpty()) {
+                fails.add("failed " + step + ": " + e.get("SYNTHETIC failure of " + step));
+            }
+        }
+        record("(g) installer: failed service command", e, fails, List.of(),
+                "a failed stop, disable, daemon-reload or restore command stops the run and is not recorded; resume converges");
+    }
+
+    /** Unsupported runtime, precedence and enablement configurations refused before any change. */
+    private void unsupportedRefused() throws Exception {
+        Map<String, Object> e = new LinkedHashMap<>();
+        List<String> fails = new ArrayList<>();
+        String[][] variants = {
+            {"runtime drop-in in /run", "mkdir -p /run/systemd/system/genealogy-archive-web.service.d && printf '[Service]\\nNice=1\\n' > "
+                + "/run/systemd/system/genealogy-archive-web.service.d/x.conf && systemctl daemon-reload"},
+            {"extra enablement link", "mkdir -p /etc/systemd/system/graphical.target.wants && ln -s " + OLD + "genealogy-archive-web.service "
+                + "/etc/systemd/system/graphical.target.wants/genealogy-archive-web.service && systemctl daemon-reload"}};
+        for (String[] v : variants) {
+            formerLayout(true);
+            root(v[1]);
+            Map<String, String> before = state();
+            Ran r = install(null);
+            Map<String, String> after = state();
+            e.put(v[0], refusal(r) + "; unchanged " + before.equals(after));
+            if (r.exit() != 2 || !before.equals(after)) {
+                fails.add(v[0] + ": not refused with nothing changed (" + e.get(v[0]) + ")");
+            }
+            reset();
+        }
+        record("(g) installer: unsupported configuration refused", e, fails, List.of(),
+                "runtime overrides and non-[Install] enablement links are refused before any change");
+    }
+
+    /** Uninstall never stops, disables or removes an administrator-controlled effective unit. */
+    private void uninstallRefusals() throws Exception {
+        Map<String, Object> e = new LinkedHashMap<>();
+        List<String> fails = new ArrayList<>();
+        String[][] variants = {
+            {"administrator unit file in /etc (effective)", "printf '[Service]\\nExecStart=/bin/sleep 600\\n' > " + OLD
+                + "genealogy-archive-web.service && systemctl daemon-reload && systemctl start genealogy-archive-web.service"},
+            {"administrator link in /etc", "printf '[Service]\\nExecStart=/bin/sleep 600\\n' > /etc/gateb-admin-web.service && ln -s "
+                + "/etc/gateb-admin-web.service " + OLD + "genealogy-archive-web.service && systemctl daemon-reload "
+                + "&& systemctl start genealogy-archive-web.service"}};
+        for (String[] v : variants) {
+            reset();
+            install(null);
+            root(v[1]);
+            Map<String, String> before = state();
+            String active = field("web", "ActiveState");
+            Ran r = uninstall();
+            Map<String, String> after = state();
+            String activeAfter = field("web", "ActiveState");
+            e.put(v[0], refusal(r) + "; unchanged " + before.equals(after) + "; administrator unit " + active + " -> " + activeAfter);
+            if (r.exit() != 2 || !before.equals(after) || !activeAfter.equals(active)) {
+                fails.add(v[0] + ": " + e.get(v[0]));
+            }
+            root("systemctl stop genealogy-archive-web.service; rm -f " + OLD + "genealogy-archive-web.service /etc/gateb-admin-web.service; systemctl daemon-reload");
+        }
+        record("(g) installer: uninstall refusals", e, fails, List.of(),
+                "uninstall refuses (nothing stopped, disabled or removed) when the effective unit is administrator-controlled");
+    }
+
+    /** Partial M-2 entry, drift refused during maintenance, partial X-3 (d) completed, exact links, positive restart. */
+    private void partialFreezeAndRestoration() throws Exception {
+        Map<String, Object> e = new LinkedHashMap<>();
+        List<String> fails = new ArrayList<>();
+        formerLayout(true);
+        Ran up = install(null);
+        if (up.exit() != 0) {
+            fails.add("upgrade before the freeze failed: " + up.out());
+        }
+        List<String> svc = List.of("genealogy-archive-web.service", "genealogy-archive-worker.service");
+        String linksBefore = root("find /etc/systemd/system -mindepth 2 -maxdepth 2 -name 'genealogy-archive-*' | sort | tr '\\n' ' '").out();
+        Path stateDir = Files.createTempDirectory("gateb-cp03-freeze");
+        ServiceFreeze f = ServiceFreeze.forThisHost(stateDir);
+        // partial entry: snapshot written, then only web disabled (as a crash after disable:web), then M-2 re-run completes
+        f.freeze(List.of("genealogy-archive-web.service", "genealogy-archive-worker.service"));
+        f.unfreeze(svc);
+        Thread.sleep(2000);
+        f.freeze(svc);
+        root("systemctl unmask genealogy-archive-worker.service && systemctl enable genealogy-archive-worker.service");
+        e.put("SYNTHETIC partial entry (worker unmasked and re-enabled after the snapshot)", "re-run M-2: " + f.freeze(svc));
+        for (String s : svc) {
+            f.notFrozen(s).ifPresent(x -> fails.add("partial entry not completed by re-running M-2: " + x));
+        }
+        // drift during maintenance: an administrator drop-in edit refuses restoration with nothing re-applied
+        root("printf '[Service]\\nEnvironment=GAS_ADMIN_OVERRIDE=2\\n' > " + OLD + "genealogy-archive-web.service.d/50-admin.conf");
+        String drift;
+        try {
+            f.unfreeze(svc);
+            drift = "NOT REFUSED";
+            fails.add("restoration proceeded although a drop-in changed during maintenance");
+        } catch (ServiceFreeze.RestorationFailedException x) {
+            drift = "refused: " + x.getMessage();
+        }
+        String stillMasked = field("web", "UnitFileState") + "/" + field("worker", "UnitFileState");
+        e.put("drift during maintenance", drift + "; states " + stillMasked);
+        if (!"masked/masked".equals(stillMasked)) {
+            fails.add("drift refusal re-applied something: " + stillMasked);
+        }
+        root("printf '[Service]\\nEnvironment=GAS_ADMIN_OVERRIDE=1\\n' > " + OLD + "genealogy-archive-web.service.d/50-admin.conf");
+        // partial restoration: web restored by hand (as a crash part-way through X-3 (d)); X-3 (d) re-run completes it
+        root("systemctl unmask genealogy-archive-web.service && systemctl enable genealogy-archive-web.service");
+        try {
+            e.put("X-3 (d) after a partial restoration", f.unfreeze(svc));
+        } catch (ServiceFreeze.RestorationFailedException x) {
+            fails.add("re-running X-3 (d) after a partial restoration failed: " + x.getMessage());
+        }
+        Thread.sleep(3000);
+        vendorLayoutWith("enabled", "active", fails, "after partial restoration");
+        String linksAfter = root("find /etc/systemd/system -mindepth 2 -maxdepth 2 -name 'genealogy-archive-*' | sort | tr '\\n' ' '").out();
+        e.put("enablement links before/after", linksBefore + " / " + linksAfter);
+        if (!linksBefore.equals(linksAfter)) {
+            fails.add("enablement link names not restored exactly: " + linksBefore + " -> " + linksAfter);
+        }
+        String pid1 = field("worker", "MainPID");
+        Ran restart = root("systemctl restart genealogy-archive-worker.service");
+        Thread.sleep(2000);
+        String pid2 = field("worker", "MainPID");
+        e.put("positive restart after verified restoration", "exit " + restart.exit() + ", MainPID " + pid1 + " -> " + pid2 + ", "
+                + field("worker", "ActiveState"));
+        if (restart.exit() != 0 || pid1.equals(pid2) || !"active".equals(field("worker", "ActiveState"))) {
+            fails.add("positive restart after restoration: " + e.get("positive restart after verified restoration"));
+        }
+        record("(g) installer: partial freeze, drift and restoration", e, fails, List.of(),
+                "re-running M-2 completes a partial entry; configuration drift during maintenance refuses restoration with "
+                        + "nothing re-applied; re-running X-3 (d) completes a partial restoration exactly (links, drop-ins); positive restart");
     }
 }

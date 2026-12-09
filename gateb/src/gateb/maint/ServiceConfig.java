@@ -39,7 +39,7 @@ public record ServiceConfig(String service, Platform platform, Map<String, Strin
         }
     }
 
-    private static final Pattern KV = Pattern.compile("(?m)^([A-Za-z]+)=(.*)$");
+    private static final Pattern KV = Pattern.compile("(?m)^([A-Za-z][A-Za-z0-9]*)=(.*)$");
 
     /**
      * From {@code systemctl show -p UnitFileState,Restart,ActiveState,FragmentPath,DropInPaths <unit>}, plus a
@@ -60,13 +60,28 @@ public record ServiceConfig(String service, Platform platform, Map<String, Strin
         if (!Set.SYSTEMD_RESTORABLE.contains(state)) {
             return new Parsed(null, unit + ": UnitFileState '" + state + "' is not one the tool can restore exactly");
         }
+        // D4-41 CP-03: every non-active state is not equivalent; only active and inactive are supported.
+        String active = kv.getOrDefault("ActiveState", "");
+        if (!active.equals("active") && !active.equals("inactive")) {
+            return new Parsed(null, unit + ": ActiveState '" + active + "' is not one the tool can restore exactly");
+        }
+        if (kv.containsKey("RuntimeOverrides") && !kv.get("RuntimeOverrides").equals("none")) {
+            return new Parsed(null, unit + ": runtime or control configuration present (" + kv.get("RuntimeOverrides")
+                    + "); not restorable exactly");
+        }
         Map<String, String> v = new LinkedHashMap<>();
         v.put("UnitFileState", state);
         v.put("Restart", kv.getOrDefault("Restart", ""));
         v.put("FragmentPath", kv.getOrDefault("FragmentPath", ""));
         v.put("DropInPaths", kv.getOrDefault("DropInPaths", ""));
         v.put("FragmentStat", kv.getOrDefault("FragmentStat", ""));
-        return new Parsed(new ServiceConfig(unit, Platform.SYSTEMD, v, List.of(), kv.getOrDefault("ActiveState", "")), null);
+        // D4-41 CP-03: exact content and enablement are part of the restored configuration.
+        for (String k : List.of("FragmentSha256", "DropIns", "Links")) {
+            if (kv.containsKey(k)) {
+                v.put(k, kv.get(k));
+            }
+        }
+        return new Parsed(new ServiceConfig(unit, Platform.SYSTEMD, v, List.of(), active), null);
     }
 
     private static final Pattern START_TYPE = Pattern.compile("(?m)^\\s*START_TYPE\\s*:\\s*(\\d+)\\s+\\S+(\\s+\\(DELAYED\\))?\\s*$");
@@ -129,10 +144,9 @@ public record ServiceConfig(String service, Platform platform, Map<String, Strin
             c.add(List.of("systemctl", "unmask", service));
             switch (state) {
                 case "enabled" -> c.add(List.of("systemctl", "enable", service));
-                case "enabled-runtime" -> c.add(List.of("systemctl", "enable", "--runtime", service));
                 case "disabled" -> c.add(List.of("systemctl", "disable", service));
                 case "masked" -> c.add(List.of("systemctl", "mask", service));
-                default -> { } // static, indirect, generated, alias: not changed by enable/disable; unmask suffices
+                default -> { } // static: not changed by enable/disable; unmask suffices
             }
             // D4-40 FP-04: the recorded active state is restored (an active unit is started again; an inactive one stays
             // stopped); never a generic enable-and-start.
@@ -189,7 +203,7 @@ public record ServiceConfig(String service, Platform platform, Map<String, Strin
     }
 
     private static final class Set {
-        static final java.util.Set<String> SYSTEMD_RESTORABLE = java.util.Set.of("enabled", "enabled-runtime", "disabled",
-                "masked", "static", "indirect", "generated", "alias");
+        /** D4-41 CP-03: only states the tool restores exactly (runtime, indirect, generated and alias states refused). */
+        static final java.util.Set<String> SYSTEMD_RESTORABLE = java.util.Set.of("enabled", "disabled", "masked", "static");
     }
 }

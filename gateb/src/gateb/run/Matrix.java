@@ -105,7 +105,10 @@ public final class Matrix {
         add(p1f, "(e) connection loss before COMMIT, installation fence", "session advisory lock versus process-held fence (FP-03)", State.IMPLEMENTED, "Proof1Recovery");
         add(p1f, "(e) lost acknowledgment after server COMMIT, installation fence", "session advisory lock versus process-held fence (FP-03)", State.IMPLEMENTED, "Proof1Recovery");
         for (String c : new String[] {"fresh install", "upgrade, exclusion and exact restoration", "refusals", "interruption and resume",
-                "interruption and rollback", "pre-existing mask and uninstall"}) {
+                "interruption and rollback", "pre-existing mask and uninstall",
+                // D4-41 CP-03
+                "contention and journal integrity", "administrator changes after interruption", "failed service command",
+                "unsupported configuration refused", "uninstall refusals", "partial freeze, drift and restoration"}) {
             add(p1f, "(g) installer: " + c, "Linux vendor unit layout (D-3, FP-04); platform-scoped", State.IMPLEMENTED, "Proof1Installer");
         }
         add(p1f, "NAS", "NAS-labelled Proof 1 cases", State.DEFERRED_AU7, "NFS deferred (AU-7)");

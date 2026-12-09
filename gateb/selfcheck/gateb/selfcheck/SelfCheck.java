@@ -355,7 +355,87 @@ public final class SelfCheck {
     }
 
     /** GAS-GB-PREP-007 limitation 6: the recorded pre-freeze configuration is restored and verified, never a substitute. */
+    static final String EXTRAS_NONE = "FragmentSha256=none\nDropIns=\nLinks=\nRuntimeOverrides=none\n";
+
+    /** D4-41 CP-03: exact-state support, content drift before restoration, and retryable partial restoration. */
+    static void serviceFreezeExact() throws Exception {
+        String base = "UnitFileState=enabled\nRestart=on-failure\nActiveState=active\nFragmentPath=/usr/local/lib/systemd/system/u.service\n"
+                + "DropInPaths=/etc/systemd/system/u.service.d/a.conf\nFragmentStat=root:root:644\n";
+        for (String st : List.of("enabled-runtime", "indirect", "generated", "alias", "linked", "bad")) {
+            check(!ServiceConfig.parseSystemd("u.service", base.replace("UnitFileState=enabled", "UnitFileState=" + st)).ok(),
+                    "service config: UnitFileState " + st + " refused (not restorable exactly)");
+        }
+        for (String ac : List.of("failed", "activating", "deactivating", "reloading", "maintenance", "")) {
+            check(!ServiceConfig.parseSystemd("u.service", base.replace("ActiveState=active", "ActiveState=" + ac)).ok(),
+                    "service config: ActiveState '" + ac + "' refused (never treated as inactive)");
+        }
+        check(!ServiceConfig.parseSystemd("u.service", base + "RuntimeOverrides=/run/systemd/system/u.service.d \n").ok(),
+                "service config: runtime override refused");
+        ServiceConfig a = ServiceConfig.parseSystemd("u.service", base + "FragmentSha256=aa\nDropIns=/x@11 \nLinks=/etc/systemd/system/multi-user.target.wants/u.service \nRuntimeOverrides=none\n").config();
+        ServiceConfig linksLost = ServiceConfig.parseSystemd("u.service", base + "FragmentSha256=aa\nDropIns=/x@11 \nLinks=\nRuntimeOverrides=none\n").config();
+        ServiceConfig dropChanged = ServiceConfig.parseSystemd("u.service", base + "FragmentSha256=aa\nDropIns=/x@22 \nLinks=/etc/systemd/system/multi-user.target.wants/u.service \nRuntimeOverrides=none\n").config();
+        check(a.differenceFrom(linksLost).isPresent(), "service config: a lost enablement link is a difference");
+        check(a.differenceFrom(dropChanged).isPresent(), "service config: changed drop-in content is a difference");
+        // drift during maintenance: nothing is re-applied
+        Path dir = Files.createTempDirectory("gateb-selfcheck-drift");
+        java.util.Map<String, String> unit = new java.util.HashMap<>(java.util.Map.of("UnitFileState", "enabled", "drop", "11"));
+        List<String> applied = new ArrayList<>();
+        ServiceFreeze.Shell shell = (allowFailure, cmd) -> {
+            if (cmd.get(0).equals("systemctl") && cmd.get(1).equals("show")) {
+                return "UnitFileState=" + unit.get("UnitFileState") + "\nRestart=on-failure\nActiveState=inactive\n"
+                        + "FragmentPath=/usr/local/lib/systemd/system/u.service\nDropInPaths=/etc/systemd/system/u.service.d/a.conf\n";
+            }
+            if (cmd.get(0).equals("sh") && cmd.get(2).equals(ServiceFreeze.DIRECT)) {
+                return "DIR /etc/systemd/system/u.service.d/a.conf\n/usr/local/lib/systemd/system/u.service@aa\n"
+                        + "/etc/systemd/system/u.service.d/a.conf@" + unit.get("drop") + "\n";
+            }
+            if (cmd.get(0).equals("sh")) {
+                return "FragmentSha256=aa\nDropIns=/etc/systemd/system/u.service.d/a.conf@" + unit.get("drop") + " \nLinks=\nRuntimeOverrides=none\n";
+            }
+            if (cmd.get(0).equals("systemctl")) {
+                applied.add(cmd.get(1));
+                switch (cmd.get(1)) {
+                    case "mask" -> unit.put("UnitFileState", "masked");
+                    case "unmask", "disable" -> unit.put("UnitFileState", "disabled");
+                    case "enable" -> {
+                        if ("fail-enable".equals(unit.get("mode"))) {
+                            throw new java.io.IOException("systemctl enable failed (simulated)");
+                        }
+                        unit.put("UnitFileState", "enabled");
+                    }
+                    default -> { }
+                }
+            }
+            return "";
+        };
+        ServiceFreeze f = new ServiceFreeze(ServiceConfig.Platform.SYSTEMD, shell, dir);
+        f.freeze(List.of("u.service"));
+        unit.put("drop", "99"); // administrator edits the drop-in while maintenance holds the unit
+        applied.clear();
+        boolean driftRefused = false;
+        try {
+            f.unfreeze(List.of("u.service"));
+        } catch (ServiceFreeze.RestorationFailedException e) {
+            driftRefused = e.getMessage().contains("changed during maintenance");
+        }
+        check(driftRefused && applied.isEmpty() && "masked".equals(unit.get("UnitFileState")) && f.recorded().isPresent(),
+                "service freeze: configuration drift during maintenance refuses restoration with nothing re-applied (still masked)");
+        unit.put("drop", "11");
+        unit.put("mode", "fail-enable");
+        boolean partial = false;
+        try {
+            f.unfreeze(List.of("u.service"));
+        } catch (java.io.IOException e) {
+            partial = true;
+        }
+        check(partial && f.recorded().isPresent(), "service freeze: a failed restore command leaves the snapshot (retryable partial restoration)");
+        unit.remove("mode");
+        f.unfreeze(List.of("u.service"));
+        check("enabled".equals(unit.get("UnitFileState")) && f.recorded().isEmpty(), "service freeze: re-running X-3 (d) completes a partial restoration exactly");
+    }
+
     static void serviceFreeze() throws Exception {
+        serviceFreezeExact();
         String qc = "SERVICE_NAME: W\n        TYPE               : 10  WIN32_OWN_PROCESS\n"
                 + "        START_TYPE         : 2   AUTO_START  (DELAYED)\n";
         String qf = "SERVICE_NAME: W\n        RESET_PERIOD (in seconds)    : 3600\n        REBOOT_MESSAGE               :\n"
@@ -391,7 +471,8 @@ public final class SelfCheck {
         check(premasked.restoreCommands().equals(List.of(List.of("systemctl", "unmask", "u.service"), List.of("systemctl", "mask", "u.service"))),
                 "service config: a pre-existing mask is restored as a mask, never started");
         ServiceFreeze.Shell oldLayout = (allowFailure, cmd) -> cmd.get(0).equals("systemctl") && cmd.get(1).equals("show")
-                ? "UnitFileState=enabled\nRestart=on-failure\nActiveState=active\nFragmentPath=/etc/systemd/system/u.service\n" : "";
+                ? "UnitFileState=enabled\nRestart=on-failure\nActiveState=active\nFragmentPath=/etc/systemd/system/u.service\n"
+                : cmd.get(0).equals("sh") ? EXTRAS_NONE : "";
         Path oldDir = Files.createTempDirectory("gateb-selfcheck-oldlayout");
         boolean oldRefused = false;
         try {
@@ -409,6 +490,9 @@ public final class SelfCheck {
         ServiceFreeze.Shell shell = (allowFailure, cmd) -> {
             if (cmd.get(0).equals("systemctl") && cmd.get(1).equals("show")) {
                 return "UnitFileState=" + unit.get("UnitFileState") + "\nRestart=on-failure\nActiveState=inactive\n";
+            }
+            if (cmd.get(0).equals("sh")) {
+                return cmd.get(2).equals(ServiceFreeze.DIRECT) ? "" : EXTRAS_NONE;
             }
             switch (cmd.get(1)) {
                 case "mask" -> unit.put("UnitFileState", "masked");

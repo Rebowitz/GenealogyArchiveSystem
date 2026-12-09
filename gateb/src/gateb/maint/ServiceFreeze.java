@@ -12,7 +12,7 @@ import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 /**
- * TEST-ONLY maintenance-tool prototype, contract §6.4 M-2 (freeze) and §6.5 X-3 (d) (unfreeze). Persistent across
+ * TEST-ONLY maintenance-tool prototype, contract Â§6.4 M-2 (freeze) and Â§6.5 X-3 (d) (unfreeze). Persistent across
  * reboots and tool crashes: systemd units are disabled (stopping them) and masked; Windows services are stopped, set to
  * start type disabled and have their recovery (restart) actions removed.
  * <p>
@@ -126,6 +126,20 @@ public final class ServiceFreeze {
         return c;
     }
 
+    /** Reads the exact content facts of unit $1 (see {@link #capture}). */
+    static final String EXTRAS = "u=\"$1\"; frag=$(systemctl show -p FragmentPath --value \"$u\"); "
+            + "if [ -f \"$frag\" ]; then echo FragmentSha256=$(sha256sum \"$frag\" | cut -d' ' -f1); else echo FragmentSha256=none; fi; "
+            + "d=''; for p in $(systemctl show -p DropInPaths --value \"$u\"); do d=\"$d$p@$(sha256sum \"$p\" 2>/dev/null | cut -d' ' -f1) \"; done; "
+            + "echo DropIns=$d; "
+            + "echo Links=$(find /etc/systemd/system -mindepth 2 -maxdepth 2 \\( -path '*.wants/*' -o -path '*.requires/*' \\) -name \"$u\" 2>/dev/null | sort | tr '\\n' ' '); "
+            + "r=''; for p in /run/systemd/system/$u /run/systemd/system/$u.d /run/systemd/transient/$u /etc/systemd/system.control/$u "
+            + "/etc/systemd/system.control/$u.d /run/systemd/system.control/$u /run/systemd/system.control/$u.d; do "
+            + "if [ -e \"$p\" ] || [ -L \"$p\" ]; then r=\"$r$p \"; fi; done; echo RuntimeOverrides=${r:-none}";
+
+    /** $1: the unit's /etc drop-in directory (its *.conf files listed as "DIR <path>"); then each path with its digest. */
+    public static final String DIRECT = "dir=\"$1\"; shift; for f in \"$dir\"/*.conf; do [ -e \"$f\" ] && echo \"DIR $f\"; done; "
+            + "for p in \"$@\"; do if [ -f \"$p\" ]; then echo \"$p@$(sha256sum \"$p\" | cut -d' ' -f1)\"; else echo \"$p@missing\"; fi; done; true";
+
     public Path snapshotFile() {
         return stateDirectory.resolve(SNAPSHOT);
     }
@@ -137,7 +151,12 @@ public final class ServiceFreeze {
                     "UnitFileState,Restart,ActiveState,FragmentPath,DropInPaths", service));
             java.util.regex.Matcher fp = java.util.regex.Pattern.compile("(?m)^FragmentPath=(\\S+)$").matcher(show);
             String stat = fp.find() ? shell.run(true, List.of("stat", "-c", "%U:%G:%a", fp.group(1))).strip() : "";
-            return ServiceConfig.parseSystemd(service, show + "\nFragmentStat=" + stat + "\n");
+            // D4-41 CP-03: exact fragment and drop-in content, enablement link names and runtime/control overrides.
+            String extras = shell.run(true, List.of("sh", "-c", EXTRAS, "sh", service));
+            if (!extras.contains("RuntimeOverrides=")) {
+                return new ServiceConfig.Parsed(null, service + ": exact unit content and links could not be read");
+            }
+            return ServiceConfig.parseSystemd(service, show + "\nFragmentStat=" + stat + "\n" + extras + "\n");
         }
         return ServiceConfig.parseWindows(service, shell.run(true, List.of("sc.exe", "qc", service)),
                 shell.run(true, List.of("sc.exe", "qfailure", service)),
@@ -202,7 +221,7 @@ public final class ServiceFreeze {
                 shell.run(false, List.of("sc.exe", "config", s, "start=", "disabled"));
                 shell.run(false, List.of("sc.exe", "failure", s, "reset=", "0", "actions=", ""));
                 shell.run(true, List.of("sc.exe", "stop", s));
-                // "Stop services" (§6.4): wait, bounded, until the SCM reports the service STOPPED; M-4 verifies.
+                // "Stop services" (Â§6.4): wait, bounded, until the SCM reports the service STOPPED; M-4 verifies.
                 for (int i = 0; i < 120; i++) {
                     if (shell.run(true, List.of("sc.exe", "query", s)).matches("(?s).*STATE\\s*:\\s*1\\s+STOPPED.*")) {
                         break;
@@ -224,7 +243,10 @@ public final class ServiceFreeze {
 
     /**
      * X-3 (d). Re-applies the recorded configuration and verifies it. Returns the recorded and restored configurations;
-     * throws {@link RestorationFailedException} if the snapshot is missing or any configured field differs afterwards.
+     * throws {@link RestorationFailedException} if the snapshot is missing, the configuration changed during maintenance
+     * (checked before anything is re-applied), or any configured field differs afterwards. D4-41 CP-03: restoration is
+     * retryable: every re-applied command is idempotent and the snapshot is retired only after the exact read-back, so a
+     * partial restoration (crash or failed command) is completed by running X-3 (d) again.
      */
     public List<String> unfreeze(List<String> services) throws IOException {
         List<ServiceConfig> snapshot = recorded().orElseThrow(() -> new RestorationFailedException(
@@ -232,6 +254,67 @@ public final class ServiceFreeze {
         if (!snapshot.stream().map(ServiceConfig::service).toList().equals(services)) {
             throw new RestorationFailedException("X-3 (d): the recorded snapshot covers " + snapshot.stream()
                     .map(ServiceConfig::service).toList() + ", not " + services + "; nothing restored");
+        }
+        if (platform == ServiceConfig.Platform.SYSTEMD) {
+            // D4-41 CP-03: the configuration other than the frozen state (fragment identity and content, drop-ins and
+            // their content, unit-file owner/mode, restart policy) must be exactly as recorded BEFORE anything is
+            // re-applied: an administrator change during maintenance is reported and nothing is reopened.
+            List<String> drift = new ArrayList<>();
+            for (ServiceConfig c : snapshot) {
+                ServiceConfig.Parsed now = capture(c.service());
+                if (!now.ok()) {
+                    drift.add(c.service() + ": " + now.refusal());
+                    continue;
+                }
+                boolean maskedNow = "masked".equals(now.config().values().get("UnitFileState"));
+                if (!maskedNow) {
+                    for (String k : List.of("FragmentPath", "FragmentSha256", "DropInPaths", "DropIns", "FragmentStat", "Restart")) {
+                        String want = c.values().getOrDefault(k, "");
+                        String have = now.config().values().getOrDefault(k, "");
+                        if (!want.equals(have)) {
+                            drift.add(c.service() + " " + k + " recorded '" + want + "', now '" + have + "'");
+                        }
+                    }
+                    continue;
+                }
+                // Masked: systemd reports the mask, not the recorded fragment or drop-ins; read the recorded files directly
+                // and list the unit's drop-in directory for files that were not recorded.
+                List<String> paths = new ArrayList<>();
+                String frag = c.values().getOrDefault("FragmentPath", "");
+                if (!frag.isEmpty()) {
+                    paths.add(frag);
+                }
+                List<String> recordedDropIns = new ArrayList<>();
+                for (String d : c.values().getOrDefault("DropIns", "").trim().split(" +")) {
+                    if (!d.isEmpty()) {
+                        recordedDropIns.add(d);
+                        paths.add(d.substring(0, d.lastIndexOf('@')));
+                    }
+                }
+                List<String> cmd = new ArrayList<>(List.of("sh", "-c", DIRECT, "sh", "/etc/systemd/system/" + c.service() + ".d"));
+                cmd.addAll(paths);
+                List<String> lines = List.of(shell.run(true, cmd).strip().split("\n"));
+                if (!frag.isEmpty()) {
+                    String want = frag + "@" + c.values().getOrDefault("FragmentSha256", "");
+                    if (!lines.contains(want)) {
+                        drift.add(c.service() + " fragment content changed (recorded " + want + ")");
+                    }
+                }
+                for (String d : recordedDropIns) {
+                    if (!lines.contains(d)) {
+                        drift.add(c.service() + " drop-in changed or missing (recorded " + d + ")");
+                    }
+                }
+                for (String l : lines) {
+                    if (l.startsWith("DIR ") && recordedDropIns.stream().noneMatch(d -> d.startsWith(l.substring(4) + "@"))) {
+                        drift.add(c.service() + " drop-in added during maintenance: " + l.substring(4));
+                    }
+                }
+            }
+            if (!drift.isEmpty()) {
+                throw new RestorationFailedException("X-3 (d): the unit configuration changed during maintenance; nothing "
+                        + "re-applied (snapshot kept at " + snapshotFile() + "): " + drift);
+            }
         }
         for (ServiceConfig c : snapshot) {
             if (platform == ServiceConfig.Platform.SYSTEMD && linuxExclusion == LinuxExclusion.DROPIN) {
@@ -264,8 +347,8 @@ public final class ServiceFreeze {
     }
 
     /**
-     * M-4 verification (contract §6.4: "anything unverifiable means refuse"): empty when the service is frozen — systemd:
-     * masked and not active; Windows: start disabled, no failure (restart) actions, STOPPED — otherwise the reason it
+     * M-4 verification (contract Â§6.4: "anything unverifiable means refuse"): empty when the service is frozen â€” systemd:
+     * masked and not active; Windows: start disabled, no failure (restart) actions, STOPPED â€” otherwise the reason it
      * could still run or be restarted.
      */
     public Optional<String> notFrozen(String service) throws IOException {
@@ -291,7 +374,7 @@ public final class ServiceFreeze {
                 + " state=" + c.runningState());
     }
 
-    /** Current state of each service, read-only (§6.6 actual-state recovery). */
+    /** Current state of each service, read-only (Â§6.6 actual-state recovery). */
     public List<String> states(List<String> services) throws IOException {
         List<String> out = new ArrayList<>();
         for (String s : services) {
@@ -328,7 +411,7 @@ public final class ServiceFreeze {
     static String exec(boolean allowFailure, List<String> command) throws IOException {
         if (!command.isEmpty() && command.get(0).equals("systemctl") && command.size() > 1 && !command.get(1).equals("show")
                 && !"root".equals(System.getProperty("user.name"))) {
-            // The tool runs with administrative OS rights (contract §6.4); a non-root harness account obtains them by sudo.
+            // The tool runs with administrative OS rights (contract Â§6.4); a non-root harness account obtains them by sudo.
             List<String> elevated = new ArrayList<>(List.of("sudo", "-n"));
             elevated.addAll(command);
             command = elevated;
