@@ -81,6 +81,10 @@ public final class HostSetup {
         } finally {
             Files.deleteIfExists(f);
         }
+        // sd-20261210-35 (W16/W18): /restore applies the DACL but not the O: part. A creator whose default owner is its
+        // own account (hosted runneradmin, RID 500) leaves owner LA, which a service-account observer cannot resolve
+        // (refused, fail closed). The installer-shaped owner is the Administrators group, set explicitly.
+        Launcher.run(List.of("icacls", d.toString(), "/setowner", "*S-1-5-32-544"));
     }
 
     /** The installer-shaped per-run root (created on first use). */
@@ -88,8 +92,11 @@ public final class HostSetup {
         if (windowsRoot == null) {
             Path parent = Path.of(System.getenv("ProgramData"), "GenealogyArchive");
             if (!Files.exists(parent)) {
-                Files.createDirectory(parent); // inherits %ProgramData%, as the accepted installer's New-Item does
+                Files.createDirectory(parent);
                 createdParent = parent;
+                // sd-20261210-35: inheriting %ProgramData% expands CREATOR OWNER to the creating account (LA on hosted
+                // runners). The installer-shaped parent gets the protected descriptor, services reading this folder only.
+                descriptor(parent, "RX", "RX", false);
             }
             Path d = Files.createDirectory(parent.resolve("GateB-H-" + suffix));
             created.add(d);

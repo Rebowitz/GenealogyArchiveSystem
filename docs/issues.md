@@ -985,3 +985,61 @@ restated here.
 | Cause | The supported Windows model trusts only SYSTEM, Administrators, TrustedInstaller, the process's own SID and the two ADR-0010 virtual service accounts, whose SIDs derive from the exact service names `GenealogyArchiveWeb`/`GenealogyArchiveWorker`. The Gate B harness launches many concurrent subjects under distinct virtual-service names (`GasGatebP1Web`, `GasGbF2Web…`, `GasGatebFenceWorker`, …) and shares a work directory granting Users/SERVICE Modify. A subject's staging chain therefore always contains another subject's untrusted grant, and only one service can carry each ADR-0010 name at a time. |
 | Consequence | P1/P2/F-T/Proof 1 cases without staging are unaffected; Windows F-O, staging-dependent Proof 2, §12.1 and F-R cannot be credited until the harness maps each schedule's web/worker roles onto the two ADR-0010 identities (sequential service registration) with an installer-shaped protected staging root. Not broadened by trust expansion (D4-42B). |
 | Status | **OPEN** — harness redesign required; not completed in this cycle. |
+
+## D4-42 continuation (2026-12-10; builder findings and status updates; independent dispositions govern)
+
+The continuation of 2026-12-10 (Decision 1: FC-01…FC-08; Decision 2: GAS-P4-021 restructuring) is recorded in
+`PHASE-4-DECISIONS.md` (supplement to D4-42A–J). The consolidated report is at
+`F:\Claude\GenealogyArchiveSystem\Gate-B-D4-42-Consolidated-Corrective-Work-Report.md`. Every status below is pending
+independent review (D4-42J). Hosted observations are HARNESS SHAKEDOWN, NOT GATE B EVIDENCE.
+
+### GAS-P4-022 — MAJOR — FC-03 interim native identity layout was wrong (BY_HANDLE_FILE_INFORMATION)
+
+| | |
+|---|---|
+| Found | 2026-12-10, by the new FC-03 replacement control (interim FC-03 code `b07e196`) |
+| Cause | `BY_HANDLE_FILE_INFORMATION` was declared with `long` FILETIMEs, so the sequential layout shifted every later field by 4 bytes. The reported "volume" was `nFileSizeHigh`, and the "index" lost `nFileIndexHigh` (volume serial and NTFS sequence number). |
+| Consequence | A replacement that reused an MFT record could look like the same object. The descriptor decision could therefore have been attributed to the wrong object. |
+| Fix | `2de5a41`: exact 52-byte layout (observed volume serial, index carries the sequence). SDDL with conditional ACEs is parsed to end of line and refused by the rule. REAL controls: a conditional allow ACE changes the native descriptor while the JDK projection is identical, and is refused; a replaced directory gets a new identity and is decided on its own descriptor. |
+| Status | **BUILDER-CORRECTED**. Local Windows: WindowsNativeDescriptorControlTest 2/2. Hosted: the ordinary CI Windows cells on the final head (see the D4-42 report). Cross-reference: GAS-P4-008 (FC-03). |
+
+### GAS-P4-023 — MINOR — FC-01 platform portability defects found by hosted Linux runs
+
+| | |
+|---|---|
+| Found | 2026-12-10: sd-20261210-32 (run 48491820255, Prepare/ubuntu-24.04); ordinary CI 48491820314 and 48495737960 (ubuntu-24.04 PG16/PG18) |
+| Cause | (1) On Linux the syntactic Windows candidate parses as a relative path, and its null root reached `Files.isDirectory(null)` (NullPointerException in the self-check). (2) The helper's PATH/PSModulePath were derived from `java.nio.file.Path`, whose separator is the running platform's. (3) The new real-Windows tests were `@EnabledOnOs(WINDOWS)`, i.e. reported as 7 skips on Linux, which the CI summary rejects. |
+| Consequence | Linux prepare and Linux ordinary CI failed. There was no safety consequence: Windows behaviour is unchanged, and the defect failed closed or failed the build. |
+| Fix | `e0e6784` (harness) and `d769eaf` (product): refuse a non-absolute candidate; build the environment text from the admitted root. `cb3dc2d`: such tests are tagged `windows-host` and excluded on non-Windows hosts by an OS-activated Surefire profile. They are not skipped, and they run on every Windows cell. No test was weakened. |
+| Status | **BUILDER-CORRECTED** (1) and (2) verified by sd-20261210-33 Prepare/ubuntu (success) and Linux ordinary CI on later heads; (3) pending the final ordinary CI. |
+
+### GAS-P4-024 — MINOR — FC-02 execution binding re-resolved the admitted versions after admission
+
+| | |
+|---|---|
+| Found | 2026-12-10, sd-20261210-33 (run 48494695805): Proof 1 (e) admission probe FAIL on L16, L18 and W16 |
+| Cause | The binding compared the executing versions with versions obtained by re-resolving the *admitted* configuration. That re-scanned the filesystem and counted V9010, which the control adds after admission. |
+| Consequence | The replacement-and-addition control was refused instead of executing the admitted bytes, so the binding was over-strict and failed closed. Safety was not affected: the alternate-provider control refused correctly, and both connection-loss variants passed on L16/L18/W16. |
+| Fix | `09132db`: each snapshot entry carries the version admission resolved, and the binding compares with `AuthenticatedResources.versions()`. Nothing is re-resolved after admission. |
+| Status | **BUILDER-VERIFIED** (sd-20261210-35, run 48502535496: L18, W16 and W18 — the replacement-and-addition control executed exactly the admitted bytes ("executed 1"), the alternate provider was refused, and both connection-loss variants passed; L16 had no observation (Maven Central HTTP 429)). |
+
+### GAS-P4-025 — MINOR — sd-20261210-33 W16 harness defects (ADR-0010 lifecycle restructuring)
+
+| | |
+|---|---|
+| Found | 2026-12-10, sd-20261210-33 W16 |
+| Cause | (1) P1 7: the look-alike executable-root control read REFUSE with the correct reason ("…owned by runneradmin, not NT SERVICE\TrustedInstaller"), but the assertion tested the underscore-encoded detail. (2) P1 5 INVALID: an observer whose exit had just been confirmed was still observable while its WinSW wrapper held the process object, so the next registration of `GenealogyArchiveWeb` refused reuse. |
+| Consequence | The W16 P1 dependency stop held Proof 2 (including the ADR-0010 placement controls), F-O, §12.1 and F-R NOT RUN on W16. The mechanisms were correct: the refusal was correct, and reuse was refused rather than assumed. |
+| Fix | `0dcf7e8`: (1) the assertion normalises underscores; (2) `register()` waits, bounded by 60 s, for the OS to confirm the prior subject gone before refusing. The rule is unchanged. |
+| Status | **BUILDER-VERIFIED** (sd-20261210-35: P1 5 and P1 7 PASS on W16 and W18; Windows Proof 2, F-O, §12.1 and F-R then ran and passed under the ADR-0010 identities, except the placement controls, GAS-P4-026). |
+
+### GAS-P4-026 — MINOR (installer implication: owner decision) — installer-shaped placement owned by the creating account is refused under the service identities
+
+| | |
+|---|---|
+| Found | 2026-12-10, sd-20261210-35 W16/W18, Proof 2 "(f) ADR-0010 placement controls" (positive cases) |
+| Cause | On the hosted runners the harness JVM's default owner is its own account (`runneradmin`, RID 500, SDDL alias `LA`). `icacls /restore` applies a DACL but not the `O:` part, and a parent created under `%ProgramData%` expands CREATOR OWNER to `LA`. A subject running as `NT SERVICE\GenealogyArchive*` cannot resolve the machine-relative alias, so the owner is "not established". `WindowsTrustedChain` refuses (correct, fail closed). Locally, the elevated owner defaults to Administrators, which hid this. |
+| Consequence | The positive placement cases were refused on W16/W18. All negative controls refused as required. **Installer implication:** `deploy/windows/install-services.ps1` does not set an owner either. An installation performed by an account whose default owner is itself (the built-in Administrator, or a policy-configured default owner) would yield a chain the services refuse: ingestion unavailable, no safety loss. The accepted ordinary-CI service test passes on the same runners, so its path is not affected as observed. The installer is not changed in this cycle (scope); setting the owner to Administrators there is an **owner decision**. |
+| Fix (harness) | The harness sets the owner of every directory it creates to Administrators (`icacls /setowner *S-1-5-32-544`), and gives a `GenealogyArchive` parent that it creates the protected installer-shaped descriptor. No trusted principal is added. Local placement controls: both positive cases ADMITTED; untrusted owner, broad grant, WRITE_DAC-only, junction and substitution REFUSED; cleanup leaves no parent. |
+| Status | **BUILDER-CORRECTED**, pending sd-20261210-36. |
+
