@@ -503,6 +503,17 @@ public final class Launcher {
             Registration prior = REGISTERED.get(id);
             if (prior != null) {
                 Launched s = prior.subject;
+                // sd-20261210-33 (W16 P1 5): a subject that has just exited can remain observable for a moment while its
+                // wrapper still holds the process object. Wait, bounded, for the OS to confirm it gone; never assume it.
+                long until = System.nanoTime() + RETIRE_BOUND.toNanos();
+                while (s != null && !confirmedGone(s) && System.nanoTime() - until < 0) {
+                    try {
+                        Thread.sleep(250);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException("interrupted");
+                    }
+                }
                 if (s == null || !confirmedGone(s)) {
                     LIFECYCLE.add("REFUSED reuse of " + id + " (registration #" + prior.seq + " still in use)");
                     throw new IOException("service identity " + id + " is still in use by registration #" + prior.seq

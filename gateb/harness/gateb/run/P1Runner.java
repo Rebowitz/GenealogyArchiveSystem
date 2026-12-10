@@ -524,7 +524,7 @@ public final class P1Runner implements ItemRunner {
                         s.pid, rec, id);
                 e.put("look-alike executable root (ordinary-account owned, genuine bytes)", look.adopted() + " " + look.adoptedDetail());
                 notes.add("look-alike executable root: " + look.adopted());
-                if (!look.adopted().equals("REFUSE") || !look.adoptedDetail().contains("owned by")) {
+                if (!look.adopted().equals("REFUSE") || !look.adoptedDetail().replace('_', ' ').contains("owned by")) {
                     fails.add("look-alike executable root read " + look.adopted() + " (" + look.adoptedDetail() + ")");
                 }
             } finally {
