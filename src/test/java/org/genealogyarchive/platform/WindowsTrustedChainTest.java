@@ -107,10 +107,39 @@ class WindowsTrustedChainTest {
     }
 
     @Test
-    void anUnsupportedExecutableContextIsNotEstablished() {
-        assertThat(WindowsTrustedChain.icacls(null, "C:\\Windows")).isNull();
-        assertThat(WindowsTrustedChain.icacls("C:\\Windows", "D:\\Windows")).isNull();
-        assertThat(WindowsTrustedChain.icacls("Windows", "Windows")).isNull();
-        assertThat(WindowsTrustedChain.icacls("\\\\server\\share", "\\\\server\\share")).isNull();
+    void anUnsupportedExecutableContextIsNotProposed() {
+        assertThat(WindowsTrustedChain.powershellCandidate(null, "C:\\Windows")).isNull();
+        assertThat(WindowsTrustedChain.powershellCandidate("C:\\Windows", "D:\\Windows")).isNull();
+        assertThat(WindowsTrustedChain.powershellCandidate("Windows", "Windows")).isNull();
+        assertThat(WindowsTrustedChain.powershellCandidate("\\\\server\\share", "\\\\server\\share")).isNull();
+    }
+
+    private static WindowsSecurityHelper.Observation obs(long attrs, String sddl) {
+        return new WindowsSecurityHelper.Observation(attrs, "1", "0:2", sddl);
+    }
+
+    @Test
+    void ownerComesFromTheSameDescriptor() {
+        assertThat(WindowsTrustedChain.ownerSid("O:BAD:(A;;FA;;;SY)", java.util.Map.of())).isEqualTo(WindowsTrustedChain.ADMINISTRATORS);
+        assertThat(WindowsTrustedChain.ownerSid("O:S-1-5-21-9-9-9-1005D:(A;;FA;;;SY)", java.util.Map.of())).isEqualTo("S-1-5-21-9-9-9-1005");
+        assertThat(WindowsTrustedChain.ownerSid("O:LAD:(A;;FA;;;SY)", java.util.Map.of())).isNull();
+        assertThat(WindowsTrustedChain.ownerSid("D:(A;;FA;;;SY)", java.util.Map.of())).isNull();
+    }
+
+    @Test
+    void objectRuleCoversReparseTypeOwnerAndRights() {
+        java.util.Map<String, String> none = java.util.Map.of();
+        String good = "O:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+        assertThat(WindowsTrustedChain.objectProblems("X", obs(0x10, good), TRUSTED, none, REPLACE, true)).isEmpty();
+        assertThat(WindowsTrustedChain.objectProblems("X", obs(0x10 | 0x400, good), TRUSTED, none, REPLACE, true))
+                .anyMatch(p -> p.contains("reparse point"));
+        assertThat(WindowsTrustedChain.objectProblems("X", obs(0x20, good), TRUSTED, none, REPLACE, true))
+                .anyMatch(p -> p.contains("not a directory"));
+        assertThat(WindowsTrustedChain.objectProblems("X", obs(0x10, good.replace("O:SY", "O:S-1-5-21-9-9-9-1005")), TRUSTED, none, REPLACE, true))
+                .anyMatch(p -> p.contains("owner"));
+        assertThat(WindowsTrustedChain.objectProblems("X", obs(0x10, good + "(A;ID;DT;;;S-1-5-21-9-9-9-1005)"), TRUSTED, none, REPLACE, true))
+                .anyMatch(p -> p.contains("delete-child"));
+        assertThat(WindowsTrustedChain.objectProblems("X", obs(0x10, good + "(D;;FA;;;BU)(A;;SD;;;BU)"), TRUSTED, none, REPLACE, true))
+                .as("a dangerous allow is refused even if a deny might cancel it").anyMatch(p -> p.contains("delete"));
     }
 }

@@ -13,7 +13,10 @@ foreach ($v in 'JAVA_HOME', 'GAS_PG_BIN', 'GAS_PG_PORT', 'GAS_TEST_DB_USER', 'GA
 }
 $Port = 18082
 $AppDir = Join-Path $env:RUNNER_TEMP 'Genealogy & Family App'
-$DataDir = Join-Path $env:RUNNER_TEMP 'Genealogy & Family Data'
+# D4-42 FC-04: an installer-shaped, run-specific installation root under ProgramData (supported placement; the
+# installer verifies its chain). The former RUNNER_TEMP placement on D: is retained below as a negative control.
+$DataDir = Join-Path $env:ProgramData "GenealogyArchive\GateB-$($env:GITHUB_RUN_ID)-$($env:GITHUB_RUN_ATTEMPT)-$($env:GAS_PG_PORT)\Genealogy & Family Data"
+$RejectedDataDir = Join-Path $env:RUNNER_TEMP 'Genealogy & Family Data'
 $Java = Join-Path $env:JAVA_HOME 'bin\java.exe'
 $WinSW = Join-Path $env:RUNNER_TEMP 'WinSW-x64.exe'
 
@@ -32,6 +35,16 @@ $env:PGPASSWORD = $env:GAS_TEST_DB_PASSWORD
     -c "CREATE DATABASE gas_service ENCODING 'UTF8' TEMPLATE template0"
 if ($LASTEXITCODE -ne 0) { Fail "could not create service test database" }
 
+# Negative control (GAS-P4-018): the installer must refuse the RUNNER_TEMP placement before changing anything when its
+# chain is unsupported (on the hosted runner D:\ is owned by NETWORK SERVICE).
+$negative = $null
+try { & .\deploy\windows\install-services.ps1 -JarPath target\genealogy-archive.jar -WinSWPath $WinSW -AppDir "$AppDir-rejected" `
+        -DataDir $RejectedDataDir -JavaExe $Java | Out-Null; $negative = 'NOT REFUSED' } catch { $negative = $_.Exception.Message }
+$rootOwner = (Get-Acl -LiteralPath ([IO.Path]::GetPathRoot($RejectedDataDir))).GetOwner([Security.Principal.SecurityIdentifier]).Value
+Write-Output "NEGATIVE CONTROL unsupported DataDir ($RejectedDataDir; volume root owner $rootOwner): $negative"
+if ($rootOwner -notin @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')) {
+    if ($negative -notlike 'Unsupported DataDir*' -or (Test-Path -LiteralPath "$AppDir-rejected")) { Fail "unsupported DataDir not refused before any change: $negative" }
+}
 & .\deploy\windows\install-services.ps1 -JarPath target\genealogy-archive.jar -WinSWPath $WinSW `
     -AppDir $AppDir -DataDir $DataDir -JavaExe $Java
 

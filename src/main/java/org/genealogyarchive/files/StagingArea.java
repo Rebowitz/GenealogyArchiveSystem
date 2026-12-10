@@ -66,11 +66,13 @@ public final class StagingArea {
                         + String.join("; ", parentProblems) + ")");
             }
             boolean posix = dir.getFileSystem().supportedFileAttributeViews().contains("posix");
+            WindowsTrustedChain.Check preCreation = null;
             if (!posix && !Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) {
                 // D4-41 CP-04 (GAS-P4-008): the Windows trusted-chain rule (supported SIDs only; ownership, replacement
                 // and, while the directory is missing, creation authority over the whole chain). The directory itself
                 // and the chain are checked again below, on every use.
-                List<String> chain = WindowsTrustedChain.problems(dir);
+                preCreation = WindowsTrustedChain.check(dir);
+                List<String> chain = preCreation.problems();
                 if (!chain.isEmpty()) {
                     throw new StagingUnavailableException("the staging directory's chain is not protected for the supported "
                             + "accounts (" + String.join("; ", chain) + ")"
@@ -100,7 +102,16 @@ public final class StagingArea {
                 throw new StagingUnavailableException("the staging directory has an unexpected owner (" + String.join("; ", owner) + ")");
             }
             if (!posix) {
-                List<String> chain = WindowsTrustedChain.problems(dir); // now the directory itself: no untrusted write right
+                WindowsTrustedChain.Check post = WindowsTrustedChain.check(dir); // now the directory itself: no untrusted write right
+                List<String> chain = new java.util.ArrayList<>(post.problems());
+                if (preCreation != null) {
+                    // D4-42 FC-03: the chain observed before creation must be the same objects with the same descriptors.
+                    for (var e : preCreation.identities().entrySet()) {
+                        if (!e.getValue().equals(post.identities().get(e.getKey()))) {
+                            chain.add(e.getKey() + " was replaced or its descriptor changed across the creation boundary");
+                        }
+                    }
+                }
                 if (!chain.isEmpty()) {
                     throw new StagingUnavailableException("the staging directory is writable or replaceable by other "
                             + "users (" + String.join("; ", chain) + ")");

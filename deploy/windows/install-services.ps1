@@ -45,7 +45,32 @@ if (-not $JavaExe) {
 foreach ($p in $JarPath, $WinSWPath, $JavaExe) { if (-not (Test-Path $p)) { throw "Not found: $p" } }
 Assert-WinSWIntegrity -Path $WinSWPath
 
-New-Item -ItemType Directory -Force -Path $AppDir, $DataDir, "$DataDir\logs", "$DataDir\logs\service", "$DataDir\secrets",
+# D4-42 FC-04: supported DataDir admission (before anything is created). The installation-local data root must be on a
+# local NTFS volume, every existing ancestor must be an ordinary directory (no reparse point) owned by SYSTEM,
+# Administrators or TrustedInstaller, and an existing DataDir must be owned by one of them too. Anything else (for
+# example a volume root owned by NETWORK SERVICE) is an unsupported placement: refused, nothing changed.
+$trustedOwners = @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+$full = [IO.Path]::GetFullPath($DataDir)
+$vol = Get-Volume -FilePath ([IO.Path]::GetPathRoot($full)) -ErrorAction Stop
+if ($vol.FileSystem -ne 'NTFS' -or $vol.DriveType -ne 'Fixed') { throw "Unsupported DataDir: $full is not on a local fixed NTFS volume." }
+$probe = $full
+while ($probe) {
+    if (Test-Path -LiteralPath $probe) {
+        $item = Get-Item -LiteralPath $probe -Force
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Unsupported DataDir: $probe is a reparse point." }
+        $owner = (Get-Acl -LiteralPath $probe).GetOwner([Security.Principal.SecurityIdentifier]).Value
+        if ($trustedOwners -notcontains $owner) { throw "Unsupported DataDir: $probe is owned by $owner, not SYSTEM, Administrators or TrustedInstaller." }
+    }
+    $parent = [IO.Path]::GetDirectoryName($probe)
+    if ($parent -eq $probe) { break }
+    $probe = $parent
+}
+New-Item -ItemType Directory -Force -Path $AppDir, $DataDir | Out-Null
+# The data root is protected at creation: inheritance removed, SYSTEM and Administrators only; the service accounts are
+# granted narrow rights below. Subdirectories are created only after this, so no broad inherited grant reaches them.
+& icacls $DataDir /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Could not protect $DataDir" }
+New-Item -ItemType Directory -Force -Path "$DataDir\logs", "$DataDir\logs\service", "$DataDir\secrets",
     "$DataDir\staging", "$DataDir\cache", "$DataDir\tmp\web", "$DataDir\tmp\worker" | Out-Null
 Copy-Item -Force $JarPath "$AppDir\genealogy-archive.jar"
 

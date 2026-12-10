@@ -43,9 +43,8 @@ import java.util.regex.Pattern;
  *       write data or attributes, delete, delete child, change permissions or owner);</li>
  *   <li>an entry, right or descriptor the rule cannot interpret is a problem (fail closed).</li>
  * </ul>
- * The access-control list is read in SDDL form (SIDs and language-independent aliases) by the operating system's own
- * {@code %SystemRoot%\System32\icacls.exe /save}, used only when SystemRoot agrees with windir and every path
- * component to it is an ordinary directory or file. The owner is the Java-reported principal, trusted only when it is
+ * D4-42 FC-03: owner SID and DACL come from ONE native security descriptor of ONE opened object
+ * ({@link WindowsSecurityHelper}); each component is observed twice and must not change; nothing is cached. The owner is the Java-reported principal, trusted only when it is
  * identical (same SID, compared by the platform) to the principal of an entry whose SID is trusted (entries of the OS
  * System32 directory and of the chain, mapped in DACL order; a count mismatch is refused), or to the owner of a file
  * this process creates. Supported placement: any configured staging path whose whole chain satisfies the rule
@@ -296,138 +295,157 @@ public final class WindowsTrustedChain {
         return String.join(",", n);
     }
 
-    // ---- the real host --------------------------------------------------------------------------------------------
+    // ---- the real host (D4-42 FC-03) -----------------------------------------------------------------------------
+
+    /** The owner SID of an SDDL descriptor ({@code O:} part), resolving aliases; null when absent or uninterpretable. */
+    public static String ownerSid(String sddl, Map<String, String> machineAliases) {
+        if (sddl == null || !sddl.startsWith("O:")) {
+            return null;
+        }
+        int end = sddl.length();
+        for (String k : List.of("G:", "D:", "S:")) {
+            int i = sddl.indexOf(k, 2);
+            if (i >= 0 && i < end) {
+                end = i;
+            }
+        }
+        String o = sddl.substring(2, end);
+        if (ALIASES.containsKey(o)) {
+            return ALIASES.get(o);
+        }
+        if (machineAliases.containsKey(o)) {
+            return machineAliases.get(o);
+        }
+        return SID.matcher(o).matches() ? o : null;
+    }
+
+    /** The result of one check: problems, and the identity and descriptor of every observed component. */
+    public record Check(List<String> problems, Map<Path, String> identities) {
+        public boolean ok() {
+            return problems.isEmpty();
+        }
+    }
+
+    private static final java.time.Duration OBSERVATION = java.time.Duration.ofSeconds(10);
+
+    /** The candidate OS PowerShell proposed by the environment (a proposal only; its identity is verified). */
+    public static Path powershellCandidate(String root, String windir) {
+        if (root == null || windir == null || !root.equalsIgnoreCase(windir) || !root.matches("(?i)[A-Z]:\\\\[^\\\\/:*?\"<>|]+")) {
+            return null;
+        }
+        return Path.of(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    }
+
+    /** Problems of the chain for {@code stagingDir} (absent: creation authority on its parent). See the class comment. */
+    public static List<String> problems(Path stagingDir) {
+        return check(stagingDir).problems();
+    }
 
     /**
-     * Problems of the chain for {@code stagingDir} on this Windows host (empty when the rule holds). {@code stagingDir}
-     * may be absent (creation authority is then checked on its parent).
+     * The trusted-chain rule on this host, from authoritative native observations only. Every component from the drive
+     * root to the staging directory (or its parent when absent) is observed twice through one opened handle each time;
+     * the two observations must agree (object identity and descriptor), so a replacement or descriptor change during the
+     * check is refused. No result is cached.
      */
-    public static List<String> problems(Path stagingDir) {
+    public static Check check(Path stagingDir) {
         List<String> problems = new ArrayList<>();
+        Map<Path, String> ids = new java.util.LinkedHashMap<>();
         Optional<String> own = ownSid();
         if (own.isEmpty()) {
             problems.add("this process's own SID cannot be established");
-            return problems;
+            return new Check(problems, ids);
         }
         Set<String> trusted = trustedSids(own.get());
-        Path icacls = icacls(System.getenv("SystemRoot"), System.getenv("windir"));
-        if (icacls == null) {
-            problems.add("the system icacls.exe is not established (SystemRoot/windir disagree, or a component is a link)");
-            return problems;
-        }
-        // Java principals known to carry a trusted SID: mapped index-for-index from the DACLs of the OS System32
-        // directory (holds TrustedInstaller, SYSTEM, Administrators) and of each chain component, plus the owner of an
-        // object this process creates.
-        Set<UserPrincipal> trustedPrincipals;
+        Map<String, String> aliases = machineAliases();
+        Path candidate = powershellCandidate(System.getenv("SystemRoot"), System.getenv("windir"));
         try {
-            trustedPrincipals = new java.util.HashSet<>(basePrincipals(icacls, trusted));
+            String image = WindowsSecurityHelper.selfImage(candidate, OBSERVATION.multipliedBy(6));
+            problems.addAll(executableProblems(candidate, Path.of(image), trusted, aliases));
         } catch (IOException | RuntimeException e) {
-            problems.add("the trusted principals of " + icacls.getParent() + " cannot be read (" + e.getClass().getSimpleName() + ")");
-            return problems;
+            problems.add("the system PowerShell is not established (" + e.getMessage() + ")");
+            return new Check(problems, ids);
+        }
+        if (!problems.isEmpty()) {
+            return new Check(problems, ids);
         }
         Path abs = stagingDir.toAbsolutePath().normalize();
-        boolean stagingExists = Files.exists(abs, LinkOption.NOFOLLOW_LINKS);
+        boolean stagingExists = java.nio.file.Files.exists(abs, java.nio.file.LinkOption.NOFOLLOW_LINKS);
         List<Path> chain = new ArrayList<>();
-        for (Path p = stagingExists ? abs : abs.getParent(); p != null; p = p.getParent()) {
-            chain.add(0, p);
+        for (Path q = stagingExists ? abs : abs.getParent(); q != null; q = q.getParent()) {
+            chain.add(0, q);
         }
+        Map<Path, WindowsSecurityHelper.Observation> first = new java.util.LinkedHashMap<>();
         for (int i = 0; i < chain.size(); i++) {
-            Path p = chain.get(i);
+            Path q = chain.get(i);
             boolean isStaging = stagingExists && i == chain.size() - 1;
             boolean nextAbsent = !stagingExists && i == chain.size() - 1;
             try {
-                if (p.getParent() != null) {
-                    BasicFileAttributes a = Files.readAttributes(p, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-                    if (a.isSymbolicLink() || a.isOther() || !a.isDirectory() || SafeFiles.isWindowsReparsePoint(p)) {
-                        problems.add(p + " is a link, junction or not a directory");
-                        continue;
-                    }
-                }
-                UserPrincipal owner = Files.getOwner(p, LinkOption.NOFOLLOW_LINKS);
-                AclFileAttributeView view = Files.getFileAttributeView(p, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-                if (view == null) {
-                    problems.add(p + ": permissions cannot be read");
-                    continue;
-                }
-                List<java.nio.file.attribute.AclEntry> javaAcl = view.getAcl();
-                Read r = CACHE.get(p);
-                if (r == null || !r.owner().equals(owner) || !r.javaAcl().equals(javaAcl) || System.nanoTime() - r.at() > REFRESH_NANOS) {
-                    Dacl dacl = parse(readDacl(icacls, p), machineAliases());
-                    Set<UserPrincipal> mapped = new java.util.HashSet<>();
-                    String mapping = dacl.problem() == null ? mapEntries(p, dacl, javaAcl, trusted, mapped) : null;
-                    r = new Read(owner, javaAcl, dacl, mapping, Set.copyOf(mapped), System.nanoTime());
-                    CACHE.put(p, r);
-                }
-                Dacl dacl = r.dacl();
-                if (r.mappingProblem() != null) {
-                    problems.add(r.mappingProblem());
-                }
-                trustedPrincipals.addAll(r.trustedPrincipals());
-                boolean ownerTrusted = trustedPrincipals.contains(owner);
-                if (!ownerTrusted) {
-                    problems.add(p + ": owner " + owner.getName() + " is not a trusted principal");
-                }
-                int dangerous = isStaging ? WRITE_ANY : nextAbsent ? (REPLACE | CREATE) : REPLACE;
-                problems.addAll(daclProblems(p.toString(), dacl, trusted, dangerous, ownerTrusted));
+                WindowsSecurityHelper.Observation o = WindowsSecurityHelper.describe(candidate, q, OBSERVATION);
+                first.put(q, o);
+                problems.addAll(objectProblems(q.toString(), o, trusted, aliases,
+                        isStaging ? WRITE_ANY : nextAbsent ? (REPLACE | CREATE) : REPLACE, true));
             } catch (IOException | RuntimeException e) {
-                problems.add(p + ": access control cannot be read (" + e.getClass().getSimpleName() + ")");
+                problems.add(q + ": security descriptor cannot be observed (" + e.getMessage() + ")");
             }
         }
+        // The second pass: the same objects with the same descriptors (validate-to-use window of the check itself).
+        for (var e : first.entrySet()) {
+            try {
+                WindowsSecurityHelper.Observation again = WindowsSecurityHelper.describe(candidate, e.getKey(), OBSERVATION);
+                if (!again.equals(e.getValue())) {
+                    problems.add(e.getKey() + ": the object or its descriptor changed during the check");
+                }
+                ids.put(e.getKey(), again.identity() + "|" + again.sddl());
+            } catch (IOException | RuntimeException x) {
+                problems.add(e.getKey() + ": security descriptor cannot be observed again (" + x.getMessage() + ")");
+            }
+        }
+        return new Check(problems, ids);
+    }
+
+    /** Problems of one observed object: reparse point, type, owner and dangerous rights. Pure; public for tests. */
+    public static List<String> objectProblems(String name, WindowsSecurityHelper.Observation o, Set<String> trusted,
+                                              Map<String, String> aliases, int dangerous, boolean directory) {
+        List<String> problems = new ArrayList<>();
+        if (o.reparsePoint()) {
+            problems.add(name + " is a reparse point (link or junction)");
+            return problems;
+        }
+        if (o.directory() != directory) {
+            problems.add(name + (directory ? " is not a directory" : " is a directory"));
+            return problems;
+        }
+        String owner = ownerSid(o.sddl(), aliases);
+        boolean ownerTrusted = owner != null && trusted.contains(owner);
+        if (!ownerTrusted) {
+            problems.add(name + ": owner " + (owner == null ? "not established" : owner) + " is not a trusted principal");
+        }
+        problems.addAll(daclProblems(name, parse(o.sddl(), aliases), trusted, dangerous, ownerTrusted));
         return problems;
     }
 
     /**
-     * One SDDL read of a component, reused while the platform reports the same owner and the same access-control
-     * entries (any change to the DACL's entries or the owner changes what the platform reports) and for at most
-     * {@link #REFRESH_NANOS}; then the DACL is read again. Entry types the platform cannot show are refused when read
-     * (count mismatch) and re-examined at least every refresh interval.
+     * The helper's own image (the actual executable of the running helper, reported by the OS) must be the proposed
+     * candidate, a regular file owned by TrustedInstaller, SYSTEM or Administrators with no untrusted write right, in a
+     * directory chain with no untrusted replacement or creation right. Executable trust: SYSTEM, Administrators and
+     * TrustedInstaller only (not the service accounts).
      */
-    private record Read(UserPrincipal owner, List<java.nio.file.attribute.AclEntry> javaAcl, Dacl dacl, String mappingProblem,
-                        Set<UserPrincipal> trustedPrincipals, long at) {
-    }
-
-    private static final long REFRESH_NANOS = TimeUnit.SECONDS.toNanos(60);
-    private static final java.util.concurrent.ConcurrentHashMap<Path, Read> CACHE = new java.util.concurrent.ConcurrentHashMap<>();
-    private static volatile Set<UserPrincipal> base;
-
-    /** Trusted principals of the OS System32 DACL and this process's created-object owner (SID-to-principal facts). */
-    private static Set<UserPrincipal> basePrincipals(Path icacls, Set<String> trusted) throws IOException {
-        Set<UserPrincipal> b = base;
-        if (b != null) {
-            return b;
+    static List<String> executableProblems(Path candidate, Path image, Set<String> trusted, Map<String, String> aliases) throws IOException {
+        List<String> problems = new ArrayList<>();
+        if (candidate == null || !image.toString().equalsIgnoreCase(candidate.toString())) {
+            problems.add("the running helper image " + image + " is not the proposed system PowerShell " + candidate);
+            return problems;
         }
-        Path dir = icacls.getParent();
-        Dacl d = parse(readDacl(icacls, dir), machineAliases());
-        if (d.problem() != null) {
-            throw new IOException(d.problem());
+        Set<String> osTrusted = Set.of(SYSTEM, ADMINISTRATORS, TRUSTED_INSTALLER);
+        WindowsSecurityHelper.Observation f = WindowsSecurityHelper.describe(candidate, image, OBSERVATION);
+        problems.addAll(objectProblems(image.toString(), f, osTrusted, aliases, WRITE_ANY, false));
+        for (Path q = image.getParent(); q != null; q = q.getParent()) {
+            // The drive root lets ordinary users create top-level folders: there only replacement rights are refused.
+            int rights = q.getParent() == null ? REPLACE : REPLACE | CREATE;
+            problems.addAll(objectProblems(q.toString(), WindowsSecurityHelper.describe(candidate, q, OBSERVATION), osTrusted,
+                    aliases, rights, true));
         }
-        AclFileAttributeView view = Files.getFileAttributeView(dir, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-        if (view == null) {
-            throw new IOException("System32 permissions cannot be read");
-        }
-        Set<UserPrincipal> out = new java.util.HashSet<>();
-        String m = mapEntries(dir, d, view.getAcl(), trusted, out);
-        if (m != null) {
-            throw new IOException(m);
-        }
-        createdObjectOwner().ifPresent(out::add);
-        base = Set.copyOf(out);
-        return base;
-    }
-
-    /** Adds the Java principals of trusted-SID entries (DACL order); a count mismatch is reported (unsupported entries). */
-    private static String mapEntries(Path p, Dacl dacl, List<java.nio.file.attribute.AclEntry> javaAcl, Set<String> trusted,
-                                     Set<UserPrincipal> out) {
-        if (javaAcl.size() != dacl.aces().size()) {
-            return p + ": the platform reports " + javaAcl.size() + " entries but the DACL has " + dacl.aces().size()
-                    + " (unsupported entries)";
-        }
-        for (int k = 0; k < javaAcl.size(); k++) {
-            if (trusted.contains(dacl.aces().get(k).sid())) {
-                out.add(javaAcl.get(k).principal());
-            }
-        }
-        return null;
+        return problems;
     }
 
     /**
@@ -451,10 +469,9 @@ public final class WindowsTrustedChain {
         return Map.of();
     }
 
-    /** This process's user SID (JDK jdk.security.auth NTSystem); empty when it cannot be read. */
+    /** This process's user SID (JDK jdk.security.auth NTSystem, reached reflectively); empty when it cannot be read. */
     static Optional<String> ownSid() {
         try {
-            // jdk.security.auth NTSystem exists only in Windows JDK builds: reached reflectively (exported API).
             Class<?> nt = Class.forName("com.sun.security.auth.module.NTSystem");
             String sid = (String) nt.getMethod("getUserSID").invoke(nt.getConstructor().newInstance());
             return sid != null && SID.matcher(sid).matches() ? Optional.of(sid) : Optional.empty();
@@ -463,80 +480,9 @@ public final class WindowsTrustedChain {
         }
     }
 
-    /** The owner Windows assigns to objects this process creates. */
-    private static Optional<UserPrincipal> createdObjectOwner() {
-        try {
-            Path t = Files.createTempFile("gas-owner", ".tmp");
-            try {
-                return Optional.of(Files.getOwner(t));
-            } finally {
-                Files.deleteIfExists(t);
-            }
-        } catch (IOException | RuntimeException e) {
-            return Optional.empty();
-        }
-    }
-
-    /** The OS icacls.exe, or null when it cannot be established. Public for tests. */
-    public static Path icacls(String root, String windir) {
-        if (root == null || windir == null || !root.equalsIgnoreCase(windir) || !root.matches("(?i)[A-Z]:\\\\[^\\\\/:*?\"<>|]+")) {
-            return null;
-        }
-        Path cur = Path.of(root).getRoot();
-        for (Path part : Path.of(root, "System32")) {
-            cur = cur.resolve(part);
-            if (!ordinary(cur, true)) {
-                return null;
-            }
-        }
-        Path exe = cur.resolve("icacls.exe");
-        return ordinary(exe, false) ? exe : null;
-    }
-
-    private static boolean ordinary(Path p, boolean directory) {
-        try {
-            BasicFileAttributes a = Files.readAttributes(p, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-            return !a.isSymbolicLink() && !a.isOther() && (directory ? a.isDirectory() : a.isRegularFile());
-        } catch (IOException | RuntimeException e) {
-            return false;
-        }
-    }
-
-    /** The SDDL DACL of {@code p}, read by {@code icacls p /save}. */
-    private static String readDacl(Path icacls, Path p) throws IOException {
-        Path dir = Files.createTempDirectory("gas-acl");
-        Path out = dir.resolve("acl.txt");
-        try {
-            Process proc = new ProcessBuilder(icacls.toString(), p.toString(), "/save", out.toString(), "/Q")
-                    .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-            if (!proc.waitFor(30, TimeUnit.SECONDS)) {
-                proc.destroyForcibly();
-                throw new IOException("icacls timed out");
-            }
-            if (proc.exitValue() != 0) {
-                throw new IOException("icacls exited " + proc.exitValue());
-            }
-            String text = new String(Files.readAllBytes(out), StandardCharsets.UTF_16LE);
-            String[] lines = text.replace("﻿", "").split("\r?\n");
-            for (String l : lines) {
-                if (l.startsWith("D:")) {
-                    return l;
-                }
-            }
-            throw new IOException("icacls produced no DACL line");
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IOException("interrupted");
-        } finally {
-            Files.deleteIfExists(out);
-            Files.deleteIfExists(dir);
-        }
-    }
-
     /** For evidence. */
     public static String model() {
-        return "trusted SIDs " + List.of(SYSTEM, ADMINISTRATORS, TRUSTED_INSTALLER) + " + own " + ownSid().orElse("unknown")
-                + "; icacls " + Optional.ofNullable(icacls(System.getenv("SystemRoot"), System.getenv("windir")))
-                .map(x -> x.toString().toLowerCase(Locale.ROOT)).orElse("not established");
+        return "trusted SIDs " + List.of(SYSTEM, ADMINISTRATORS, TRUSTED_INSTALLER) + " + ADR-0010 services + own "
+                + ownSid().orElse("unknown") + "; native helper (one handle per observation, owner+DACL from one descriptor)";
     }
 }
