@@ -129,18 +129,176 @@ function Assert-GateBNetworkPosture([string]$Name, [ValidateSet('Offline', 'Setu
     "$Name network posture: $Posture"
 }
 
-# D4-41 CP-06: the separate persistent-preparation authority (gateb.guard.PersistentGuard), checked by the reviewed
-# Java guard for every state-changing host operation. Refuses unless the owner-approved record covers it.
+# D4-41 CP-06 / D4-42 FC-05: the separate persistent-preparation authority (gateb.guard.PersistentGuard), checked by the
+# reviewed Java guard for every state-changing host operation. Refuses unless the owner-approved record covers it. The
+# approved digest comes only from the owner's repository variable (never from this process's environment); the guard
+# binds the clean commit, the gateb/vm tree, the guard's class tree, the JDK and the invoking script (which must be a
+# script of the bound gateb/vm tree: copies elsewhere are refused). Returns the approved record values for at-use checks.
 function Assert-GateBAuthority {
     param([Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$Operation, [string]$Schedule = '-', [string]$Guest = '-')
     if ($env:GAS_GATEB_AU9) { throw 'GAS_GATEB_AU9 is set: persistent preparation never runs in an AU-9 context.' }
+    if ($env:GAS_GATEB_PV) { throw 'GAS_GATEB_PV is set: the approved digest is never taken from the environment (D4-42 FC-05).' }
     $java = Join-Path $env:JAVA_HOME 'bin\java.exe'
     if (-not (Test-Path -LiteralPath $java)) { throw "JAVA_HOME\bin\java.exe not found ($java)." }
+    $invoker = (Get-PSCallStack | Where-Object { $_.ScriptName -and $_.ScriptName -notlike '*GateBVm.psm1' } | Select-Object -First 1).ScriptName
+    if (-not $invoker) { throw 'Assert-GateBAuthority must be called from a gateb/vm script.' }
     $classes = Join-Path $Repo 'gateb\target\classes'
-    & $java -cp $classes gateb.identity.PersistentGuardMain $Repo $Schedule $Operation $Guest host
+    $out = & $java -cp $classes gateb.identity.PersistentGuardMain $Repo $Schedule $Operation $Guest host $invoker
     if ($LASTEXITCODE -ne 0) { throw "Persistent-preparation authority REFUSED operation '$Operation' (exit $LASTEXITCODE). Nothing changed." }
+    $approved = @{}
+    foreach ($l in $out) { if ($l -match '^APPROVED ([a-z_0-9]+)=(.*)$') { $approved[$Matches[1]] = $Matches[2] } }
+    if (-not $approved['record']) { throw 'The guard returned no approved record values. Nothing changed.' }
+    $approved
+}
+
+# D4-42 FC-05: the approved configuration of one guest from the record ("name:os:vcpu:memoryMB:diskGB:machine").
+function Get-GateBApprovedGuest([hashtable]$Approved, [string]$Name) {
+    foreach ($g in ($Approved['guests'] -split ',')) {
+        $f = $g -split ':'
+        if ($f[0] -eq $Name) { return @{ Name = $f[0]; Os = $f[1]; Cpu = [int]$f[2]; MemoryMB = [int64]$f[3]; DiskGB = [int64]$f[4]; Machine = $f[5] } }
+    }
+    throw "Guest $Name is not named by the approved record."
+}
+
+# D4-42 FC-05: an installation medium is attached only if its SHA-256, computed now, is listed by the approved record.
+function Assert-GateBApprovedMedium([hashtable]$Approved, [string]$Path) {
+    $p = Assert-UnderRoot $Path
+    $h = (Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash.ToLowerInvariant()
+    $entry = '{0}:{1}' -f (Split-Path $p -Leaf), $h
+    if (($Approved['media'] -split ',') -notcontains $entry) { throw "Medium $entry is not an approved medium of record $($Approved['record']). Nothing attached." }
+    "approved medium $entry"
+}
+
+# D4-42 FC-05 / FC-07: the actual VM matches the approved configuration at use: CPU, static memory, system disk maximum,
+# Generation 2 with Secure Boot, checkpoints DISABLED with none present (checkpoint-free procedure), no automatic
+# checkpoints, Guest Service Interface off, and the requested network posture.
+function Assert-GateBVmConfiguration([hashtable]$Approved, [string]$Name, [ValidateSet('Offline', 'Setup')][string]$Posture) {
+    $g = Get-GateBApprovedGuest $Approved $Name
+    $vm = Assert-GateBVm $Name
+    $problems = New-Object System.Collections.Generic.List[string]
+    if ($vm.ProcessorCount -ne $g.Cpu) { $problems.Add("vCPU $($vm.ProcessorCount), approved $($g.Cpu)") }
+    if ($vm.DynamicMemoryEnabled -or $vm.MemoryStartup -ne ($g.MemoryMB * 1MB)) { $problems.Add("memory $($vm.MemoryStartup / 1MB) MB (dynamic $($vm.DynamicMemoryEnabled)), approved $($g.MemoryMB) MB static") }
+    $sysDrive = @(Get-VMHardDiskDrive -VMName $Name | Where-Object { (Split-Path $_.Path -Leaf) -eq "$Name.vhdx" })
+    if (@($sysDrive).Count -ne 1) { $problems.Add('system disk not identified exactly once') }
+    elseif ((Get-VHD -Path $sysDrive.Path).Size -ne ($g.DiskGB * 1GB)) { $problems.Add("system disk maximum $((Get-VHD -Path $sysDrive.Path).Size / 1GB) GB, approved $($g.DiskGB) GB") }
+    if ($vm.Generation -ne 2 -or (Get-VMFirmware -VMName $Name).SecureBoot -ne 'On') { $problems.Add('not Generation 2 with Secure Boot on') }
+    # Checkpoint-free (D4-42 FC-07): checkpoints disabled and none present. The only exception is ONE Linux checkpoint
+    # taken under an approved 'checkpoint' operation (05-Checkpoint.ps1); a Windows checkpoint is never admissible.
+    $linuxCheckpoint = $Name -eq 'GAS-GateB-Linux' -and (($Approved['operations'] -split ',') -contains 'checkpoint')
+    $snaps = @(Get-VMSnapshot -VMName $Name).Count
+    if ($vm.AutomaticCheckpointsEnabled) { $problems.Add('automatic checkpoints enabled') }
+    if ($linuxCheckpoint) { if ($snaps -gt 1) { $problems.Add("$snaps checkpoints (at most one approved)") } }
+    else {
+        if ($vm.CheckpointType -ne 'Disabled') { $problems.Add("checkpoint type $($vm.CheckpointType), approved Disabled (checkpoint-free)") }
+        if ($snaps -ne 0) { $problems.Add('a checkpoint exists') }
+    }
+    if ((Get-VMIntegrationService -VMName $Name -Name 'Guest Service Interface').Enabled) { $problems.Add('Guest Service Interface enabled (host file copy)') }
+    if ($problems.Count) { throw "$Name does not match the approved configuration: $($problems -join '; '). Nothing changed; report to the owner." }
+    Assert-GateBNetworkPosture $Name $Posture
+}
+
+# D4-42 FC-06: the evidence disk of a Gate B VM, by identity: exactly one attached disk named <Name>-Evidence.vhdx, under
+# the workspace, whose VHD DiskIdentifier equals the identifier recorded at creation (vm-ids.txt "<Name>-Evidence <id>").
+function Assert-GateBEvidenceDisk([string]$Name) {
+    Assert-GateBVm $Name | Out-Null
+    $drives = @(Get-VMHardDiskDrive -VMName $Name | Where-Object { (Split-Path $_.Path -Leaf) -eq "$Name-Evidence.vhdx" })
+    if ($drives.Count -ne 1) { throw "$Name has $($drives.Count) evidence disks attached (exactly one required)." }
+    $path = Assert-UnderRoot $drives[0].Path
+    $ids = Join-Path $script:Root 'vm-ids.txt'
+    $line = Get-Content -LiteralPath $ids | Where-Object { $_ -like "$Name-Evidence *" }
+    $have = (Get-VHD -Path $path).DiskIdentifier
+    if (@($line).Count -ne 1 -or ($line -split ' ')[1] -ne $have) { throw "The evidence disk of $Name ($have) is not the disk recorded at creation. Stop and report." }
+    $path
+}
+
+# D4-42 FC-06: problems of a tree before it is exported or removed: reparse points (never followed), alternate data
+# stream or device names, unsafe or over-long names, excessive depth or count. Empty when safe. Does not follow links.
+function Test-GateBExportTree([string]$Root, [int]$MaxFiles = 20000, [int]$MaxDepth = 16) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    $count = 0
+    $stack = New-Object System.Collections.Generic.Stack[object]
+    $stack.Push(@((Get-Item -LiteralPath $Root -Force), 0))
+    while ($stack.Count) {
+        $item, $depth = $stack.Pop()
+        foreach ($c in @(Get-ChildItem -LiteralPath $item.FullName -Force -ErrorAction Stop)) {
+            $rel = $c.FullName.Substring($Root.TrimEnd('\').Length).TrimStart('\')
+            if ($c.Attributes -band [IO.FileAttributes]::ReparsePoint) { $problems.Add("reparse point: $rel"); continue }
+            if ($c.Name -notmatch '^[A-Za-z0-9 ._+=,@()-]{1,120}$' -or $c.Name -match '[. ]$' -or $c.Name -match '^(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\..*)?$') {
+                $problems.Add("unsafe member name: $rel"); continue
+            }
+            if ($rel.Length -gt 200) { $problems.Add("path too long: $rel"); continue }
+            if ($c.PSIsContainer) {
+                if ($depth + 1 -gt $MaxDepth) { $problems.Add("too deep: $rel"); continue }
+                $stack.Push(@($c, ($depth + 1)))
+            } else {
+                $count++
+                if ($count -gt $MaxFiles) { $problems.Add("more than $MaxFiles files"); return $problems }
+            }
+        }
+    }
+    $problems
+}
+
+# D4-42 FC-06: an export directory <Base> is complete and exact: COMPLETE marker, no INCOMPLETE marker, its manifest
+# lists exactly the files under <Base>\exact (none missing, none extra) and every hash matches. Empty when verified.
+function Test-GateBManifest([string]$Base) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    $m = Join-Path $Base 'SHA256SUMS-exact.txt'
+    if (Test-Path -LiteralPath (Join-Path $Base 'INCOMPLETE')) { $problems.Add("$Base is marked INCOMPLETE") }
+    if (-not (Test-Path -LiteralPath (Join-Path $Base 'COMPLETE'))) { $problems.Add("$Base has no COMPLETE marker") }
+    if (-not (Test-Path -LiteralPath $m)) { $problems.Add("$Base has no manifest"); return $problems }
+    $exact = Join-Path $Base 'exact'
+    $tree = @(Test-GateBExportTree $exact)
+    foreach ($t in $tree) { $problems.Add("exact tree: $t") }
+    $listed = @{}
+    foreach ($line in Get-Content -LiteralPath $m) {
+        if ($line -notmatch '^([0-9a-f]{64})  (exact\\.+)$') { $problems.Add("malformed manifest line: $line"); continue }
+        $listed[$Matches[2]] = $Matches[1]
+    }
+    if ($listed.Count -eq 0) { $problems.Add("$Base manifest lists no file (an empty export is never complete)") }
+    $present = @{}
+    if (Test-Path -LiteralPath $exact) {
+        Get-ChildItem -LiteralPath $exact -Recurse -File -Force | ForEach-Object { $present[$_.FullName.Substring($Base.TrimEnd('\').Length + 1)] = $_.FullName }
+    }
+    foreach ($k in $listed.Keys) {
+        if (-not $present.ContainsKey($k)) { $problems.Add("missing: $k"); continue }
+        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $present[$k]).Hash.ToLowerInvariant() -ne $listed[$k]) { $problems.Add("hash differs: $k") }
+    }
+    foreach ($k in $present.Keys) { if (-not $listed.ContainsKey($k)) { $problems.Add("not in the manifest: $k") } }
+    $problems
+}
+
+# D4-42 FC-06: cleanup's evidence preconditions; empty when cleanup may proceed. The required list is non-empty; every
+# export directory under <Root>\Evidence is required (an unlisted or interrupted attempt stops cleanup); every required
+# export verifies exactly; the external copy lies outside <Root>, carries a byte-identical manifest and verifies exactly.
+function Test-GateBCleanupEvidence([string]$Root, [string[]]$RequiredExports, [string]$ExternalCopyRoot) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    $req = @($RequiredExports | Where-Object { $_ })
+    if ($req.Count -lt 1) { $problems.Add('no required export named (cleanup never proceeds on an empty list)'); return $problems }
+    $ext = [IO.Path]::GetFullPath($ExternalCopyRoot).TrimEnd('\')
+    $r = [IO.Path]::GetFullPath($Root).TrimEnd('\')
+    if ($ext -eq $r -or $ext.StartsWith($r + '\', [StringComparison]::OrdinalIgnoreCase)) { $problems.Add("the external copy $ext is inside $r"); return $problems }
+    $evidence = Join-Path $r 'Evidence'
+    foreach ($p in @(Get-ChildItem -LiteralPath $evidence -Directory -Force -ErrorAction SilentlyContinue | ForEach-Object Name)) {
+        if ($req -notcontains $p) { $problems.Add("export $p is present but not required (unaccounted or interrupted attempt)") }
+    }
+    foreach ($label in $req) {
+        if ($label -notmatch '^[A-Za-z0-9._-]{3,60}$') { $problems.Add("malformed export label $label"); continue }
+        $local = Join-Path $evidence $label
+        if (-not (Test-Path -LiteralPath $local)) { $problems.Add("required export $label is missing"); continue }
+        foreach ($x in @(Test-GateBManifest $local)) { $problems.Add("local $label`: $x") }
+        $copy = Join-Path $ext $label
+        if (-not (Test-Path -LiteralPath $copy)) { $problems.Add("external copy of $label is missing"); continue }
+        foreach ($x in @(Test-GateBManifest $copy)) { $problems.Add("external $label`: $x") }
+        $lm = Join-Path $local 'SHA256SUMS-exact.txt'; $cm = Join-Path $copy 'SHA256SUMS-exact.txt'
+        if ((Test-Path -LiteralPath $lm) -and (Test-Path -LiteralPath $cm) -and (Get-FileHash -LiteralPath $lm).Hash -ne (Get-FileHash -LiteralPath $cm).Hash) {
+            $problems.Add("external copy of $label carries a different manifest")
+        }
+    }
+    $problems
 }
 
 Export-ModuleMember -Function Get-GateBRoot, Get-GateBUsageBytes, Get-FFreeBytes, Get-GateBPossibleGrowthBytes, Assert-GateBStorage,
     Assert-Elevated, Assert-UnderRoot, Assert-GateBWorkspace, Assert-GateBVm, Assert-OneActiveGuest, Set-GateBNetworkPosture,
-    Assert-GateBNetworkPosture, Assert-GateBAuthority -Variable VmNames
+    Assert-GateBNetworkPosture, Assert-GateBAuthority, Get-GateBApprovedGuest, Assert-GateBApprovedMedium, Assert-GateBVmConfiguration,
+    Assert-GateBEvidenceDisk, Test-GateBExportTree, Test-GateBManifest, Test-GateBCleanupEvidence -Variable VmNames
