@@ -333,22 +333,6 @@ final class Proof1Recovery {
             fails.add("lexical-setting control could not be established: " + lex);
         }
         outcomes.put("database standard_conforming_strings=off", lex);
-        // (d) admission-to-execution mismatch: admitted bytes replaced after admission, before execution
-        Path mmRoot = r.dir.resolve("synthetic-mismatch-" + UUID.randomUUID());
-        GatebFlyway.Approval mm = syntheticApproval(mmRoot, Map.of(v, ok), Map.of(v, ok));
-        Path mmFile = mmRoot.resolve("gateb/sql/migration-adm").resolve(v);
-        List<Path> mmExtra = List.of(mmRoot.resolve("gateb/sql/migration-proof1e"), mmRoot.resolve("gateb/sql/migration-adm"));
-        String mismatch = admissionOutcome(r, () -> GatebFlyway.withSyntheticApproval(mm, () -> {
-            try {
-                Files.writeString(mmFile, "CREATE TABLE gas.gateb_adm_swapped (id int);\n");
-            } catch (java.io.IOException x) {
-                throw new java.io.UncheckedIOException(x);
-            }
-        }, () -> GatebFlyway.migrate(r.w.dataSource(r.w.admin()), mmRoot, r.w.seed(), null, mmExtra).migrationsExecuted));
-        outcomes.put("SYNTHETIC admission-to-execution mismatch", mismatch);
-        if (!mismatch.contains("admission-to-execution mismatch") || !mismatch.endsWith("history rows 9007 0; tables 0")) {
-            fails.add("admission-to-execution mismatch not refused cleanly: " + mismatch);
-        }
         for (var x : expected.entrySet()) {
             String out = outcomes.get(x.getKey());
             if (!refusedClean(out, x.getValue())) {
@@ -374,7 +358,80 @@ final class Proof1Recovery {
             fails.add("positive admission control refused: " + positive);
         }
         outcomes.put("SYNTHETIC positive: approved valid migration", positive);
+        executionBindingControls(r, v, pos, outcomes, fails);
         e.put("D4-41 CP-02 admission controls", outcomes);
+    }
+
+    /**
+     * D4-42 FC-02 execution-binding controls (after the positive control, so V9007 is already applied with the same bytes in
+     * every root below and the history stays a prefix of each chain). Real filesystem changes; the alternate provider is
+     * SYNTHETIC (labelled).
+     * <ol>
+     *   <li>Resource replacement and addition after admission: once V9009 is admitted, its file is overwritten with other
+     *       SQL and an unapproved V9010 file is added to the same admitted root. Flyway must execute the admitted V9009
+     *       bytes from the authenticated snapshot, and must neither see the replacement nor resolve V9010.</li>
+     *   <li>Alternate resolution: the executing Flyway is handed a different provider that serves other bytes for an
+     *       admitted V9011. The execution binding must refuse before anything is applied.</li>
+     * </ol>
+     */
+    private void executionBindingControls(Rig r, String v7, String pos, Map<String, String> outcomes, List<String> fails) throws Exception {
+        String v9 = "V9009__gateb_test_only_replacement_control.sql";
+        String v10 = "V9010__gateb_test_only_late_file.sql";
+        String v11 = "V9011__gateb_test_only_alternate_control.sql";
+        String okSql = "CREATE TABLE gas.gateb_rep_ok (id int);\n";
+        Path root = r.dir.resolve("synthetic-replacement-" + UUID.randomUUID());
+        GatebFlyway.Approval ap = syntheticApproval(root, Map.of(v7, pos, v9, okSql), Map.of(v7, pos, v9, okSql));
+        Path adm = root.resolve("gateb/sql/migration-adm");
+        List<Path> extra = List.of(root.resolve("gateb/sql/migration-proof1e"), adm);
+        String replacement;
+        try {
+            int executed = GatebFlyway.withSyntheticApproval(ap, () -> {
+                try {
+                    Files.writeString(adm.resolve(v9), "CREATE TABLE gas.gateb_rep_swapped (id int);\n");
+                    Files.writeString(adm.resolve(v10), "CREATE TABLE gas.gateb_rep_late (id int);\n");
+                } catch (java.io.IOException x) {
+                    throw new java.io.UncheckedIOException(x);
+                }
+            }, () -> GatebFlyway.migrate(r.w.dataSource(r.w.admin()), root, r.w.seed(), null, extra).migrationsExecuted);
+            replacement = "executed " + executed + "; tables gateb_rep_ok " + r.read("SELECT count(*) FROM pg_tables WHERE schemaname = 'gas' "
+                    + "AND tablename = 'gateb_rep_ok'") + ", gateb_rep_swapped " + r.read("SELECT count(*) FROM pg_tables WHERE schemaname = "
+                    + "'gas' AND tablename = 'gateb_rep_swapped'") + ", gateb_rep_late " + r.read("SELECT count(*) FROM pg_tables WHERE "
+                    + "schemaname = 'gas' AND tablename = 'gateb_rep_late'") + "; history rows 9009 " + r.read("SELECT count(*) FROM "
+                    + "gas.flyway_schema_history WHERE version = '9009'") + ", 9010 " + r.read("SELECT count(*) FROM gas.flyway_schema_history "
+                    + "WHERE version = '9010'");
+            if (!replacement.equals("executed 1; tables gateb_rep_ok 1, gateb_rep_swapped 0, gateb_rep_late 0; history rows 9009 1, 9010 0")) {
+                fails.add("resource replacement/addition after admission: " + replacement);
+            }
+        } catch (RuntimeException x) {
+            replacement = "REFUSED " + Dispatcher.describe(x);
+            fails.add("resource replacement after admission: the admitted bytes were not executed: " + replacement);
+        }
+        outcomes.put("D4-42 FC-02 resource replacement and addition after admission (admitted bytes executed)", replacement);
+
+        Path root2 = r.dir.resolve("synthetic-alternate-" + UUID.randomUUID());
+        String altSql = "CREATE TABLE gas.gateb_alt_ok (id int);\n";
+        GatebFlyway.Approval ap2 = syntheticApproval(root2, Map.of(v7, pos, v9, okSql, v11, altSql), Map.of(v7, pos, v9, okSql, v11, altSql));
+        List<Path> extra2 = List.of(root2.resolve("gateb/sql/migration-proof1e"), root2.resolve("gateb/sql/migration-adm"));
+        String alternate;
+        try {
+            Object res = GatebFlyway.withSyntheticApproval(ap2, null, () -> GatebFlyway.withAlternateProviderForControl(authentic -> {
+                List<gateb.db.AuthenticatedResources.Entry> swapped = new ArrayList<>();
+                for (var en : ((gateb.db.AuthenticatedResources) authentic).entries()) {
+                    swapped.add(en.filename().equals(v11) ? new gateb.db.AuthenticatedResources.Entry(en.key(), en.filename(),
+                            "CREATE TABLE gas.gateb_alt_swapped (id int);\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)) : en);
+                }
+                return new gateb.db.AuthenticatedResources(swapped);
+            }, () -> GatebFlyway.migrate(r.w.dataSource(r.w.admin()), root2, r.w.seed(), null, extra2).migrationsExecuted));
+            alternate = "NOT REFUSED (" + res + ")";
+        } catch (RuntimeException x) {
+            alternate = Dispatcher.describe(x);
+        }
+        alternate += "; history rows 9011 " + r.read("SELECT count(*) FROM gas.flyway_schema_history WHERE version = '9011'")
+                + "; tables " + r.read("SELECT count(*) FROM pg_tables WHERE schemaname = 'gas' AND tablename LIKE 'gateb_alt%'");
+        if (!alternate.contains("FC-02 execution binding") || !alternate.endsWith("history rows 9011 0; tables 0")) {
+            fails.add("SYNTHETIC alternate execution provider not refused cleanly: " + alternate);
+        }
+        outcomes.put("SYNTHETIC D4-42 FC-02 alternate execution provider (other bytes for an admitted script)", alternate);
     }
 
     /** Access to the guard's evidence list. */

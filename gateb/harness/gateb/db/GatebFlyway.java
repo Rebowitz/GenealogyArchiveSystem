@@ -163,17 +163,29 @@ public final class GatebFlyway {
      */
     private static MigrateResult migrate(Flyway f) {
         if (mode == Mode.SINGLE_CONNECTION) {
-            List<String> refused = admission(f);
+            Map<String, AuthenticatedResources.Entry> snapshot = new java.util.LinkedHashMap<>();
+            List<String> refused = admission(f, snapshot);
             if (!refused.isEmpty()) {
                 throw new org.flywaydb.core.api.FlywayException("TEST-ONLY D4-41 CP-02 / FP-03 admission: refusing to migrate; "
                         + "nothing applied: " + refused);
             }
             Runnable hook = AFTER_ADMISSION_FOR_TEST.get();
             if (hook != null) {
-                hook.run(); // SYNTHETIC admission-to-execution mismatch control only
+                hook.run(); // SYNTHETIC controls only: filesystem changes after admission
+            }
+            // D4-42 FC-02: Flyway executes only the authenticated snapshot (immutable in-memory copies of the admitted bytes).
+            AuthenticatedResources resources = new AuthenticatedResources(snapshot.values());
+            var alternate = ALTERNATE_PROVIDER_FOR_CONTROL.get();
+            org.flywaydb.core.api.ResourceProvider provider = alternate == null ? resources : alternate.apply(resources);
+            Flyway exec = Flyway.configure(f.getConfiguration().getClassLoader()).configuration(f.getConfiguration())
+                    .resourceProvider(provider).load();
+            List<String> unbound = bindingProblems(f, exec, resources);
+            if (!unbound.isEmpty()) {
+                throw new org.flywaydb.core.api.FlywayException("TEST-ONLY D4-42 FC-02 execution binding: refusing to migrate; "
+                        + "nothing applied: " + unbound);
             }
             List<String> nonTx = new ArrayList<>();
-            for (var m : f.info().pending()) {
+            for (var m : exec.info().pending()) {
                 if (m instanceof org.flywaydb.core.internal.info.MigrationInfoImpl impl && !impl.canExecuteInTransaction()) {
                     nonTx.add(m.getVersion() + " " + m.getDescription());
                 } else if (!(m instanceof org.flywaydb.core.internal.info.MigrationInfoImpl)) {
@@ -184,8 +196,92 @@ public final class GatebFlyway {
                 throw new org.flywaydb.core.api.FlywayException("TEST-ONLY CW-2: refusing to migrate: pending migration(s) "
                         + nonTx + " cannot run inside a transaction with their history row (E-5); nothing applied");
             }
+            ACTIVE.set(resources);
+            try {
+                return exec.migrate();
+            } finally {
+                ACTIVE.remove();
+            }
         }
         return f.migrate();
+    }
+
+    /** The authenticated snapshot of the migrate call running on this thread (read by the transaction-boundary guard). */
+    private static final ThreadLocal<AuthenticatedResources> ACTIVE = new ThreadLocal<>();
+
+    /** SYNTHETIC control only: replaces the provider handed to the executing Flyway (the binding must refuse it). */
+    private static final ThreadLocal<java.util.function.UnaryOperator<org.flywaydb.core.api.ResourceProvider>> ALTERNATE_PROVIDER_FOR_CONTROL =
+            new ThreadLocal<>();
+
+    /**
+     * Runs {@code body} with a SYNTHETIC alternate execution provider (D4-42 FC-02 alternate-resolution control). Only
+     * under a synthetic approval; labelled in evidence; the execution binding must refuse before anything is applied.
+     */
+    public static <T> T withAlternateProviderForControl(java.util.function.UnaryOperator<org.flywaydb.core.api.ResourceProvider> alternate,
+            java.util.concurrent.Callable<T> body) throws Exception {
+        if (SYNTHETIC_APPROVAL.get() == null) {
+            throw new IllegalStateException("an alternate provider is a synthetic control only");
+        }
+        ALTERNATE_PROVIDER_FOR_CONTROL.set(alternate);
+        try {
+            return body.call();
+        } finally {
+            ALTERNATE_PROVIDER_FOR_CONTROL.remove();
+        }
+    }
+
+    /**
+     * D4-42 FC-02 execution binding, before anything is applied: the executing configuration uses the authenticated snapshot
+     * as its resource provider and otherwise passes the same configuration admission; every migration it resolves is a
+     * versioned SQL migration served by the snapshot, whose bytes are the admitted bytes and whose Flyway checksum is the
+     * admitted checksum; and it resolves exactly the admitted set (nothing from any other location, class or resolver).
+     */
+    private static List<String> bindingProblems(Flyway admitted, Flyway exec, AuthenticatedResources resources) {
+        List<String> problems = new ArrayList<>();
+        if (exec.getConfiguration().getResourceProvider() != resources) {
+            problems.add("the executing configuration does not use the authenticated snapshot as its resource provider");
+        }
+        configurationProblems(exec.getConfiguration(), problems);
+        java.util.Set<String> resolved = new java.util.TreeSet<>();
+        java.util.Set<String> versions = new java.util.TreeSet<>();
+        for (var m : exec.info().all()) {
+            if (m.getType() == org.flywaydb.core.api.CoreMigrationType.SCHEMA) {
+                continue;
+            }
+            String id = m.getVersion() + " " + m.getScript();
+            versions.add(String.valueOf(m.getVersion()));
+            String phys = m.getPhysicalLocation();
+            if (m.getType() != org.flywaydb.core.api.CoreMigrationType.SQL || phys == null || !phys.startsWith(AuthenticatedResources.SCHEME)) {
+                problems.add(id + ": resolved outside the authenticated snapshot (" + m.getType() + ", " + phys + ")");
+                continue;
+            }
+            String key = phys.substring(AuthenticatedResources.SCHEME.length());
+            Admitted a = ADMITTED.get(key);
+            byte[] b = resources.bytes(key);
+            if (a == null || b == null) {
+                problems.add(id + ": not an admitted resource of this snapshot (" + key + ")");
+                continue;
+            }
+            if (!a.sha256().equals(MigrationCorpus.sha256(b)) || !java.util.Objects.equals(a.checksum(), m.getChecksum())) {
+                problems.add(id + ": executing bytes or checksum differ from the admitted (admitted " + a + ", executing checksum "
+                        + m.getChecksum() + ")");
+                continue;
+            }
+            resolved.add(key);
+        }
+        if (!resolved.equals(resources.keys())) {
+            problems.add("resolved resources differ from the authenticated snapshot: resolved " + resolved + ", snapshot " + resources.keys());
+        }
+        java.util.Set<String> admittedVersions = new java.util.TreeSet<>();
+        for (var m : admitted.info().all()) {
+            if (m.getType() != org.flywaydb.core.api.CoreMigrationType.SCHEMA) {
+                admittedVersions.add(String.valueOf(m.getVersion()));
+            }
+        }
+        if (!versions.equals(admittedVersions)) {
+            problems.add("executing versions " + versions + " differ from the admitted versions " + admittedVersions);
+        }
+        return problems;
     }
 
     // ---- D4-41 CP-02: exact admission ---------------------------------------------------------------------------
@@ -261,10 +357,19 @@ public final class GatebFlyway {
      *   <li>the {@link MigrationScriptScanner} transaction-control and non-transactional refusals, with Flyway's own
      *       parser transactionality checked separately before migrate and the transaction-boundary guard at execution.</li>
      * </ul>
-     * What is admitted is recorded by physical identity; {@link TransactionBoundaryGuard} re-verifies the bytes and the
-     * Flyway checksum of each migration immediately before it executes (admission-to-execution mismatch refused).
+     * What is admitted is recorded by physical identity, and its authenticated bytes are captured once. D4-42 FC-02: the
+     * executing Flyway takes every SQL resource from {@link AuthenticatedResources}, immutable in-memory copies of exactly
+     * those bytes (Flyway 12.4.0 {@code ResourceProvider}); an execution binding refuses, before anything is applied, any
+     * executing configuration or resolution that is not that snapshot; and {@link TransactionBoundaryGuard} re-verifies
+     * each migration's snapshot bytes and Flyway checksum immediately before it executes. Nothing is re-read from the
+     * filesystem or class path after admission.
      */
     public static List<String> admission(Flyway f) {
+        return admission(f, new java.util.LinkedHashMap<>());
+    }
+
+    /** As {@link #admission(Flyway)}; on success {@code snapshot} holds the authenticated bytes, by admission key. */
+    private static List<String> admission(Flyway f, Map<String, AuthenticatedResources.Entry> snapshot) {
         Approval approval = SYNTHETIC_APPROVAL.get() != null ? SYNTHETIC_APPROVAL.get() : Approval.real();
         Approval codeApproval = Approval.real();
         List<String> problems = new ArrayList<>();
@@ -315,6 +420,7 @@ public final class GatebFlyway {
         Map<String, String> placeholderValues = cfg.getPlaceholders();
         java.util.Set<String> classpathScripts = new java.util.TreeSet<>();
         Map<String, Admitted> admittedHere = new java.util.HashMap<>();
+        Map<String, AuthenticatedResources.Entry> snapshotHere = new java.util.LinkedHashMap<>();
         for (var m : f.info().all()) {
             // sd-20261207-24: Flyway's own schema-creation marker (type SCHEMA, no version, no script) is not a migration.
             if (m.getType() == org.flywaydb.core.api.CoreMigrationType.SCHEMA) {
@@ -367,6 +473,7 @@ public final class GatebFlyway {
                 }
             }
             admittedHere.put(r.key(), new Admitted(digest, m.getChecksum()));
+            snapshotHere.put(r.key(), new AuthenticatedResources.Entry(r.key(), Path.of(m.getScript()).getFileName().toString(), r.bytes()));
             if (r.root().equals(MigrationCorpus.CLASSPATH_ROOT)) {
                 // The guard re-resolves by physical location; register the on-disk identity of an exploded classpath root.
                 try {
@@ -389,6 +496,7 @@ public final class GatebFlyway {
         }
         if (problems.isEmpty()) {
             ADMITTED.putAll(admittedHere);
+            snapshot.putAll(snapshotHere);
         }
         return problems;
     }
@@ -533,23 +641,16 @@ public final class GatebFlyway {
      */
     static void verifyAdmitted(org.flywaydb.core.api.MigrationInfo m, ClassLoader cl) {
         String id = m.getVersion() + " " + m.getScript();
-        Map<String, String> anyRoot = new java.util.HashMap<>();
-        try {
-            String phys = m.getPhysicalLocation();
-            if (phys != null && !phys.isEmpty()) {
-                Path real = Path.of(phys).toRealPath();
-                anyRoot.put(real.getParent().toString(), "admitted");
-            }
-        } catch (java.io.IOException | RuntimeException ignored) {
-            // resolved below as a classpath script or refused
+        AuthenticatedResources active = ACTIVE.get();
+        String phys = m.getPhysicalLocation();
+        if (active == null || phys == null || !phys.startsWith(AuthenticatedResources.SCHEME)) {
+            throw new org.flywaydb.core.api.FlywayException("TEST-ONLY D4-42 FC-02: migration " + id + " is executing outside the "
+                    + "authenticated snapshot (" + phys + "); refused");
         }
-        Resolved r = resolve(m, cl, anyRoot);
-        if (r.problem() != null) {
-            throw new org.flywaydb.core.api.FlywayException("TEST-ONLY D4-41 CP-02: migration " + id + " cannot be re-verified "
-                    + "before execution: " + r.problem());
-        }
-        Admitted a = ADMITTED.get(r.key());
-        String digest = MigrationCorpus.sha256(r.bytes());
+        String key = phys.substring(AuthenticatedResources.SCHEME.length());
+        byte[] bytes = active.bytes(key);
+        Admitted a = ADMITTED.get(key);
+        String digest = bytes == null ? null : MigrationCorpus.sha256(bytes);
         if (a == null || !a.sha256().equals(digest) || !java.util.Objects.equals(a.checksum(), m.getChecksum())) {
             throw new org.flywaydb.core.api.FlywayException("TEST-ONLY D4-41 CP-02: admission-to-execution mismatch for " + id
                     + " (admitted " + a + ", executing sha256 " + digest + " checksum " + m.getChecksum() + "); refused");
