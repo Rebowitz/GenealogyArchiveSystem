@@ -81,8 +81,8 @@ public final class P1Runner implements ItemRunner {
 
     private List<Pair> pairs() {
         if (host.windows()) {
-            Account web = Account.windowsVirtual("GasGatebP1Web");
-            Account worker = Account.windowsVirtual("GasGatebP1Worker");
+            Account web = Account.windowsWeb(); // ADR-0010 identities (D4-42 Decision 2)
+            Account worker = Account.windowsWorker();
             return List.of(new Pair(worker, web, "Web observes Worker"), new Pair(web, worker, "Worker observes Web"),
                     new Pair(worker, Account.SELF, "administrator observes Worker"),
                     new Pair(Account.SELF, Account.SELF, "same account"));
@@ -125,8 +125,13 @@ public final class P1Runner implements ItemRunner {
         }
     }
 
+    /**
+     * The exact account (D4-42 Decision 2): a service identity is reused only after the Launcher has confirmed its previous
+     * subject gone and retired the previous registration; a still-live use is refused, never renamed around.
+     */
     private Account unique(Account a) {
-        return a.kind().equals("winsw-virtual") ? Account.windowsVirtual(a.name().substring(11) + (++n)) : a;
+        ++n;
+        return a;
     }
 
     private Launched subject(Account a) throws Exception {

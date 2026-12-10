@@ -80,7 +80,7 @@ public final class VmIdentityRecord {
         Launcher launcher = new Launcher(work, classes, winsw == null ? null : Path.of(winsw));
         List<Account> accounts;
         if (host.windows()) {
-            accounts = List.of(Account.windowsVirtual("GasGatebVmIdA"), Account.windowsVirtual("GasGatebVmIdB"), Account.SELF);
+            accounts = List.of(Account.windowsWeb(), Account.windowsWorker(), Account.SELF);
         } else {
             host.linuxServiceUser();
             accounts = List.of(Account.linuxUser(HostSetup.LINUX_SERVICE_USER), Account.linuxRoot());

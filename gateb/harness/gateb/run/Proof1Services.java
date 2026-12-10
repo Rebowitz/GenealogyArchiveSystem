@@ -185,7 +185,9 @@ final class Proof1Services {
                                Path work, String unitDir) throws IOException {
             String sfx = UUID.randomUUID().toString().substring(0, 6);
             if (ProcessOracle.windows()) {
-                String id = base + sfx;
+                // ADR-0010 (D4-42 Decision 2): a virtual-account service is the worker identity; LocalSystem services keep a
+                // run-unique name.
+                String id = virtualAccount ? Launcher.WORKER : base + sfx;
                 l.installService(id, cmd, restart, virtualAccount);
                 return new Service(id, true, l);
             }

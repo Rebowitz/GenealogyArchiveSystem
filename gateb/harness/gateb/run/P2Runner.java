@@ -97,7 +97,7 @@ public final class P2Runner implements ItemRunner {
 
     private List<Account> producerAccounts() {
         if (host.windows()) {
-            return List.of(Account.windowsVirtual("GasGatebFenceWeb"), Account.windowsVirtual("GasGatebFenceWorker"));
+            return List.of(Account.windowsWeb(), Account.windowsWorker()); // ADR-0010 identities (D4-42 Decision 2)
         }
         return List.of(Account.linuxUser(HostSetup.LINUX_SERVICE_USER), Account.linuxUser(HostSetup.LINUX_SERVICE_USER),
                 Account.linuxUser(HostSetup.LINUX_SERVICE_USER));
@@ -117,9 +117,8 @@ public final class P2Runner implements ItemRunner {
     }
 
     private Launched holder(String name, Account account, Path fence, String role) throws Exception {
-        Launched l = launcher.launch(name + "-" + seq + "-" + launched.size(),
-                account.kind().equals("winsw-virtual") ? Account.windowsVirtual(account.name().substring(11) + launched.size())
-                        : account, role, fence.toString(), FileIdentity.anchorFor(fence).toString());
+        Launched l = launcher.launch(name + "-" + seq + "-" + launched.size(), account, role, fence.toString(),
+                FileIdentity.anchorFor(fence).toString());
         launched.add(l);
         return l;
     }
@@ -419,8 +418,7 @@ public final class P2Runner implements ItemRunner {
         host.adminLink(fileLink.resolve("fence"), fence, false);
         host.adminLink(dirLink, protectedDir, true);
         for (Path viaLink : List.of(fileLink.resolve("fence"), dirLink.resolve(fence.getFileName()))) {
-            Launched h = launcher.launch("link-" + seq + "-" + launched.size(), producerAccounts().get(0).kind().equals("winsw-virtual")
-                    ? Account.windowsVirtual("GasGatebFenceLink" + launched.size()) : producerAccounts().get(0),
+            Launched h = launcher.launch("link-" + seq + "-" + launched.size(), producerAccounts().get(0),
                     "fence-holder", viaLink.toString(), FileIdentity.anchorFor(fence).toString());
             launched.add(h);
             String r = fenceResult(h);

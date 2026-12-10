@@ -861,6 +861,129 @@ final class Proof2Extra {
      * the follower's T-6 must be refused while the owner lives and succeed after its confirmed exit. A reclaim while the
      * owner lives is a FAIL (unsafe E-1), recorded with its classification.
      */
+    /**
+     * D4-42 Decision 2 (GAS-P4-021): ADR-0010 protected-placement controls, Windows only. Two subjects, one under each
+     * ADR-0010 service identity and live together, apply the product's staging rule ({@code StagingArea.verify}) in their
+     * own accounts. Positive controls (must be admitted): the scratch installation's installer-shaped staging, and a second
+     * directory of the same shape. Negative controls in the same protected root (must be refused by both identities): a
+     * directory owned by an untrusted principal (BUILTIN\Users), a broad grant (Users modify), mutation rights only
+     * (Authenticated Users WRITE_DAC), a reparse point (a junction to the admitted staging), and a substitution (the
+     * admitted second directory renamed away and replaced at the same path by a new directory carrying a Users grant).
+     * Real OS objects and descriptors; no synthetic seam.
+     */
+    void casePlacement() throws Exception {
+        String caseId = "(f) ADR-0010 placement controls";
+        if (!ProcessOracle.windows()) {
+            p.record(caseId, Outcome.NOT_RUN, "not applicable on Linux (Windows ADR-0010 placement controls)", Map.of());
+            return;
+        }
+        Map<String, Object> e = new LinkedHashMap<>();
+        List<String> fails = new ArrayList<>();
+        HostSetup host = new HostSetup();
+        String cp = host.appClasspath();
+        Path work = host.workDirectory();
+        String winsw = System.getenv("GATEB_WINSW");
+        Launcher l = new Launcher(work, null, winsw == null ? null : Path.of(winsw));
+        List<Launched> launched = new ArrayList<>();
+        Path junction = null;
+        try {
+            Path admitted = p.app.staging;
+            Path second = host.windowsDirectory("second", "M", "M");
+            Map<String, Path> negatives = new LinkedHashMap<>();
+            Path owner = host.windowsDirectory("neg-owner", "M", "M");
+            Launcher.runChecked(List.of("icacls", owner.toString(), "/setowner", "*S-1-5-32-545"));
+            negatives.put("untrusted owner (BUILTIN\\Users)", owner);
+            Path broad = host.windowsDirectory("neg-broad", "M", "M");
+            Launcher.runChecked(List.of("icacls", broad.toString(), "/grant", "*S-1-5-32-545:(OI)(CI)M"));
+            negatives.put("broad grant (Users modify)", broad);
+            Path dac = host.windowsDirectory("neg-writedac", "M", "M");
+            Launcher.runChecked(List.of("icacls", dac.toString(), "/grant", "*S-1-5-11:(WDAC)"));
+            negatives.put("mutation rights only (Authenticated Users WRITE_DAC)", dac);
+            junction = host.windowsRoot().resolve("neg-junction");
+            host.adminLink(junction, admitted, true);
+            negatives.put("reparse point (junction to the admitted staging)", junction);
+            Map<String, Object> placement = new LinkedHashMap<>();
+            for (Path d : List.of(admitted, admitted.getParent(), host.windowsRoot(), host.windowsRoot().getParent())) {
+                placement.put(d.toString(), host.describePermissions(d));
+            }
+            e.put("placement (icacls)", placement);
+
+            Map<String, String> env = new LinkedHashMap<>();
+            env.put("GATEB_DB_URL", p.w.jdbcUrl(p.w.database()));
+            env.put("GATEB_DB_USER", p.w.runtime().name());
+            env.put("GATEB_DB_PASSWORD", p.w.runtime().password());
+            env.put("GATEB_INSTALLATION_ID", p.w.seed().installationId().toString());
+            env.put("GATEB_HOST_ID", p.w.seed().hostId());
+            env.put("GATEB_VOLUME_ID", p.app.volumeId.toString());
+            env.put("GATEB_VOLUME_ROOT", p.app.volumeRoot.toString());
+            env.put("GATEB_STAGING", p.app.staging.toString());
+            env.put("GATEB_CACHE", p.app.cache.toString());
+            env.put("GATEB_ACTOR_ID", p.app.editor.userId().toString());
+            env.put("GATEB_ACTOR_NAME", p.app.editor.label());
+            env.put("GATEB_IDENTITY", gateb.app.IdentityMode.ADOPTED);
+            Launched web = l.launchApp("PCweb", Account.windowsWeb(), env, cp);
+            launched.add(web);
+            Launched worker = l.launchApp("PCworker", Account.windowsWorker(), env, cp);
+            launched.add(worker);
+            e.put("subjects", web + ", " + worker + " (live together)");
+
+            Map<String, Object> decisions = new LinkedHashMap<>();
+            for (Launched s : List.of(web, worker)) {
+                Map<String, String> d = new LinkedHashMap<>();
+                for (Path a : List.of(admitted, second)) {
+                    String r = l.appCommand(s, "staging-verify " + a, T);
+                    d.put("positive " + a, r);
+                    if (!r.startsWith("ADMITTED")) {
+                        fails.add(s.account.name() + " did not admit the installer-shaped " + a + ": " + r);
+                    }
+                }
+                for (Map.Entry<String, Path> n : negatives.entrySet()) {
+                    String r = l.appCommand(s, "staging-verify " + n.getValue(), T);
+                    d.put(n.getKey(), r);
+                    if (!r.startsWith("REFUSED")) {
+                        fails.add(s.account.name() + " did not refuse " + n.getKey() + ": " + r);
+                    }
+                }
+                decisions.put(s.account.name(), d);
+            }
+            // Substitution after admission: the admitted second directory is renamed away and a new directory is created at
+            // the same path with a Users grant; the next decision must follow the replacement's own descriptor.
+            Files.move(second, second.resolveSibling(second.getFileName() + ".admitted-original"));
+            Files.createDirectory(second);
+            Launcher.runChecked(List.of("icacls", second.toString(), "/grant", "*S-1-5-32-545:(OI)(CI)M"));
+            for (Launched s : List.of(web, worker)) {
+                String r = l.appCommand(s, "staging-verify " + second, T);
+                @SuppressWarnings("unchecked")
+                Map<String, String> d = (Map<String, String>) decisions.get(s.account.name());
+                d.put("substitution (admitted directory replaced at the same path)", r);
+                if (!r.startsWith("REFUSED")) {
+                    fails.add(s.account.name() + " did not refuse the substituted " + second + ": " + r);
+                }
+            }
+            e.put("decisions", decisions);
+        } finally {
+            for (Launched s : launched) {
+                try {
+                    if (l.aliveByOs(s)) {
+                        l.kill(s);
+                    }
+                    l.confirmExit(s, T);
+                } catch (Exception ignored) {
+                    // cleanup
+                }
+                l.uninstall(s);
+            }
+            if (junction != null) {
+                Files.deleteIfExists(junction);
+            }
+            host.cleanup();
+        }
+        e.put("serviceLifecycle", Launcher.serviceLifecycle());
+        p.record(caseId, fails.isEmpty() ? Outcome.PASS : Outcome.FAIL, "both ADR-0010 identities, live together, admitted the "
+                + "installer-shaped placements and refused untrusted owner, broad grant, WRITE_DAC-only mutation rights, junction "
+                + "and substitution" + (fails.isEmpty() ? "" : "; FAILURES: " + fails), e);
+    }
+
     void caseF() throws Exception {
         // D4-40 FP-02: the ADOPTED OS-native mechanism (D-1). The baseline's adverse (f) history (SD-11/13, sd-15) is
         // preserved in the archived evidence and is not re-run: it is not a selected mechanism.
@@ -892,10 +1015,11 @@ final class Proof2Extra {
         List<Account[]> pairs = new ArrayList<>();
         String tag = "N";
         if (ProcessOracle.windows()) {
-            String sfx = UUID.randomUUID().toString().substring(0, 6);
-            pairs.add(new Account[] {Account.windowsVirtual("GasGbF2Web" + tag + sfx), Account.windowsVirtual("GasGbF2Wrk" + tag + sfx)});
-            pairs.add(new Account[] {Account.windowsVirtual("GasGbF2WebB" + tag + sfx), Account.SELF});
-            pairs.add(new Account[] {Account.SELF, Account.windowsVirtual("GasGbF2WrkB" + tag + sfx)});
+            // ADR-0010 identities (D4-42 Decision 2): pairs run one after another; within a pair the owner and the follower
+            // are live together; a name is reused only after its previous registration is retired.
+            pairs.add(new Account[] {Account.windowsWeb(), Account.windowsWorker()});
+            pairs.add(new Account[] {Account.windowsWeb(), Account.SELF});
+            pairs.add(new Account[] {Account.SELF, Account.windowsWorker()});
         } else {
             host.linuxServiceUser();
             Account svc = Account.linuxUser(HostSetup.LINUX_SERVICE_USER);

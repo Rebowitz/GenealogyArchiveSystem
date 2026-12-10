@@ -10,11 +10,16 @@ import java.util.UUID;
 
 /**
  * TEST-ONLY host preparation for process and fence runners, on authorized disposable hosts only (D4-37 AU-4; D4-38
- * GitHub cells). Linux steps use {@code sudo -n}; Windows steps run as the (administrative) harness account and use
- * {@code icacls} with well-known SIDs: S-1-5-32-544 Administrators, S-1-5-18 SYSTEM, S-1-5-6 SERVICE (every service
- * process, including virtual service accounts), S-1-5-32-545 Users. Nothing here touches anything outside the
- * per-run directories it creates, except creating the Linux service user {@value #LINUX_SERVICE_USER} if absent
- * (the account the accepted systemd units use).
+ * GitHub cells). Linux steps use {@code sudo -n}. Nothing here touches anything outside the per-run directories it
+ * creates, except creating the Linux service user {@value #LINUX_SERVICE_USER} if absent (the account the accepted
+ * systemd units use).
+ * <p>
+ * Windows (D4-42 Decision 2, GAS-P4-021): every per-run directory is under one installer-shaped root,
+ * {@code %ProgramData%\GenealogyArchive\GateB-H-<suffix>}, created with inheritance removed and owned by
+ * Administrators: SYSTEM and Administrators full control; the two ADR-0010 service SIDs ({@code NT SERVICE\GenealogyArchiveWeb},
+ * {@code NT SERVICE\GenealogyArchiveWorker}, derived by {@code sc.exe showsid}) read on the root. Each child directory
+ * again has inheritance removed and grants exactly SYSTEM, Administrators and the rights its use needs to the two
+ * service SIDs. No grant is made to Users, Authenticated Users, SERVICE, NETWORK SERVICE or any other SID.
  */
 public final class HostSetup {
 
@@ -22,6 +27,100 @@ public final class HostSetup {
 
     private final String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 8);
     private final List<Path> created = new ArrayList<>();
+    private Path windowsRoot;
+    private Path createdParent;
+    private int windowsSeq;
+
+    private static final java.util.Map<String, String> SIDS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The service SID of a service name ({@code sc.exe showsid}; deterministic, whether or not the service exists). */
+    public static String serviceSid(String serviceName) throws IOException {
+        String cached = SIDS.get(serviceName);
+        if (cached != null) {
+            return cached;
+        }
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("SERVICE SID:\\s*(S-1-5-80(?:-\\d+){5})")
+                .matcher(Launcher.run(List.of("sc.exe", "showsid", serviceName)));
+        if (!m.find()) {
+            throw new IOException("no service SID for " + serviceName);
+        }
+        SIDS.put(serviceName, m.group(1));
+        return m.group(1);
+    }
+
+    /** icacls rights masks as SDDL access masks: full control, modify, read and execute. */
+    private static String mask(String rights) {
+        return switch (rights) {
+            case "F" -> "FA";
+            case "M" -> "0x1301bf";
+            case "RX" -> "0x1200a9";
+            default -> throw new IllegalArgumentException(rights);
+        };
+    }
+
+    /**
+     * Sets the complete descriptor of {@code d} with the OS tool ({@code icacls /restore} of an SDDL text): owner
+     * Administrators, a protected DACL (inheritance removed) granting SYSTEM and Administrators full control, and the given
+     * rights to the two ADR-0010 service SIDs (null for none). {@code inherit}: whether the service entries are inherited by
+     * children ({@code OICI}) or apply to this directory only. The SDDL carries raw SIDs, so a service SID is granted before
+     * its service is registered (icacls {@code /grant} cannot map an unregistered service SID).
+     */
+    public static void descriptor(Path d, String webRights, String workerRights, boolean inherit) throws IOException {
+        String flags = inherit ? "OICI" : "";
+        StringBuilder sddl = new StringBuilder("O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)");
+        if (webRights != null) {
+            sddl.append("(A;").append(flags).append(';').append(mask(webRights)).append(";;;").append(serviceSid(Launcher.WEB)).append(')');
+        }
+        if (workerRights != null) {
+            sddl.append("(A;").append(flags).append(';').append(mask(workerRights)).append(";;;").append(serviceSid(Launcher.WORKER)).append(')');
+        }
+        Path f = Files.createTempFile("gateb-acl", ".txt");
+        try {
+            Files.write(f, (String.valueOf((char) 0xFEFF) + d.getFileName() + "\r\n" + sddl + "\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_16LE));
+            Launcher.run(List.of("icacls", d.getParent().toString(), "/restore", f.toString()));
+        } finally {
+            Files.deleteIfExists(f);
+        }
+    }
+
+    /** The installer-shaped per-run root (created on first use). */
+    public synchronized Path windowsRoot() throws IOException {
+        if (windowsRoot == null) {
+            Path parent = Path.of(System.getenv("ProgramData"), "GenealogyArchive");
+            if (!Files.exists(parent)) {
+                Files.createDirectory(parent); // inherits %ProgramData%, as the accepted installer's New-Item does
+                createdParent = parent;
+            }
+            Path d = Files.createDirectory(parent.resolve("GateB-H-" + suffix));
+            created.add(d);
+            descriptor(d, "RX", "RX", false); // the installer's DataDir: both services read this directory only
+            windowsRoot = d;
+        }
+        return windowsRoot;
+    }
+
+    /**
+     * A directory under the root with its own complete descriptor ({@link #descriptor}, service entries inherited):
+     * {@code webRights}/{@code workerRights} are F, M or RX, or null for none.
+     */
+    public Path windowsDirectory(String label, String webRights, String workerRights) throws IOException {
+        Path d = Files.createDirectory(windowsRoot().resolve(label + "-" + (++windowsSeq)));
+        descriptor(d, webRights, workerRights, true);
+        return d;
+    }
+
+    /**
+     * Windows application data for a scratch installation, in the accepted installer's shape: {@code staging} (both
+     * services modify), {@code cache} (worker modify, web read), and the scratch managed volume {@code volume} (both
+     * services modify; scratch volume). Returns the directory holding the three.
+     */
+    public Path windowsAppData() throws IOException {
+        Path app = windowsDirectory("app", "RX", "RX");
+        for (String[] c : new String[][] {{"staging", "M", "M"}, {"cache", "RX", "M"}, {"volume", "M", "M"}}) {
+            descriptor(Files.createDirectory(app.resolve(c[0])), c[1], c[2], true);
+        }
+        return app;
+    }
 
     public boolean windows() {
         return ProcessOracle.windows();
@@ -41,10 +140,8 @@ public final class HostSetup {
     /** A copy of the subject classes readable by every account used (never writable by them). */
     public Path subjectClasses(Path source) throws IOException {
         if (windows()) {
-            Path d = Path.of("C:\\gateb-subjects-" + suffix);
+            Path d = windowsDirectory("subjects", "RX", "RX");
             copyTree(source, d);
-            Launcher.run(List.of("icacls", d.toString(), "/grant", "*S-1-5-6:(OI)(CI)RX", "/grant", "*S-1-5-32-545:(OI)(CI)RX"));
-            created.add(d);
             return d;
         }
         Path d = Path.of("/opt/gateb-subjects-" + suffix);
@@ -90,10 +187,7 @@ public final class HostSetup {
     /** A work directory every account used may write (subject records and commands only). */
     public Path workDirectory() throws IOException {
         if (windows()) {
-            Path d = Files.createDirectories(Path.of("C:\\gateb-work-" + suffix));
-            Launcher.run(List.of("icacls", d.toString(), "/grant", "*S-1-5-6:(OI)(CI)M", "/grant", "*S-1-5-32-545:(OI)(CI)M"));
-            created.add(d);
-            return d;
+            return windowsDirectory("work", "M", "M"); // subject records and commands: the two service identities only
         }
         Path d = Path.of("/tmp/gateb-work-" + suffix);
         Files.createDirectories(d);
@@ -109,11 +203,7 @@ public final class HostSetup {
      */
     public Path protectedDirectory(String label) throws IOException {
         if (windows()) {
-            Path d = Files.createDirectories(Path.of("C:\\gateb-" + label + "-" + suffix));
-            Launcher.run(List.of("icacls", d.toString(), "/inheritance:r", "/grant:r", "*S-1-5-32-544:(OI)(CI)F",
-                    "/grant:r", "*S-1-5-18:(OI)(CI)F", "/grant:r", "*S-1-5-6:(OI)(CI)RX", "/grant:r", "*S-1-5-32-545:(OI)(CI)RX"));
-            created.add(d);
-            return d;
+            return windowsDirectory(label, "RX", "RX");
         }
         Path d = Path.of("/srv/gateb-" + label + "-" + suffix);
         Launcher.run(List.of("sudo", "-n", "install", "-d", "-o", "root", "-g", "root", "-m", "0755", d.toString()));
@@ -232,6 +322,14 @@ public final class HostSetup {
                 }
             } catch (IOException e) {
                 System.err.println("cleanup of " + d + ": " + e.getMessage());
+            }
+        }
+        if (createdParent != null) {
+            try {
+                Files.deleteIfExists(createdParent); // only if empty: another fixture's root may still be there
+                createdParent = null;
+            } catch (IOException e) {
+                // not empty
             }
         }
     }

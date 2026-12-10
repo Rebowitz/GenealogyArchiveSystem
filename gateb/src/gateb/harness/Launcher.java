@@ -29,6 +29,11 @@ import java.util.regex.Pattern;
  */
 public final class Launcher {
 
+    /** The ADR-0010 web service identity (virtual account {@code NT SERVICE\GenealogyArchiveWeb}). */
+    public static final String WEB = "GenealogyArchiveWeb";
+    /** The ADR-0010 worker service identity (virtual account {@code NT SERVICE\GenealogyArchiveWorker}). */
+    public static final String WORKER = "GenealogyArchiveWorker";
+
     /** An OS account to run a subject under. */
     public record Account(String kind, String name) {
         public static final Account SELF = new Account("self", System.getProperty("user.name"));
@@ -41,8 +46,25 @@ public final class Launcher {
             return new Account("sudo-user", user);
         }
 
+        /**
+         * A Windows virtual service account. D4-42 Decision 2 (GAS-P4-021): only the exact ADR-0010 identities
+         * {@value Launcher#WEB} and {@value Launcher#WORKER} are accepted; any other name is refused, so no schedule can
+         * introduce a service SID outside the supported trusted model.
+         */
         public static Account windowsVirtual(String serviceId) {
+            if (!WEB.equals(serviceId) && !WORKER.equals(serviceId)) {
+                throw new IllegalArgumentException("not an ADR-0010 service identity: " + serviceId + " (only " + WEB + " and "
+                        + WORKER + " are supported; D4-42 Decision 2)");
+            }
             return new Account("winsw-virtual", "NT SERVICE\\" + serviceId);
+        }
+
+        public static Account windowsWeb() {
+            return windowsVirtual(WEB);
+        }
+
+        public static Account windowsWorker() {
+            return windowsVirtual(WORKER);
         }
 
         String serviceId() {
@@ -116,6 +138,7 @@ public final class Launcher {
         cmd.add(name);
         cmd.addAll(List.of(subjectArgs));
         Process parent = null;
+        Registration reg = null;
         switch (account.kind()) {
             case "self" -> parent = new ProcessBuilder(cmd).redirectErrorStream(true)
                     .redirectOutput(work.resolve(name + ".console").toFile()).start();
@@ -129,12 +152,12 @@ public final class Launcher {
                 parent = new ProcessBuilder(sudo).redirectErrorStream(true)
                         .redirectOutput(work.resolve(name + ".console").toFile()).start();
             }
-            case "winsw-virtual" -> installAndStartService(account.serviceId(), cmd);
+            case "winsw-virtual" -> reg = installAndStartService(account.serviceId(), cmd);
             default -> throw new IllegalArgumentException(account.kind());
         }
         Matcher m = awaitLine(name, READY, Duration.ofSeconds(60));
         long pid = Long.parseLong(m.group(1));
-        return new Launched(name, account, parent, pid, m.group(2), m.group(3), ProcessOracle.identity(pid), work);
+        return attach(reg, new Launched(name, account, parent, pid, m.group(2), m.group(3), ProcessOracle.identity(pid), work));
     }
 
     /**
@@ -171,6 +194,7 @@ public final class Launcher {
         List<String> cmd = new ArrayList<>(List.of(javaExe.toString(), "-cp", classpath, "gateb.subject.AppSubject",
                 work.toString(), name, envFile.toString()));
         Process parent = null;
+        Registration reg = null;
         switch (account.kind()) {
             case "self" -> parent = new ProcessBuilder(cmd).redirectErrorStream(true)
                     .redirectOutput(work.resolve(name + ".console").toFile()).start();
@@ -187,12 +211,19 @@ public final class Launcher {
                 parent = new ProcessBuilder(sudo).redirectErrorStream(true)
                         .redirectOutput(work.resolve(name + ".console").toFile()).start();
             }
-            case "winsw-virtual" -> installAndStartService(account.serviceId(), cmd);
+            case "winsw-virtual" -> reg = installAndStartService(account.serviceId(), cmd);
             default -> throw new IllegalArgumentException(account.kind());
         }
         Matcher m = awaitLine(name, READY, Duration.ofSeconds(120));
         long pid = Long.parseLong(m.group(1));
-        return new Launched(name, account, parent, pid, m.group(2), m.group(3), ProcessOracle.identity(pid), work);
+        return attach(reg, new Launched(name, account, parent, pid, m.group(2), m.group(3), ProcessOracle.identity(pid), work));
+    }
+
+    private static Launched attach(Registration reg, Launched l) {
+        if (reg != null) {
+            reg.subject = l;
+        }
+        return l;
     }
 
     /** Writes a command for the subject and waits for its DONE line. */
@@ -393,35 +424,171 @@ public final class Launcher {
                 && now.get().rawStart() == s.osIdentityAtLaunch.get().rawStart();
     }
 
-    // ---- Windows virtual accounts through WinSW --------------------------------------------------------------------
+    // ---- Windows services through WinSW (D4-42 Decision 2, GAS-P4-021) -------------------------------------------------
+    //
+    // Every harness service is registered through register() and removed through retire():
+    //  * a virtual-account service uses only an exact ADR-0010 name (Account.windowsVirtual refuses any other);
+    //  * one name is never used by two live subjects: a name already registered by this JVM is reused only after its
+    //    subject is confirmed gone by the OS, and only after the earlier registration is fully retired (stopped,
+    //    uninstalled and absent from the SCM);
+    //  * a name registered on the host but not by this JVM is refused (cross-fixture contamination, non-disposable host);
+    //  * the wrapper and its configuration are in a directory the service accounts can read but not modify, and each
+    //    registration logs to a directory only its own service SID can modify.
 
-    private void installAndStartService(String id, List<String> cmd) throws IOException {
-        if (winsw == null) {
-            throw new IOException("no pinned WinSW executable for a virtual-account subject");
+    /** One registration of a service name by this harness JVM. */
+    private static final class Registration {
+        final String id;
+        final int seq;
+        final Path dir;
+        final Path exe;
+        volatile Launched subject;
+
+        Registration(String id, int seq, Path dir) {
+            this.id = id;
+            this.seq = seq;
+            this.dir = dir;
+            this.exe = dir.resolve(id + ".exe");
         }
-        Path dir = work.resolve("svc-" + id);
-        Files.createDirectories(dir);
-        Path exe = dir.resolve(id + ".exe");
-        Files.copy(winsw, exe, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    }
+
+    private static final Object REGISTRY_LOCK = new Object();
+    private static final java.util.Map<String, Registration> REGISTERED = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final List<String> LIFECYCLE = new java.util.concurrent.CopyOnWriteArrayList<>();
+    private static final java.util.concurrent.atomic.AtomicInteger SEQ = new java.util.concurrent.atomic.AtomicInteger();
+    private static final Duration RETIRE_BOUND = Duration.ofSeconds(60);
+
+    /** The service lifecycle journal of this JVM (registrations, reuse, retirements), for evidence. */
+    public static List<String> serviceLifecycle() {
+        return List.copyOf(LIFECYCLE);
+    }
+
+    /** Whether the SCM has a service of this name in any state (including marked for deletion). */
+    public static boolean scmRegistered(String id) throws IOException {
+        Process p = new ProcessBuilder("sc.exe", "query", id).redirectErrorStream(true).start();
+        p.getOutputStream().close();
+        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        try {
+            if (!p.waitFor(30, TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                throw new IOException("sc.exe query " + id + " timed out");
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("interrupted");
+        }
+        if (p.exitValue() == 1060) { // ERROR_SERVICE_DOES_NOT_EXIST
+            return false;
+        }
+        if (p.exitValue() == 0) {
+            return true;
+        }
+        throw new IOException("sc.exe query " + id + " exited " + p.exitValue() + ": " + out.strip());
+    }
+
+    /** The protected directory holding the wrappers and their configuration (created on first use). */
+    private Path serviceHome() throws IOException {
+        Path home = work.resolveSibling(work.getFileName() + "-services");
+        if (!Files.isDirectory(home)) {
+            Files.createDirectories(home);
+            HostSetup.descriptor(home, "RX", "RX", true);
+        }
+        return home;
+    }
+
+    private Registration register(String id, boolean virtualAccount) throws IOException {
+        if (winsw == null) {
+            throw new IOException("no pinned WinSW executable for a service");
+        }
+        synchronized (REGISTRY_LOCK) {
+            Registration prior = REGISTERED.get(id);
+            if (prior != null) {
+                Launched s = prior.subject;
+                if (s == null || !confirmedGone(s)) {
+                    LIFECYCLE.add("REFUSED reuse of " + id + " (registration #" + prior.seq + " still in use)");
+                    throw new IOException("service identity " + id + " is still in use by registration #" + prior.seq
+                            + (s == null ? " (a service not yet retired)" : " (subject " + s.name + " alive)")
+                            + "; one identity is never used by two live subjects (D4-42 Decision 2)");
+                }
+                retire(prior, "reuse: subject " + s.name + " confirmed gone by the OS");
+            }
+            if (scmRegistered(id)) {
+                LIFECYCLE.add("REFUSED " + id + ": registered on the host, not by this harness run");
+                throw new IOException("service " + id + " is registered on this host but not by this harness run "
+                        + "(cross-fixture contamination or a non-disposable host); refused");
+            }
+            int seq = SEQ.incrementAndGet();
+            Path dir = Files.createDirectory(serviceHome().resolve(id + "-" + seq));
+            Path log = Files.createDirectory(dir.resolve("log"));
+            if (virtualAccount) {
+                HostSetup.descriptor(log, WEB.equals(id) ? "M" : null, WORKER.equals(id) ? "M" : null, true);
+            }
+            Files.copy(winsw, dir.resolve(id + ".exe"));
+            Registration r = new Registration(id, seq, dir);
+            REGISTERED.put(id, r);
+            LIFECYCLE.add("registered " + id + " #" + seq + (virtualAccount ? " as NT SERVICE\\" + id : " as LocalSystem"));
+            return r;
+        }
+    }
+
+    /** The OS shows the subject's PID absent, or reused by a different start (an unknown launch identity is not gone). */
+    private static boolean confirmedGone(Launched s) throws IOException {
+        Optional<ProcessOracle.OsIdentity> now = ProcessOracle.identity(s.pid);
+        return now.isEmpty() || (s.osIdentityAtLaunch.isPresent() && now.get().rawStart() != s.osIdentityAtLaunch.get().rawStart());
+    }
+
+    private static void retire(Registration r, String why) throws IOException {
+        List<String> notes = new ArrayList<>();
+        for (String verb : List.of("stop", "uninstall")) {
+            try {
+                run(List.of(r.exe.toString(), verb));
+                notes.add(verb + " ok");
+            } catch (IOException e) {
+                notes.add(verb + ": " + e.getMessage().replaceAll("\\s+", " "));
+            }
+        }
+        long deadline = System.nanoTime() + RETIRE_BOUND.toNanos();
+        while (scmRegistered(r.id)) {
+            if (System.nanoTime() - deadline > 0) {
+                LIFECYCLE.add("NOT RETIRED " + r.id + " #" + r.seq + " within " + RETIRE_BOUND + " (" + notes + ")");
+                throw new IOException("service " + r.id + " #" + r.seq + " still registered " + RETIRE_BOUND + " after removal ("
+                        + notes + "); the identity is not reused");
+            }
+            try {
+                Thread.sleep(250);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("interrupted");
+            }
+        }
+        REGISTERED.remove(r.id, r);
+        LIFECYCLE.add("retired " + r.id + " #" + r.seq + " (" + why + "; " + notes + "; absent from the SCM)");
+    }
+
+    private static String xml(Registration r, List<String> cmd, String kind, String startMode, String extra) {
         StringBuilder args = new StringBuilder();
         for (String a : cmd.subList(1, cmd.size())) {
             args.append('"').append(a).append("\" ");
         }
-        String xml = "<service>\n  <id>" + id + "</id>\n  <name>" + id + " (TEST-ONLY Gate B subject)</name>\n"
-                + "  <description>TEST-ONLY Gate B subject; disposable host only</description>\n"
+        return "<service>\n  <id>" + r.id + "</id>\n  <name>" + r.id + " (TEST-ONLY Gate B " + kind + ")</name>\n"
+                + "  <description>TEST-ONLY Gate B " + kind + "; disposable host only</description>\n"
                 + "  <executable>" + cmd.get(0) + "</executable>\n  <arguments>" + args.toString().strip() + "</arguments>\n"
-                + "  <startmode>Manual</startmode>\n  <stoptimeout>5 sec</stoptimeout>\n  <logpath>" + dir + "</logpath>\n"
-                + "  <log mode=\"append\"/>\n</service>\n";
-        Files.writeString(dir.resolve(id + ".xml"), xml, StandardCharsets.UTF_8);
-        run(List.of(exe.toString(), "install"));
+                + "  <startmode>" + startMode + "</startmode>\n  <stoptimeout>5 sec</stoptimeout>\n  <logpath>" + r.dir.resolve("log")
+                + "</logpath>\n" + extra + "  <log mode=\"append\"/>\n</service>\n";
+    }
+
+    private Registration installAndStartService(String id, List<String> cmd) throws IOException {
+        Registration r = register(id, true);
+        Files.writeString(r.dir.resolve(id + ".xml"), xml(r, cmd, "subject", "Manual", ""), StandardCharsets.UTF_8);
+        run(List.of(r.exe.toString(), "install"));
         run(List.of("sc.exe", "config", id, "obj=", "NT SERVICE\\" + id));
         run(List.of("sc.exe", "start", id));
+        return r;
     }
 
     /**
      * Proof 1 (a), (g): a real Windows service through the pinned WinSW: automatic start, optional SCM restart-on-failure
-     * actions, under a virtual account ({@code NT SERVICE\<id>}) or, when {@code virtualAccount} is false, the WinSW
-     * default (LocalSystem). Started at once. Removal: {@link #removeService}.
+     * actions, under a virtual account ({@code NT SERVICE\<id>}, an ADR-0010 name only) or, when {@code virtualAccount}
+     * is false, the WinSW default (LocalSystem). Started at once. Removal: {@link #removeService}.
      */
     public void installService(String id, List<String> cmd, boolean restartOnFailure, boolean virtualAccount) throws IOException {
         installService(id, cmd, restartOnFailure, virtualAccount, java.util.Map.of());
@@ -430,24 +597,14 @@ public final class Launcher {
     /** As above, with environment variables for the service's process (WinSW {@code <env>}; scratch values only). */
     public void installService(String id, List<String> cmd, boolean restartOnFailure, boolean virtualAccount,
                                java.util.Map<String, String> env) throws IOException {
-        if (winsw == null) {
-            throw new IOException("no pinned WinSW executable for a service");
+        if (virtualAccount) {
+            Account.windowsVirtual(id); // ADR-0010 names only
         }
-        Path dir = Files.createDirectories(work.resolve("svc-" + id));
-        Path exe = dir.resolve(id + ".exe");
-        Files.copy(winsw, exe, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-        StringBuilder args = new StringBuilder();
-        for (String a : cmd.subList(1, cmd.size())) {
-            args.append('"').append(a).append("\" ");
-        }
-        String xml = "<service>\n  <id>" + id + "</id>\n  <name>" + id + " (TEST-ONLY Gate B service)</name>\n"
-                + "  <description>TEST-ONLY Gate B service; disposable host only</description>\n"
-                + "  <executable>" + cmd.get(0) + "</executable>\n  <arguments>" + args.toString().strip() + "</arguments>\n"
-                + "  <startmode>Automatic</startmode>\n  <stoptimeout>5 sec</stoptimeout>\n  <logpath>" + dir + "</logpath>\n"
-                + (restartOnFailure ? "  <onfailure action=\"restart\" delay=\"2 sec\"/>\n  <resetfailure>1 hour</resetfailure>\n" : "")
-                + envXml(env) + "  <log mode=\"append\"/>\n</service>\n";
-        Files.writeString(dir.resolve(id + ".xml"), xml, StandardCharsets.UTF_8);
-        run(List.of(exe.toString(), "install"));
+        Registration r = register(id, virtualAccount);
+        String extra = (restartOnFailure ? "  <onfailure action=\"restart\" delay=\"2 sec\"/>\n  <resetfailure>1 hour</resetfailure>\n" : "")
+                + envXml(env);
+        Files.writeString(r.dir.resolve(id + ".xml"), xml(r, cmd, "service", "Automatic", extra), StandardCharsets.UTF_8);
+        run(List.of(r.exe.toString(), "install"));
         if (virtualAccount) {
             run(List.of("sc.exe", "config", id, "obj=", "NT SERVICE\\" + id));
         }
@@ -467,19 +624,21 @@ public final class Launcher {
         return m.find() ? Long.parseLong(m.group(1)) : 0;
     }
 
-    /** Stops and removes a service installed by {@link #installService} (cleanup). */
+    /** Stops, removes and confirms the removal of a service installed by {@link #installService} (cleanup). */
     public void removeService(String id) {
-        Path exe = work.resolve("svc-" + id).resolve(id + ".exe");
-        for (String verb : List.of("stop", "uninstall")) {
-            try {
-                run(List.of(exe.toString(), verb));
-            } catch (IOException e) {
-                System.err.println("cleanup: " + id + " " + verb + ": " + e.getMessage());
+        Registration r = REGISTERED.get(id);
+        if (r == null) {
+            return;
+        }
+        try {
+            synchronized (REGISTRY_LOCK) {
+                retire(r, "removed by its schedule");
             }
+        } catch (IOException e) {
+            System.err.println("cleanup: " + e.getMessage());
         }
     }
 
-    /** The WinSW wrapper's record of the child's exit, if present. */
     /**
      * For a service-launched subject the supervising parent is the Service Control Manager (through WinSW): its record
      * of the service as STOPPED, with the exit code, is the parent-side exit evidence (shakedown sd-20261201-03: the
@@ -499,22 +658,51 @@ public final class Launcher {
         return Optional.of("SCM: service " + s.account.serviceId() + " STOPPED, WIN32_EXIT_CODE " + (m.find() ? m.group(1) : "?"));
     }
 
-    /** Stops and removes a virtual-account subject's service (cleanup; the subject is already confirmed gone). */
+    /** Stops, removes and confirms the removal of a virtual-account subject's service (the subject is already gone). */
     public void uninstall(Launched s) {
         if (!s.account.kind().equals("winsw-virtual")) {
             return;
         }
-        Path exe = work.resolve("svc-" + s.account.serviceId()).resolve(s.account.serviceId() + ".exe");
-        try {
-            run(List.of(exe.toString(), "stop"));
-        } catch (IOException ignored) {
-            // already stopped
+        Registration r = REGISTERED.get(s.account.serviceId());
+        if (r == null || r.subject != s) {
+            return; // already retired (for reuse) or never registered
         }
         try {
-            run(List.of(exe.toString(), "uninstall"));
+            synchronized (REGISTRY_LOCK) {
+                retire(r, "subject " + s.name + " finished");
+            }
         } catch (IOException e) {
-            System.err.println("cleanup: could not uninstall " + s.account.serviceId() + ": " + e.getMessage());
+            System.err.println("cleanup: " + e.getMessage());
         }
+    }
+
+    /**
+     * End of a fixture: retires every registration this JVM still holds and confirms that neither ADR-0010 name remains
+     * registered, so the next fixture starts clean. Returns the problems (empty when clean).
+     */
+    public static List<String> retireAll() {
+        List<String> problems = new ArrayList<>();
+        synchronized (REGISTRY_LOCK) {
+            for (Registration r : List.copyOf(REGISTERED.values())) {
+                try {
+                    retire(r, "end of fixture");
+                } catch (IOException e) {
+                    problems.add(e.getMessage());
+                }
+            }
+            if (ProcessOracle.windows()) {
+                for (String id : List.of(WEB, WORKER)) {
+                    try {
+                        if (scmRegistered(id)) {
+                            problems.add(id + " still registered at the end of the fixture");
+                        }
+                    } catch (IOException e) {
+                        problems.add(e.getMessage());
+                    }
+                }
+            }
+        }
+        return problems;
     }
 
     static String run(List<String> cmd) throws IOException {

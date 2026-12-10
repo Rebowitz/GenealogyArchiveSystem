@@ -58,6 +58,8 @@ public final class ScratchApp implements AutoCloseable {
     public final Actor editor;
     private CoreServices services;
     private FileSettings settings;
+    /** Windows only: the installer-shaped protected placement of volume, staging and cache (GAS-P4-021). */
+    private final gateb.harness.HostSetup host;
 
     private ScratchApp(ScratchWorld world, Path dir, int poolSize) throws IOException, SQLException {
         this.world = world;
@@ -70,16 +72,29 @@ public final class ScratchApp implements AutoCloseable {
             admin = actor(bootstrap, "gateb-admin", Role.ADMINISTRATOR);
             editor = actor(bootstrap, "gateb-editor", Role.EDITOR);
             volumeId = bootstrap.volumes().register(Actor.commandLine(), "Scratch", "scratch", null, true).volumeId();
-            volumeRoot = Files.createDirectories(dir.resolve("volume"));
-            staging = dir.resolve("staging");
-            cache = dir.resolve("cache");
+            if (gateb.harness.ProcessOracle.windows()) {
+                // D4-42 Decision 2 (GAS-P4-021): on Windows the scratch installation's volume, staging and cache are in the
+                // accepted installer's shape under %ProgramData%\GenealogyArchive (never under a profile temp directory or
+                // a directory shared with other accounts), so the product's trusted-chain rule decides them as it would a
+                // supported installation, for the harness account and for the two ADR-0010 service identities alike.
+                host = new gateb.harness.HostSetup();
+                Path appData = host.windowsAppData();
+                volumeRoot = appData.resolve("volume");
+                staging = appData.resolve("staging");
+                cache = appData.resolve("cache");
+            } else {
+                host = null;
+                volumeRoot = Files.createDirectories(dir.resolve("volume"));
+                staging = dir.resolve("staging");
+                cache = dir.resolve("cache");
+            }
             settings = new FileSettings(Optional.of(staging), Optional.of(cache), FileSettings.DEFAULT_MAX_UPLOAD_BYTES,
                     Duration.ofMinutes(15));
             rebuild();
             preservation().volumes().initializeVolume(Actor.commandLine(), volumeId);
             long version = services.archives().view(admin).version();
             preservation().volumes().setIngestionVolume(admin, version, volumeId, null);
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | IOException e) {
             ds.close();
             throw e;
         }
@@ -200,5 +215,8 @@ public final class ScratchApp implements AutoCloseable {
     @Override
     public void close() {
         ds.close();
+        if (host != null) {
+            host.cleanup();
+        }
     }
 }

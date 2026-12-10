@@ -90,6 +90,7 @@ public final class Proof2Runner implements ItemRunner {
             ItemRunner.guarded(ctx, item(), List.of("(m)"), extra::caseM);
             ItemRunner.guarded(ctx, item(), List.of("(p)"), extra::caseP);
             ItemRunner.guarded(ctx, item(), List.of("(g)"), extra::caseG);
+            ItemRunner.guarded(ctx, item(), List.of("(f) ADR-0010 placement controls"), extra::casePlacement);
             ItemRunner.guarded(ctx, item(), List.of("(f)"), extra::caseF);
             // (d) and (n) need the pre-acquisition hook (row security on gas.file_operation): their own world.
             ItemRunner.guarded(ctx, item(), List.of("(d)", "(n)"), extra::hookedWorldCases);

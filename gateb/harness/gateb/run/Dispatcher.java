@@ -78,6 +78,17 @@ public final class Dispatcher {
                         ev.event("runner-aborted", Map.of("item", item.getKey(), "error", aborted));
                         e.printStackTrace();
                     }
+                    if (gateb.harness.ProcessOracle.windows()) {
+                        // D4-42 Decision 2 (GAS-P4-021): the item is the fixture; both ADR-0010 identities are retired and
+                        // confirmed absent from the SCM before the next item, so no registration crosses fixtures.
+                        List<String> problems = gateb.harness.Launcher.retireAll();
+                        ev.event("service lifecycle (D4-42 Decision 2)", Map.of("item", item.getKey(),
+                                "journal", gateb.harness.Launcher.serviceLifecycle(), "problems", problems));
+                        if (!problems.isEmpty()) {
+                            cases.record(item.getKey(), "service lifecycle", Outcome.INVALID,
+                                    "ADR-0010 service identities not retired at the end of the item: " + problems);
+                        }
+                    }
                 }
                 Set<String> recorded = new HashSet<>();
                 Map<String, Object> wildcard = null;

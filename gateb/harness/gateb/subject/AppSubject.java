@@ -363,6 +363,16 @@ public final class AppSubject {
             case "token" -> {
                 return String.valueOf(tokens.token(UUID.fromString(c[1])).orElse(null));
             }
+            case "staging-verify" -> {
+                // D4-42 Decision 2 (GAS-P4-021) placement control: the product's staging rule, decided in this subject's own
+                // account (the path may contain spaces, so it is the rest of the command).
+                try {
+                    new org.genealogyarchive.files.StagingArea(Path.of(cmd.substring("staging-verify ".length()))).verify();
+                    return "ADMITTED";
+                } catch (RuntimeException e) {
+                    return "REFUSED " + String.valueOf(e.getMessage()).replaceAll("\\s+", " ");
+                }
+            }
             case "halt" -> {
                 say("HALTING");
                 Runtime.getRuntime().halt(0);

@@ -60,7 +60,7 @@ public final class VhRunner implements ItemRunner {
             launcher = new Launcher(work, classes, winsw == null ? null : Path.of(winsw));
             List<Account> accounts;
             if (host.windows()) {
-                accounts = List.of(Account.windowsVirtual("GasGatebVhWeb"), Account.windowsVirtual("GasGatebVhWorker"), Account.SELF);
+                accounts = List.of(Account.windowsWeb(), Account.windowsWorker(), Account.SELF);
             } else {
                 host.linuxServiceUser();
                 accounts = List.of(Account.SELF, Account.linuxUser(HostSetup.LINUX_SERVICE_USER), Account.linuxRoot());
