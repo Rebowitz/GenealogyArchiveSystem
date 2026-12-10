@@ -138,30 +138,50 @@ record=PV-01
 owner_decision=D4-nn
 classification=PERSISTENT PREPARATION OBSERVATION — NOT GATE B EVIDENCE
 grants=none beyond the named schedules and operations; no AU-9, no network-filesystem, no Gate C, no WP2
+stage=<provision|record>
 implementation_commit=<40-hex clean commit the guests and host run>
 procedure_sha256=<SHA-256 of this README at that commit>
+build_sha256=<class-tree digest from PersistentBindingMain>
+scripts_sha256=<gateb/vm tree digest from PersistentBindingMain>
+jdk=<Runtime.version() from PersistentBindingMain>
 host_machine_sha256=<host digest from MachineDigestMain>
 guests=GAS-GateB-Linux:ubuntu-24.04:2:4096:40:<guest digest|unprovisioned>,GAS-GateB-Windows:windows-server-2025:2:6144:80:<…>
 media=<iso-name>:<sha256>,<iso-name>:<sha256>
-schedules=<subset of V-H-5,V-H-6,D-8-identity,D-8-linux-exclusion>
-operations=<subset of media,provision,setup,record,resume,checkpoint,export,cleanup>
+schedules=<none (stage=provision) | subset of V-H-5,V-H-6,D-8-identity,D-8-linux-exclusion>
+operations=<subset of media,provision,setup,authority,record,resume,checkpoint,export,cleanup>
 workspace=F:\GAS-GateB
 evidence=F:\GAS-GateB\evidence\<run label>
 resources=workspace_gb=140,free_floor_gb=30,active_guests=1
 valid_from=<ISO-8601 instant>
 valid_until=<ISO-8601 instant>
 ```
-The owner then sets `GAS_GATEB_PV` (host shell, and each guest shell) to the SHA-256 of the record bytes. The guard
-refuses a missing, malformed, duplicated, unknown, expired or not-yet-valid record; a digest mismatch; an unlisted
+**Independent owner digest channel (D4-42 FC-05).** The approved digest is never taken from the caller: a set
+`GAS_GATEB_PV` is itself a refusal. The owner sets the repository variable `GAS_GATEB_PV_APPROVED` (GitHub repository
+settings; the builder never sets it) to the SHA-256 of the record bytes. Host operations read it through the owner's
+authenticated GitHub CLI (`%ProgramFiles%\GitHub CLI\gh.exe`). Offline guests read it only from the read-only
+**authority medium** that `07-AuthorityMedium.ps1` (operation `authority`) builds after the host guard has verified the
+record (`GASPV/PV.sha256` on an ISO 9660 optical image; Linux reads it from a read-only `/dev/sr*` mount, Windows from a
+read-only CDFS/UDF volume). **Executable binding:** the guard compares `build_sha256` with the class tree it was loaded
+from, `scripts_sha256` with the checkout's `gateb/vm` tree and `jdk` with the running JDK; a host operation must be
+invoked by a script inside that `gateb/vm` tree (no script copy is made or accepted). **Two stages:** `stage=provision`
+admits only `media,provision,setup,authority,export,cleanup` for guests that are all `unprovisioned`, with
+`schedules=none`, and no guest-side recorder. `stage=record` admits recorders only on a guest enrolled by its own
+machine digest. A clone or rebuild is a different guest entry, enrolled separately; it admits no media or provisioning.
+At use, `Assert-GateBApprovedMedium` re-hashes a medium immediately before attachment, and `Assert-GateBVmConfiguration`
+checks the actual vCPU, static memory, system-disk maximum, Generation 2 Secure Boot, the checkpoint-free state, the
+Guest Service Interface (off) and the network posture. The guard refuses a missing, malformed, duplicated, unknown, expired or not-yet-valid record; a digest mismatch; an unlisted
 schedule, operation or guest; a guest configuration other than the approved one; a dirty tree or another commit; a
 changed procedure; another host (host-side operations) or another guest machine (guest-side recorders); a workspace
-or evidence path outside `F:\GAS-GateB`. Resume, checkpoint, export and cleanup are separate operations. Digests
-(read-only): `java -cp gateb/target/classes gateb.identity.MachineDigestMain`.
+or evidence path outside `F:\GAS-GateB`. It also refuses a missing or caller-environment digest channel, another build,
+scripts tree or JDK, an invoking script outside `gateb/vm`, and a stage violation. Resume, checkpoint, export and
+cleanup are separate operations. Digests (read-only): `java -cp gateb/target/classes gateb.identity.MachineDigestMain`
+and `gateb.identity.PersistentBindingMain <repo>`.
 
 **Host operations and their checks.** `01-CreateFolders.ps1 -Repo` (setup; records the F: volume identity),
 `02-VerifyMedia.ps1 -Repo` (media), `03-CreateVms.ps1 -Repo -VmName -Iso` (provision; ONE named VM; records its
 GUID), `05-Checkpoint.ps1 -Repo` (checkpoint), `06-ExportEvidence.ps1 -Repo` (export), `09-Cleanup.ps1 -Repo`
-(cleanup). Each calls `Assert-GateBAuthority` (the Java guard), `Assert-GateBWorkspace`, and for a VM
+(cleanup; `-OnlyVm` removes one guest for the sequential lifecycle), `07-AuthorityMedium.ps1 -Repo -VmName`
+(authority). Each calls `Assert-GateBAuthority` (the Java guard), `Assert-GateBWorkspace`, and for a VM
 `Assert-GateBVm` (name AND recorded GUID; files under the workspace).
 
 **Hard resource admission (no warnings).** `Assert-GateBStorage` admits a step only if used bytes + the step's
@@ -169,10 +189,14 @@ worst case + every virtual disk's remaining possible growth + 5 GB headroom ≤ 
 30 GB free on F:. A new disk counts at its maximum size, a clone or import at the full size it copies, a checkpoint
 at the full virtual size of the disks it differences, an export at what it exports. Nothing is ever deleted to make
 room. Consequences at the approved sizes (GB, fully grown): Linux base 3 + 40 + 2 = 45, with one checkpoint 87;
-Windows base 6 + 80 + 2 = 88; **a Windows checkpoint (+82) is not admissible within 140 GB** (owner decision: smaller
-Windows disk, export instead of checkpoint, or no Windows checkpoint). The guests are therefore provisioned and run
-**sequentially**: the second guest is created only after the first has been exported and removed under its
-authority. The proposed stalled-copy scratch disk (8 GB VHDX + 512 MB trace) is counted the same way.
+Windows base 6 + 80 + 2 = 88. **A Windows checkpoint (+82) is not admissible within 140 GB.** D4-42 FC-07 therefore
+makes the procedure **checkpoint-free**: both guests are created with checkpoints disabled, `05-Checkpoint.ps1` refuses
+the Windows guest, and only one Linux checkpoint is possible, under an explicit `checkpoint` operation. Saved-state
+space (the static memory) is now counted at creation. The guests are provisioned and run **sequentially**: the second
+guest is created only after the first has been exported, copied externally, verified and removed (`09-Cleanup.ps1
+-OnlyVm`). Exact phase budgets (peak 118.5 GB including the proposed stalled-copy scratch: 8 GB VHDX + 512 MB trace) and
+the Windows clone shortfall needing an owner decision are in
+`docs/PHASE-4-WP1-GATE-B-CHECKPOINT-FREE-WINDOWS-PROCEDURE.md`.
 
 **Network posture.** Every recorded schedule runs **Offline** (`Set-GateBNetworkPosture <vm> Offline`: the adapter is
 disconnected; checked by `Assert-GateBNetworkPosture`). The adapter is connected to the existing Default Switch only
@@ -180,12 +204,26 @@ for a `setup` operation (OS packages, JDK, `git clone`/`pull`, build) and discon
 Default Switch NAT gives no isolation from the host or LAN, so no owner credential, archive storage, host share or
 production database is ever used in a guest.
 
-**Evidence egress.** Each guest has a 2 GB evidence VHDX (created by `03-CreateVms.ps1`), formatted inside the guest
-(Linux: `ext4`, mounted at `/mnt/gas-evidence`; Windows: NTFS, `E:\`). Recorders append durably (fsync) to files on it,
-with wall-clock (`AT=`) and monotonic (`MONO_NS=`) times. With the guest Off, `06-ExportEvidence.ps1` mounts it
-read-only on the host, copies it to `F:\GAS-GateB\Evidence\<RunLabel>\exact` with `SHA256SUMS-exact.txt` and writes a
-sanitized `published` copy (raw machine identifiers replaced by their SHA-256; the exact binding stays local).
-Incomplete and adverse records are exported the same way and never discarded.
+**Evidence egress (D4-42 FC-06).** Each guest has a 2 GB evidence VHDX (created by `03-CreateVms.ps1`, its
+DiskIdentifier recorded in `vm-ids.txt`) holding exactly one volume formatted inside the guest (Linux: FAT32, mounted
+at `/mnt/gas-evidence`, readable by the host; Windows: NTFS, `E:\`). Recorders append durably (fsync) to files under
+`<RunLabel>/` on it, with wall-clock (`AT=`) and monotonic (`MONO_NS=`) times. With the guest Off,
+`06-ExportEvidence.ps1 -VmName -RunLabel` does the following:
+- binds the disk by its recorded identifier;
+- mounts it read-only and requires one partition and one volume of the expected filesystem;
+- takes only the run directory;
+- refuses reparse points, unsafe member names and unbounded trees before anything is copied;
+- hashes each file on the source and on the copy;
+- writes `exact\` with `SHA256SUMS-exact.txt` and a separate sanitized `published\` copy (raw machine identifiers
+  replaced by their SHA-256; the exact binding stays local);
+- marks the export `INCOMPLETE` first and `COMPLETE` only after the whole manifest re-verifies (none missing, none
+  extra, every hash). An empty run is never complete.
+
+Incomplete and adverse records are exported the same way and never discarded. `09-Cleanup.ps1` requires a non-empty
+`-RequiredExports` list naming every export present, each COMPLETE and re-verified, and an external copy outside the
+workspace with a byte-identical manifest that also re-verifies. Every disk and medium it removes must be recorded or
+approved. Synthetic controls (no Hyper-V, nothing outside a temporary directory):
+`powershell -File gateb/vm-controls/FC06-SyntheticControls.ps1`.
 
 **Valid, incomplete and invalid runs.** A run is **valid** when the authority covered it, the guest was Offline, the
 records are complete and the recorder printed a `VERDICT=`; **incomplete** when a recorder ended without a verdict or a
