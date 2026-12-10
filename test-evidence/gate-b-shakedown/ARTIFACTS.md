@@ -60,3 +60,33 @@ D4-38 part A. These are the raw records of the non-evidentiary shakedowns listed
 
 Runs with no artifact: sd-20261201-01 L16 (cell failed before upload), sd-20261201-02 (shakedown jobs skipped), sd-20261202-05 (superseded and cancelled before the cells ran). Runs after sd-20261203-09 are listed in `RUNS.md` with their run identifiers; their artifacts follow the same pattern and retention.
 
+
+## D4-42 cohort (2026-12-10) — owner preservation instructions (HARNESS SHAKEDOWN — NOT GATE B EVIDENCE)
+
+The D4-42 cohort is a **separate cohort**: `RETRIEVAL-INVENTORY-D4-42.csv` (column `cohort` = `D4-42`) lists
+sd-20261210-32…37, with:
+- **21 artifacts, 240,132,408 bytes**, expiring 2027-03-10;
+- one row for each run or attempt that produced no artifact (sd-34 cancelled while pending; sd-36 L18 runner lost;
+  sd-37 attempt 1 Windows prepare).
+
+Retrieval needs the owner's own signed-in GitHub session.
+
+**Preservation instructions (owner):**
+1. **Keep the cohort apart.** Store it as its own cohort, for example
+   `F:\Claude\GenealogyArchiveSystem\Gate-B-Shakedown-Archive\D4-42\<request>\<artifact>-<artifact_id>.zip`.
+   - Do not mix it with the 131 preserved ZIPs (1,635,645,200 bytes). The builder did not touch them.
+   - Do not mix it with formal Gate B evidence.
+   - Two artifacts share the name `gateb-shakedown-W18` in run 48494695805 (attempts 1 and 2), so the artifact id must
+     be part of the file name.
+2. **Download each artifact id.** For example, `gh api repos/Rebowitz/GenealogyArchiveSystem/actions/artifacts/<artifact_id>/zip > <file>.zip`.
+   `gh run download` unpacks, and it merges same-named artifacts of different attempts, so it is not suitable here.
+3. **Verify each ZIP** against `github_sha256`, using `Get-FileHash -Algorithm SHA256` or `sha256sum`. Then verify each
+   run directory's `MANIFEST.sha256` inside it.
+4. **Record a preservation CSV** beside the cohort, with request, run, attempt, artifact id, stored path, bytes and
+   SHA-256, as was done for D4-41.
+5. **Priority:**
+   - **1:** sd-20261210-37 L18 and W18 (final code); sd-20261210-36 W16 and L16 (placement controls; final Linux
+     before the last harness change).
+   - **2:** sd-20261210-35 L18, W16 and W18 (FC-02 controls; first Windows restoration).
+   - **3:** the adverse and infrastructure-lost records of sd-33, sd-35, sd-36 and sd-37. These are preserved, never
+     discarded.

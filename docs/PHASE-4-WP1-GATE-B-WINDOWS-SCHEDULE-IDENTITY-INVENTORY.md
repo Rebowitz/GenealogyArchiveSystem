@@ -121,4 +121,12 @@ What changed:
 
 ## 6. Status
 
-**BUILDER-CORRECTED, pending hosted verification and independent review.** Hosted D4-38 shakedown evidence is recorded in the consolidated report and the retrieval inventory. It is NOT GATE B EVIDENCE.
+**BUILDER-VERIFIED, pending independent review.** Every Windows schedule passed under the ADR-0010 identities,
+including Proof 2 "(f) ADR-0010 placement controls", on W16 (sd-20261210-36, run 48588794848) and W18
+(sd-20261210-37, run 48602771369 attempt 2, final code `50041fd`). Defects found and corrected on the way:
+- GAS-P4-025: P1 7 assertion text; reuse wait.
+- GAS-P4-026: on hosted runners the creator's default owner is its own RID-500 account; the harness now sets owner
+  Administrators.
+- GAS-P4-027: P1 observers are finished before their name is reused.
+
+Records: `test-evidence/gate-b-shakedown/RETRIEVAL-INVENTORY-D4-42.csv`. NOT GATE B EVIDENCE.

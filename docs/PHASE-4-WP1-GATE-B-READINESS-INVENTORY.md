@@ -1,82 +1,82 @@
-# Phase 4 WP1 Gate B — readiness inventory (D4-41 consolidated corrective package)
+# Phase 4 WP1 Gate B — readiness inventory (D4-42 corrective implementation and continuation)
 
 **Feasibility branch only. Not Gate B evidence. AU-9 NOT AUTHORIZED. Gate B UNACCEPTED. Gate C NOT AUTHORIZED. WP2
-HOLD.** This revision supersedes the D4-40 revision (git history keeps it). It records the independent dispositions of
-the final preparation review (preserved as `PHASE-4-WP1-GATE-B-INDEPENDENT-FINAL-PREPARATION-REVIEW.md`, SHA-256
-`3b46ee7f…`, accepted by D4-41A) and the builder's D4-41 corrective work. The builder does not close its own findings
-independently.
+HOLD.** This revision supersedes the D4-41 revision (`bbca739`; git history keeps it). It records the builder's D4-42
+work (2026-12-09) and the continuation of 2026-12-10, against the independent D4-41 corrective work review
+(`PHASE-4-WP1-GATE-B-D4-41-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md`, SHA-256 `68da2431…6feb`, accepted by D4-42A).
+The builder does not close its own findings. Every builder status is pending independent review (D4-42J).
 
 **Status vocabulary.**
 
 | Term | Meaning |
 |---|---|
-| INDEPENDENTLY CLOSED | Closed by the independent review. |
+| INDEPENDENTLY CLOSED | Closed by an independent review. |
 | PARTIALLY CLOSED / OPEN | As the independent review recorded them. |
-| BUILDER-CORRECTED | Corrective source change made by the builder; not yet verified on hosted cells. |
-| BUILDER-VERIFIED | Corrected, and observed on the hosted preparation cells (shakedown, NOT GATE B EVIDENCE). |
+| BUILDER-CORRECTED | Corrective source change made by the builder; not yet observed on the applicable hosted cells. |
+| BUILDER-VERIFIED | Corrected, and observed on the applicable hosted cells (D4-38 shakedown or ordinary CI; NOT GATE B EVIDENCE). |
+| PREPARED — NOT EXECUTED | Procedure, script or guard prepared and checked synthetically only; nothing executed. |
 | DEFERRED BY OWNER | AU-7 network-filesystem work. |
-| DEFERRED PENDING AUTHORIZATION | Persistent VM schedules and calibration. |
+| DEFERRED PENDING AUTHORIZATION | Persistent VM schedules, calibration, representative copy (D4-42H). |
+| OWNER DECISION | Requires an owner decision before it can progress. |
 
-Every builder status is pending independent verification (D4-41J).
+## 1. D4-42 findings → corrective work → status → closure condition
 
-## 1. Independent findings → D4-41 corrective work → closure conditions
+| Finding (D4-41 review) | D4-42 work (commits) | Builder status | Closure condition (independent) |
+|---|---|---|---|
+| FC-01 Windows executable trust, deadlines, helper lifecycle | JVM-side admission of the system PowerShell (product and harness), allowlisted environment, bounded `HelperChannel` lifecycle (`2490bd6`); portability (`e0e6784`, `d769eaf`); windows-host tagging (`cb3dc2d`) | **BUILDER-VERIFIED**: 22 synthetic lifecycle self-checks; 7 product admission tests on Windows; hosted P1 1–8 including the look-alike root control PASS on W16/W18 (sd-35), L16/L18 | Independent review of the trust bootstrap; D-8 persistence (DEFERRED PENDING AUTHORIZATION) |
+| FC-02 Flyway execution-resource binding | Authenticated immutable snapshot via Flyway `ResourceProvider`; execution binding; replacement and alternate-provider controls (`16d4193`, `09132db`) | **BUILDER-VERIFIED**: sd-35 L18, W16, W18 (replacement executed only the admitted bytes; alternate provider refused); both connection-loss variants PASS on all four cells across sd-35 (L18, W16, W18) and sd-36 (L16, W16, W18) | Independent review |
+| FC-03 native descriptor / object identity | Exact `BY_HANDLE_FILE_INFORMATION` layout; changed-descriptor and replacement controls (`2de5a41`; GAS-P4-022) | **BUILDER-VERIFIED**: WindowsNativeDescriptorControlTest on the ordinary CI Windows cells (941df38, 50041fd) | Independent review; GAS-P4-008 closure |
+| FC-04 / GAS-P4-018 supported placement; native-service regression | Installer preflight and protection; CI service test at installer-shaped ProgramData (interim cycle, `0a90c5e`) | **BUILDER-VERIFIED** (ordinary CI W16/W18 WINDOWS SERVICE TEST PASSED, on every D4-42 head since `0a90c5e`) | Independent review |
+| GAS-P4-021 harness multi-account staging | Exact ADR-0010 identities, OS-confirmed sequential registration, protected ProgramData placement, placement controls (`d1926ea`, `0dcf7e8`, `9c97cdc`, `50041fd`; GAS-P4-025/026/027); inventory `PHASE-4-WP1-GATE-B-WINDOWS-SCHEDULE-IDENTITY-INVENTORY.md` | **BUILDER-VERIFIED** on W16 (sd-36: all Windows schedules including placement controls); W18 see §3 | Independent review; GAS-P4-026 installer implication (OWNER DECISION) |
+| FC-05 persistent authority | Independent owner digest channel, executable binding, two stages, authority medium (`ebd8d59`) | **PREPARED — NOT EXECUTED** (16 synthetic self-checks; no record exists) | Independent review before any persistent authority (D4-42J) |
+| FC-06 export and cleanup | Identity-bound export, complete manifests, no vacuous cleanup, `-OnlyVm` (`0e9d504`) | **PREPARED — NOT EXECUTED** (23 synthetic controls locally and in the hosted Windows prepare job) | Independent review |
+| FC-07 checkpoint-free Windows procedure; GAS-P4-017 | Checkpoint-free scripts and exact phase budgets (`3440979`; `PHASE-4-WP1-GATE-B-CHECKPOINT-FREE-WINDOWS-PROCEDURE.md`) | **PREPARED — NOT EXECUTED**; Windows clone infeasible: **OWNER DECISION** OD-D4-42-FC07-CLONE | Owner decision; independent review |
+| FC-08 records | Revision 3 of the proposed amendments (SHA-256 `4609ca10…d509`, not adopted); legacy-token procedure for D4-42G (`f64cb3c`); issues; this inventory; affected-case matrix (§2) | BUILDER-CORRECTED | Independent review; separate owner adoption |
+| GAS-P4-007 | none (no recurrence) | **PARTIALLY CLOSED, nonblocking (D4-40E)**: preserved unchanged | Reopen only on recurrence |
+| GAS-P4-019, GAS-P4-020 | none | INDEPENDENTLY CLOSED (D4-41): unchanged | — |
+| GB-IR-04/05/07/08/09/10, PREP-002…005, PREP-008, PREP-007(1)–(5), GAS-P4-006, -009, -011, -013 | preserved | INDEPENDENTLY CLOSED: unchanged | — |
+| GB-IR-06 / PREP-006 Windows real stalled copy | none (D4-42H) | **NOT RUN (unmet)**; calibration DEFERRED PENDING AUTHORIZATION; budgeted in FC-07 (8 GB + 512 MB) | Separately authorized calibration, then a representative schedule |
 
-| Finding | Independent status (D4-41A) | D4-41 work (source) | Builder status | Closure condition (independent) |
-|---|---|---|---|---|
-| GB-IR-01 / PREP-009 | OPEN, BLOCKING | CP-01: Linux resolved-path, mount-parent and `st_dev` binding, ancestor overmounts, same-context recheck after ABSENT/DIFFERENT/ended boot (`OsProcessIdentity.java`); Windows enumeration-primary absence with corroboration, same-handle termination, end-to-end deadline, start-up interruption cleanup, trusted executable chain (`WindowsProcessQuery.java`) | BUILDER-CORRECTED → see §3 for hosted result | Supported absence rule and negative controls verified; Linux context corrected; D-8 persistence witnessed (DEFERRED PENDING AUTHORIZATION) |
-| GB-IR-02 / PREP-010 | PARTIALLY CLOSED, BLOCKING remainder | CP-02: authenticated corpus, real-root binding, effective-input checks, execution-time re-verification (`MigrationCorpus.java`, `GatebFlyway.java`, `TransactionBoundaryGuard.java`) | BUILDER-CORRECTED → §3 | Exact admission corpus and effective inputs bound; connection-loss and membership reverified |
-| GB-IR-03 / PREP-011(1) / PREP-007(6) | OPEN, BLOCKING / PARTIALLY CLOSED | CP-03: serialized journaled installer, durable ordering, compare-before-write, checked commands, exact verification; uninstall protection; ServiceFreeze drift and retryable restore (`deploy/linux/*.sh`, `ServiceFreeze.java`, `ServiceConfig.java`) | BUILDER-CORRECTED → §3 | No-reboot controls verified; then persistent reboot schedules (DEFERRED PENDING AUTHORIZATION) |
-| GAS-P4-008 | PARTIALLY CLOSED, MAJOR | CP-04: Windows trusted-chain rule by SID (`WindowsTrustedChain.java`, `StagingArea.java`) | BUILDER-CORRECTED → §3 | Windows parent chain protected under the supported account model; negative controls; no transfer before closure |
-| GAS-P4-010 | PARTIALLY CLOSED, MAJOR | CP-05: fail-closed formal eligibility (`Eligibility.java`, `Dispatcher.java`, `ItemRunner.java`) | BUILDER-CORRECTED (synthetic self-check) | Formal path refuses unevaluated/unknown prerequisites |
-| FP-IR-01 | OPEN, MAJOR (new) | CP-06: separate persistent authority (`PersistentGuard.java`), corrected recorders, hard admission, VM procedures | BUILDER-CORRECTED (synthetic self-check; nothing executed) | Dedicated fail-closed authority and verified completion checks; reviewed before any execution authority |
-| GAS-P4-012 | PARTIALLY CLOSED, MAJOR | CP-06 procedures (`gateb/vm/README.md` Steps 7–10) | BUILDER-CORRECTED | Procedures reviewed |
-| GB-IR-06 / PREP-006 | PARTIALLY CLOSED, MAJOR | D4-41C (rename witness accepted); D4-41D calibration direction; procedure `PHASE-4-WP1-GATE-B-WINDOWS-STALLED-COPY-CALIBRATION-PROCEDURE.md` | Windows real stalled copy **NOT RUN (unmet)** | Separately authorized calibration, then a representative product-path schedule |
-| PREP-001 | PARTIALLY CLOSED, MAJOR | readiness remainder (persistent V-H, Windows copy, prerequisites, adoption) | unchanged | as listed |
-| GB-IR-04, GB-IR-05, GB-IR-07, GB-IR-08, GB-IR-09, GB-IR-10 | INDEPENDENTLY CLOSED | preserved; not repeated without an affected source | — | formal cases retained |
-| PREP-002…005, PREP-008, PREP-007(1)–(5) | INDEPENDENTLY CLOSED | preserved | — | formal cases retained |
-| GAS-P4-006 | INDEPENDENTLY CLOSED | untransferred (D4-41J) | — | separate transfer authority |
-| GAS-P4-007 | PARTIALLY CLOSED, nonblocking (D4-40E) | none (no recurrence) | — | reopen only on recurrence |
-| GAS-P4-009 | INDEPENDENTLY CLOSED (spelling defect) | broader guarantee is GAS-P4-008 | — | — |
-| GAS-P4-011 | INDEPENDENTLY CLOSED | new CP-03 installer cases registered | — | — |
-| GAS-P4-013 | INDEPENDENTLY CLOSED (the row the D4-40 report omitted) | preserved | — | — |
+## 2. Affected-case matrix (D4-42 changes → schedules re-observed)
 
-## 2. Corrected descriptions (CP-07)
+| Change | Affected cases (cells) | Re-observed in | Result |
+|---|---|---|---|
+| FC-01 admission and helper lifecycle (Windows identity helper) | P1 1–8, P2, every Windows E-1 decision (Proof 2 (f), F-O, §12.1) (W16, W18) | sd-35, sd-36, sd-37 | P1 7 look-alike control REFUSE as required; P1 PASS (sd-35 W16/W18) |
+| FC-01 portability | Linux prepare and ordinary CI | sd-33 Prepare; CI 48502535397, 48588794884 | PASS |
+| FC-02 snapshot and binding | Proof 1 (e) admission probe, both connection-loss variants, (h), (o) (all cells) | sd-35, sd-36 | PASS (L16 via sd-36, L18 via sd-35, W16/W18 both) |
+| FC-03 native descriptor | Product staging (ordinary CI Windows), harness staging (Windows Proof 2, F-O, §12.1, F-R) | CI on every head; sd-35/36 | PASS |
+| GAS-P4-021 identities and placement | All Windows schedules; new Proof 2 "(f) ADR-0010 placement controls" | sd-35 (identities), sd-36 (placement), sd-37 | W16 PASS throughout; see §3 for W18 |
+| FC-05/06/07 | none hosted (persistent; nothing executed) | synthetic only | 16 + 23 controls PASS |
+| Linux-only items (installer (g), V-H Linux, P1 Linux) | not affected by D4-42 code; re-observed incidentally | sd-35 L18, sd-36 L16 | PASS |
 
-- **Proof 2 (d) and (k):** observed PASS on all four cells in sd-20261207-27 on the D4-40 final code. The D4-40
-  disposition table's statement that they were not rerun on final code is superseded.
-- **Connection loss / fence:** both variants observed PASS on all four cells in sd-27. The three-cell narrative refers to
-  the intermediate sd-26 (L16, L18, W16; W18 stopped by the P2 dependency stop).
-- **F-R:** the final observation is sd-27 (all four cells: 100 uploads, 60 contiguous intervals). The sd-24
-  observations are intermediate.
-- **Windows rename versus product path:** the D-5 native rename experiment is an accepted *preparation witness*
-  (D4-41C). The formal product-path schedule (actual product refusal while the operation remains pending, target
-  identity, termination witness, recovery observations) is still owed.
-- **Windows real stalled copy:** NOT RUN and unmet. No mechanism is authorized.
-- **Persistent verification authority:** formerly the AU-9 guard (FP-IR-01). Now the separate persistent-preparation
-  guard; no record exists or is authorized.
+Not affected and not repeated: the persistent schedules (V-H 5–6, D-8; DEFERRED PENDING AUTHORIZATION), NFS (AU-7),
+Windows Proof 2 (b) real kernel (OD-R5, INCONCLUSIVE as labelled) and Windows (g) real copy (NOT RUN).
 
-## 3. D4-41 hosted verification (NOT GATE B EVIDENCE)
+## 3. D4-42 hosted verification (HARNESS SHAKEDOWN — NOT GATE B EVIDENCE)
 
-| Request | Run / attempt | Commit | Scope | Outcome |
-|---|---|---|---|---|
-| sd-20261209-28 | 48284167441 / 2 (attempt 1 lost to HTTP 429 in Ubuntu prepare) | `6266f65` | full, unfiltered | **L16/L18:** P1 1–8, Proof 1 (e) admission probe and both connection-loss variants, Proof 2 (f)(g)(p), F-O cross-operation repair, F-R, §12.1 A–C PASS; 8 of 12 installer cases PASS; FAIL: Proof 1 (a), (g) and four installer cases (GAS-P4-019). **W16/W18:** P1 1–6 and 8, Proof 1 (e) admission and both connection-loss variants PASS; P1 7 FAIL (harness, GAS-P4-019); Proof 2, F-O, §12.1 and F-R held **NOT RUN by the CP-05 diagnostic dependency stop** (P1 FAIL). |
-| sd-20261209-29 | 48293477308 / 1 | `908943f` | P1 7, Proof 1 (a), (g) | L16/L18: (a) and all 12 installer cases PASS; (g) INVALID (harness abort, refusal hidden). W16/W18: P1 7 FAIL (assertion text only; the control read REFUSE). |
-| sd-20261209-30 | 48299566954 / 1 | `285a7f0` | P1 7, Proof 1 (g) | W16/W18: P1 7 PASS. L16/L18: (g) FAIL, revealing GAS-P4-020. |
-| **sd-20261209-31** | **48305798696 / 1** | **`de131ad`** (final code) | Proof 1 (a), (g) incl. 12 installer cases | **PASS on all four cells** ((a), (g); L16/L18 all 12 installer cases); no FAIL/INVALID anywhere. |
+See `test-evidence/gate-b-shakedown/RETRIEVAL-INVENTORY-D4-42.csv` and the consolidated report for every run, attempt
+and artifact, including those lost to infrastructure.
 
-Not observed on the final code on Windows: Proof 2, F-O, §12.1, F-R (held by the dependency stop in sd-28; the
-harness's shared Windows staging is refused under the new rule, GAS-P4-018). Not re-run on the final code after sd-28:
-the Linux upload-dependent items (their sd-28 PASS predates only the GAS-P4-019/020 maintenance-tool corrections).
-Retrieval inventory: `test-evidence/gate-b-shakedown/RETRIEVAL-INVENTORY-D4-41.csv` (20 artifacts; expire 2027-03-09).
+| Request | Run | Head | Outcome |
+|---|---|---|---|
+| sd-20261210-32 | 48491820255 | `d80a005` | Prepare/ubuntu failed (GAS-P4-023); no cell ran |
+| sd-20261210-33 | 48494695805 (attempts 1–2) | `b4f9161` | L16/L18: Proof 1 (e) admission probe FAIL (GAS-P4-024). W16, and W18 attempt 2: P1 5 INVALID / P1 7 FAIL (GAS-P4-025), dependents NOT RUN. W18 attempt 1 lost (runner without unzip) |
+| sd-20261210-34 | 48501515984 | `54ed540` | cancelled while pending; no observation |
+| sd-20261210-35 | 48502535496 | `cc4ea52` | L18, W16, W18: FC-02 controls and both connection-loss variants PASS; Windows P1, F-O, §12.1, F-R PASS; Windows placement positives FAIL (GAS-P4-026). L16 lost (HTTP 429) |
+| sd-20261210-36 | 48588794848 | `941df38` | W16: everything corrected PASS, including the placement controls. L16 PASS. W18: P1 5 INVALID (GAS-P4-027), dependents NOT RUN. L18 lost (runner lost communication); AU-6 legacy lost (HTTP 429) |
+| sd-20261210-37 | see the consolidated report | `50041fd` | see the consolidated report |
 
 ## 4. Remaining obligations
 
 - **Hosted:** Windows Proof 2 (g) real stalled copy (calibration not authorized); Windows Proof 2 (b) real-kernel claim
   (OD-R5, unchanged).
-- **Persistent (DEFERRED PENDING AUTHORIZATION):** V-H 5–6; D-8 identity across restart (Step 8); D-8 Linux exclusion and
-  restoration across reboot (Step 9).
+- **Persistent (DEFERRED PENDING AUTHORIZATION):** V-H 5–6; D-8 identity across restart; D-8 Linux exclusion and
+  restoration across reboot; B-7 reboot and interrupted-restore verification.
 - **Network (DEFERRED BY OWNER, AU-7):** P3; NAS-labelled Proof 1; Proof 2 (b)/(g) NFS.
-- **Owner decisions:** Windows staging placement for the CI service test and the harness (GAS-P4-018, blocking CP-04 closure); the Windows checkpoint under hard admission (GAS-P4-017); governing amendments Revision 2
-  approval; persistent-preparation record; calibration authority; transfers.
-- **Formal execution:** NOT RUN for every item (AU-9 NOT AUTHORIZED). Formal eligibility (CP-05) requires every
-  applicable prerequisite PASS on the same cell.
+- **Owner decisions:**
+  - OD-D4-42-FC07-CLONE: Windows clone infeasible; checkpoint-free rebuild recommended.
+  - GAS-P4-026 installer implication: set the DataDir chain owner to Administrators.
+  - Revision 3 adoption (separate).
+  - Persistent-preparation record and calibration authority, after independent review (D4-42J).
+  - Transfers.
+- **Formal execution:** NOT RUN for every item (AU-9 NOT AUTHORIZED).

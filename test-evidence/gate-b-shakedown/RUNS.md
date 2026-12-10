@@ -3518,3 +3518,32 @@ Run 47298754464, request commit `71f7c6a`, scope F-O. **No observation**: the AU
 Maven bootstrap with **HTTP 429 Too Many Requests** from `repo.maven.apache.org` (three attempts), so every shakedown
 cell was skipped (the workflow requires that job). No artifact. Under the §19 convergence rule no further shakedown
 was requested in D4-39: the CW-5 fixture of `71f7c6a` is untested and the case has no valid observation.
+
+## D4-42 continuation (2026-12-10) — HARNESS SHAKEDOWN — NOT GATE B EVIDENCE
+
+Every run below was unfiltered on four cells. Artifacts are listed in `RETRIEVAL-INVENTORY-D4-42.csv`; issues are in
+`docs/issues.md` (GAS-P4-022…027).
+
+- **sd-20261210-32** (run 48491820255, `d80a005`): Prepare/ubuntu failed on the FC-01 null-root defect (GAS-P4-023),
+  so no cell ran.
+- **sd-20261210-33** (run 48494695805, `b4f9161`):
+  - L16/L18: Proof 1 (e) admission probe FAIL (GAS-P4-024).
+  - W16: P1 5 INVALID and P1 7 FAIL (GAS-P4-025); dependents NOT RUN.
+  - W18: attempt 1 lost (unzip unavailable on the runner). Attempt 2 is a bounded retry (D4-42I) and shows the W16
+    pattern.
+- **sd-20261210-34** (run 48501515984, `54ed540`): cancelled while pending by the next push; no job ran.
+- **sd-20261210-35** (run 48502535496, `cc4ea52`):
+  - L18/W16/W18: the FC-02 replacement control executed only the admitted bytes, and the alternate provider was refused.
+  - Both connection-loss variants PASS.
+  - Windows P1, F-O, §12.1 and F-R PASS under the ADR-0010 identities.
+  - Windows placement positives FAIL (GAS-P4-026).
+  - L16 lost (HTTP 429).
+- **sd-20261210-36** (run 48588794848, `941df38`):
+  - W16: all PASS, including the placement controls.
+  - L16: PASS.
+  - W18: P1 5 INVALID (GAS-P4-027).
+  - L18 lost (runner lost communication); AU-6 legacy lost (HTTP 429).
+- **sd-20261210-37** (run 48602771369, `50041fd`, the final code):
+  - Attempt 1: Windows prepare lost (unzip unavailable).
+  - Attempt 2: **L18 and W18 complete, with no FAIL or INVALID outside labelled diagnostics.** W16 lost (unzip) and L16
+    lost (HTTP 429), with no observation.

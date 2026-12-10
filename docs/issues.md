@@ -984,7 +984,7 @@ restated here.
 | Found | 2026-12-09, D4-42 FC-04 analysis |
 | Cause | The supported Windows model trusts only SYSTEM, Administrators, TrustedInstaller, the process's own SID and the two ADR-0010 virtual service accounts, whose SIDs derive from the exact service names `GenealogyArchiveWeb`/`GenealogyArchiveWorker`. The Gate B harness launches many concurrent subjects under distinct virtual-service names (`GasGatebP1Web`, `GasGbF2Web…`, `GasGatebFenceWorker`, …) and shares a work directory granting Users/SERVICE Modify. A subject's staging chain therefore always contains another subject's untrusted grant, and only one service can carry each ADR-0010 name at a time. |
 | Consequence | P1/P2/F-T/Proof 1 cases without staging are unaffected; Windows F-O, staging-dependent Proof 2, §12.1 and F-R cannot be credited until the harness maps each schedule's web/worker roles onto the two ADR-0010 identities (sequential service registration) with an installer-shaped protected staging root. Not broadened by trust expansion (D4-42B). |
-| Status | **OPEN** — harness redesign required; not completed in this cycle. |
+| Status | **BUILDER-VERIFIED (D4-42 continuation, 2026-12-10)**: the harness was restructured onto the exact ADR-0010 identities with OS-confirmed sequential registration and protected ProgramData placement (`d1926ea`, `0dcf7e8`, `9c97cdc`, `50041fd`; inventory `PHASE-4-WP1-GATE-B-WINDOWS-SCHEDULE-IDENTITY-INVENTORY.md`). Every Windows schedule, including the new placement controls, PASS on W16 (sd-20261210-36) and W18 (sd-20261210-37, final code). Pending independent review. See GAS-P4-025…027 for the defects found on the way. |
 
 ## D4-42 continuation (2026-12-10; builder findings and status updates; independent dispositions govern)
 
@@ -1001,7 +1001,7 @@ independent review (D4-42J). Hosted observations are HARNESS SHAKEDOWN, NOT GATE
 | Cause | `BY_HANDLE_FILE_INFORMATION` was declared with `long` FILETIMEs, so the sequential layout shifted every later field by 4 bytes. The reported "volume" was `nFileSizeHigh`, and the "index" lost `nFileIndexHigh` (volume serial and NTFS sequence number). |
 | Consequence | A replacement that reused an MFT record could look like the same object. The descriptor decision could therefore have been attributed to the wrong object. |
 | Fix | `2de5a41`: exact 52-byte layout (observed volume serial, index carries the sequence). SDDL with conditional ACEs is parsed to end of line and refused by the rule. REAL controls: a conditional allow ACE changes the native descriptor while the JDK projection is identical, and is refused; a replaced directory gets a new identity and is decided on its own descriptor. |
-| Status | **BUILDER-CORRECTED**. Local Windows: WindowsNativeDescriptorControlTest 2/2. Hosted: the ordinary CI Windows cells on the final head (see the D4-42 report). Cross-reference: GAS-P4-008 (FC-03). |
+| Status | **BUILDER-VERIFIED**: WindowsNativeDescriptorControlTest on the ordinary CI Windows cells (CI 48602771339 at `50041fd`, W16/W18: 883 tests, 0 failures, 0 skipped). Cross-reference: GAS-P4-008 (FC-03). |
 
 ### GAS-P4-023 — MINOR — FC-01 platform portability defects found by hosted Linux runs
 
@@ -1011,7 +1011,7 @@ independent review (D4-42J). Hosted observations are HARNESS SHAKEDOWN, NOT GATE
 | Cause | (1) On Linux the syntactic Windows candidate parses as a relative path, and its null root reached `Files.isDirectory(null)` (NullPointerException in the self-check). (2) The helper's PATH/PSModulePath were derived from `java.nio.file.Path`, whose separator is the running platform's. (3) The new real-Windows tests were `@EnabledOnOs(WINDOWS)`, i.e. reported as 7 skips on Linux, which the CI summary rejects. |
 | Consequence | Linux prepare and Linux ordinary CI failed. There was no safety consequence: Windows behaviour is unchanged, and the defect failed closed or failed the build. |
 | Fix | `e0e6784` (harness) and `d769eaf` (product): refuse a non-absolute candidate; build the environment text from the admitted root. `cb3dc2d`: such tests are tagged `windows-host` and excluded on non-Windows hosts by an OS-activated Surefire profile. They are not skipped, and they run on every Windows cell. No test was weakened. |
-| Status | **BUILDER-CORRECTED** (1) and (2) verified by sd-20261210-33 Prepare/ubuntu (success) and Linux ordinary CI on later heads; (3) pending the final ordinary CI. |
+| Status | **BUILDER-VERIFIED**: (1) and (2) by sd-20261210-33 Prepare/ubuntu (success); (3) by ordinary CI 48588794884 and 48602771339 (Linux 876 tests, Windows 883 tests per cell, 0 skipped). |
 
 ### GAS-P4-024 — MINOR — FC-02 execution binding re-resolved the admitted versions after admission
 
@@ -1041,7 +1041,7 @@ independent review (D4-42J). Hosted observations are HARNESS SHAKEDOWN, NOT GATE
 | Cause | On the hosted runners the harness JVM's default owner is its own account (`runneradmin`, RID 500, SDDL alias `LA`). `icacls /restore` applies a DACL but not the `O:` part, and a parent created under `%ProgramData%` expands CREATOR OWNER to `LA`. A subject running as `NT SERVICE\GenealogyArchive*` cannot resolve the machine-relative alias, so the owner is "not established". `WindowsTrustedChain` refuses (correct, fail closed). Locally, the elevated owner defaults to Administrators, which hid this. |
 | Consequence | The positive placement cases were refused on W16/W18. All negative controls refused as required. **Installer implication:** `deploy/windows/install-services.ps1` does not set an owner either. An installation performed by an account whose default owner is itself (the built-in Administrator, or a policy-configured default owner) would yield a chain the services refuse: ingestion unavailable, no safety loss. The accepted ordinary-CI service test passes on the same runners, so its path is not affected as observed. The installer is not changed in this cycle (scope); setting the owner to Administrators there is an **owner decision**. |
 | Fix (harness) | The harness sets the owner of every directory it creates to Administrators (`icacls /setowner *S-1-5-32-544`), and gives a `GenealogyArchive` parent that it creates the protected installer-shaped descriptor. No trusted principal is added. Local placement controls: both positive cases ADMITTED; untrusted owner, broad grant, WRITE_DAC-only, junction and substitution REFUSED; cleanup leaves no parent. |
-| Status | **BUILDER-VERIFIED** on W16 (sd-20261210-36, run 48588794848: placement controls PASS with both ADR-0010 identities live; F-O, F-R, both connection-loss variants PASS). W18 in sd-36 was held by GAS-P4-027 (dependency stop); pending sd-20261210-37. Installer implication remains an owner decision. |
+| Status | **BUILDER-VERIFIED** on W16 (sd-20261210-36, run 48588794848: placement controls PASS with both ADR-0010 identities live; F-O, F-R, both connection-loss variants PASS). Also verified on W18 (sd-20261210-37, run 48602771369 attempt 2, final code `50041fd`). The installer implication remains an owner decision. |
 
 ### GAS-P4-027 — MINOR — P1 observers' exit not enforced before their ADR-0010 name is reused
 
@@ -1050,5 +1050,25 @@ independent review (D4-42J). Hosted observations are HARNESS SHAKEDOWN, NOT GATE
 | Found | 2026-12-10, sd-20261210-36 W18 P1 5 INVALID ("GenealogyArchiveWeb is still in use by registration #24 (subject p1-observer-81 alive)", after the 60 s bounded wait of `0dcf7e8`) |
 | Cause | `P1Runner.observe` ignored the result of `confirmExit`. An observer whose exit was not confirmed within the bound kept its WinSW registration until the end of the fixture. The next observer therefore found the name held by a subject the OS still reported, and the refusal was correct. |
 | Fix | New `Launcher.finish(subject, bound)`. It confirms exit. If exit is not confirmed for a virtual-account subject, it retires the registration (WinSW stop terminates the wrapper and child; uninstall; SCM absence) and then requires OS-confirmed absence. Otherwise it throws, and the case is INVALID with a reason. P1 observers use it. Reuse still requires OS-confirmed absence. |
-| Status | **BUILDER-CORRECTED**, pending sd-20261210-37. |
+| Status | **BUILDER-VERIFIED** (sd-20261210-37 W18, final code: P1 5 PASS; every dependent Windows item ran and passed). |
+
+### D4-42 continuation status table (2026-12-10; independent dispositions govern)
+
+| Finding | Independent (D4-41) | Builder status after the continuation |
+|---|---|---|
+| GAS-P4-008 | PARTIALLY CLOSED | FC-03 BUILDER-VERIFIED (GAS-P4-022 corrected; ordinary CI Windows cells) — pending independent review |
+| GAS-P4-017 | OPEN | FC-07 checkpoint-free procedure PREPARED — NOT EXECUTED; Windows clone infeasible: OWNER DECISION OD-D4-42-FC07-CLONE (checkpoint-free rebuild recommended) |
+| GAS-P4-018 | OPEN | ordinary-CI part BUILDER-VERIFIED on every head; harness part closed by GAS-P4-021 — pending independent review |
+| GAS-P4-021 | (builder, D4-42) | BUILDER-VERIFIED (W16 sd-36, W18 sd-37) |
+| GAS-P4-007 | PARTIALLY CLOSED, nonblocking (D4-40E) | unchanged; no recurrence in any D4-42 run |
+| GAS-P4-019, GAS-P4-020 | CLOSED | unchanged |
+
+Infrastructure, classified per D4-42I and preserved, without credit:
+- Maven Central HTTP 429: sd-35 L16, sd-36 AU-6 legacy, sd-37 L16.
+- Runner without `unzip` in the verified Maven bootstrap: sd-33 W18 attempt 1, sd-37 Windows prepare attempt 1, sd-37
+  W16. This recurs. The bootstrap could use a built-in extractor, but that would change the verified bootstrap, so it
+  is recommended for owner consideration and was not changed here.
+- Hosted runner lost communication: sd-36 L18.
+
+There was no dependency cache and no paid expenditure.
 
