@@ -38,13 +38,14 @@ if ($LASTEXITCODE -ne 0) { Fail "could not create service test database" }
 # Negative control (GAS-P4-018): the installer must refuse the RUNNER_TEMP placement before changing anything when its
 # chain is unsupported (on the hosted runner D:\ is owned by NETWORK SERVICE).
 $negative = $null
-try { & .\deploy\windows\install-services.ps1 -JarPath target\genealogy-archive.jar -WinSWPath $WinSW -AppDir "$AppDir-rejected" `
-        -DataDir $RejectedDataDir -JavaExe $Java | Out-Null; $negative = 'NOT REFUSED' } catch { $negative = $_.Exception.Message }
+try { & .\deploy\windows\install-services.ps1 -PreflightOnly -JarPath target\genealogy-archive.jar -WinSWPath $WinSW -AppDir "$AppDir-rejected" `
+        -DataDir $RejectedDataDir -JavaExe $Java | Out-Null; $negative = 'NOT REFUSED (preflight only; nothing changed)' } catch { $negative = $_.Exception.Message }
 $rootOwner = (Get-Acl -LiteralPath ([IO.Path]::GetPathRoot($RejectedDataDir))).GetOwner([Security.Principal.SecurityIdentifier]).Value
 Write-Output "NEGATIVE CONTROL unsupported DataDir ($RejectedDataDir; volume root owner $rootOwner): $negative"
 if ($rootOwner -notin @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')) {
     if ($negative -notlike 'Unsupported DataDir*' -or (Test-Path -LiteralPath "$AppDir-rejected")) { Fail "unsupported DataDir not refused before any change: $negative" }
 }
+else { Write-Output "NEGATIVE CONTROL NOT APPLICABLE on this runner image: the D: volume root owner $rootOwner is trusted (placement supported here)" }
 & .\deploy\windows\install-services.ps1 -JarPath target\genealogy-archive.jar -WinSWPath $WinSW `
     -AppDir $AppDir -DataDir $DataDir -JavaExe $Java
 

@@ -29,7 +29,8 @@ param(
     [Parameter(Mandatory = $true)][string]$WinSWPath,
     [string]$AppDir = "$env:ProgramFiles\GenealogyArchive",
     [string]$DataDir = "$env:ProgramData\GenealogyArchive",
-    [string]$JavaExe = ""
+    [string]$JavaExe = "",
+    [switch]$PreflightOnly   # D4-42 FC-04: only the supported-DataDir admission; changes nothing
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'service-config.ps1')
@@ -65,6 +66,7 @@ while ($probe) {
     if ($parent -eq $probe) { break }
     $probe = $parent
 }
+if ($PreflightOnly) { Write-Output "Supported DataDir: $full"; return }
 New-Item -ItemType Directory -Force -Path $AppDir, $DataDir | Out-Null
 # The data root is protected at creation: inheritance removed, SYSTEM and Administrators only; the service accounts are
 # granted narrow rights below. Subdirectories are created only after this, so no broad inherited grant reaches them.
