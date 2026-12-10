@@ -179,7 +179,7 @@ public final class GatebFlyway {
             org.flywaydb.core.api.ResourceProvider provider = alternate == null ? resources : alternate.apply(resources);
             Flyway exec = Flyway.configure(f.getConfiguration().getClassLoader()).configuration(f.getConfiguration())
                     .resourceProvider(provider).load();
-            List<String> unbound = bindingProblems(f, exec, resources);
+            List<String> unbound = bindingProblems(exec, resources);
             if (!unbound.isEmpty()) {
                 throw new org.flywaydb.core.api.FlywayException("TEST-ONLY D4-42 FC-02 execution binding: refusing to migrate; "
                         + "nothing applied: " + unbound);
@@ -236,7 +236,7 @@ public final class GatebFlyway {
      * versioned SQL migration served by the snapshot, whose bytes are the admitted bytes and whose Flyway checksum is the
      * admitted checksum; and it resolves exactly the admitted set (nothing from any other location, class or resolver).
      */
-    private static List<String> bindingProblems(Flyway admitted, Flyway exec, AuthenticatedResources resources) {
+    private static List<String> bindingProblems(Flyway exec, AuthenticatedResources resources) {
         List<String> problems = new ArrayList<>();
         if (exec.getConfiguration().getResourceProvider() != resources) {
             problems.add("the executing configuration does not use the authenticated snapshot as its resource provider");
@@ -272,12 +272,9 @@ public final class GatebFlyway {
         if (!resolved.equals(resources.keys())) {
             problems.add("resolved resources differ from the authenticated snapshot: resolved " + resolved + ", snapshot " + resources.keys());
         }
-        java.util.Set<String> admittedVersions = new java.util.TreeSet<>();
-        for (var m : admitted.info().all()) {
-            if (m.getType() != org.flywaydb.core.api.CoreMigrationType.SCHEMA) {
-                admittedVersions.add(String.valueOf(m.getVersion()));
-            }
-        }
+        // D4-42 FC-02 (sd-20261210-33 defect): the admitted versions are those fixed in the snapshot at admission. Re-resolving
+        // them here from the admitted configuration re-scanned the filesystem and counted a file added after admission.
+        java.util.Set<String> admittedVersions = resources.versions();
         if (!versions.equals(admittedVersions)) {
             problems.add("executing versions " + versions + " differ from the admitted versions " + admittedVersions);
         }
@@ -473,7 +470,8 @@ public final class GatebFlyway {
                 }
             }
             admittedHere.put(r.key(), new Admitted(digest, m.getChecksum()));
-            snapshotHere.put(r.key(), new AuthenticatedResources.Entry(r.key(), Path.of(m.getScript()).getFileName().toString(), r.bytes()));
+            snapshotHere.put(r.key(), new AuthenticatedResources.Entry(r.key(), Path.of(m.getScript()).getFileName().toString(),
+                    String.valueOf(m.getVersion()), r.bytes()));
             if (r.root().equals(MigrationCorpus.CLASSPATH_ROOT)) {
                 // The guard re-resolves by physical location; register the on-disk identity of an exploded classpath root.
                 try {

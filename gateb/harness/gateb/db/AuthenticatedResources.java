@@ -29,8 +29,11 @@ public final class AuthenticatedResources implements ResourceProvider {
 
     public static final String SCHEME = "gateb-authenticated:";
 
-    /** One admitted resource: admission key, script file name and a private copy of its authenticated bytes. */
-    public record Entry(String key, String filename, byte[] bytes) {
+    /**
+     * One admitted resource: admission key, script file name, the migration version admission resolved for it, and a
+     * private copy of its authenticated bytes.
+     */
+    public record Entry(String key, String filename, String version, byte[] bytes) {
         public Entry {
             bytes = bytes.clone();
         }
@@ -65,6 +68,13 @@ public final class AuthenticatedResources implements ResourceProvider {
 
     public List<Entry> entries() {
         return List.copyOf(byKey.values());
+    }
+
+    /** The versions admission resolved, fixed at admission (never re-resolved from the filesystem). */
+    public java.util.Set<String> versions() {
+        java.util.Set<String> v = new java.util.TreeSet<>();
+        byKey.values().forEach(e -> v.add(e.version()));
+        return Collections.unmodifiableSet(v);
     }
 
     @Override

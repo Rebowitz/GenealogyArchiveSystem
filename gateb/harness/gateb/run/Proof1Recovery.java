@@ -417,7 +417,7 @@ final class Proof1Recovery {
             Object res = GatebFlyway.withSyntheticApproval(ap2, null, () -> GatebFlyway.withAlternateProviderForControl(authentic -> {
                 List<gateb.db.AuthenticatedResources.Entry> swapped = new ArrayList<>();
                 for (var en : ((gateb.db.AuthenticatedResources) authentic).entries()) {
-                    swapped.add(en.filename().equals(v11) ? new gateb.db.AuthenticatedResources.Entry(en.key(), en.filename(),
+                    swapped.add(en.filename().equals(v11) ? new gateb.db.AuthenticatedResources.Entry(en.key(), en.filename(), en.version(),
                             "CREATE TABLE gas.gateb_alt_swapped (id int);\n".getBytes(java.nio.charset.StandardCharsets.UTF_8)) : en);
                 }
                 return new gateb.db.AuthenticatedResources(swapped);
