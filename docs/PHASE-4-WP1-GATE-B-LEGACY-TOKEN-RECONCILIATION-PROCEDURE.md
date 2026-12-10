@@ -1,6 +1,8 @@
 # Phase 4 WP1 Gate B — proposed offline legacy-token reconciliation procedure
 
-**Status: PROPOSED (D4-41E, 2026-12-09). Preparation only.** This document is not an operative recovery authorization.
+**Status: PROPOSED (D4-41E, 2026-12-09; updated for D4-42G, 2026-12-10). Preparation only.** D4-42G retains this
+procedure as a proposal. It requires independent backend identity and target-I/O quiescence evidence even after an ended
+boot, and there is no automatic or operative clearing. This document is not an operative recovery authorization.
 It authorizes no reconciliation, no token erasure and no automatic reclamation, and no tool implements it. Every actual
 reconciliation needs a separate owner decision naming one specific operation.
 
@@ -19,8 +21,8 @@ completes under its own authority. It applies to exceptional, documented needs o
 | P-4 | The designated host and installation identity are verified. | The machine identifier digest (V-H), the installation ID and `installation_state` host binding must equal the token's host and the instance's recorded host. On a mismatch the procedure refuses: the token belongs to another host and only administrative resolution on that host applies. |
 | P-5 | Every producer is persistently excluded. | M-2 freeze on every service (systemd mask or Windows start disabled with recovery actions removed). `verify-frozen` succeeds. The exclusion survives a reboot (D-8). |
 | P-6 | The exclusive installation fence is held by the reconciliation session. | The fence is acquired through the accepted maintenance path, and an independent observer confirms it held for the whole procedure. |
-| P-7 | The old owner has ended. | One of two observations. (a) Independently established ended process and backend identity: the OS-native observation of the recorded process (or its absence), plus PostgreSQL proof that no backend of the recorded session remains (exact backend observation, GB-IR-04). (b) A verified ended boot: the current boot identity differs from the boot at the time of writing, which the exhibit must establish, with an unchanged designated host. A legacy token has no recorded boot, so (b) applies only when the instance's own records independently prove that the token was written before the current boot. |
-| P-8 | Target-I/O quiescence is established. | No open handle or pending I/O on the target path (Windows: pinned Handle; Linux: `/proc/*/fd` scan as root). The file's size and digest are stable over two observations at least the bounded interval apart. E-2 holds. |
+| P-7 | The old owner has ended: **both** parts are always required (D4-42G). | **(a) Process.** One of: the OS-native observation of the recorded process (or its authoritative absence); or a verified ended boot. An ended boot means the current boot identity differs from the boot at the time of writing, which the exhibit must establish, with an unchanged designated host. A legacy token has no recorded boot, so the ended-boot form applies only when the instance's own records independently prove that the token was written before the current boot. **(b) Backend.** Independent PostgreSQL proof, from the server, that no backend of the recorded session remains (exact backend observation, GB-IR-04: backend PID and start time, or server start after the recorded write). An ended application boot **never** substitutes for (b): the database server may run on another host or may not have restarted. |
+| P-8 | Target-I/O quiescence is established, **also after an ended boot** (D4-42G). | No open handle or pending I/O on the target path (Windows: pinned Handle; Linux: `/proc/*/fd` scan as root). The file's size and digest are stable over two observations at least the bounded interval apart. E-2 holds. An ended boot does not establish quiescence: another live process, a restarted service or a remote writer may hold the path. |
 | P-9 | No contested or unknown-COMMIT state exists. | No unresolved recovery or reclaim interval touches the operation. An unknown-COMMIT classification from any earlier attempt refuses. |
 
 ## 2. Transaction (one operation; ordered locks; exact compare-and-set)
@@ -49,7 +51,8 @@ Refuse, and change nothing, on any of the following:
 - an unknown-COMMIT outcome;
 - a missing exclusion or fence;
 - I/O that is not quiescent;
-- the absence of the decision record.
+- the absence of the decision record;
+- an ended boot offered in place of the backend observation (P-7 (b)) or of target-I/O quiescence (P-8).
 
 After a refusal, the instance stays frozen, and the outcome is recorded.
 
@@ -83,4 +86,6 @@ The procedure provides none of the following:
 - support for mixed writer versions.
 
 V9002.1 and the startup capability checks keep old writers out at the offline boundary: a writer without the
-versioned identity refuses to acquire. Reviewed for D4-41 CP-01; unchanged.
+versioned identity refuses to acquire. Reviewed for D4-41 CP-01. D4-42G update: P-7 now requires the backend proof in
+every case, and P-8 applies after an ended boot. Nothing operative is added: no tool implements the procedure, and no
+reconciliation, erasure or clearing is authorized.
