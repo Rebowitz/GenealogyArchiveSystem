@@ -156,7 +156,7 @@ public final class P1Runner implements ItemRunner {
                 identity == null ? "none" : identity);
         launched.add(o);
         Obs r = read(o.name);
-        launcher.confirmExit(o, T);
+        launcher.finish(o, T);
         return r;
     }
 

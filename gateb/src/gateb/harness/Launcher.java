@@ -348,6 +348,32 @@ public final class Launcher {
     }
 
     /**
+     * D4-42 (sd-20261210-36 W18 P1 5): ends a subject whose work is done. Confirms its exit; if that is not confirmed
+     * within {@code bound} and it is a virtual-account service subject, retires its registration (WinSW stop terminates
+     * the wrapper and its child, uninstall, SCM absence) and then requires the OS to confirm the subject gone. Throws
+     * when the subject cannot be confirmed gone, so an ADR-0010 name is never handed on while its subject may live.
+     */
+    public String finish(Launched s, Duration bound) throws IOException, InterruptedException {
+        Optional<String> exit = confirmExit(s, bound);
+        if (exit.isPresent()) {
+            return exit.get();
+        }
+        if (!s.account.kind().equals("winsw-virtual")) {
+            throw new IOException("subject " + s.name + " not confirmed exited within " + bound);
+        }
+        uninstall(s);
+        long until = System.nanoTime() + bound.toNanos();
+        while (!confirmedGone(s)) {
+            if (System.nanoTime() - until > 0) {
+                throw new IOException("subject " + s.name + " still present after its registration was retired");
+            }
+            Thread.sleep(250);
+        }
+        LIFECYCLE.add("finished " + s.name + " by retiring its registration (exit not confirmed within " + bound + "); OS confirms it gone");
+        return "registration retired; OS confirms gone";
+    }
+
+    /**
      * Parent-side evidence for a WinSW subject that ended normally while its wrapper keeps the service RUNNING
      * (GAS-GB-PREP-009 harness defect, P2 points 3 and 4): the SCM's wrapper process is alive and its child list (CIM
      * {@code ParentProcessId}) no longer contains the subject's PID.

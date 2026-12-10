@@ -1041,5 +1041,14 @@ independent review (D4-42J). Hosted observations are HARNESS SHAKEDOWN, NOT GATE
 | Cause | On the hosted runners the harness JVM's default owner is its own account (`runneradmin`, RID 500, SDDL alias `LA`). `icacls /restore` applies a DACL but not the `O:` part, and a parent created under `%ProgramData%` expands CREATOR OWNER to `LA`. A subject running as `NT SERVICE\GenealogyArchive*` cannot resolve the machine-relative alias, so the owner is "not established". `WindowsTrustedChain` refuses (correct, fail closed). Locally, the elevated owner defaults to Administrators, which hid this. |
 | Consequence | The positive placement cases were refused on W16/W18. All negative controls refused as required. **Installer implication:** `deploy/windows/install-services.ps1` does not set an owner either. An installation performed by an account whose default owner is itself (the built-in Administrator, or a policy-configured default owner) would yield a chain the services refuse: ingestion unavailable, no safety loss. The accepted ordinary-CI service test passes on the same runners, so its path is not affected as observed. The installer is not changed in this cycle (scope); setting the owner to Administrators there is an **owner decision**. |
 | Fix (harness) | The harness sets the owner of every directory it creates to Administrators (`icacls /setowner *S-1-5-32-544`), and gives a `GenealogyArchive` parent that it creates the protected installer-shaped descriptor. No trusted principal is added. Local placement controls: both positive cases ADMITTED; untrusted owner, broad grant, WRITE_DAC-only, junction and substitution REFUSED; cleanup leaves no parent. |
-| Status | **BUILDER-CORRECTED**, pending sd-20261210-36. |
+| Status | **BUILDER-VERIFIED** on W16 (sd-20261210-36, run 48588794848: placement controls PASS with both ADR-0010 identities live; F-O, F-R, both connection-loss variants PASS). W18 in sd-36 was held by GAS-P4-027 (dependency stop); pending sd-20261210-37. Installer implication remains an owner decision. |
+
+### GAS-P4-027 — MINOR — P1 observers' exit not enforced before their ADR-0010 name is reused
+
+| | |
+|---|---|
+| Found | 2026-12-10, sd-20261210-36 W18 P1 5 INVALID ("GenealogyArchiveWeb is still in use by registration #24 (subject p1-observer-81 alive)", after the 60 s bounded wait of `0dcf7e8`) |
+| Cause | `P1Runner.observe` ignored the result of `confirmExit`. An observer whose exit was not confirmed within the bound kept its WinSW registration until the end of the fixture. The next observer therefore found the name held by a subject the OS still reported, and the refusal was correct. |
+| Fix | New `Launcher.finish(subject, bound)`. It confirms exit. If exit is not confirmed for a virtual-account subject, it retires the registration (WinSW stop terminates the wrapper and child; uninstall; SCM absence) and then requires OS-confirmed absence. Otherwise it throws, and the case is INVALID with a reason. P1 observers use it. Reuse still requires OS-confirmed absence. |
+| Status | **BUILDER-CORRECTED**, pending sd-20261210-37. |
 
