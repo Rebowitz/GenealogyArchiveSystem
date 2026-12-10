@@ -86,6 +86,9 @@ public final class WindowsExecutableAdmission {
             throw new IOException("the system PowerShell is not established: this process runs under WOW64 (file-system redirection)");
         }
         Path cur = exe.getRoot();
+        if (cur == null || !exe.isAbsolute()) {
+            throw new IOException("the system PowerShell is not established: " + exe + " is not an absolute path on this platform");
+        }
         if (!Files.isDirectory(cur, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("the system PowerShell is not established: " + cur + " is not a directory");
         }
@@ -171,8 +174,11 @@ public final class WindowsExecutableAdmission {
         env.put("SystemRoot", root);
         env.put("windir", root);
         env.put("SystemDrive", root.substring(0, 2));
-        env.put("PATH", root + "\\System32;" + root + ";" + a.executable().getParent());
-        env.put("PSModulePath", a.executable().getParent().resolve("Modules").toString());
+        // Windows path text built from the admitted root (the admitted executable is exactly the candidate under it),
+        // never from java.nio.file.Path, whose separator is the running platform's (D4-42 FC-01; ordinary CI on Linux).
+        String psDir = root + "\\System32\\WindowsPowerShell\\v1.0";
+        env.put("PATH", root + "\\System32;" + root + ";" + psDir);
+        env.put("PSModulePath", psDir + "\\Modules");
         for (String k : PASSED) {
             for (var e : parent.entrySet()) {
                 if (e.getKey().equalsIgnoreCase(k)) {
