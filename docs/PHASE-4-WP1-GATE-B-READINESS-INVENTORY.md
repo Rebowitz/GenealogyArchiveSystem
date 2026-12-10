@@ -27,7 +27,7 @@ The builder does not close its own findings. Every builder status is pending ind
 | FC-02 Flyway execution-resource binding | Authenticated immutable snapshot via Flyway `ResourceProvider`; execution binding; replacement and alternate-provider controls (`16d4193`, `09132db`) | **BUILDER-VERIFIED**: sd-35 L18, W16, W18 (replacement executed only the admitted bytes; alternate provider refused); both connection-loss variants PASS on all four cells across sd-35 (L18, W16, W18) and sd-36 (L16, W16, W18) | Independent review |
 | FC-03 native descriptor / object identity | Exact `BY_HANDLE_FILE_INFORMATION` layout; changed-descriptor and replacement controls (`2de5a41`; GAS-P4-022) | **BUILDER-VERIFIED**: WindowsNativeDescriptorControlTest on the ordinary CI Windows cells (941df38, 50041fd) | Independent review; GAS-P4-008 closure |
 | FC-04 / GAS-P4-018 supported placement; native-service regression | Installer preflight and protection; CI service test at installer-shaped ProgramData (interim cycle, `0a90c5e`) | **BUILDER-VERIFIED** (ordinary CI W16/W18 WINDOWS SERVICE TEST PASSED, on every D4-42 head since `0a90c5e`) | Independent review |
-| GAS-P4-021 harness multi-account staging | Exact ADR-0010 identities, OS-confirmed sequential registration, protected ProgramData placement, placement controls (`d1926ea`, `0dcf7e8`, `9c97cdc`, `50041fd`; GAS-P4-025/026/027); inventory `PHASE-4-WP1-GATE-B-WINDOWS-SCHEDULE-IDENTITY-INVENTORY.md` | **BUILDER-VERIFIED** on W16 (sd-36: all Windows schedules including placement controls); W18 see §3 | Independent review; GAS-P4-026 installer implication (OWNER DECISION) |
+| GAS-P4-021 harness multi-account staging | Exact ADR-0010 identities, OS-confirmed sequential registration, protected ProgramData placement, placement controls (`d1926ea`, `0dcf7e8`, `9c97cdc`, `50041fd`; GAS-P4-025/026/027); inventory `PHASE-4-WP1-GATE-B-WINDOWS-SCHEDULE-IDENTITY-INVENTORY.md` | **BUILDER-VERIFIED** on W16 (sd-36) and W18 (sd-37, final code): all Windows schedules including the placement controls | Independent review; GAS-P4-026 installer implication (OWNER DECISION) |
 | FC-05 persistent authority | Independent owner digest channel, executable binding, two stages, authority medium (`ebd8d59`) | **PREPARED — NOT EXECUTED** (16 synthetic self-checks; no record exists) | Independent review before any persistent authority (D4-42J) |
 | FC-06 export and cleanup | Identity-bound export, complete manifests, no vacuous cleanup, `-OnlyVm` (`0e9d504`) | **PREPARED — NOT EXECUTED** (23 synthetic controls locally and in the hosted Windows prepare job) | Independent review |
 | FC-07 checkpoint-free Windows procedure; GAS-P4-017 | Checkpoint-free scripts and exact phase budgets (`3440979`; `PHASE-4-WP1-GATE-B-CHECKPOINT-FREE-WINDOWS-PROCEDURE.md`) | **PREPARED — NOT EXECUTED**; Windows clone infeasible: **OWNER DECISION** OD-D4-42-FC07-CLONE | Owner decision; independent review |
@@ -45,9 +45,13 @@ The builder does not close its own findings. Every builder status is pending ind
 | FC-01 portability | Linux prepare and ordinary CI | sd-33 Prepare; CI 48502535397, 48588794884 | PASS |
 | FC-02 snapshot and binding | Proof 1 (e) admission probe, both connection-loss variants, (h), (o) (all cells) | sd-35, sd-36 | PASS (L16 via sd-36, L18 via sd-35, W16/W18 both) |
 | FC-03 native descriptor | Product staging (ordinary CI Windows), harness staging (Windows Proof 2, F-O, §12.1, F-R) | CI on every head; sd-35/36 | PASS |
-| GAS-P4-021 identities and placement | All Windows schedules; new Proof 2 "(f) ADR-0010 placement controls" | sd-35 (identities), sd-36 (placement), sd-37 | W16 PASS throughout; see §3 for W18 |
+| GAS-P4-021 identities and placement | All Windows schedules; new Proof 2 "(f) ADR-0010 placement controls" | sd-35 (identities), sd-36 (placement), sd-37 | PASS: W16 (sd-36), W18 (sd-37) |
 | FC-05/06/07 | none hosted (persistent; nothing executed) | synthetic only | 16 + 23 controls PASS |
 | Linux-only items (installer (g), V-H Linux, P1 Linux) | not affected by D4-42 code; re-observed incidentally | sd-35 L18, sd-36 L16 | PASS |
+
+Final ordinary CI on the final code (`50041fd`, run 48602771339): W16 and W18 883 tests each, L16 and L18 876 each
+(the 7 windows-host tests are excluded there), 0 failures, 0 errors, 0 skipped, so 3,518 executions. WINDOWS SERVICE
+TEST PASSED on W16/W18, with the D: negative control refused; SYSTEMD SERVICE TEST PASSED on L16/L18.
 
 Not affected and not repeated: the persistent schedules (V-H 5–6, D-8; DEFERRED PENDING AUTHORIZATION), NFS (AU-7),
 Windows Proof 2 (b) real kernel (OD-R5, INCONCLUSIVE as labelled) and Windows (g) real copy (NOT RUN).
@@ -64,7 +68,7 @@ and artifact, including those lost to infrastructure.
 | sd-20261210-34 | 48501515984 | `54ed540` | cancelled while pending; no observation |
 | sd-20261210-35 | 48502535496 | `cc4ea52` | L18, W16, W18: FC-02 controls and both connection-loss variants PASS; Windows P1, F-O, §12.1, F-R PASS; Windows placement positives FAIL (GAS-P4-026). L16 lost (HTTP 429) |
 | sd-20261210-36 | 48588794848 | `941df38` | W16: everything corrected PASS, including the placement controls. L16 PASS. W18: P1 5 INVALID (GAS-P4-027), dependents NOT RUN. L18 lost (runner lost communication); AU-6 legacy lost (HTTP 429) |
-| sd-20261210-37 | see the consolidated report | `50041fd` | see the consolidated report |
+| sd-20261210-37 | 48602771369 (attempt 2; attempt 1 Windows prepare lost: unzip) | `50041fd` (final code) | **L18 and W18 complete, no FAIL/INVALID outside labelled diagnostics** (W18: P1 5/7, placement controls, F-O, §12.1, F-R, FC-02 and both connection-loss variants PASS). W16 lost (unzip), L16 lost (HTTP 429): no observation |
 
 ## 4. Remaining obligations
 
