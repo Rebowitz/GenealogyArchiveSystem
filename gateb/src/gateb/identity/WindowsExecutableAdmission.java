@@ -86,6 +86,9 @@ public final class WindowsExecutableAdmission {
             throw new IOException("the system PowerShell is not established: this process runs under WOW64 (file-system redirection)");
         }
         Path cur = exe.getRoot();
+        if (cur == null || !exe.isAbsolute()) {
+            throw new IOException("the system PowerShell is not established: " + exe + " is not an absolute path on this platform");
+        }
         if (!Files.isDirectory(cur, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("the system PowerShell is not established: " + cur + " is not a directory");
         }
