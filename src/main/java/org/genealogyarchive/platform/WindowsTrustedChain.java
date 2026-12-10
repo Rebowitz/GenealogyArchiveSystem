@@ -44,11 +44,19 @@ import java.util.regex.Pattern;
  *   <li>an entry, right or descriptor the rule cannot interpret is a problem (fail closed).</li>
  * </ul>
  * D4-42 FC-03: owner SID and DACL come from ONE native security descriptor of ONE opened object
- * ({@link WindowsSecurityHelper}); each component is observed twice and must not change; nothing is cached. The owner is the Java-reported principal, trusted only when it is
- * identical (same SID, compared by the platform) to the principal of an entry whose SID is trusted (entries of the OS
- * System32 directory and of the chain, mapped in DACL order; a count mismatch is refused), or to the owner of a file
- * this process creates. Supported placement: any configured staging path whose whole chain satisfies the rule
- * (the installer's installation-local staging directory does; a custom path that does not is refused).
+ * ({@link WindowsSecurityHelper}); each component is observed twice and must not change; nothing is cached. The owner is
+ * the {@code O:} SID of that same descriptor (no join with the JDK's projection). The object identity is the volume
+ * serial number and the full 64-bit file index (including the NTFS sequence number) from the same handle (D4-42 FC-03:
+ * the native structure is declared with its exact 52-byte layout). Supported placement: any configured staging path
+ * whose whole chain satisfies the rule (the installer's installation-local staging directory does; a custom path that
+ * does not is refused).
+ * <p>
+ * <b>Validate-to-use.</b> Fresh native observation at each use and the double observation within a check do not, by
+ * themselves, exclude every race between validation and use. The exclusion rests on the verified chain: no untrusted
+ * principal holds replacement or creation authority over any component, and trusted administrators do not edit the
+ * chain's security while security-sensitive operations run (the approved quiescence boundary, which does not cover
+ * ordinary misconfiguration). Dedicated controls: {@code WindowsNativeDescriptorControlTest} and the FC-03 cases of
+ * {@code StagingAreaTest}.
  */
 public final class WindowsTrustedChain {
 

@@ -45,7 +45,9 @@ public final class WindowsSecurityHelper {
             using System;
             using System.Runtime.InteropServices;
             public static class GasSec {
-              [StructLayout(LayoutKind.Sequential)] public struct BHFI { public uint attrs; public long c; public long a; public long w;
+              // BY_HANDLE_FILE_INFORMATION, 52 bytes: FILETIMEs as two DWORDs each, so no field is realigned (D4-42 FC-03 fix).
+              [StructLayout(LayoutKind.Sequential)] public struct BHFI { public uint attrs; public uint cLow; public uint cHigh;
+                public uint aLow; public uint aHigh; public uint wLow; public uint wHigh;
                 public uint vol; public uint sizeHigh; public uint sizeLow; public uint links; public uint idxHigh; public uint idxLow; }
               [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern IntPtr CreateFileW(string p, uint access, uint share, IntPtr sa, uint disp, uint flags, IntPtr t);
               [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetFileInformationByHandle(IntPtr h, out BHFI i);
@@ -107,7 +109,7 @@ public final class WindowsSecurityHelper {
         }
     }
 
-    private static final Pattern OK = Pattern.compile("GASSEC ([0-9]{1,19}) OK attrs=([0-9a-f]{1,8}) vol=([0-9a-f]{1,8}) idx=([0-9a-f]{1,8}:[0-9a-f]{1,8}) sddl=(\\S+)");
+    private static final Pattern OK = Pattern.compile("GASSEC ([0-9]{1,19}) OK attrs=([0-9a-f]{1,8}) vol=([0-9a-f]{1,8}) idx=([0-9a-f]{1,8}:[0-9a-f]{1,8}) sddl=(\\S.*)"); // SDDL may contain spaces (conditional entries)
     private static final Pattern SELF = Pattern.compile("GASSEC SELF (.+)");
 
     private static Process helper;

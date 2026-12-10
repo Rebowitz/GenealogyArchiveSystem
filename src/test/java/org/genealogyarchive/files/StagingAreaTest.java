@@ -266,6 +266,66 @@ class StagingAreaTest {
         view.setAcl(acl);
     }
 
+    // ---- D4-42 FC-03: dedicated controls at the StagingArea boundary (real native descriptors, written by the OS) ---
+
+    private static final String CONDITIONAL_USERS_MODIFY = "(XA;;0x1301bf;;;BU;(Exists WIN://SYSAPPID))";
+
+    private static String ownSid() {
+        return new com.sun.security.auth.module.NTSystem().getUserSID();
+    }
+
+    private static void restoreDacl(Path dir, String sddl) throws Exception {
+        Path f = Files.createTempFile(dir.getParent(), "acl", ".txt");
+        try {
+            Files.write(f, ("﻿" + dir.getFileName() + "\r\n" + sddl + "\r\n").getBytes(java.nio.charset.StandardCharsets.UTF_16LE));
+            Process p = new ProcessBuilder(Path.of(System.getenv("SystemRoot"), "System32", "icacls.exe").toString(),
+                    dir.getParent().toString(), "/restore", f.toString()).redirectErrorStream(true).start();
+            p.getInputStream().readAllBytes();
+            assertThat(p.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            assertThat(p.exitValue()).isZero();
+        } finally {
+            Files.deleteIfExists(f);
+        }
+    }
+
+    private static List<java.nio.file.attribute.AclEntry> jdkAcl(Path dir) throws IOException {
+        return Files.getFileAttributeView(dir, java.nio.file.attribute.AclFileAttributeView.class).getAcl();
+    }
+
+    @Test
+    void windowsANativeDescriptorChangeInvisibleToTheJdkIsRefusedOnTheNextUse() throws Exception {
+        Path dir = Files.createDirectory(temp.resolve("fc03-native-change"));
+        if (posix(dir)) {
+            return;
+        }
+        String safe = "D:PAI(A;OICI;FA;;;" + ownSid() + ")(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)";
+        restoreDacl(dir, safe);
+        new StagingArea(dir).verify(); // positive control
+        var projected = jdkAcl(dir);
+        restoreDacl(dir, safe.replace("D:PAI", "D:PAI" + CONDITIONAL_USERS_MODIFY));
+        assertThat(jdkAcl(dir)).as("identical JDK projection").isEqualTo(projected);
+        assertWindowsRefused(dir, "DACL");
+        restoreDacl(dir, safe);
+        new StagingArea(dir).verify(); // decided afresh again: no sticky refusal or acceptance
+    }
+
+    @Test
+    void windowsAReplacedStagingDirectoryIsDecidedOnTheReplacementsOwnDescriptor() throws Exception {
+        Path dir = Files.createDirectory(temp.resolve("fc03-replaced"));
+        if (posix(dir)) {
+            return;
+        }
+        String safe = "D:PAI(A;OICI;FA;;;" + ownSid() + ")(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)";
+        restoreDacl(dir, safe);
+        new StagingArea(dir).verify(); // the original object is admitted
+        var projected = jdkAcl(dir);
+        Files.move(dir, temp.resolve("fc03-replaced.original"));
+        Files.createDirectory(dir);
+        restoreDacl(dir, safe.replace("D:PAI", "D:PAI" + CONDITIONAL_USERS_MODIFY));
+        assertThat(jdkAcl(dir)).as("indistinguishable through the JDK projection").isEqualTo(projected);
+        assertWindowsRefused(dir, "DACL");
+    }
+
     @Test
     void anExistingPrivateStagingDirectoryRemainsUsable() throws IOException {
         Path dir = Files.createDirectory(temp.resolve("existing-private"));
