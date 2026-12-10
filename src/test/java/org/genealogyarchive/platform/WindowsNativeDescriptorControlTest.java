@@ -1,5 +1,6 @@
 package org.genealogyarchive.platform;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -36,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * themselves, exclude every validate-to-use race. That exclusion rests on the verified chain: no untrusted principal
  * holds replacement or creation authority over any component, and trusted administrators are quiescent.
  */
+@Tag("windows-host")
 @EnabledOnOs(OS.WINDOWS)
 class WindowsNativeDescriptorControlTest {
 

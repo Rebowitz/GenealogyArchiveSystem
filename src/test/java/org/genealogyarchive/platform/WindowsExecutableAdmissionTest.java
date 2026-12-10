@@ -1,5 +1,6 @@
 package org.genealogyarchive.platform;
 
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -57,6 +58,7 @@ class WindowsExecutableAdmissionTest {
     }
 
     @Test
+    @Tag("windows-host")
     @EnabledOnOs(OS.WINDOWS)
     void theRealSystemPowerShellIsAdmittedByTheJvmsOwnObservations() throws IOException {
         var a = WindowsExecutableAdmission.admit(ROOT, System.getenv("windir"), System.getenv());
@@ -64,6 +66,7 @@ class WindowsExecutableAdmissionTest {
     }
 
     @Test
+    @Tag("windows-host")
     @EnabledOnOs(OS.WINDOWS)
     void aLookAlikeRootCreatedByAnOrdinaryAccountIsRefusedEvenWithGenuineBytes() throws IOException {
         // A drive-root folder, as SystemRoot is: ordinary accounts may create these (Authenticated Users: add-subdirectory).
@@ -92,6 +95,7 @@ class WindowsExecutableAdmissionTest {
     }
 
     @Test
+    @Tag("windows-host")
     @EnabledOnOs(OS.WINDOWS)
     void aJunctionToTheRealSystemDirectoryIsRefused() throws Exception {
         Path fake = Files.createDirectory(driveRoot().resolve("GasJunction-" + java.util.UUID.randomUUID()));
@@ -110,6 +114,7 @@ class WindowsExecutableAdmissionTest {
     }
 
     @Test
+    @Tag("windows-host")
     @EnabledOnOs(OS.WINDOWS)
     void aRunningImageThatIsNotTheAdmittedExecutableIsRefusedWhateverItReports() throws Exception {
         var a = WindowsExecutableAdmission.admit(ROOT, System.getenv("windir"), System.getenv());
@@ -125,6 +130,7 @@ class WindowsExecutableAdmissionTest {
     }
 
     @Test
+    @Tag("windows-host")
     @EnabledOnOs(OS.WINDOWS)
     void theGenuineHelperIsAdmittedAndASelfReportThatDisagreesIsRefused() throws Exception {
         var a = WindowsExecutableAdmission.admit(ROOT, System.getenv("windir"), System.getenv());
