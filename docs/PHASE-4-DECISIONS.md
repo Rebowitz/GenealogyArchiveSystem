@@ -641,6 +641,25 @@ contract `5cfb0b4…` and plan Revision 6 `709da2c…` present.
 **Holds:** AU-9 NOT AUTHORIZED; Gate B UNACCEPTED; Gate C NOT AUTHORIZED; WP2 HOLD; persistent provisioning and
 execution, calibration, operative reconciliation, transfers and governing amendments NOT AUTHORIZED.
 
+### D4-42 continuation approval (owner, 2026-12-10) — supplements D4-42A–J; not a new decision identifier
+
+**Provenance.** The owner's "D4-42 Corrective Implementation — Authorized Continuation" assignment of 2026-12-10,
+§1, records that the owner explicitly approved both continuation decisions on 2026-12-10. It instructs that the
+approval be recorded on the feasibility branch and that **no D4-43 be created**. Recorded by the builder (Claude Code)
+on `phase-4-gate-b-feasibility` from verified continuation head `900734b0a355e66ac50e2d2876b520c0388e536f` (local =
+published; clean). The interim builder report was preserved before replacement as
+`F:\Claude\GenealogyArchiveSystem\Gate-B-D4-42-Interim-Corrective-Work-Report.md`
+(SHA-256 `2cd7089e82e1b3862ea545dd71f536fc772efff218cb527af8a0879af5c1216c`, 16,436 bytes, byte-identical to the
+interim `Gate-B-D4-42-Consolidated-Corrective-Work-Report.md`).
+
+| Continuation decision | Approved text (summarised from the owner assignment §1) |
+|---|---|
+| **1** | Continue the outstanding FC-01…FC-08 work under the original D4-42 authorization. Preserve the delivered implementation, the successful ordinary CI baseline (run 48473934952 at `0a90c5e`), accepted functionality and independently established closures. |
+| **2** | Bounded restructuring of the Windows hosted harness is authorized to resolve GAS-P4-021 within FC-04 and FC-08. It requires the exact ADR-0010 service identities, representative protected installation placement and preservation of all required concurrent-subject assertions. It does not broaden the trusted-SID model, introduce new privileges or weaken verification requirements. |
+
+These decisions supplement D4-42A–J. They do not replace, supersede or broaden the remaining authorization
+boundaries. The D4-42 holds above are unchanged, and no operative persistent or AU-9 record is created.
+
 ---
 
 ## Decision trail (preserved; superseded where the approved record differs)
