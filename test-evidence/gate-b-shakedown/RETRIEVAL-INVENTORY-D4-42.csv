@@ -1,0 +1,2 @@
+request,run_id,run_attempt,head_sha,cell,artifact,artifact_id,bytes,github_sha256,classification,expires_at,status
+none,,,,,,,,,,,"D4-42: no hosted shakedown was requested in this cycle (FC-01 gateb identity, FC-02 Flyway binding and the Windows harness staging restoration (GAS-P4-021) were not completed, so no affected schedule was ready); no new shakedown artifact exists"

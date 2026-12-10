@@ -966,3 +966,22 @@ restated here.
 | Cause | Same class as GAS-P4-019 (1): the drift check and post-restore read-back used the strict snapshot parser; a producer stopped by M-2 is legitimately `failed` while excluded. |
 | Fix | `ServiceFreeze.observe` (reported state as it is) for the drift check and read-back; the snapshot stays strict; +1 self-check. Re-verified by sd-20261209-31. |
 | Status | **BUILDER-VERIFIED** (sd-20261209-31: Proof 1 (g) PASS on all four cells). |
+
+### D4-42 status updates (2026-12-09; independent D4-41 dispositions govern)
+
+| Finding | Independent (D4-41) | Builder status after D4-42 |
+|---|---|---|
+| GAS-P4-019 | CLOSED | CLOSED (independent); unchanged |
+| GAS-P4-020 | CLOSED | CLOSED (independent); unchanged |
+| GAS-P4-018 | OPEN | ordinary-CI part BUILDER-VERIFIED: CI 48473934952 at `0a90c5e` — W16 and W18 WINDOWS SERVICE TEST PASSED (ProgramData placement), D: negative control refused on both; harness part OPEN (GAS-P4-021) — pending independent review |
+| GAS-P4-008 | PARTIALLY CLOSED | FC-03 BUILDER-CORRECTED (single native descriptor per opened object, no cache, executable image chain, creation-boundary binding) — pending independent review |
+| GAS-P4-017 | OPEN | OPEN — D4-42D checkpoint-free planning approved; FC-07 procedure not yet prepared in this cycle (see report) |
+
+### GAS-P4-021 — MAJOR (blocking restoration of Windows upload-dependent hosted cases) — harness multi-account staging cannot be represented under the two-identity trusted model
+
+| | |
+|---|---|
+| Found | 2026-12-09, D4-42 FC-04 analysis |
+| Cause | The supported Windows model trusts only SYSTEM, Administrators, TrustedInstaller, the process's own SID and the two ADR-0010 virtual service accounts, whose SIDs derive from the exact service names `GenealogyArchiveWeb`/`GenealogyArchiveWorker`. The Gate B harness launches many concurrent subjects under distinct virtual-service names (`GasGatebP1Web`, `GasGbF2Web…`, `GasGatebFenceWorker`, …) and shares a work directory granting Users/SERVICE Modify. A subject's staging chain therefore always contains another subject's untrusted grant, and only one service can carry each ADR-0010 name at a time. |
+| Consequence | P1/P2/F-T/Proof 1 cases without staging are unaffected; Windows F-O, staging-dependent Proof 2, §12.1 and F-R cannot be credited until the harness maps each schedule's web/worker roles onto the two ADR-0010 identities (sequential service registration) with an installer-shaped protected staging root. Not broadened by trust expansion (D4-42B). |
+| Status | **OPEN** — harness redesign required; not completed in this cycle. |
