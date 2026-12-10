@@ -364,9 +364,15 @@ public final class SelfCheck {
         String proc = "b".repeat(64);
         String host = "c".repeat(64);
         String guestSha = "d".repeat(64);
+        String build = "1".repeat(64);
+        String scripts = "2".repeat(64);
+        String jdk = "21.0.9+10-LTS";
+        String inv = "gateb/vm/06-ExportEvidence.ps1";
+        String ch = "synthetic-channel";
         String rec = String.join("\n", "# SYNTHETIC self-check record (never committed)", "record=PV-01", "owner_decision=D4-99",
                 "classification=" + gateb.guard.PersistentGuard.CLASSIFICATION, "grants=" + gateb.guard.PersistentGuard.GRANTS,
-                "implementation_commit=" + commit, "procedure_sha256=" + proc, "host_machine_sha256=" + host,
+                "stage=record", "implementation_commit=" + commit, "procedure_sha256=" + proc, "build_sha256=" + build,
+                "scripts_sha256=" + scripts, "jdk=" + jdk, "host_machine_sha256=" + host,
                 "guests=GAS-GateB-Linux:ubuntu-24.04:2:4096:40:" + guestSha + ",GAS-GateB-Windows:windows-server-2025:2:6144:80:unprovisioned",
                 "media=ubuntu-24.04.iso:" + "e".repeat(64), "schedules=D-8-identity,D-8-linux-exclusion", "operations=record,resume",
                 "workspace=F:\\GAS-GateB", "evidence=F:\\GAS-GateB\\evidence\\pv-01",
@@ -374,14 +380,14 @@ public final class SelfCheck {
                 "valid_from=2026-12-01T00:00:00Z", "valid_until=2026-12-31T00:00:00Z") + "\n";
         String digest = gateb.guard.PersistentGuard.sha256(rec.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         java.time.Instant now = java.time.Instant.parse("2026-12-10T00:00:00Z");
-        var ok = new gateb.guard.PersistentGuard.Request("D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, commit, true, proc, now);
-        check(gateb.guard.PersistentGuard.evaluate(rec, digest, false, false, ok).authorized(), "persistent guard: synthetic in-scope record authorizes");
+        var ok = new gateb.guard.PersistentGuard.Request("D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, commit, true, proc, now, build, scripts, jdk, null);
+        check(gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false, ok).authorized(), "persistent guard: synthetic in-scope record authorizes");
         java.util.function.BiConsumer<String, Boolean> refused = (label, auth) -> check(!auth, "persistent guard: " + label + " -> refused");
-        refused.accept("absent record", gateb.guard.PersistentGuard.evaluate(null, digest, false, false, ok).authorized());
-        refused.accept("digest mismatch", gateb.guard.PersistentGuard.evaluate(rec, "0".repeat(64), false, false, ok).authorized());
-        refused.accept("no digest variable", gateb.guard.PersistentGuard.evaluate(rec, null, false, false, ok).authorized());
-        refused.accept("AU-9 context present", gateb.guard.PersistentGuard.evaluate(rec, digest, true, false, ok).authorized());
-        refused.accept("shakedown context present", gateb.guard.PersistentGuard.evaluate(rec, digest, false, true, ok).authorized());
+        refused.accept("absent record", gateb.guard.PersistentGuard.evaluate(null, digest, ch, false, false, ok).authorized());
+        refused.accept("digest mismatch", gateb.guard.PersistentGuard.evaluate(rec, "0".repeat(64), ch, false, false, ok).authorized());
+        refused.accept("no digest variable", gateb.guard.PersistentGuard.evaluate(rec, null, ch, false, false, ok).authorized());
+        refused.accept("AU-9 context present", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, true, false, ok).authorized());
+        refused.accept("shakedown context present", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, true, ok).authorized());
         String[][] mutations = {{"record=PV-01", "record=PV-01\nrecord=PV-02", "duplicate key"}, {"record=PV-01", "record=D4-41", "AU-9-style id"},
             {"owner_decision=D4-99", "decision=D4-99", "decision= line"}, {"record=PV-01", "record=PV-01\nauthorization=D4-38", "authorization= line"},
             {"record=PV-01", "record=PV-01\nextra=1", "unknown key"}, {"operations=record,resume\n", "", "missing key"},
@@ -399,22 +405,70 @@ public final class SelfCheck {
         for (String[] m : mutations) {
             String bad = rec.replace(m[0], m[1]);
             String d = gateb.guard.PersistentGuard.sha256(bad.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            refused.accept(m[2], gateb.guard.PersistentGuard.evaluate(bad, d, false, false, ok).authorized());
+            refused.accept(m[2], gateb.guard.PersistentGuard.evaluate(bad, d, ch, false, false, ok).authorized());
         }
-        refused.accept("other guest", gateb.guard.PersistentGuard.evaluate(rec, digest, false, false, new gateb.guard.PersistentGuard.Request(
-                "D-8-identity", "record", "GAS-GateB-Other", false, guestSha, commit, true, proc, now)).authorized());
-        refused.accept("wrong guest machine", gateb.guard.PersistentGuard.evaluate(rec, digest, false, false, new gateb.guard.PersistentGuard.Request(
-                "D-8-identity", "record", "GAS-GateB-Linux", false, "f".repeat(64), commit, true, proc, now)).authorized());
-        refused.accept("unprovisioned guest as executing machine", gateb.guard.PersistentGuard.evaluate(rec, digest, false, false,
-                new gateb.guard.PersistentGuard.Request("D-8-identity", "record", "GAS-GateB-Windows", false, guestSha, commit, true, proc, now)).authorized());
-        refused.accept("other commit", gateb.guard.PersistentGuard.evaluate(rec, digest, false, false, new gateb.guard.PersistentGuard.Request(
-                "D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, "9".repeat(40), true, proc, now)).authorized());
-        refused.accept("dirty tree", gateb.guard.PersistentGuard.evaluate(rec, digest, false, false, new gateb.guard.PersistentGuard.Request(
-                "D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, commit, false, proc, now)).authorized());
-        refused.accept("changed procedure", gateb.guard.PersistentGuard.evaluate(rec, digest, false, false, new gateb.guard.PersistentGuard.Request(
-                "D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, commit, true, "0".repeat(64), now)).authorized());
-        refused.accept("host-side operation on another host", gateb.guard.PersistentGuard.evaluate(rec, digest, false, false,
-                new gateb.guard.PersistentGuard.Request("D-8-identity", "record", "GAS-GateB-Linux", true, "f".repeat(64), commit, true, proc, now)).authorized());
+        refused.accept("other guest", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false, new gateb.guard.PersistentGuard.Request(
+                "D-8-identity", "record", "GAS-GateB-Other", false, guestSha, commit, true, proc, now, build, scripts, jdk, null)).authorized());
+        refused.accept("wrong guest machine", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false, new gateb.guard.PersistentGuard.Request(
+                "D-8-identity", "record", "GAS-GateB-Linux", false, "f".repeat(64), commit, true, proc, now, build, scripts, jdk, null)).authorized());
+        refused.accept("unprovisioned guest as executing machine", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false,
+                new gateb.guard.PersistentGuard.Request("D-8-identity", "record", "GAS-GateB-Windows", false, guestSha, commit, true, proc, now, build, scripts, jdk, null)).authorized());
+        refused.accept("other commit", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false, new gateb.guard.PersistentGuard.Request(
+                "D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, "9".repeat(40), true, proc, now, build, scripts, jdk, null)).authorized());
+        refused.accept("dirty tree", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false, new gateb.guard.PersistentGuard.Request(
+                "D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, commit, false, proc, now, build, scripts, jdk, null)).authorized());
+        refused.accept("changed procedure", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false, new gateb.guard.PersistentGuard.Request(
+                "D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, commit, true, "0".repeat(64), now, build, scripts, jdk, null)).authorized());
+        refused.accept("host-side operation on another host", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false,
+                new gateb.guard.PersistentGuard.Request("D-8-identity", "record", "GAS-GateB-Linux", true, "f".repeat(64), commit, true, proc, now, build, scripts, jdk, null)).authorized());
+        // D4-42 FC-05: independent channel, executable binding, two stages (SYNTHETIC records only)
+        refused.accept("FC-05 caller environment as the digest channel", gateb.guard.PersistentGuard.evaluate(rec, digest, "environment", false, false, ok).authorized());
+        refused.accept("FC-05 no channel", gateb.guard.PersistentGuard.evaluate(rec, digest, null, false, false, ok).authorized());
+        java.util.function.Function<String[], gateb.guard.PersistentGuard.Request> rq = v -> new gateb.guard.PersistentGuard.Request(v[0], v[1],
+                v[2], Boolean.parseBoolean(v[3]), v[4], commit, true, proc, now, v[5], v[6], v[7], v[8]);
+        refused.accept("FC-05 other build", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false, rq.apply(new String[] {
+                "D-8-identity", "record", "GAS-GateB-Linux", "false", guestSha, "9".repeat(64), scripts, jdk, null})).authorized());
+        refused.accept("FC-05 unreadable build", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false, rq.apply(new String[] {
+                "D-8-identity", "record", "GAS-GateB-Linux", "false", guestSha, "unreadable", scripts, jdk, null})).authorized());
+        refused.accept("FC-05 other scripts", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false, rq.apply(new String[] {
+                "D-8-identity", "record", "GAS-GateB-Linux", "false", guestSha, build, "9".repeat(64), jdk, null})).authorized());
+        refused.accept("FC-05 other JDK", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false, rq.apply(new String[] {
+                "D-8-identity", "record", "GAS-GateB-Linux", "false", guestSha, build, scripts, "17.0.1", null})).authorized());
+        String hostRec = rec.replace("operations=record,resume", "operations=record,resume,export");
+        String hostDigest = gateb.guard.PersistentGuard.sha256(hostRec.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        check(gateb.guard.PersistentGuard.evaluate(hostRec, hostDigest, ch, false, false, rq.apply(new String[] {
+                null, "export", "GAS-GateB-Linux", "true", host, build, scripts, jdk, inv})).authorized(), "FC-05 host export invoked by a bound script authorizes");
+        refused.accept("FC-05 host operation without an invoking script", gateb.guard.PersistentGuard.evaluate(hostRec, hostDigest, ch, false, false,
+                rq.apply(new String[] {null, "export", "GAS-GateB-Linux", "true", host, build, scripts, jdk, null})).authorized());
+        refused.accept("FC-05 host operation invoked by a copy outside gateb/vm", gateb.guard.PersistentGuard.evaluate(hostRec, hostDigest, ch,
+                false, false, rq.apply(new String[] {null, "export", "GAS-GateB-Linux", "true", host, build, scripts, jdk,
+                "F:/GAS-GateB/Scripts/06-ExportEvidence.ps1"})).authorized());
+        String prov = rec.replace("stage=record", "stage=provision").replace("schedules=D-8-identity,D-8-linux-exclusion", "schedules=none")
+                .replace("operations=record,resume", "operations=media,provision,setup,authority,export")
+                .replace(":2:4096:40:" + guestSha, ":2:4096:40:unprovisioned");
+        String provDigest = gateb.guard.PersistentGuard.sha256(prov.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        check(gateb.guard.PersistentGuard.evaluate(prov, provDigest, ch, false, false, rq.apply(new String[] {
+                null, "provision", "GAS-GateB-Linux", "true", host, build, scripts, jdk, "gateb/vm/03-CreateVms.ps1"})).authorized(),
+                "FC-05 stage=provision authorizes host provisioning of an unprovisioned guest");
+        refused.accept("FC-05 stage=provision with a guest-side recorder", gateb.guard.PersistentGuard.evaluate(prov, provDigest, ch, false, false,
+                rq.apply(new String[] {"D-8-identity", "record", "GAS-GateB-Linux", "false", guestSha, build, scripts, jdk, null})).authorized());
+        String provRecord = prov.replace("operations=media,provision,setup,authority,export", "operations=media,provision,record");
+        refused.accept("FC-05 stage=provision listing a record operation", gateb.guard.PersistentGuard.evaluate(provRecord,
+                gateb.guard.PersistentGuard.sha256(provRecord.getBytes(java.nio.charset.StandardCharsets.UTF_8)), ch, false, false,
+                rq.apply(new String[] {null, "provision", "GAS-GateB-Linux", "true", host, build, scripts, jdk, "gateb/vm/03-CreateVms.ps1"})).authorized());
+        String provEnrolled = prov.replace(":2:4096:40:unprovisioned", ":2:4096:40:" + guestSha);
+        refused.accept("FC-05 stage=provision with an already enrolled guest", gateb.guard.PersistentGuard.evaluate(provEnrolled,
+                gateb.guard.PersistentGuard.sha256(provEnrolled.getBytes(java.nio.charset.StandardCharsets.UTF_8)), ch, false, false,
+                rq.apply(new String[] {null, "provision", "GAS-GateB-Linux", "true", host, build, scripts, jdk, "gateb/vm/03-CreateVms.ps1"})).authorized());
+        String recProvision = rec.replace("operations=record,resume", "operations=record,provision");
+        refused.accept("FC-05 stage=record listing provisioning", gateb.guard.PersistentGuard.evaluate(recProvision,
+                gateb.guard.PersistentGuard.sha256(recProvision.getBytes(java.nio.charset.StandardCharsets.UTF_8)), ch, false, false, ok).authorized());
+        refused.accept("FC-05 clone not enrolled (its own machine digest)", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false,
+                rq.apply(new String[] {"D-8-identity", "record", "GAS-GateB-Linux", "false", "e".repeat(64), build, scripts, jdk, null})).authorized());
+        check(gateb.guard.OwnerDigestChannel.parse("x", "  " + "a".repeat(64) + "\n").digest() != null
+                && gateb.guard.OwnerDigestChannel.parse("x", "A".repeat(64)).digest() == null
+                && gateb.guard.OwnerDigestChannel.parse("x", "a".repeat(64) + " " + "b".repeat(64)).digest() == null,
+                "FC-05 channel values: exactly one lower-case SHA-256");
         // mutual exclusion with AU-9 and the shakedown guard
         check(!gateb.guard.Au9Guard.evaluate(rec, "D4-99").authorized(), "AU-9 refuses a persistent-preparation record (any variable)");
         check(!gateb.guard.Au9Guard.evaluate("decision=D4-99\nrecord=PV-01\n", "D4-99").authorized(), "AU-9 refuses a record carrying PV fields");

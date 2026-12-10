@@ -29,25 +29,51 @@ import java.util.regex.Pattern;
  * <p>
  * <b>Record</b> {@value #RECORD} (absent: NOT AUTHORIZED). Exactly the keys of {@link #KEYS}, each once, no other key,
  * no {@code decision=} line (the only form {@link Au9Guard} accepts) and no {@code authorization=} line (the
- * shakedown form). <b>Owner-approved digest</b>: the variable {@value #ENV} must equal the SHA-256 of the record bytes.
+ * shakedown form). <b>Owner-approved digest</b>: must equal the SHA-256 of the record bytes. Under D4-41 it was read
+ * from the variable {@value #ENV}; D4-42 FC-05 replaces that with the independent channel below.
  * The guard then requires: the requested schedule and operation listed; the requested guest listed with its
  * configuration; the current machine digest equal to the record's host (host-side operations) or to the requested
  * guest's digest (guest-side recorders); the clean implementation commit and the procedure digest equal to the
  * record's; now within the validity window; and no AU-9 or shakedown context present.
+ * <p>
+ * <b>D4-42 FC-05.</b>
+ * <ul>
+ *   <li><b>Independent owner digest channel.</b> The approved digest is never taken from the caller: a set
+ *       {@value #ENV} is itself a refusal. Host-side operations read it from the owner-set GitHub repository variable
+ *       {@value #HOST_VARIABLE} (through the owner's authenticated GitHub CLI at its installed path; the builder never
+ *       sets it). Guest-side recorders read it from the read-only authority medium (an optical image the host builds
+ *       and attaches only after verifying the host channel; {@link OwnerDigestChannel}). A caller that writes both a
+ *       record and a digest into its own environment or files therefore gains nothing.</li>
+ *   <li><b>Executable binding.</b> The record names {@code build_sha256} (the class tree this guard was loaded from),
+ *       {@code scripts_sha256} (the whole {@code gateb/vm} tree of the clean checkout) and {@code jdk}. A host operation
+ *       must be invoked by a script inside that tree.</li>
+ *   <li><b>Two stages.</b> {@code stage=provision} admits only host operations media, provision, setup, authority,
+ *       export (enrolment statements) and cleanup, for guests that are all {@code unprovisioned}, with
+ *       {@code schedules=none}; no guest-side recorder runs. {@code stage=record} admits a guest-side recorder only
+ *       for a guest enrolled by its own machine digest (a clone or rebuild is a different guest entry, enrolled
+ *       separately). It admits no media or provisioning operation.</li>
+ * </ul>
  */
 public final class PersistentGuard {
 
     public static final String RECORD = "gateb/PERSISTENT-PREPARATION.authorization";
     public static final String ENV = "GAS_GATEB_PV";
+    /** D4-42 FC-05: the owner-set repository variable holding the approved record digest (host channel). */
+    public static final String HOST_VARIABLE = "GAS_GATEB_PV_APPROVED";
     public static final String CLASSIFICATION = "PERSISTENT PREPARATION OBSERVATION — NOT GATE B EVIDENCE";
     public static final String GRANTS = "none beyond the named schedules and operations; no AU-9, no network-filesystem, no Gate C, no WP2";
 
     public static final Set<String> SCHEDULES = Set.of("V-H-5", "V-H-6", "D-8-identity", "D-8-linux-exclusion");
-    public static final Set<String> OPERATIONS = Set.of("media", "provision", "setup", "record", "resume", "checkpoint", "export", "cleanup");
+    public static final Set<String> OPERATIONS = Set.of("media", "provision", "setup", "authority", "record", "resume", "checkpoint",
+            "export", "cleanup");
+    /** D4-42 FC-05 stage 1 (provisioning and guest enrolment): host operations only. */
+    public static final Set<String> PROVISION_OPERATIONS = Set.of("media", "provision", "setup", "authority", "export", "cleanup");
+    /** D4-42 FC-05 stage 2 (recording on enrolled guests). */
+    public static final Set<String> RECORD_OPERATIONS = Set.of("setup", "authority", "record", "resume", "checkpoint", "export", "cleanup");
 
-    static final List<String> KEYS = List.of("record", "owner_decision", "classification", "grants", "implementation_commit",
-            "procedure_sha256", "host_machine_sha256", "guests", "media", "schedules", "operations", "workspace", "evidence",
-            "resources", "valid_from", "valid_until");
+    static final List<String> KEYS = List.of("record", "owner_decision", "classification", "grants", "stage", "implementation_commit",
+            "procedure_sha256", "build_sha256", "scripts_sha256", "jdk", "host_machine_sha256", "guests", "media", "schedules",
+            "operations", "workspace", "evidence", "resources", "valid_from", "valid_until");
 
     private static final Pattern RECORD_ID = Pattern.compile("PV-[0-9]{2,3}");
     private static final Pattern DECISION_ID = Pattern.compile("D4-[0-9]{2,3}");
@@ -60,7 +86,8 @@ public final class PersistentGuard {
 
     /** A requested use of the authority. {@code machineSha256}: the current machine's identifier digest. */
     public record Request(String schedule, String operation, String guest, boolean hostSide, String machineSha256,
-                          String headCommit, boolean cleanTree, String procedureSha256, Instant now) {
+                          String headCommit, boolean cleanTree, String procedureSha256, Instant now, String buildSha256,
+                          String scriptsSha256, String jdk, String invokingScript) {
     }
 
     public record Verdict(boolean authorized, String detail, Map<String, String> record) {
@@ -77,6 +104,44 @@ public final class PersistentGuard {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(b));
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * D4-42 FC-05: digest of a directory tree: SHA-256 of the sorted lines {@code <relative/path> TAB <sha256> LF} of every
+     * regular file. Any link, reparse point or unreadable entry yields "unreadable" (never a partial digest).
+     */
+    public static String treeSha256(Path root) {
+        try {
+            if (root == null || !Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
+                return "unreadable";
+            }
+            java.util.TreeMap<String, String> lines = new java.util.TreeMap<>();
+            try (var walk = Files.walk(root)) {
+                for (Path f : walk.toList()) {
+                    if (Files.isSymbolicLink(f) || Files.readAttributes(f, java.nio.file.attribute.BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS).isOther()) {
+                        return "unreadable";
+                    }
+                    if (Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)) {
+                        lines.put(root.relativize(f).toString().replace('\\', '/'), sha256(Files.readAllBytes(f)));
+                    }
+                }
+            }
+            StringBuilder b = new StringBuilder();
+            lines.forEach((k, v) -> b.append(k).append("\t").append(v).append("\n"));
+            return sha256(b.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (IOException | RuntimeException e) {
+            return "unreadable";
+        }
+    }
+
+    /** The class tree this guard was loaded from (a directory), or null. */
+    public static Path loadedClassTree() {
+        try {
+            Path p = Path.of(PersistentGuard.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            return Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS) ? p.toRealPath() : null;
+        } catch (Exception e) {
+            return null;
         }
     }
 
@@ -112,7 +177,11 @@ public final class PersistentGuard {
     }
 
     /** Pure evaluation (the self-check drives it with synthetic records only). */
-    public static Verdict evaluate(String recordText, String envDigest, boolean au9Context, boolean shakedownContext, Request rq) {
+    public static Verdict evaluate(String recordText, String approvedDigest, String channel, boolean au9Context, boolean shakedownContext,
+                                   Request rq) {
+        if (channel == null || channel.isBlank() || channel.equals("environment")) {
+            return Verdict.refuse("no independent owner digest channel (the approved digest is never taken from the caller)");
+        }
         if (recordText == null) {
             return Verdict.refuse("record " + RECORD + " is absent: persistent preparation NOT AUTHORIZED");
         }
@@ -120,8 +189,8 @@ public final class PersistentGuard {
             return Verdict.refuse("an AU-9 or shakedown authority context is present; persistent preparation never shares it");
         }
         String digest = sha256(recordText.getBytes(StandardCharsets.UTF_8));
-        if (envDigest == null || !envDigest.strip().equals(digest)) {
-            return Verdict.refuse(ENV + " does not equal the SHA-256 of the record (owner-approved digest " + digest + ")");
+        if (approvedDigest == null || !approvedDigest.strip().equals(digest)) {
+            return Verdict.refuse("the owner-approved digest from " + channel + " does not equal the SHA-256 of the record (" + digest + ")");
         }
         Object p = parse(recordText);
         if (p instanceof String why) {
@@ -135,8 +204,13 @@ public final class PersistentGuard {
             return Verdict.refuse("classification or grants differ from the required text");
         }
         if (!COMMIT.matcher(r.get("implementation_commit")).matches() || !SHA.matcher(r.get("procedure_sha256")).matches()
-                || !SHA.matcher(r.get("host_machine_sha256")).matches()) {
-            return Verdict.refuse("implementation commit, procedure digest or host digest malformed");
+                || !SHA.matcher(r.get("host_machine_sha256")).matches() || !SHA.matcher(r.get("build_sha256")).matches()
+                || !SHA.matcher(r.get("scripts_sha256")).matches() || !r.get("jdk").matches("[0-9][0-9.+a-zA-Z-]{0,40}")) {
+            return Verdict.refuse("implementation commit, procedure, build, scripts or host digest, or JDK version malformed");
+        }
+        String stage = r.get("stage");
+        if (!stage.equals("provision") && !stage.equals("record")) {
+            return Verdict.refuse("stage must be provision or record");
         }
         Map<String, String[]> guests = new LinkedHashMap<>();
         for (String g : r.get("guests").split(",")) {
@@ -155,8 +229,16 @@ public final class PersistentGuard {
                 return Verdict.refuse("media entry malformed: " + md);
             }
         }
-        List<String> schedules = List.of(r.get("schedules").split(","));
+        List<String> schedules = r.get("schedules").equals("none") ? List.of() : List.of(r.get("schedules").split(","));
         List<String> operations = List.of(r.get("operations").split(","));
+        if (stage.equals("provision") && (!schedules.isEmpty() || !PROVISION_OPERATIONS.containsAll(operations)
+                || guests.values().stream().anyMatch(g -> !g[4].equals("unprovisioned")))) {
+            return Verdict.refuse("stage=provision admits only schedules=none, operations within " + new java.util.TreeSet<>(PROVISION_OPERATIONS)
+                    + " and unprovisioned guests (enrolment precedes any recording)");
+        }
+        if (stage.equals("record") && (schedules.isEmpty() || !RECORD_OPERATIONS.containsAll(operations))) {
+            return Verdict.refuse("stage=record admits named schedules and operations within " + new java.util.TreeSet<>(RECORD_OPERATIONS));
+        }
         if (!SCHEDULES.containsAll(schedules) || !OPERATIONS.containsAll(operations)
                 || schedules.size() != Set.copyOf(schedules).size() || operations.size() != Set.copyOf(operations).size()) {
             return Verdict.refuse("unknown or duplicated schedule or operation");
@@ -185,7 +267,7 @@ public final class PersistentGuard {
         // Host-side preparation operations (media, provision, setup, checkpoint, export, cleanup) may be requested without
         // a schedule; recording and resuming always name one.
         boolean scheduleFree = rq.schedule() == null && rq.hostSide()
-                && Set.of("media", "provision", "setup", "checkpoint", "export", "cleanup").contains(rq.operation());
+                && Set.of("media", "provision", "setup", "authority", "checkpoint", "export", "cleanup").contains(rq.operation());
         if ((!scheduleFree && !schedules.contains(rq.schedule())) || !operations.contains(rq.operation())) {
             return Verdict.refuse("schedule " + rq.schedule() + " / operation " + rq.operation() + " not in the record's scope");
         }
@@ -195,6 +277,22 @@ public final class PersistentGuard {
         }
         if (!r.get("procedure_sha256").equals(rq.procedureSha256())) {
             return Verdict.refuse("the procedure (gateb/vm/README.md) differs from the approved baseline");
+        }
+        if (!r.get("build_sha256").equals(rq.buildSha256())) {
+            return Verdict.refuse("the executing guard classes (" + rq.buildSha256() + ") are not the approved build");
+        }
+        if (!r.get("scripts_sha256").equals(rq.scriptsSha256())) {
+            return Verdict.refuse("the gateb/vm scripts (" + rq.scriptsSha256() + ") are not the approved scripts");
+        }
+        if (!r.get("jdk").equals(rq.jdk())) {
+            return Verdict.refuse("the executing JDK " + rq.jdk() + " is not the approved " + r.get("jdk"));
+        }
+        if (rq.hostSide() && (rq.invokingScript() == null || !rq.invokingScript().matches("gateb/vm/[A-Za-z0-9._-]+\\.ps1"))) {
+            return Verdict.refuse("a host operation must be invoked by a script of the bound gateb/vm tree (invoked by "
+                    + rq.invokingScript() + ")");
+        }
+        if (!rq.hostSide() && stage.equals("provision")) {
+            return Verdict.refuse("stage=provision admits no guest-side recorder (enrolment precedes recording)");
         }
         if (rq.hostSide()) {
             if (!r.get("host_machine_sha256").equals(rq.machineSha256())) {
@@ -227,7 +325,14 @@ public final class PersistentGuard {
         }
         boolean au9 = System.getenv(Au9Guard.ENV) != null || Files.exists(repositoryRoot.resolve(Au9Guard.RECORD));
         boolean shakedown = System.getenv(ShakedownGuard.ENV) != null;
-        return evaluate(text, System.getenv(ENV), au9, shakedown, rq);
+        if (System.getenv(ENV) != null) {
+            return Verdict.refuse(ENV + " is set: the approved digest is never taken from the caller's environment (D4-42 FC-05)");
+        }
+        OwnerDigestChannel.Reading reading = rq.hostSide() ? OwnerDigestChannel.host() : OwnerDigestChannel.guest();
+        if (reading.digest() == null) {
+            return Verdict.refuse("owner digest channel " + reading.channel() + " unavailable: " + reading.detail());
+        }
+        return evaluate(text, reading.digest(), reading.channel(), au9, shakedown, rq);
     }
 
     /** Exits the JVM with status 3 unless the persistent-preparation authority covers {@code rq}. */

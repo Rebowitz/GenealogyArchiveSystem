@@ -23,6 +23,16 @@ public final class PersistentRequests {
      * {@code gateb/vm/README.md}, the SHA-256 of this machine's identifier and the current time.
      */
     public static PersistentGuard.Request requestFor(Path repositoryRoot, String schedule, String operation, String guest, boolean hostSide) {
+        return requestFor(repositoryRoot, schedule, operation, guest, hostSide, null);
+    }
+
+    /**
+     * As above, with the D4-42 FC-05 executable binding: the digest of the class tree the guard was loaded from, of the
+     * checkout's {@code gateb/vm} tree, the running JDK, and the invoking script as a path relative to the checkout
+     * (its real path must lie inside the checkout; otherwise the raw value is passed and refused).
+     */
+    public static PersistentGuard.Request requestFor(Path repositoryRoot, String schedule, String operation, String guest, boolean hostSide,
+                                                     String invokingScript) {
         String head;
         boolean clean = false;
         try {
@@ -44,7 +54,21 @@ public final class PersistentRequests {
         } catch (RuntimeException e) {
             machine = "unreadable";
         }
-        return new PersistentGuard.Request(schedule, operation, guest, hostSide, machine, head, clean, procedure, Instant.now());
+        String invoked = invokingScript;
+        if (invokingScript != null) {
+            try {
+                Path real = Path.of(invokingScript).toRealPath();
+                Path repo = repositoryRoot.toRealPath();
+                if (real.startsWith(repo)) {
+                    invoked = repo.relativize(real).toString().replace('\\', '/');
+                }
+            } catch (IOException | RuntimeException e) {
+                invoked = "unresolvable:" + invokingScript;
+            }
+        }
+        return new PersistentGuard.Request(schedule, operation, guest, hostSide, machine, head, clean, procedure, Instant.now(),
+                PersistentGuard.treeSha256(PersistentGuard.loadedClassTree()), PersistentGuard.treeSha256(repositoryRoot.resolve("gateb/vm")),
+                Runtime.version().toString(), invoked);
     }
 
     private static String run(Path dir, String... cmd) throws IOException {

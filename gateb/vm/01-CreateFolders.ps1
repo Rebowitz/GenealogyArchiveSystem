@@ -6,7 +6,7 @@ Assert-Elevated
 $ErrorActionPreference = 'Stop'
 Assert-GateBAuthority -Repo $Repo -Operation setup
 Assert-GateBStorage -AdditionalBytes 0 -Step 'Create folders'
-foreach ($d in 'ISO', 'Linux', 'Windows', 'Evidence', 'Scripts') {
+foreach ($d in 'ISO', 'Linux', 'Windows', 'Evidence', 'Authority') {
     $p = Join-Path (Get-GateBRoot) $d
     New-Item -ItemType Directory -Force -Path $p | Out-Null
     "ok $p"
@@ -14,5 +14,5 @@ foreach ($d in 'ISO', 'Linux', 'Windows', 'Evidence', 'Scripts') {
 $idFile = Join-Path (Get-GateBRoot) 'workspace.id'
 if (-not (Test-Path -LiteralPath $idFile)) { (Get-Volume -DriveLetter F).UniqueId | Set-Content -Encoding ASCII -LiteralPath $idFile }
 Assert-GateBWorkspace
-Copy-Item -Path (Join-Path $PSScriptRoot '*') -Destination (Join-Path (Get-GateBRoot) 'Scripts') -Force
-'Scripts copied to F:\GAS-GateB\Scripts'
+# D4-42 FC-05: no script copy is made. The scripts run only from the bound checkout's gateb/vm tree; a copy elsewhere is
+# refused by the authority (invoking-script binding).
