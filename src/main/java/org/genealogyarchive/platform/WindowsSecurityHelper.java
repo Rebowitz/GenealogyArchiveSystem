@@ -25,15 +25,19 @@ import java.util.regex.Pattern;
  * {@code ConvertSecurityDescriptorToStringSecurityDescriptorW} as SDDL). Owner and DACL therefore come from one
  * descriptor of one opened object; nothing is joined with the JDK's ACL projection, and nothing is cached.
  * <p>
- * Executable trust: the helper reports its own loaded image path, read from the OS for the running process
- * ({@code Process.GetCurrentProcess().MainModule.FileName}); {@link WindowsTrustedChain} requires that image and its
- * directory chain to be TrustedInstaller-owned or otherwise trusted with no untrusted mutation right, so a caller-selected
- * look-alike root (created by an ordinary account, hence owned by it) is refused; the environment text only proposes
- * the candidate. A process whose environment is controlled by a trusted administrator (the SCM for an installed service)
- * is the supported context.
+ * <b>Executable trust (D4-42 FC-01).</b> The helper is admitted by THIS JVM's own observations
+ * ({@link WindowsExecutableAdmission}): every path component is ordinary (no reparse point); the {@code %SystemRoot%},
+ * {@code System32}, {@code v1.0} and {@code powershell.exe} anchors are owned by TrustedInstaller (read by the JDK, so
+ * a look-alike root an ordinary account created is refused); and the running child's OS-reported image path is the
+ * admitted executable. The helper's self-reported image is corroboration only. The helper runs with an allowlisted
+ * environment and compiles its P/Invoke class through {@code CSharpCodeProvider} directly, so no PowerShell module is
+ * loaded. {@link WindowsTrustedChain#executableProblems} then checks the executable chain's native DACLs from the
+ * admitted helper. That is defense in depth, not the trust anchor. The supported context is a process whose
+ * environment a trusted administrator controls (the SCM for installed services).
  * <p>
- * Every exchange is bounded by a per-request deadline; a missed deadline, malformed answer or dead helper retires the
- * helper (its exact Process object is destroyed and never reused) and the observation fails closed.
+ * Every exchange carries a request identifier and must be answered with it; a missed deadline, malformed or misattributed
+ * answer, or dead helper retires the helper (its exact Process object is destroyed and never reused), and the
+ * observation fails closed. A new helper is admitted only after every retired helper's exit is confirmed.
  */
 public final class WindowsSecurityHelper {
 
@@ -71,12 +75,21 @@ public final class WindowsSecurityHelper {
             """;
 
     private static final String SCRIPT = "$ErrorActionPreference = 'Stop'\n"
-            + "Add-Type -TypeDefinition @'\n" + CSHARP + "'@\n"
-            + "[Console]::Out.WriteLine([GasSec]::Self()); [Console]::Out.Flush()\n"
+            + "$src = @'\n" + CSHARP + "'@\n"
+            + "$cp = [System.CodeDom.Compiler.CompilerParameters]::new()\n"
+            + "$cp.GenerateInMemory = $true\n"
+            + "[void]$cp.ReferencedAssemblies.Add('System.dll')\n"
+            + "$res = [Microsoft.CSharp.CSharpCodeProvider]::new().CompileAssemblyFromSource($cp, $src)\n"
+            + "if ($res.Errors.HasErrors) { [Console]::Out.WriteLine('GASSEC COMPILEFAILED'); [Console]::Out.Flush(); exit 3 }\n"
+            + "$t = $res.CompiledAssembly.GetType('GasSec')\n"
+            + "[Console]::Out.WriteLine($t::Self()); [Console]::Out.Flush()\n"
             + "while ($true) {\n"
             + "  $l = [Console]::In.ReadLine(); if ($l -eq $null) { break }\n"
-            + "  $p = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($l.Trim()))\n"
-            + "  [Console]::Out.WriteLine([GasSec]::Describe($p)); [Console]::Out.Flush()\n"
+            + "  if ($l.Trim() -match '^([0-9]{1,19}) ([A-Za-z0-9+/=]+)$') {\n"
+            + "    $p = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Matches[2]))\n"
+            + "    [Console]::Out.WriteLine('GASSEC ' + $Matches[1] + ' ' + $t::Describe($p).Substring(7))\n"
+            + "  } else { [Console]::Out.WriteLine('GASSEC BADREQUEST') }\n"
+            + "  [Console]::Out.Flush()\n"
             + "}\n";
 
     /** One native observation of one opened object. */
@@ -94,18 +107,21 @@ public final class WindowsSecurityHelper {
         }
     }
 
-    private static final Pattern OK = Pattern.compile("GASSEC OK attrs=([0-9a-f]{1,8}) vol=([0-9a-f]{1,8}) idx=([0-9a-f]{1,8}:[0-9a-f]{1,8}) sddl=(\\S+)");
+    private static final Pattern OK = Pattern.compile("GASSEC ([0-9]{1,19}) OK attrs=([0-9a-f]{1,8}) vol=([0-9a-f]{1,8}) idx=([0-9a-f]{1,8}:[0-9a-f]{1,8}) sddl=(\\S+)");
     private static final Pattern SELF = Pattern.compile("GASSEC SELF (.+)");
 
     private static Process helper;
     private static BlockingQueue<String> lines;
     private static OutputStream input;
     private static String selfImage;
+    private static long requestIds;
+    /** Retired helpers whose exit is not yet confirmed; no new helper is admitted until they have ended. */
+    private static final java.util.List<Process> RETIRING = new java.util.ArrayList<>();
 
     private WindowsSecurityHelper() {
     }
 
-    /** The helper's own loaded image path as the OS reports it (starting the helper if needed). */
+    /** The running helper's image path as this JVM observes it through its own process object (starting the helper if needed). */
     public static synchronized String selfImage(Path candidate, Duration startup) throws IOException {
         ensure(candidate, startup);
         return selfImage;
@@ -114,9 +130,14 @@ public final class WindowsSecurityHelper {
     /** One authoritative observation of {@code path}; fails closed (IOException) on any error or missed deadline. */
     public static synchronized Observation describe(Path candidate, Path path, Duration deadline) throws IOException {
         ensure(candidate, deadline.multipliedBy(6));
-        lines.clear();
+        long id = ++requestIds;
+        String unsolicited = lines.poll();
+        if (unsolicited != null) {
+            retire();
+            throw new IOException("unsolicited security-helper output before request " + id + " (helper retired)");
+        }
         try {
-            input.write((Base64.getEncoder().encodeToString(path.toString().getBytes(StandardCharsets.UTF_8)) + "\n")
+            input.write((id + " " + Base64.getEncoder().encodeToString(path.toString().getBytes(StandardCharsets.UTF_8)) + "\n")
                     .getBytes(StandardCharsets.US_ASCII));
             input.flush();
             String line = lines.poll(deadline.toMillis(), TimeUnit.MILLISECONDS);
@@ -125,13 +146,13 @@ public final class WindowsSecurityHelper {
                 throw new IOException("security observation missed its " + deadline.toMillis() + " ms deadline (helper retired)");
             }
             Matcher m = OK.matcher(line);
-            if (!m.matches()) {
-                if (!line.startsWith("GASSEC ERR ")) {
-                    retire();
-                }
-                throw new IOException("no security observation for " + path + ": " + line);
+            if (m.matches() && Long.parseLong(m.group(1)) == id) {
+                return new Observation(Long.parseLong(m.group(2), 16), m.group(3), m.group(4), m.group(5));
             }
-            return new Observation(Long.parseLong(m.group(1), 16), m.group(2), m.group(3), m.group(4));
+            if (!line.startsWith("GASSEC " + id + " ERR ")) {
+                retire(); // malformed, or an answer for another request: never accepted
+            }
+            throw new IOException("no security observation for " + path + ": " + line);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             retire();
@@ -149,12 +170,30 @@ public final class WindowsSecurityHelper {
             return;
         }
         retire();
-        if (candidate == null) {
-            throw new IOException("no candidate system PowerShell");
+        long end = System.nanoTime() + startup.toNanos();
+        for (Process r : java.util.List.copyOf(RETIRING)) {
+            try {
+                if (!r.waitFor(Math.max(0, end - System.nanoTime()), TimeUnit.NANOSECONDS)) {
+                    throw new IOException("a retired security helper has not been confirmed ended; a new helper is refused");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("interrupted while confirming helper retirement");
+            }
+            RETIRING.remove(r);
+        }
+        WindowsExecutableAdmission.Admitted admitted = WindowsExecutableAdmission.admit(System.getenv("SystemRoot"),
+                System.getenv("windir"), System.getenv());
+        if (candidate == null || !candidate.toString().equalsIgnoreCase(admitted.executable().toString())) {
+            throw new IOException("the proposed system PowerShell " + candidate + " is not the admitted " + admitted.executable());
         }
         String encoded = Base64.getEncoder().encodeToString(SCRIPT.getBytes(StandardCharsets.UTF_16LE));
-        Process p = new ProcessBuilder(candidate.toString(), "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded)
-                .redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        ProcessBuilder pb = new ProcessBuilder(admitted.executable().toString(), "-NoLogo", "-NoProfile", "-NonInteractive",
+                "-EncodedCommand", encoded).redirectError(ProcessBuilder.Redirect.DISCARD);
+        java.util.Map<String, String> allowed = WindowsExecutableAdmission.environment(admitted, java.util.Map.copyOf(pb.environment()));
+        pb.environment().clear();
+        pb.environment().putAll(allowed);
+        Process p = pb.start();
         boolean published = false;
         try {
             BlockingQueue<String> q = new LinkedBlockingQueue<>();
@@ -171,23 +210,26 @@ public final class WindowsSecurityHelper {
             }, "gas-security-helper-reader");
             reader.setDaemon(true);
             reader.start();
-            String first = q.poll(startup.toMillis(), TimeUnit.MILLISECONDS);
+            String first = q.poll(Math.max(0, end - System.nanoTime()), TimeUnit.NANOSECONDS);
             Matcher m = first == null ? null : SELF.matcher(first);
             if (m == null || !m.matches()) {
                 throw new IOException("security helper did not start within " + startup.toMillis() + " ms (" + first + ")");
             }
+            String refusal = WindowsExecutableAdmission.running(p, admitted, m.group(1).strip());
+            if (refusal != null) {
+                throw new IOException("security helper not admitted: " + refusal);
+            }
             helper = p;
             lines = q;
             input = p.getOutputStream();
-            selfImage = m.group(1).strip();
+            selfImage = p.info().command().orElseThrow(); // the JVM's own observation, already admitted
             published = true;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new IOException("interrupted while starting the security helper");
         } finally {
             if (!published) {
-                p.descendants().forEach(ProcessHandle::destroyForcibly);
-                p.destroyForcibly();
+                destroy(p);
             }
         }
     }
@@ -200,8 +242,13 @@ public final class WindowsSecurityHelper {
         input = null;
         selfImage = null;
         if (p != null) {
-            p.descendants().forEach(ProcessHandle::destroyForcibly);
-            p.destroyForcibly();
+            destroy(p);
         }
+    }
+
+    private static void destroy(Process p) {
+        p.descendants().forEach(ProcessHandle::destroyForcibly);
+        p.destroyForcibly();
+        RETIRING.add(p);
     }
 }

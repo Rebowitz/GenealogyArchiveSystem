@@ -5,25 +5,15 @@ import gateb.identity.OsProcessIdentity.WinFailed;
 import gateb.identity.OsProcessIdentity.WinNotOpened;
 import gateb.identity.OsProcessIdentity.WinOpened;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
 import java.util.Locale;
-import java.util.concurrent.BlockingQueue;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.LinkedBlockingQueue;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.TimeoutException;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -46,11 +36,17 @@ import java.util.regex.Pattern;
  * {@code ERROR_INVALID_PARAMETER} on two attempts. {@code ERROR_INVALID_PARAMETER} for a nonzero PID is corroboration
  * within this supported scope only, never an independent universal guarantee.
  * <p>
- * <b>Deadline</b>: {@link #query} enforces ONE end-to-end bound covering lock acquisition, helper start-up, the request
- * write and the answer. A helper started by a query that is interrupted or times out before it is published is
- * destroyed (that exact Process object and its descendants). The executable is used only when SystemRoot is an absolute
- * local path agreeing with windir and every path component to powershell.exe is an ordinary directory or regular file
- * (no link or reparse point).
+ * <b>Deadline and lifecycle</b> (D4-42 FC-01): {@link HelperChannel}. The caller-facing observation deadline covers
+ * lock acquisition, earlier-retirement confirmation, start-up (process creation and executable admission on a separate
+ * start thread), publication, request transmission and response collection. Final cleanup is outside the deadline but
+ * gates every later admission. Request identifiers prevent a stale answer from satisfying a later request. Any failure is
+ * {@link WinFailed}, which the classifier treats as REFUSE (never absence).
+ * <p>
+ * <b>Executable trust</b> (D4-42 FC-01): {@link WindowsExecutableAdmission}. This JVM admits the executable from its own
+ * observations: no reparse components; the {@code %SystemRoot%}, {@code System32}, {@code v1.0} and
+ * {@code powershell.exe} anchors owned by TrustedInstaller; and the running child's OS-reported image path. Nothing the
+ * helper returns establishes its own trust. The helper runs with an allowlisted environment and loads no PowerShell
+ * module.
  * {@code GATEB_PIDQUERY_TEST_DELAY_MS} (harness only, labelled SYNTHETIC in evidence) makes the helper wait before
  * answering, to exercise the deadline.
  */
@@ -112,18 +108,30 @@ public final class WindowsProcessQuery {
             }
             """;
 
+    /**
+     * No cmdlet is used (so no module is auto-loaded through PSModulePath): the C# is compiled in memory by
+     * CSharpCodeProvider directly. Requests are {@code <id> <pid>}; answers are {@code GASPID <id> ...}.
+     */
     private static final String SCRIPT = "$ErrorActionPreference = 'Stop'\n"
-            + "Add-Type -TypeDefinition @'\n" + CSHARP + "'@\n"
+            + "$src = @'\n" + CSHARP + "'@\n"
+            + "$cp = [System.CodeDom.Compiler.CompilerParameters]::new()\n"
+            + "$cp.GenerateInMemory = $true\n"
+            + "[void]$cp.ReferencedAssemblies.Add('System.dll')\n"
+            + "$res = [Microsoft.CSharp.CSharpCodeProvider]::new().CompileAssemblyFromSource($cp, $src)\n"
+            + "if ($res.Errors.HasErrors) { [Console]::Out.WriteLine('GASPID COMPILEFAILED'); [Console]::Out.Flush(); exit 3 }\n"
+            + "$t = $res.CompiledAssembly.GetType('GasPid')\n"
             + "$delay = [int]('0' + $env:GATEB_PIDQUERY_TEST_DELAY_MS)\n"
-            + "[Console]::Out.WriteLine('GASPID READY'); [Console]::Out.Flush()\n"
+            + "[Console]::Out.WriteLine('GASPID READY ' + [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName); [Console]::Out.Flush()\n"
             + "while ($true) {\n"
             + "  $l = [Console]::In.ReadLine(); if ($l -eq $null) { break }\n"
             + "  $l = $l.Trim()\n"
-            + "  if ($l -match '^[0-9]{1,10}$') {\n"
-            + "    if ($delay -gt 0) { Start-Sleep -Milliseconds $delay }\n"
-            + "    $r = [GasPid]::Query([uint32]$l)\n"
-            + "  } else { $r = 'GASPID BADREQUEST' }\n"
-            + "  [Console]::Out.WriteLine($r); [Console]::Out.Flush()\n"
+            + "  if ($l -match '^([0-9]{1,19}) ([0-9]{1,10})$') {\n"
+            + "    $id = $Matches[1]\n"
+            + "    if ($delay -gt 0) { [System.Threading.Thread]::Sleep($delay) }\n"
+            + "    $r = $t::Query([uint32]$Matches[2])\n"
+            + "    [Console]::Out.WriteLine('GASPID ' + $id + ' ' + $r.Substring(7))\n"
+            + "  } else { [Console]::Out.WriteLine('GASPID BADREQUEST') }\n"
+            + "  [Console]::Out.Flush()\n"
             + "}\n";
 
     private static final Pattern OPENED = Pattern.compile(
@@ -132,115 +140,56 @@ public final class WindowsProcessQuery {
     private static final Pattern NOT_OPENED = Pattern.compile(
             "GASPID NOTOPENED err=([0-9]{1,10}) err2=([0-9]{1,10}) " + ENUM + " \\| " + ENUM);
 
-    private static final ReentrantLock LOCK = new ReentrantLock();
-    private static Process helper;
-    private static BlockingQueue<String> lines;
-    private static OutputStream input;
-    /** The last helper Process object started (published or not), for the start-up interruption control. */
-    private static volatile Process lastStarted;
+    private static final HelperChannel CHANNEL = new HelperChannel("GASPID", WindowsProcessQuery::launch);
 
     private WindowsProcessQuery() {
     }
 
-    /** The pinned OS PowerShell, or null when it cannot be established (see the class comment). */
-    static Path powershell() {
-        return powershell(System.getenv("SystemRoot"), System.getenv("windir"));
-    }
-
+    /** The syntactic candidate only (the self-check's unsupported-context cases); admission is {@link #launch}. */
     public static Path powershell(String root, String windir) {
-        if (root == null || windir == null || !root.equalsIgnoreCase(windir) || !root.matches("(?i)[A-Z]:\\\\[^\\\\/:*?\"<>|]+")) {
+        Path c = WindowsExecutableAdmission.candidate(root, windir);
+        if (c == null) {
             return null;
         }
-        Path p = Path.of(root);
-        if (!p.isAbsolute()) {
-            return null;
-        }
-        Path cur = p.getRoot();
-        for (Path part : Path.of(root, "System32", "WindowsPowerShell", "v1.0")) {
-            cur = cur.resolve(part);
-            if (!ordinary(cur, true)) {
-                return null;
-            }
-        }
-        Path exe = cur.resolve("powershell.exe");
-        return ordinary(exe, false) ? exe : null;
-    }
-
-    private static boolean ordinary(Path p, boolean directory) {
         try {
-            BasicFileAttributes a = Files.readAttributes(p, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-            return !a.isSymbolicLink() && !a.isOther() && (directory ? a.isDirectory() : a.isRegularFile());
-        } catch (IOException | RuntimeException e) {
-            return false;
+            return WindowsExecutableAdmission.admit(root, windir, System.getenv()).executable();
+        } catch (IOException e) {
+            return null;
         }
     }
 
-    /** One observation, bounded END TO END by {@code deadline} (lock, start-up, write and answer). */
+    /** Runs on the channel's start thread: pre-launch admission, creation with an allowlisted environment. */
+    private static HelperChannel.Launched launch() throws IOException {
+        WindowsExecutableAdmission.Admitted a = WindowsExecutableAdmission.admit(System.getenv("SystemRoot"),
+                System.getenv("windir"), System.getenv());
+        String encoded = Base64.getEncoder().encodeToString(SCRIPT.getBytes(StandardCharsets.UTF_16LE));
+        ProcessBuilder pb = new ProcessBuilder(a.executable().toString(), "-NoLogo", "-NoProfile", "-NonInteractive",
+                "-EncodedCommand", encoded).redirectError(ProcessBuilder.Redirect.DISCARD);
+        Map<String, String> env = pb.environment();
+        Map<String, String> allowed = WindowsExecutableAdmission.environment(a, Map.copyOf(env));
+        env.clear();
+        env.putAll(allowed);
+        Process p = pb.start();
+        return new HelperChannel.Launched(p, (proc, self) -> WindowsExecutableAdmission.running(proc, a, self));
+    }
+
+    /** One observation, bounded END TO END by {@code deadline} (see {@link HelperChannel}). */
     public static WinAnswer query(long pid, Duration deadline) {
         if (pid <= 0 || pid > 0xFFFFFFFFL) {
             return new WinFailed("pid out of range");
         }
-        long end = System.nanoTime() + deadline.toNanos();
         try {
-            if (!LOCK.tryLock(remaining(end), TimeUnit.NANOSECONDS)) {
-                return new WinFailed("deadline " + deadline.toMillis() + " ms passed waiting for another observation");
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return new WinFailed("interrupted");
-        }
-        try {
-            if (helper == null || !helper.isAlive()) {
-                String startFailure = start(end, deadline);
-                if (startFailure != null) {
-                    return new WinFailed(startFailure);
-                }
-            }
-            lines.clear();
-            OutputStream in = input;
-            try {
-                CompletableFuture.runAsync(() -> {
-                    try {
-                        in.write((pid + "\n").getBytes(StandardCharsets.US_ASCII));
-                        in.flush();
-                    } catch (IOException e) {
-                        throw new java.io.UncheckedIOException(e);
-                    }
-                }).get(remaining(end), TimeUnit.NANOSECONDS);
-            } catch (TimeoutException e) {
-                stop();
-                return new WinFailed("request write did not complete within the " + deadline.toMillis() + " ms deadline (helper destroyed)");
-            } catch (ExecutionException e) {
-                stop();
-                return new WinFailed("helper I/O: " + e.getCause().getClass().getSimpleName());
-            }
-            String line = lines.poll(remaining(end), TimeUnit.NANOSECONDS);
-            if (line == null) {
-                stop();
-                return new WinFailed("no answer within the " + deadline.toMillis() + " ms deadline (helper destroyed)");
-            }
-            WinAnswer a = parse(line);
+            WinAnswer a = parse("GASPID " + CHANNEL.exchange(Long.toString(pid), deadline));
             if (a instanceof WinFailed) {
-                stop();
+                CHANNEL.close();
             }
             return a;
-        } catch (IOException | RuntimeException e) {
-            stop();
-            return new WinFailed("helper I/O: " + e.getClass().getSimpleName());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            stop();
-            return new WinFailed("interrupted");
-        } finally {
-            LOCK.unlock();
+        } catch (HelperChannel.Failure f) {
+            return new WinFailed(f.getMessage());
         }
     }
 
-    private static long remaining(long end) {
-        return Math.max(0, end - System.nanoTime());
-    }
-
-    /** Parses one helper answer; anything unrecognised is {@link WinFailed}. Public for the self-check. */
+    /** Parses one helper answer (without its request id); anything unrecognised is {@link WinFailed}. Public for the self-check. */
     public static WinAnswer parse(String line) {
         Matcher m = OPENED.matcher(line);
         if (m.matches()) {
@@ -259,113 +208,47 @@ public final class WindowsProcessQuery {
         return s.equals("unknown") ? null : Boolean.valueOf(s);
     }
 
-    private static String start(long end, Duration deadline) throws IOException, InterruptedException {
-        Path ps = powershell();
-        if (ps == null) {
-            return "the system PowerShell (SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe) is not established "
-                    + "(SystemRoot/windir disagree, not absolute, or a path component is a link, reparse point or missing)";
-        }
-        String encoded = Base64.getEncoder().encodeToString(SCRIPT.getBytes(StandardCharsets.UTF_16LE));
-        ProcessBuilder pb = new ProcessBuilder(ps.toString(), "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded)
-                .redirectError(ProcessBuilder.Redirect.DISCARD);
-        Process p = pb.start();
-        lastStarted = p;
-        boolean published = false;
-        try {
-            BlockingQueue<String> q = new LinkedBlockingQueue<>();
-            Thread reader = new Thread(() -> {
-                try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.US_ASCII))) {
-                    for (String l; (l = r.readLine()) != null; ) {
-                        if (l.startsWith("GASPID ")) {
-                            q.add(l.strip());
-                        }
-                    }
-                } catch (IOException ignored) {
-                    // the helper ended; the caller's deadline reports it
-                }
-            }, "gateb-pid-query-reader");
-            reader.setDaemon(true);
-            reader.start();
-            String ready = q.poll(remaining(end), TimeUnit.NANOSECONDS);
-            if (!"GASPID READY".equals(ready)) {
-                return "helper did not become ready within the " + deadline.toMillis() + " ms deadline (" + ready + ")";
-            }
-            helper = p;
-            lines = q;
-            input = p.getOutputStream();
-            published = true;
-            return null;
-        } finally {
-            if (!published) {
-                destroy(p);
-            }
-        }
-    }
-
-    private static void destroy(Process p) {
-        p.descendants().forEach(ProcessHandle::destroyForcibly);
-        p.destroyForcibly();
-        boolean interrupted = Thread.interrupted();
-        try {
-            p.waitFor(10, TimeUnit.SECONDS);
-        } catch (InterruptedException e) {
-            interrupted = true;
-        } finally {
-            if (interrupted) {
-                Thread.currentThread().interrupt();
-            }
-        }
-    }
-
-    private static void stop() {
-        Process p = helper;
-        helper = null;
-        if (p != null) {
-            destroy(p);
-        }
-    }
-
     /** Ends the helper (tests and shutdown). */
     public static void close() {
-        LOCK.lock();
-        try {
-            stop();
-        } finally {
-            LOCK.unlock();
-        }
+        CHANNEL.close();
     }
 
     /**
-     * Real control (D4-41 CP-01): a query interrupted during helper start-up must leave no helper running. Returns the
-     * observation text; "PASS" prefix when the exact started Process object is no longer alive.
+     * Real control (D4-41 CP-01, retained under D4-42 FC-01): a query interrupted during helper start-up must leave no
+     * helper published or running. "PASS" when the exact started Process object has ended and was never published.
      */
     public static String startupInterruptionControl() throws InterruptedException {
         close();
-        lastStarted = null;
+        CHANNEL.forgetLastLaunched();
         Thread t = new Thread(() -> query(ProcessHandle.current().pid(), Duration.ofSeconds(60)), "gateb-startup-interrupt");
         t.start();
         long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-        while (lastStarted == null && System.nanoTime() < until) {
+        while (CHANNEL.lastLaunched() == null && System.nanoTime() < until) {
             Thread.sleep(5);
         }
-        Process started = lastStarted;
+        Process started = CHANNEL.lastLaunched();
+        boolean publishedBefore = started != null && CHANNEL.published() == started;
         t.interrupt();
         t.join(30_000);
         if (started == null) {
             return "NOT ESTABLISHED: no helper process was started";
         }
-        boolean published = helper == started;
-        boolean alive = started.isAlive();
-        if (published) {
+        if (publishedBefore) {
             return "NOT ESTABLISHED: start-up completed before the interruption (helper pid " + started.pid() + ")";
         }
-        return (!alive ? "PASS" : "FAIL") + " helper pid " + started.pid() + " alive=" + alive + " published="
-                + published + " querying-thread-ended=" + !t.isAlive();
+        boolean ended = started.waitFor(30, TimeUnit.SECONDS);
+        boolean published = CHANNEL.published() == started;
+        return (ended && !published ? "PASS" : "FAIL") + " helper pid " + started.pid() + " alive=" + !ended + " published="
+                + published + " querying-thread-ended=" + !t.isAlive() + " " + CHANNEL.state();
     }
 
-    /** For evidence: the executable context. */
+    /** For evidence: the executable admission in this process (JVM-side observations only). */
     public static String executableContext() {
-        Path p = powershell();
-        return p == null ? "NOT ESTABLISHED" : p.toString().toLowerCase(Locale.ROOT);
+        return WindowsExecutableAdmission.report().toLowerCase(Locale.ROOT);
+    }
+
+    /** For evidence: the helper lifecycle journal. */
+    public static List<String> lifecycleJournal() {
+        return CHANNEL.journal();
     }
 }

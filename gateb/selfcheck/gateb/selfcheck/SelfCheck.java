@@ -64,6 +64,7 @@ public final class SelfCheck {
         approvedExecutables();
         migrationAdmission();
         repairSettlementChecks();
+        HelperLifecycleCheck.run(SelfCheck::check);
         System.out.println(checks + " self-checks, " + failures + " failure(s)");
         if (failures > 0) {
             System.exit(1);

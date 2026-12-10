@@ -10,6 +10,7 @@ import gateb.identity.ProcessIdentityClassifier.Classification;
 import gateb.identity.StartInstants;
 import gateb.run.RunMode.Outcome;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -504,6 +505,29 @@ public final class P1Runner implements ItemRunner {
             notes.add("unsupported executable context: " + badCtx.adopted());
             if (!badCtx.adopted().equals("REFUSE") || !badCtx.adoptedDetail().replace('_', ' ').contains("not established")) {
                 fails.add("unsupported executable context read " + badCtx.adopted() + " (" + badCtx.adoptedDetail() + ")");
+            }
+            // D4-42 FC-01 look-alike executable root: an ordinary-account drive-root folder laid out like the system
+            // directory and holding the GENUINE powershell.exe bytes. The JVM-side admission must refuse it (owner is not
+            // TrustedInstaller), so the observer refuses (never absence) against the LIVE subject.
+            Path lookalike = Files.createDirectory(Path.of(System.getenv("SystemRoot")).getRoot()
+                    .resolve("GatebLookalike-" + java.util.UUID.randomUUID()));
+            try {
+                Path v1 = Files.createDirectories(lookalike.resolve("System32").resolve("WindowsPowerShell").resolve("v1.0"));
+                Files.copy(Path.of(System.getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+                        v1.resolve("powershell.exe"));
+                Obs look = observeWrapped(List.of(), Map.of("SystemRoot", lookalike.toString(), "windir", lookalike.toString()),
+                        s.pid, rec, id);
+                e.put("look-alike executable root (ordinary-account owned, genuine bytes)", look.adopted() + " " + look.adoptedDetail());
+                notes.add("look-alike executable root: " + look.adopted());
+                if (!look.adopted().equals("REFUSE") || !look.adoptedDetail().contains("owned by")) {
+                    fails.add("look-alike executable root read " + look.adopted() + " (" + look.adoptedDetail() + ")");
+                }
+            } finally {
+                try (var walk = Files.walk(lookalike)) {
+                    for (Path q : walk.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                        Files.deleteIfExists(q);
+                    }
+                }
             }
             // D4-41 CP-01 start-up interruption: the exact helper Process object started must not survive.
             String interrupted = gateb.identity.WindowsProcessQuery.startupInterruptionControl();
