@@ -609,6 +609,40 @@ host networking, security or service changes; any additional expenditure.
 
 ---
 
+## Approved decision (owner, 2026-12-09): D4-42 WP1 Gate B consolidated corrective implementation (FC-01…FC-08)
+
+**Status: APPROVED by the owner on 2026-12-09** (all ten D4-42 recommendations). Identifier D4-42 confirmed available
+before recording (no occurrence of "D4-42" in the repository at `bbca739`). Recorded on branch
+`phase-4-gate-b-feasibility` only; no governing-branch change is authorized by D4-42.
+
+**Basis.** The independent (Codex) D4-41 corrective work review of 2026-12-09, preserved unaltered as
+[`PHASE-4-WP1-GATE-B-D4-41-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md`](PHASE-4-WP1-GATE-B-D4-41-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md)
+(SHA-256 `68da2431e6c08f3334d10f2a76dd0648ca466c2ee1be073f279b525749da6feb`, identical to the owner-supplied
+`Gate-B-D4-41-Independent-Corrective-Work-Review.md`), reviewing `cf0c4fb…` → `bbca739…` (tested `de131ad…`); verdict
+**REVISIONS REQUIRED — RETAIN ARCHITECTURE C** (21 CLOSED, 14 PARTIALLY CLOSED, 2 OPEN: GAS-P4-017, GAS-P4-018). And the
+owner's "D4-42 Consolidated Corrective Implementation Assignment" of 2026-12-09. Starting state verified: feasibility
+`bbca739470e282abfa8733971a5c58b78787100d` (local = published; clean); `phase-4` `59a1bb4b6494bd41f91f6b387803e4f7b3c72cc1`;
+published `main` and `phase-3` `20d68c13bc2f23cb5f0d258aef3ba6bce224a4b4`; `phase-2` `76adf06d53ca4d1af8faa76b61bdbd535c971cac`;
+contract `5cfb0b4…` and plan Revision 6 `709da2c…` present.
+
+| Part | Decision |
+|---|---|
+| **D4-42A** | Independent D4-41 review and REVISIONS REQUIRED verdict accepted; Architecture C retained; independently established closures, archive integrity and the administrative reconciliation accepted within their reviewed scopes. |
+| **D4-42B** | Preparation of a representative installer-shaped Windows installation and staging location under a verified trusted ancestor chain (prefer protected installation-local ProgramData); D: placement and broad shared ACLs retained as negative controls; no trusted-SID or privilege expansion for test infrastructure. |
+| **D4-42C** | FC-01…FC-08 authorized; accepted functionality and assertions preserved; no broad architectural investigation, new dependency, expanded privilege or paid expenditure. |
+| **D4-42D** | Checkpoint-free sequential Windows VM planning within existing limits; separate clone accounting, exact evidence preservation, explicit cleanup authority; infeasible clone configurations deferred. No provisioning or execution. |
+| **D4-42E** | Bounded non-evidentiary hosted shakedowns (D4-38) after implementation; complete ordinary CI including both Windows native-service cells; only affected schedules repeated; adverse observations preserved. |
+| **D4-42F** | Independent Revision 2 dispositions accepted; Revision 3 prepared; no substantive governing adoption; B-7 persistent deferral preserved. |
+| **D4-42G** | Offline legacy-token procedure retained as a proposal, requiring independent backend identity and target-I/O quiescence evidence even after an ended boot; no automatic or operative clearing. |
+| **D4-42H** | Persistent provisioning, V-H and D-8 execution, stalled-copy calibration and representative copy execution remain deferred; the VHDX/ETW calibration direction remains conditionally accepted; no obligation waived. |
+| **D4-42I** | Classified bounded infrastructure retries retained; no Maven dependency cache; included capacity only; no paid expenditure. |
+| **D4-42J** | Transfers deferred; independent Codex review required before persistent preparation acceptance or further execution authority; closed mechanisms not reopened without material justification; all holds maintained. |
+
+**Holds:** AU-9 NOT AUTHORIZED; Gate B UNACCEPTED; Gate C NOT AUTHORIZED; WP2 HOLD; persistent provisioning and
+execution, calibration, operative reconciliation, transfers and governing amendments NOT AUTHORIZED.
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 
