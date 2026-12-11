@@ -3558,3 +3558,10 @@ Every run below was unfiltered on four cells. Artifacts are listed in `RETRIEVAL
   - `(p) backend identity` OBSERVED-INVALID (filter bookkeeping, GAS-P4-033; out of schedule).
   - L16 and L18 lost (HTTP 429 at harness compilation; incidental; not retried).
   - AU-6 legacy: attempt 1 lost (HTTP 429), attempt 2 complete.
+  - The attempt-2 re-run of that one job also re-ran its dependent shakedown jobs on all four cells (same request).
+    - W16 and W18 were identical to attempt 1.
+    - L16 and L18: P1 1–8, V-R, F-T and Proof 2 (f) OBSERVED-PASS.
+    - Every cell: `(p) backend identity` INVALID (GAS-P4-033).
+- Final head `4a835c5`:
+  - CI 48735073432: all four cells pass, 3,526 executions.
+  - Gate B 48735073438: Prepare on both OSes passes (603 self-checks); AU-6 lost to HTTP 429 (not retried).

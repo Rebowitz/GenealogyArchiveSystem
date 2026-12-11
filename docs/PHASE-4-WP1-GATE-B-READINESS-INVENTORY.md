@@ -177,9 +177,12 @@ The D4-42 independent review (`PHASE-4-WP1-GATE-B-D4-42-INDEPENDENT-CORRECTIVE-W
 |---|---|---|
 | CI 48729493215 | `293b0e6` | all four cells PASS: Linux 466 + 411 per cell, Windows 475 + 411 per cell = **3,526** executions, 0 failures/errors/skips. Both Windows service tests: every CP-01 control. Both Linux systemd tests. |
 | Gate B 48729493224 (`sd-20261211-38`) | `293b0e6` | Prepare ubuntu and windows PASS (603 self-checks each; CP-04 53, CP-05 43, FC-06 23; bootstrap 8 or 9, SafeUnzip 31). **W16: P1 1–8, V-R, F-T, Proof 2 (f) and placement controls PASS.** W18 identical. L16/L18 lost (HTTP 429). AU-6 legacy: attempt 1 HTTP 429, attempt 2 complete. GAS-P4-033 bookkeeping INVALID on `(p) backend identity` (out of schedule). |
+| Gate B 48729493224 attempt 2 | `293b0e6` | Re-run of the failed AU-6 job (complete). GitHub also re-ran its dependent shakedown jobs on all four cells: W16 and W18 identical to attempt 1; **L16 and L18: P1 1–8, V-R, F-T, Proof 2 (f) PASS**; `(p) backend identity` INVALID everywhere (GAS-P4-033). |
+| CI 48735073432 | `4a835c5` (final; includes `b3307f4`) | all four cells PASS: 466/475 + 411 per cell = 3,526. Windows: 8 CP-01 control lines and the worker recovery. Linux: systemd graceful. |
+| Gate B 48735073438 | `4a835c5` | Prepare ubuntu and windows PASS (603 self-checks; FC-06 23, CP-04 53, CP-05 43; bootstrap 8 or 9; SafeUnzip 31). AU-6 lost to HTTP 429 (artifact 16498085998, 2,064 bytes; not retried). No shakedown. |
 | earlier D4-43 runs | `a2a1e31`…`aca3b0f` | adverse results preserved: CP-01 test-premise failures (CI 48712530854, 48715005262); GAS-P4-028 (CI 48720024725); GAS-P4-029 (Gate B 48724150131); HTTP 429 (48724150131 AU-6, 48729290338 Prepare/ubuntu); CI 48729290352 cancelled by the next push |
 
-Retrieval: `test-evidence/gate-b-shakedown/RETRIEVAL-INVENTORY-D4-43.csv` (11 artifacts, 288,118,663 bytes).
+Retrieval: `test-evidence/gate-b-shakedown/RETRIEVAL-INVENTORY-D4-43.csv` (16 artifacts, 288,640,585 bytes).
 
 **Owner decisions remaining (D4-43):**
 - the V-H(6) Windows clone resource decision (procedure §3.3);

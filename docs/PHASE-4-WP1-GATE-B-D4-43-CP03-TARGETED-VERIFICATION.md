@@ -124,8 +124,11 @@ CP-04 and the shakedown path:
 
 ## 8. Results (appended after retrieval, 2026-12-11)
 
-Run 48729493224 (`293b0e6`). Attempt 1: every shakedown cell. Attempt 2: the AU-6 legacy job only (one classified
-HTTP 429 retry). Artifacts are in `test-evidence/gate-b-shakedown/RETRIEVAL-INVENTORY-D4-43.csv`.
+Run 48729493224 (`293b0e6`):
+- Attempt 1: every shakedown cell.
+- Attempt 2: a re-run of the failed AU-6 legacy job only (one classified HTTP 429 retry). **Correction:** this section
+  first said attempt 2 covered the AU-6 job only. In fact GitHub also re-ran the jobs that depend on AU-6, which are
+  all four shakedown cells. See "Attempt 2" below. Artifacts are in `test-evidence/gate-b-shakedown/RETRIEVAL-INVENTORY-D4-43.csv`.
 
 | Cell | Result |
 |---|---|
@@ -164,3 +167,19 @@ corrected in `b3307f4`. The correction is not re-observed by a filtered hosted r
 - AU-6 legacy: attempt 1 lost to HTTP 429; attempt 2 (job 149810907128) complete. Both approved digests verified;
   tampered, swapped and missing artifacts refused. The retry boundary for that job is used.
 - No behavioural result was retried.
+
+**Attempt 2 (dependent re-run, 2026-12-11).**
+- **What ran:** `gh run rerun 48729493224 --job 149798052123` re-ran the failed AU-6 job. GitHub re-ran its dependent
+  jobs with it: all four shakedown cells, on the same commit and request. The guards and Prepare results were carried
+  over from attempt 1.
+- **Request count:** no additional request was dispatched.
+- **W16 and W18** (artifacts 16497056556 and 16497565902): identical to attempt 1.
+  - P1 1–8, V-R, F-T, Proof 2 (f) and the placement controls OBSERVED-PASS.
+  - Lifecycle journal: 0 `REFUSED reuse`, problems `[]`.
+  - `(p) backend identity` OBSERVED-INVALID (GAS-P4-033).
+- **L16 and L18** (artifacts 16496775682 and 16496422776): the first Linux observations of this request.
+  - P1 1–8, V-R, F-T and Proof 2 (f) OBSERVED-PASS.
+  - The placement controls are Windows-only.
+  - `(p) backend identity` OBSERVED-INVALID (GAS-P4-033).
+- **No conflict with attempt 1.** Both attempts are preserved. The W16 target was already observed in attempt 1, so
+  attempt 2 is a second, consistent W16 observation. It is not a retry of a W16 loss.

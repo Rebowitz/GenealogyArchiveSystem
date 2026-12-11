@@ -1130,7 +1130,7 @@ closes nothing. New builder findings below are numbered from GAS-P4-028.
 | Found | 2026-12-11. `sd-20261211-38` (run 48729493224, `293b0e6`, `cases=Proof 2:(f)`), W16 and W18: `Proof 2 (p) backend identity — OBSERVED-INVALID — harness defect: the runner ended without recording this case`. |
 | Cause | `Proof2Extra.caseP` also records the matrix case `(p) backend identity`. Its guarded call in `Proof2Runner` named only `(p)`, so a filter excluding `(p)` skipped the whole step without recording that case, and the dispatcher's end-of-item sweep marked it INVALID. Filter bookkeeping only: the case was out of schedule, and formal runs never filter. |
 | Fix | `b3307f4`: the guarded call names both cases, so a filtered run records NOT_RUN. |
-| Status | BUILDER-CORRECTED. Not re-observed by a filtered hosted run; no further request was made. Compiled by the final ordinary CI and guarded preparation. |
+| Status | BUILDER-CORRECTED. Also observed (pre-fix) on all four cells of attempt 2. Not re-observed by a filtered hosted run; no further request was made. Compiled and passing on the final head: CI 48735073432, guarded Prepare 48735073438 (603 self-checks on both OSes). |
 
 ### D4-43 reconciliation of the actionable findings (D4-43 §50; independent dispositions govern; nothing is closed by the builder)
 
@@ -1157,7 +1157,9 @@ New builder findings GAS-P4-028…033 are additions; the 45-finding baseline is 
 Infrastructure in D4-43, preserved without credit: Maven Central HTTP 429 in
 - run 48724150131 AU-6 legacy;
 - run 48729290338 Prepare/ubuntu (harness compilation);
-- run 48729493224 attempt 1: AU-6 legacy (retried once in attempt 2: complete), L16 and L18 (incidental, not retried).
+- run 48729493224 attempt 1: AU-6 legacy (retried once in attempt 2: complete), L16 and L18 (incidental; observed in
+  attempt 2 only because GitHub re-ran the AU-6 job's dependents);
+- run 48735073438 (final head `4a835c5`): AU-6 legacy (not retried; AU-6 inputs unchanged).
 
 CI run 48729290352 (`aca3b0f`) was cancelled by the next push (`cancel-in-progress`; its head is code-identical to the
 request commit). No dependency cache and no paid expenditure.
