@@ -66,14 +66,55 @@ while ($probe) {
     if ($parent -eq $probe) { break }
     $probe = $parent
 }
-if ($PreflightOnly) { Write-Output "Supported DataDir: $full"; return }
-New-Item -ItemType Directory -Force -Path $AppDir, $DataDir | Out-Null
-# The data root is protected at creation: inheritance removed, SYSTEM and Administrators only; the service accounts are
-# granted narrow rights below. Subdirectories are created only after this, so no broad inherited grant reaches them.
-& icacls $DataDir /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "Could not protect $DataDir" }
-New-Item -ItemType Directory -Force -Path "$DataDir\logs", "$DataDir\logs\service", "$DataDir\secrets",
-    "$DataDir\staging", "$DataDir\cache", "$DataDir\tmp\web", "$DataDir\tmp\worker" | Out-Null
+
+# D4-43 CP-01 (GAS-P4-026): the installation boundary. Objects are of three kinds and are treated differently:
+#   NEW (missing now)          - created by this installer, owned by Administrators with a complete protected
+#                                descriptor set atomically at creation, then verified natively;
+#   EXISTING installation tree - DataDir and its fixed children from a previous installation: admitted only when the
+#                                services' own rule accepts them as they are; never re-owned;
+#   EXISTING ancestors         - shared or customer-controlled: observed only, never changed.
+# An existing object the services would refuse (individual or other untrusted owner, a replacement right for an
+# untrusted principal, a reparse point) is refused here, before anything is created. Changing its ownership is a
+# separate owner-authorized remediation, not an installer action.
+$children = @('logs', 'logs\service', 'secrets', 'staging', 'cache', 'tmp', 'tmp\web', 'tmp\worker')
+$webSid = ConvertTo-GasServiceSid -Name 'GenealogyArchiveWeb'
+$workerSid = ConvertTo-GasServiceSid -Name 'GenealogyArchiveWorker'
+$missing = @()
+for ($q = $full; $q -and -not (Test-Path -LiteralPath $q); $q = [IO.Path]::GetDirectoryName($q)) { $missing = @($q) + $missing }
+Write-Output (Invoke-GasChainCheck -JavaExe $JavaExe -JarPath $JarPath -Path $full -Mode existing)
+if (Test-Path -LiteralPath $full) {
+    foreach ($c in $children) {
+        $p = Join-Path $full $c
+        if (Test-Path -LiteralPath $p) { Write-Output (Invoke-GasChainCheck -JavaExe $JavaExe -JarPath $JarPath -Path $p -Mode existing) }
+    }
+}
+if ($PreflightOnly) { Write-Output "Supported DataDir: $full (would create: $(if ($missing) { $missing -join '; ' } else { 'nothing' }))"; return }
+
+# Missing ancestors of DataDir: the protected installer-shaped descriptor, both services may read (traverse and observe
+# the chain at run time); nothing inherits from them. DataDir and its children: SYSTEM and Administrators only, the
+# service accounts are granted narrow rights below.
+$ancestorSddl = "O:BAG:SYD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;$webSid)(A;;0x1200a9;;;$workerSid)"
+$protectedSddl = 'O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
+foreach ($q in $missing) {
+    $sddl = New-GasInstallationDirectory -Path $q -Sddl $(if ($q -eq $full) { $protectedSddl } else { $ancestorSddl })
+    Write-Output "Created (installation-controlled) $q : $sddl"
+}
+if ($missing -notcontains $full) {
+    # Reinstall over an admitted installation tree: its owner is kept; its DACL is narrowed to SYSTEM and Administrators.
+    & icacls $DataDir /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Could not protect $DataDir" }
+}
+foreach ($c in $children) {
+    $p = Join-Path $full $c
+    if (-not (Test-Path -LiteralPath $p)) {
+        $sddl = New-GasInstallationDirectory -Path $p -Sddl $protectedSddl
+        Write-Output "Created (installation-controlled) $p : $sddl"
+    }
+}
+if (-not (Test-Path -LiteralPath $AppDir)) {
+    New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
+    Invoke-Icacls $AppDir /setowner "*$GasAdministratorsSid"
+}
 Copy-Item -Force $JarPath "$AppDir\genealogy-archive.jar"
 
 # Secrets folder: SYSTEM and Administrators only until the service accounts exist (below).
@@ -82,6 +123,7 @@ if ($LASTEXITCODE -ne 0) { throw "Could not restrict permissions on $DataDir\sec
 
 if (-not (Test-Path "$DataDir\installation.yml")) {
     Copy-Item (Join-Path $PSScriptRoot '..\..\config\installation.example.yml') "$DataDir\installation.yml"
+    Invoke-Icacls "$DataDir\installation.yml" /setowner "*$GasAdministratorsSid"   # inside the protected DataDir
     Write-Output "Created $DataDir\installation.yml from the example - edit it before starting services."
 }
 
@@ -102,6 +144,7 @@ foreach ($name in 'GenealogyArchive-Web', 'GenealogyArchive-Worker') {
 # Grant the installation-local directories to the virtual accounts, by SID.
 $web = Get-ServiceSid -ServiceId 'GenealogyArchiveWeb'
 $worker = Get-ServiceSid -ServiceId 'GenealogyArchiveWorker'
+if ($web -ne $webSid -or $worker -ne $workerSid) { throw "Service SIDs differ from the ADR-0010 derivation ($web, $worker)" }
 Invoke-Icacls $AppDir /grant "*${web}:(OI)(CI)RX" "*${worker}:(OI)(CI)RX"
 Invoke-Icacls $DataDir /grant "*${web}:RX" "*${worker}:RX"
 Invoke-Icacls "$DataDir\installation.yml" /grant "*${web}:R" "*${worker}:R"
@@ -112,6 +155,10 @@ Invoke-Icacls "$DataDir\staging" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "
 Invoke-Icacls "$DataDir\cache" /grant "*${worker}:(OI)(CI)M" "*${web}:(OI)(CI)RX"
 Invoke-Icacls "$DataDir\tmp\web" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*${web}:(OI)(CI)M"
 Invoke-Icacls "$DataDir\tmp\worker" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*${worker}:(OI)(CI)M"
+
+# D4-43 CP-01: admission of the completed tree under the services' principal model, before any service starts. This is
+# the same native rule the services apply to their staging directory at run time.
+Write-Output (Invoke-GasChainCheck -JavaExe $JavaExe -JarPath "$AppDir\genealogy-archive.jar" -Path "$DataDir\staging" -Mode runtime)
 
 Write-Output @"
 

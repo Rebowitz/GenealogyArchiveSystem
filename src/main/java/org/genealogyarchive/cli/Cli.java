@@ -72,6 +72,12 @@ public final class Cli {
                              --volume-id=<id>
               status         Report database, schema, archive and operational status.
               check-config   Validate the installation configuration file.
+              check-installation-chain  Windows installer admission: evaluate the services' trusted-chain rule
+                             (SYSTEM, Administrators, TrustedInstaller and the two ADR-0010 services only; not the
+                             calling account). Changes nothing.
+                             --path=<directory> [--mode=runtime|existing]
+                             runtime (default): the rule the services apply to their staging directory.
+                             existing: the existing components only, no replacement right (installer preflight).
               version        Print the application version.
               help           Print this help.
 
@@ -125,6 +131,7 @@ public final class Cli {
                     yield Outcome.exit(EXIT_OK);
                 }
                 case "check-config" -> checkConfig(loadConfig(parsed));
+                case "check-installation-chain" -> checkInstallationChain(parsed);
                 case "migrate" -> migrate(loadConfig(parsed));
                 case "status" -> status(loadConfig(parsed));
                 case "init-archive" -> initArchive(loadConfig(parsed), parsed);
@@ -159,6 +166,39 @@ public final class Cli {
                     + InstallationConfigLoader.CONFIG_FILE_ENV + "."));
         }
         return InstallationConfigLoader.load(Path.of(location), environment);
+    }
+
+    /**
+     * D4-43 CP-01 (GAS-P4-026): the installer's admission of a DataDir tree under the services' principal model
+     * ({@link org.genealogyarchive.platform.WindowsTrustedChain#checkForServices}). Read-only. Refused (exit 5) with every
+     * problem when the services would refuse the chain.
+     */
+    private Outcome checkInstallationChain(ParsedArgs parsed) {
+        String path = parsed.option("path");
+        if (path == null || path.isBlank()) {
+            err.println("check-installation-chain requires --path=<directory>");
+            return Outcome.exit(EXIT_USAGE);
+        }
+        String mode = parsed.option("mode") == null ? "runtime" : parsed.option("mode");
+        if (!mode.equals("runtime") && !mode.equals("existing")) {
+            err.println("check-installation-chain --mode must be runtime or existing");
+            return Outcome.exit(EXIT_USAGE);
+        }
+        if (org.genealogyarchive.platform.HostPlatform.current() != org.genealogyarchive.platform.HostPlatform.WINDOWS) {
+            err.println("REFUSED: check-installation-chain applies to Windows installations only");
+            return Outcome.exit(EXIT_REFUSED);
+        }
+        var check = mode.equals("existing")
+                ? org.genealogyarchive.platform.WindowsTrustedChain.checkExistingForServices(Path.of(path))
+                : org.genealogyarchive.platform.WindowsTrustedChain.checkForServices(Path.of(path));
+        if (!check.ok()) {
+            err.println("REFUSED: the services would refuse " + path + ":");
+            check.problems().forEach(p -> err.println("  " + p));
+            return Outcome.exit(EXIT_REFUSED);
+        }
+        out.println("Installation chain admitted under the services' principal model (" + mode + "): " + path);
+        check.identities().forEach((k, v) -> out.println("  " + k + "  " + v));
+        return Outcome.exit(EXIT_OK);
     }
 
     private Outcome checkConfig(InstallationConfig config) {
@@ -385,7 +425,7 @@ public final class Cli {
     /** Parsed command line: one command, an optional --config and command options. */
     record ParsedArgs(String command, String configPath, Map<String, String> options) {
 
-        private static final Set<String> OPTIONS = Set.of("name", "username", "display-name", "volume-id", "purpose", "required");
+        private static final Set<String> OPTIONS = Set.of("name", "username", "display-name", "volume-id", "purpose", "required", "path", "mode");
 
         String option(String name) {
             return options.get(name);

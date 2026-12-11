@@ -46,8 +46,66 @@ if ($rootOwner -notin @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-34185226
     if ($negative -notlike 'Unsupported DataDir*' -or (Test-Path -LiteralPath "$AppDir-rejected")) { Fail "unsupported DataDir not refused before any change: $negative" }
 }
 else { Write-Output "NEGATIVE CONTROL NOT APPLICABLE on this runner image: the D: volume root owner $rootOwner is trusted (placement supported here)" }
-& .\deploy\windows\install-services.ps1 -JarPath target\genealogy-archive.jar -WinSWPath $WinSW `
-    -AppDir $AppDir -DataDir $DataDir -JavaExe $Java
+
+# ---- D4-43 CP-01 (GAS-P4-026): installer ownership controls -----------------------------------------------------------
+. .\deploy\windows\service-config.ps1   # the installer's own verification helpers
+Add-Type -TypeDefinition (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'GasTokenOwner.cs'))
+$Jar = 'target\genealogy-archive.jar'
+$Tag = "$($env:GITHUB_RUN_ID)-$($env:GITHUB_RUN_ATTEMPT)-$($env:GAS_PG_PORT)"
+function Get-OwnerSid([string]$Path) { (Get-Acl -LiteralPath $Path).GetOwner([Security.Principal.SecurityIdentifier]).Value }
+function Get-Sddl([string]$Path) { (Get-Acl -LiteralPath $Path).Sddl }
+function Assert-PreflightRefused([string]$Label, [string]$Candidate, [string]$Expect) {
+    $r = $null
+    try { & .\deploy\windows\install-services.ps1 -PreflightOnly -JarPath $Jar -WinSWPath $WinSW -AppDir "$AppDir-$Label" `
+            -DataDir $Candidate -JavaExe $Java | Out-Null; $r = 'NOT REFUSED' } catch { $r = $_.Exception.Message }
+    if ($r -notmatch $Expect) { Fail "$Label not refused as required: $r" }
+    if ((Test-Path -LiteralPath $Candidate) -or (Test-Path -LiteralPath "$AppDir-$Label")) { Fail "$Label refusal changed something" }
+    Write-Output "CONTROL $Label REFUSED (preflight only, nothing changed): $(($r -split "`n" | Select-Object -First 3) -join ' | ')"
+}
+# (1) The installer token reproduces an individual elevated administrator whose objects are owned by the individual
+# account. The condition is established by observation, not assumed from elevation.
+$me = [Security.Principal.WindowsIdentity]::GetCurrent()
+$runnerDefaultOwner = $me.Owner.Value
+[GasTokenOwner]::Set($me.User.Value)
+$probe = Join-Path $env:ProgramData "GasCp01Probe-$Tag"
+New-Item -ItemType Directory -Path $probe | Out-Null    # the previous installer's creation primitive
+$probeOwner = Get-OwnerSid $probe
+if ($probeOwner -ne $me.User.Value -or $probeOwner -eq $GasAdministratorsSid) { Fail "individual-owner condition not established (owner $probeOwner)" }
+Write-Output "CONTROL individual administrator token: user $($me.User.Value) elevated, default owner now $([Security.Principal.WindowsIdentity]::GetCurrent().Owner.Value) (runner default $runnerDefaultOwner); New-Item creates objects owned by $probeOwner"
+# The previous installer created DataDir and its children with New-Item: under this token the services' rule refuses them.
+try { Invoke-GasChainCheck -JavaExe $Java -JarPath $Jar -Path $probe -Mode existing | Out-Null; Fail "an individual-owned directory was admitted" }
+catch { if ($_.Exception.Message -notmatch 'is not a trusted principal') { throw }; Write-Output "CONTROL previous-installer primitive refused by the services' rule: owner $probeOwner is not a trusted principal" }
+# (6) unsafe preexisting owner, (7) unsafe preexisting descriptor, (9) reparse point: preflight-only refusals.
+Assert-PreflightRefused 'unsafe-owner' "$probe\Data" "is owned by $([regex]::Escape($probeOwner))|is not a trusted principal"
+$unsafe = Join-Path $env:ProgramData "GasCp01Unsafe-$Tag"
+[void](New-GasInstallationDirectory -Path $unsafe -Sddl 'O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
+Invoke-Icacls $unsafe /grant '*S-1-5-32-545:(D)'
+Assert-PreflightRefused 'unsafe-descriptor' "$unsafe\Data" 'S-1-5-32-545 holds delete'
+$junction = Join-Path $env:ProgramData "GasCp01Junction-$Tag"
+New-Item -ItemType Junction -Path $junction -Target $unsafe | Out-Null
+Assert-PreflightRefused 'reparse-point' "$junction\Data" 'reparse point'
+if ((Get-OwnerSid $probe) -ne $probeOwner) { Fail "the refused individual-owned directory was re-owned" }
+[IO.Directory]::Delete($junction)   # removes the junction itself, never its target
+Remove-Item -LiteralPath $unsafe, $probe -Recurse -Force
+# (2)-(5), (8) Fresh installation under that token, then a supported reinstall over the same tree.
+$shared = @{}
+foreach ($a in [IO.Path]::GetPathRoot($DataDir), $env:ProgramData) { $shared[$a] = "$(Get-Sddl $a)" }
+$willCreate = @()
+for ($q = $DataDir; -not (Test-Path -LiteralPath $q); $q = [IO.Path]::GetDirectoryName($q)) { $willCreate = @($q) + $willCreate }
+& .\deploy\windows\install-services.ps1 -JarPath $Jar -WinSWPath $WinSW -AppDir $AppDir -DataDir $DataDir -JavaExe $Java
+$created = $willCreate + @('logs', 'logs\service', 'secrets', 'staging', 'cache', 'tmp', 'tmp\web', 'tmp\worker' | ForEach-Object { Join-Path $DataDir $_ })
+foreach ($c in $created) {
+    $o = Get-OwnerSid $c
+    if ($o -ne $GasAdministratorsSid -or -not (Get-Acl -LiteralPath $c).AreAccessRulesProtected) { Fail "installation-created $c has owner $o / unprotected DACL" }
+    Write-Output "CREATED $c : $(Get-Sddl $c)"
+}
+foreach ($a in $shared.Keys) { if ("$(Get-Sddl $a)" -ne $shared[$a]) { Fail "the existing shared ancestor $a was changed" } }
+Write-Output "CONTROL fresh install by an individual administrator: $($created.Count) created objects owned by Administrators with protected DACLs; shared ancestors unchanged ($($shared.Keys -join ', '))"
+& .\deploy\windows\install-services.ps1 -JarPath $Jar -WinSWPath $WinSW -AppDir $AppDir -DataDir $DataDir -JavaExe $Java | Tee-Object -Variable reinstall | Out-Null
+if (($reinstall -join "`n") -match 'Created \(installation-controlled\)') { Fail "reinstall re-created installation objects" }
+foreach ($c in $created) { if ((Get-OwnerSid $c) -ne $GasAdministratorsSid) { Fail "reinstall changed the owner of $c" } }
+Write-Output "CONTROL supported reinstall over the existing installation tree: admitted, nothing re-created or re-owned"
+[GasTokenOwner]::Set($runnerDefaultOwner)
 
 $Volume = Join-Path $env:RUNNER_TEMP 'GenealogyArchiveVolumes\primary'
 New-Item -ItemType Directory -Force -Path $Volume | Out-Null
@@ -197,6 +255,61 @@ if ((Get-FileHash $scan).Hash -ne (Get-FileHash $down).Hash) { Fail "downloaded 
 $stored = Get-ChildItem "$Volume\originals" -Recurse -File | Select-Object -First 1
 if (-not $stored.IsReadOnly) { Fail "stored original is not read-only" }
 Write-Output "ok: browser upload archived by the worker service, protected and downloaded byte for byte"
+
+# D4-43 CP-01 (10)-(11): both services' actual identities, then worker kill, restart and recovery of queued work.
+function Get-ServiceJava([string]$Id) {
+    $wrapper = (Get-CimInstance Win32_Service -Filter "Name='$Id'").ProcessId
+    $j = Get-CimInstance Win32_Process -Filter "ParentProcessId=$wrapper" | Where-Object Name -eq 'java.exe' | Select-Object -First 1
+    if (-not $j) { Fail "$Id has no java child of its wrapper $wrapper" }
+    $o = Invoke-CimMethod -InputObject $j -MethodName GetOwner
+    return [pscustomobject]@{ Pid = [int]$j.ProcessId; Account = "$($o.Domain)\$($o.User)"; Created = $j.CreationDate }
+}
+foreach ($id in 'GenealogyArchiveWeb', 'GenealogyArchiveWorker') {
+    $sj = Get-ServiceJava $id
+    if ($sj.Account -ne "NT SERVICE\$id") { Fail "$id java runs as $($sj.Account)" }
+    Write-Output "IDENTITY $id java pid $($sj.Pid) runs as $($sj.Account)"
+}
+$victim = Get-ServiceJava 'GenealogyArchiveWorker'
+Stop-Process -Id $victim.Pid -Force
+$h = Get-Process -Id $victim.Pid -ErrorAction SilentlyContinue
+if ($h) { $h.WaitForExit(30000) | Out-Null; if (-not $h.HasExited) { Fail "worker java $($victim.Pid) did not terminate" } }
+Write-Output "KILL worker java pid $($victim.Pid) terminated (affirmatively observed)"
+$scan2 = Join-Path $env:RUNNER_TEMP 'gas-svc-scan2.bin'
+[Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+[IO.File]::WriteAllBytes($scan2, $bytes)
+$b2 = Invoke-WebRequest -Uri "$base/files/batches" -Method Post -WebSession $browser -UseBasicParsing -Body @{ _csrf = $t } `
+    -MaximumRedirection 0 -SkipHttpErrorCheck -ErrorAction SilentlyContinue
+$batch2 = [regex]::Match([string]$b2.Headers.Location, '/files/batches/([0-9a-f-]{36})').Groups[1].Value
+if (-not $batch2) { Fail "no second upload batch while the worker was down (HTTP $($b2.StatusCode))" }
+$put2 = Invoke-WebRequest -Uri "$base/files/batches/$batch2/items/svc-2" -Method Put -WebSession $browser -UseBasicParsing `
+    -InFile $scan2 -ContentType 'application/octet-stream' -SkipHttpErrorCheck -Headers @{ 'X-CSRF-TOKEN' = $t; 'X-File-Name' = 'service%20scan%202.tif' }
+$op2 = [regex]::Match($put2.Content, '"operationId":"([0-9a-f-]{36})"').Groups[1].Value
+if (-not $op2) { Fail "upload while the worker was down not accepted: HTTP $($put2.StatusCode) $($put2.Content)" }
+$restartedBy = 'SCM failure action'
+$next = $null
+for ($i = 0; $i -lt 120 -and -not $next; $i++) {
+    Start-Sleep -Seconds 1
+    $svc = Get-CimInstance Win32_Service -Filter "Name='GenealogyArchiveWorker'"
+    if ($svc.State -eq 'Running' -and $svc.ProcessId) {
+        $c = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($svc.ProcessId)" | Where-Object Name -eq 'java.exe' | Select-Object -First 1
+        if ($c -and [int]$c.ProcessId -ne $victim.Pid) { $next = Get-ServiceJava 'GenealogyArchiveWorker' }
+    }
+    if ($i -eq 90 -and -not $next -and (Get-Service GenealogyArchiveWorker).Status -eq 'Stopped') { $restartedBy = 'Start-Service (no SCM restart within 90 s)'; Start-Service GenealogyArchiveWorker }
+}
+if (-not $next) { Fail "worker did not restart after the kill" }
+if ($next.Account -ne 'NT SERVICE\GenealogyArchiveWorker') { Fail "restarted worker runs as $($next.Account)" }
+Write-Output "RESTART worker java pid $($next.Pid) as $($next.Account) (by $restartedBy)"
+$fileId2 = $null
+for ($i = 0; $i -lt 120; $i++) {
+    $st = (Invoke-WebRequest -Uri "$base/files/operations/$op2/status" -WebSession $browser -UseBasicParsing).Content
+    if ($st -match '"archived":true') { $fileId2 = [regex]::Match($st, '"fileId":"([0-9a-f-]{36})"').Groups[1].Value; break }
+    Start-Sleep -Seconds 1
+}
+if (-not $fileId2) { Fail "the upload staged while the worker was killed was not archived after restart (last status: $st)" }
+$down2 = Join-Path $env:RUNNER_TEMP 'gas-svc-down2.bin'
+Invoke-WebRequest -Uri "$base/files/$fileId2/download" -WebSession $browser -UseBasicParsing -OutFile $down2
+if ((Get-FileHash $scan2).Hash -ne (Get-FileHash $down2).Hash) { Fail "the recovered original differs" }
+Write-Output "ok: worker killed, restarted and recovered: the upload staged while it was down was archived and downloads byte for byte"
 Stop-Service GenealogyArchiveWeb, GenealogyArchiveWorker
 
 & .\deploy\windows\uninstall-services.ps1 -AppDir $AppDir

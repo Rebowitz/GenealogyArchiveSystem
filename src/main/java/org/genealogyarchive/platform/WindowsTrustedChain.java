@@ -356,15 +356,47 @@ public final class WindowsTrustedChain {
      * check is refused. No result is cached.
      */
     public static Check check(Path stagingDir) {
-        List<String> problems = new ArrayList<>();
-        Map<Path, String> ids = new java.util.LinkedHashMap<>();
         Optional<String> own = ownSid();
         if (own.isEmpty()) {
-            problems.add("this process's own SID cannot be established");
-            return new Check(problems, ids);
+            return new Check(List.of("this process's own SID cannot be established"), Map.of());
         }
-        Set<String> trusted = trustedSids(own.get());
-        Map<String, String> aliases = machineAliases();
+        return check(stagingDir, trustedSids(own.get()), machineAliases(), false);
+    }
+
+    /**
+     * The services' principal model, for the installer's admission check (D4-43 CP-01, GAS-P4-026). This is the rule the
+     * two ADR-0010 services apply at run time, evaluated from another account. Trusted: SYSTEM, Administrators,
+     * TrustedInstaller and the two service SIDs only. The calling account is NOT trusted, even when it is the installing
+     * administrator. Machine-relative SDDL aliases ({@code LA}, {@code LG}) stay uninterpretable, exactly as for a
+     * virtual service account, which cannot resolve them. So an installer cannot admit a tree, for example one owned by
+     * the individual administrator who created it, that the services would then refuse. The native observation is the
+     * same as at run time ({@link WindowsSecurityHelper}, one handle per observation, observed twice).
+     */
+    public static Check checkForServices(Path stagingDir) {
+        return check(stagingDir, serviceModel(), Map.of(), false);
+    }
+
+    /**
+     * The installer's preflight form of {@link #checkForServices} for objects that already exist (D4-43 CP-01). Every
+     * EXISTING component from the drive root to {@code dir} must be an ordinary directory with a trusted owner and no
+     * untrusted replacement right (DELETE, WRITE_DAC, WRITE_OWNER, DELETE_CHILD). Missing components are not observed:
+     * the installer creates them itself with an explicit protected descriptor and verifies them afterwards. Creation
+     * authority of an untrusted principal over the deepest existing component is therefore not refused here, whereas
+     * the runtime's own creation path refuses it.
+     */
+    public static Check checkExistingForServices(Path dir) {
+        return check(dir, serviceModel(), Map.of(), true);
+    }
+
+    private static Set<String> serviceModel() {
+        Set<String> t = new java.util.HashSet<>(Set.of(SYSTEM, ADMINISTRATORS, TRUSTED_INSTALLER));
+        SERVICE_NAMES.forEach(n -> t.add(serviceSid(n)));
+        return Set.copyOf(t);
+    }
+
+    private static Check check(Path stagingDir, Set<String> trusted, Map<String, String> aliases, boolean existingOnly) {
+        List<String> problems = new ArrayList<>();
+        Map<Path, String> ids = new java.util.LinkedHashMap<>();
         Path candidate = powershellCandidate(System.getenv("SystemRoot"), System.getenv("windir"));
         try {
             String image = WindowsSecurityHelper.selfImage(candidate, OBSERVATION.multipliedBy(6));
@@ -378,15 +410,21 @@ public final class WindowsTrustedChain {
         }
         Path abs = stagingDir.toAbsolutePath().normalize();
         boolean stagingExists = java.nio.file.Files.exists(abs, java.nio.file.LinkOption.NOFOLLOW_LINKS);
+        Path deepest = stagingExists ? abs : abs.getParent();
+        if (existingOnly) {
+            while (deepest != null && !java.nio.file.Files.exists(deepest, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                deepest = deepest.getParent();
+            }
+        }
         List<Path> chain = new ArrayList<>();
-        for (Path q = stagingExists ? abs : abs.getParent(); q != null; q = q.getParent()) {
+        for (Path q = deepest; q != null; q = q.getParent()) {
             chain.add(0, q);
         }
         Map<Path, WindowsSecurityHelper.Observation> first = new java.util.LinkedHashMap<>();
         for (int i = 0; i < chain.size(); i++) {
             Path q = chain.get(i);
-            boolean isStaging = stagingExists && i == chain.size() - 1;
-            boolean nextAbsent = !stagingExists && i == chain.size() - 1;
+            boolean isStaging = !existingOnly && stagingExists && i == chain.size() - 1;
+            boolean nextAbsent = !existingOnly && !stagingExists && i == chain.size() - 1;
             try {
                 WindowsSecurityHelper.Observation o = WindowsSecurityHelper.describe(candidate, q, OBSERVATION);
                 first.put(q, o);

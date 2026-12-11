@@ -52,6 +52,16 @@ class CliTest {
     }
 
     @Test
+    void checkInstallationChainRequiresPathAndKnownMode() {
+        // D4-43 CP-01 (GAS-P4-026): the installer admission command is read-only and its arguments are validated first.
+        assertThat(cli(Map.of()).run(new String[]{"check-installation-chain"}).exitCode()).isEqualTo(Cli.EXIT_USAGE);
+        assertThat(stderr()).contains("--path=<directory>");
+        assertThat(cli(Map.of()).run(new String[]{"check-installation-chain", "--path=x", "--mode=lenient"}).exitCode())
+                .isEqualTo(Cli.EXIT_USAGE);
+        assertThat(stderr()).contains("--mode must be runtime or existing");
+    }
+
+    @Test
     void unknownOptionIsUsageError() {
         assertThat(cli(Map.of()).run(new String[]{"migrate", "--force"}).exitCode()).isEqualTo(Cli.EXIT_USAGE);
     }
