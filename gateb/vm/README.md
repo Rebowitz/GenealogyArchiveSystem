@@ -11,7 +11,7 @@ provisioning, operative records and every schedule wait for separate owner decis
 Rules that apply throughout (D4-37):
 - Everything lives under `F:\GAS-GateB\` (`ISO`, `Linux`, `Windows`, `Evidence`, `Scripts`). Do not use the mirror
   partitions as separate storage, and do not change the mirroring.
-- Budget at most **140 GB**; keep at least **30 GB free on F:**. Admission is HARD and worst-case (Step 7): the
+- Budget at most **140 GiB (150,323,855,360 bytes)**; keep at least **30 GiB (32,212,254,720 bytes) free on F:**. Admission is HARD and worst-case (Step 7): the
   scripts stop with `STOP (...)` before any change if a step, with every disk fully grown, would cross either limit.
 - Run **one VM at a time**. No host shared folders. No access to archive storage. No PostgreSQL in the VMs.
 - Existing Hyper-V settings, virtual switches and other VMs are not changed. Guests are Offline (adapter
@@ -34,7 +34,7 @@ All PowerShell commands run in **Windows PowerShell 5.1, elevated** ("Run as adm
    ```
    It changes nothing. It must end with `PREFLIGHT OK`. It stops if Hyper-V is not enabled, if a VM named
    `GAS-GateB-Linux` or `GAS-GateB-Windows` already exists, if `Default Switch` is missing, or if F: cannot hold the
-   fully grown base setup while keeping 30 GB free.
+   fully grown base setup while keeping 30 GiB free.
 
 ## Step 1 — Create the folders
 
@@ -76,15 +76,15 @@ c. Verify:
 ```
 | VM | Generation | vCPU | RAM | Disk | Secure Boot template |
 |---|---|---|---|---|---|
-| `GAS-GateB-Linux` | 2 | 2 | 4 GB static | 40 GB dynamic VHDX in `F:\GAS-GateB\Linux` | Microsoft UEFI Certificate Authority |
-| `GAS-GateB-Windows` | 2 | 2 | 6 GB static | 80 GB dynamic VHDX in `F:\GAS-GateB\Windows` | Microsoft Windows |
+| `GAS-GateB-Linux` | 2 | 2 | 4 GiB static | 40 GiB dynamic VHDX in `F:\GAS-GateB\Linux` | Microsoft UEFI Certificate Authority |
+| `GAS-GateB-Windows` | 2 | 2 | 6 GiB static | 80 GiB dynamic VHDX in `F:\GAS-GateB\Windows` | Microsoft Windows |
 
 Checkpoints are enabled (Standard), stored beside each VM. Neither VM starts automatically with the host.
 
 ## Step 4 — Install Ubuntu (Linux VM only running)
 
 1. `Start-VM GAS-GateB-Linux; vmconnect localhost GAS-GateB-Linux`
-2. Install Ubuntu Server with defaults: whole 40 GB disk, **no LVM encryption**, hostname `gas-gateb-linux`, a local
+2. Install Ubuntu Server with defaults: whole 40 GiB disk, **no LVM encryption**, hostname `gas-gateb-linux`, a local
    user of your choice (it is not an owner credential used anywhere else). Select **Install OpenSSH server** only
    if you want to copy evidence out over SSH; no other snaps.
 3. After the first boot, inside the VM:
@@ -103,7 +103,7 @@ Checkpoints are enabled (Standard), stored beside each VM. Neither VM starts aut
 
 1. Make sure the Linux VM is off. `Start-VM GAS-GateB-Windows; vmconnect localhost GAS-GateB-Windows`; press a
    key to boot from the DVD.
-2. Choose **Windows Server 2025 Standard Evaluation (Desktop Experience)**, custom install on the 80 GB disk,
+2. Choose **Windows Server 2025 Standard Evaluation (Desktop Experience)**, custom install on the 80 GiB disk,
    computer name `GAS-GATEB-WIN`, a local Administrator password of your choice (not reused anywhere).
 3. Let it **activate online** (Settings → System → Activation) and run **Windows Update** until no updates remain.
 4. Install the Temurin JDK 21 MSI from `https://adoptium.net/temurin/releases/?version=21&os=windows&arch=x64`
@@ -228,18 +228,28 @@ GUID), `05-Checkpoint.ps1 -Repo` (checkpoint), `06-ExportEvidence.ps1 -Repo` (ex
 `Assert-GateBVm` (name AND recorded GUID; files under the workspace).
 
 **Hard resource admission (no warnings).** `Assert-GateBStorage` admits a step only if used bytes + the step's
-worst case + every virtual disk's remaining possible growth + 5 GB headroom ≤ 140 GB and the same projection leaves ≥
-30 GB free on F:. A new disk counts at its maximum size, a clone or import at the full size it copies, a checkpoint
+worst case + every virtual disk's remaining possible growth + 5 GiB headroom ≤ 140 GiB and the same projection leaves ≥
+30 GiB free on F:. A new disk counts at its maximum size, a clone or import at the full size it copies, a checkpoint
 at the full virtual size of the disks it differences, an export at what it exports. Nothing is ever deleted to make
 room. Consequences at the approved sizes (GB, fully grown): Linux base 3 + 40 + 2 = 45, with one checkpoint 87;
-Windows base 6 + 80 + 2 = 88. **A Windows checkpoint (+82) is not admissible within 140 GB.** D4-42 FC-07 therefore
+Windows base 6 + 80 + 2 = 88. **A Windows checkpoint (+82) is not admissible within 140 GiB.** D4-42 FC-07 therefore
 makes the procedure **checkpoint-free**: both guests are created with checkpoints disabled, `05-Checkpoint.ps1` refuses
 the Windows guest, and only one Linux checkpoint is possible, under an explicit `checkpoint` operation. Saved-state
 space (the static memory) is now counted at creation. The guests are provisioned and run **sequentially**: the second
 guest is created only after the first has been exported, copied externally, verified and removed (`09-Cleanup.ps1
--OnlyVm`). Exact phase budgets (peak 118.5 GB including the proposed stalled-copy scratch: 8 GB VHDX + 512 MB trace) and
+-OnlyVm`). Exact phase budgets (conditional peak 118.5 GiB = 127,238,406,144 bytes, margin 21.5 GiB, including the proposed stalled-copy scratch: 8 GiB VHDX + 512 MiB trace) and
 the Windows clone shortfall needing an owner decision are in
 `docs/PHASE-4-WP1-GATE-B-CHECKPOINT-FREE-WINDOWS-PROCEDURE.md`.
+
+**D4-43 CP-05.**
+- **Units.** The limits are exact GiB, as before, because PowerShell's `GB` is 2^30.
+- **Admission.** The ceiling and the floor are refused independently (`Test-GateBAdmission`).
+- **Saved state.** Every registered guest's saved-state allowance is part of the possible growth at every transition.
+- **Growth check.** `04-Status.ps1` is the read-only growth check: on a violation it prints `STOP CONDITION`, exits 1
+  and changes nothing.
+- **Rebuild lineage.** A rebuild under a used name needs the previous guest retired by `09-Cleanup.ps1`
+  (`<Name>-Retired <GUID>` in `vm-ids.txt`); every identity check uses the current, last-recorded, identifiers.
+- **Controls.** `gateb/vm-controls/CP05-SyntheticControls.ps1`.
 
 **Network posture.** Every recorded schedule runs **Offline** (`Set-GateBNetworkPosture <vm> Offline`: the adapter is
 disconnected; checked by `Assert-GateBNetworkPosture`). The adapter is connected to the existing Default Switch only
@@ -247,7 +257,7 @@ for a `setup` operation (OS packages, JDK, `git clone`/`pull`, build) and discon
 Default Switch NAT gives no isolation from the host or LAN, so no owner credential, archive storage, host share or
 production database is ever used in a guest.
 
-**Evidence egress (D4-42 FC-06).** Each guest has a 2 GB evidence VHDX (created by `03-CreateVms.ps1`, its
+**Evidence egress (D4-42 FC-06).** Each guest has a 2 GiB evidence VHDX (created by `03-CreateVms.ps1`, its
 DiskIdentifier recorded in `vm-ids.txt`) holding exactly one volume formatted inside the guest (Linux: FAT32, mounted
 at `/mnt/gas-evidence`, readable by the host; Windows: NTFS, `E:\`). Recorders append durably (fsync) to files under
 `<RunLabel>/` on it, with wall-clock (`AT=`) and monotonic (`MONO_NS=`) times. With the guest Off,

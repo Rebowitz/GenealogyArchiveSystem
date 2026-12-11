@@ -12,4 +12,7 @@ foreach ($n in $VmNames) {
 }
 $running = @(Get-VM -Name $VmNames -ErrorAction SilentlyContinue | Where-Object State -eq 'Running')
 if ($running.Count -gt 1) { 'WARNING: both Gate B VMs are running; D4-37 requires sequential operation.' }
-Assert-GateBStorage -AdditionalBytes 0 -Step 'Status'
+# D4-43 CP-05 growth check (read-only): the live projection with every disk fully grown. On a STOP condition: shut the
+# running guest down cleanly from inside, export nothing new, delete nothing, and report to the owner.
+try { Assert-GateBStorage -AdditionalBytes 0 -Step 'Status (growth check)' }
+catch { "STOP CONDITION: $($_.Exception.Message)"; exit 1 }

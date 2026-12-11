@@ -46,6 +46,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File gateb/vm-controls/CP04-SyntheticControls.ps1
+      - name: D4-43 CP-05 synthetic checkpoint-free admission and rebuild-lineage controls (no Hyper-V, no disk)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File gateb/vm-controls/CP05-SyntheticControls.ps1
       - name: GAS-GB-PREP-005 pinned Handle download verifies, and a tampered pin fails closed (never runs the tool)
         if: runner.os == 'Windows'
         shell: pwsh

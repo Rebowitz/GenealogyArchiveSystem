@@ -13,7 +13,7 @@
 #  * Every disk to be removed is a disk recorded at creation (vm-ids.txt DiskIdentifier), and every medium in ISO is an
 #    approved medium (by SHA-256) or its checksum file. Nothing is removed by name alone.
 # D4-42 FC-07 sequential lifecycle: -OnlyVm removes ONE guest (its VM by recorded GUID and its folder, after the same
-# evidence verification) and keeps media, Authority and Evidence, so the next guest can be provisioned within 140 GB.
+# evidence verification) and keeps media, Authority and Evidence, so the next guest can be provisioned within 140 GiB.
 # D4-43 CP-04: the cleanup authority is checked FOR EACH guest removed (the record must name it; -OnlyVm narrows the
 # scope, it never widens or bypasses it). A guest folder is removed only when every file is accounted for by a disk
 # identifier recorded for that guest or by the VM's own GUID (Test-GateBCleanupScope); the Authority folder only when
@@ -50,7 +50,7 @@ foreach ($n in $targets) {
     if (-not (Test-Path -LiteralPath $p)) { continue }
     $t = @(Test-GateBExportTree $p 2000 8)
     if ($t.Count) { throw "$p is not safe to remove: $($t -join '; '). Nothing removed." }
-    $guid = (($vmIdLines | Where-Object { $_ -like "$n *" }) -split ' ')[1]
+    $guid = Get-GateBCurrentId $vmIdLines $n   # D4-43 CP-05: the current guest of the name (a rebuild appends a new line)
     $diskIds = @{}
     foreach ($vhd in Get-ChildItem -LiteralPath $p -Recurse -File -Include *.vhdx, *.avhdx -Force) { $diskIds[$vhd.FullName] = (Get-VHD -Path $vhd.FullName).DiskIdentifier }
     $sc = @(Test-GateBCleanupScope $p $n $guid $recorded $diskIds)
@@ -82,6 +82,7 @@ foreach ($n in $targets) {
     while ((Get-VM -Name $n).Status -match 'Merging') { Start-Sleep -Seconds 5 }
     Remove-VM -Name $n -Force
     Add-GateBLedgerLine $cleanupLedger "REMOVED-VM $n vm=$($vm.Id.Guid)"
+    "$n-Retired $($vm.Id.Guid)" | Add-Content -Encoding ASCII -LiteralPath (Join-Path $root 'vm-ids.txt')   # D4-43 CP-05 rebuild lineage
     "removed VM $n ($($vm.Id.Guid))"
 }
 if ($OnlyVm) {
@@ -89,7 +90,7 @@ if ($OnlyVm) {
     if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force; Add-GateBLedgerLine $cleanupLedger "REMOVED-FOLDER $p"; "removed $p" }
     Add-GateBLedgerLine $cleanupLedger "CLEANUP-COMPLETED targets=$OnlyVm"
     $after = Get-FFreeBytes
-    "Recovered {0:N1} GB on F: ($OnlyVm only; media, Authority and Evidence kept)" -f (($after - $before)/1GB)
+    "Recovered {0:N2} GiB ({1:N0} bytes) on F: ($OnlyVm only; media, Authority and Evidence kept)" -f (($after - $before)/1GB), ($after - $before)
     return
 }
 foreach ($d in 'Linux', 'Windows', 'ISO', 'Authority') {
@@ -103,4 +104,4 @@ if (-not $KeepEvidenceFolder) {
 }
 Add-GateBLedgerLine $cleanupLedger "CLEANUP-COMPLETED targets=$($targets -join ',')"
 $after = Get-FFreeBytes
-"Recovered {0:N1} GB on F: (evidence preserved at commit {1} and verified at {2})" -f (($after - $before)/1GB), $ConfirmEvidencePreservedAtCommit, $ext
+"Recovered {0:N2} GiB ({3:N0} bytes) on F: (evidence preserved at commit {1} and verified at {2})" -f (($after - $before)/1GB), $ConfirmEvidencePreservedAtCommit, $ext, ($after - $before)

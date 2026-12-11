@@ -5,9 +5,10 @@
 Set-StrictMode -Version Latest
 
 $script:Root         = 'F:\GAS-GateB'
-$script:BudgetBytes  = 140GB     # D4-37: maximum working budget (hard)
-$script:FloorBytes   = 30GB      # D4-37: keep at least this free on F: (hard)
-$script:HeadroomBytes = 5GB      # D4-41 CP-06: safety headroom included in every admission
+# D4-43 CP-05 units: PowerShell's GB suffix is 2^30 bytes, so these limits are GiB (values unchanged):
+$script:BudgetBytes  = 140GB     # D4-37: maximum working budget (hard): 140 GiB = 150,323,855,360 bytes
+$script:FloorBytes   = 30GB      # D4-37: keep at least this free on F: (hard): 30 GiB = 32,212,254,720 bytes
+$script:HeadroomBytes = 5GB      # D4-41 CP-06: safety headroom included in every admission: 5 GiB = 5,368,709,120 bytes
 $script:VmNames      = @('GAS-GateB-Linux', 'GAS-GateB-Windows')
 
 function Get-GateBRoot { $script:Root }
@@ -26,13 +27,17 @@ function Get-FFreeBytes {
 }
 
 # Growth still possible for every virtual disk under the workspace: a dynamic VHDX up to its maximum size, a
-# differencing disk (checkpoint AVHDX) up to its virtual size.
+# differencing disk (checkpoint AVHDX) up to its virtual size, and the saved-state allowance of every registered guest.
 function Get-GateBPossibleGrowthBytes {
     $growth = [int64]0
     foreach ($vhd in (Get-ChildItem -LiteralPath $script:Root -Recurse -File -Include *.vhdx, *.avhdx -ErrorAction SilentlyContinue)) {
         $info = Get-VHD -Path $vhd.FullName -ErrorAction Stop
         $growth += [Math]::Max([int64]0, [int64]$info.Size - [int64]$info.FileSize)
     }
+    # D4-43 CP-05: saved-state storage. A registered Gate B guest may be saved (Save-VM) at any time, writing up to its
+    # static memory; counted at every transition, not only at creation (conservative: its small runtime state files
+    # are already in the used bytes as well).
+    foreach ($vm in @(Get-VM -Name $script:VmNames -ErrorAction SilentlyContinue)) { $growth += [int64]$vm.MemoryStartup }
     $growth
 }
 
@@ -48,15 +53,21 @@ function Assert-GateBStorage {
     $free = Get-FFreeBytes
     $projected = $used + $AdditionalBytes + $growth + $script:HeadroomBytes
     $projectedFree = $free - $AdditionalBytes - $growth - $script:HeadroomBytes
-    '{0}: used {1:N1} GB + step {2:N1} GB + possible growth {3:N1} GB + headroom {4:N1} GB = {5:N1} GB of 140 GB; F: {6:N1} GB free -> {7:N1} GB' -f `
+    '{0}: used {1:N2} GiB + step {2:N2} GiB + possible growth {3:N2} GiB + headroom {4:N2} GiB = {5:N2} GiB ({8:N0} bytes) of 140 GiB; F: {6:N2} GiB free -> {7:N2} GiB ({9:N0} bytes)' -f `
         $Step, ($used / 1GB), ($AdditionalBytes / 1GB), ($growth / 1GB), ($script:HeadroomBytes / 1GB), ($projected / 1GB),
-        ($free / 1GB), ($projectedFree / 1GB) | Write-Host
-    if ($projected -gt $script:BudgetBytes) {
-        throw ("STOP ({0}): the fully grown projection {1:N1} GB exceeds the 140 GB budget. Nothing changed; report to the owner." -f $Step, ($projected / 1GB))
-    }
-    if ($projectedFree -lt $script:FloorBytes) {
-        throw ("STOP ({0}): the fully grown projection leaves {1:N1} GB free on F:, under the 30 GB floor. Nothing changed; report to the owner." -f $Step, ($projectedFree / 1GB))
-    }
+        ($free / 1GB), ($projectedFree / 1GB), $projected, $projectedFree | Write-Host
+    $p = @(Test-GateBAdmission $used $AdditionalBytes $growth $free)
+    if ($p.Count) { throw ("STOP ({0}): {1}. Nothing changed; report to the owner." -f $Step, ($p -join '; ')) }
+}
+
+# D4-43 CP-05: the pure admission rule (bytes). The ceiling and the floor are separate conditions; either refuses alone.
+function Test-GateBAdmission([int64]$Used, [int64]$Additional, [int64]$Growth, [int64]$Free) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    $projected = $Used + $Additional + $Growth + $script:HeadroomBytes
+    $projectedFree = $Free - $Additional - $Growth - $script:HeadroomBytes
+    if ($projected -gt $script:BudgetBytes) { $problems.Add(('the fully grown projection {0:N0} bytes ({1:N2} GiB) exceeds the 140 GiB ceiling' -f $projected, ($projected / 1GB))) }
+    if ($projectedFree -lt $script:FloorBytes) { $problems.Add(('the fully grown projection leaves {0:N0} bytes ({1:N2} GiB) free on F:, under the 30 GiB floor' -f $projectedFree, ($projectedFree / 1GB))) }
+    $problems
 }
 
 function Assert-Elevated {
@@ -92,13 +103,36 @@ function Assert-GateBWorkspace {
     if ($want -ne $have) { throw "F: is not the recorded workspace volume ($have, recorded $want). Stop and report." }
 }
 
+# D4-43 CP-05: the CURRENT recorded identifier of <Key> (the last "<Key> <id>" line of vm-ids.txt), or $null.
+function Get-GateBCurrentId([string[]]$Lines, [string]$Key) {
+    $vals = @(@($Lines) | Where-Object { $_ -like "$Key *" } | ForEach-Object { ($_ -split ' ')[1] })
+    if ($vals.Count -eq 0) { return $null }
+    $vals[-1]
+}
+
+# D4-43 CP-05: resume vs rebuild. A guest name may be provisioned again (a checkpoint-free REBUILD: a new VM, new GUID,
+# new disks, new enrolment by its own machine digest) only after 09-Cleanup removed the previous one and recorded
+# "<Name>-Retired <old GUID>". Problems when any earlier GUID of the name is not retired; -ForNewProvision requires
+# every recorded GUID of the name to be retired (nothing current). A resume never changes the GUID.
+function Test-GateBRebuildLineage([string[]]$Lines, [string]$Name, [switch]$ForNewProvision) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    $guids = @(@($Lines) | Where-Object { $_ -like "$Name *" } | ForEach-Object { ($_ -split ' ')[1] })
+    $retired = @(@($Lines) | Where-Object { $_ -like "$Name-Retired *" } | ForEach-Object { ($_ -split ' ')[1] })
+    $mustBeRetired = if ($ForNewProvision) { $guids } elseif ($guids.Count -gt 1) { $guids[0..($guids.Count - 2)] } else { @() }
+    foreach ($g in $mustBeRetired) { if ($retired -notcontains $g) { $problems.Add("$Name $g was never retired by 09-Cleanup (a rebuild needs the previous guest removed and recorded)") } }
+    $problems
+}
+
 # D4-41 CP-06: a Gate B VM is identified by its name AND the VM GUID recorded at creation; its files are under the root.
+# D4-43 CP-05: the current GUID is the last recorded one, and every earlier GUID of the name must have been retired.
 function Assert-GateBVm([string]$Name) {
     if ($script:VmNames -notcontains $Name) { throw "Not a Gate B VM name: $Name" }
     $vm = Get-VM -Name $Name -ErrorAction Stop
     $ids = Join-Path $script:Root 'vm-ids.txt'
-    $line = if (Test-Path -LiteralPath $ids) { Get-Content -LiteralPath $ids | Where-Object { $_ -like "$Name *" } } else { $null }
-    if (-not $line -or ($line -split ' ')[1] -ne $vm.Id.Guid) { throw "$Name is not the VM recorded at creation (GUID $($vm.Id.Guid)). Stop and report." }
+    $lines = if (Test-Path -LiteralPath $ids) { @(Get-Content -LiteralPath $ids) } else { @() }
+    $lineage = @(Test-GateBRebuildLineage $lines $Name)
+    if ($lineage.Count) { throw "$($lineage -join '; '). Stop and report." }
+    if ((Get-GateBCurrentId $lines $Name) -ne $vm.Id.Guid) { throw "$Name is not the VM recorded at creation (GUID $($vm.Id.Guid)). Stop and report." }
     Assert-UnderRoot $vm.Path | Out-Null
     Get-VMHardDiskDrive -VMName $Name | ForEach-Object { Assert-UnderRoot $_.Path | Out-Null }
     $vm
@@ -258,9 +292,8 @@ function Assert-GateBEvidenceDisk([string]$Name) {
     if ($drives.Count -ne 1) { throw "$Name has $($drives.Count) evidence disks attached (exactly one required)." }
     $path = Assert-UnderRoot $drives[0].Path
     $ids = Join-Path $script:Root 'vm-ids.txt'
-    $line = Get-Content -LiteralPath $ids | Where-Object { $_ -like "$Name-Evidence *" }
     $have = (Get-VHD -Path $path).DiskIdentifier
-    if (@($line).Count -ne 1 -or ($line -split ' ')[1] -ne $have) { throw "The evidence disk of $Name ($have) is not the disk recorded at creation. Stop and report." }
+    if ((Get-GateBCurrentId @(Get-Content -LiteralPath $ids) "$Name-Evidence") -ne $have) { throw "The evidence disk of $Name ($have) is not the disk recorded at creation of the current guest. Stop and report." }
     $path
 }
 
@@ -464,4 +497,5 @@ Export-ModuleMember -Function Get-GateBRoot, Get-GateBUsageBytes, Get-FFreeBytes
     Assert-GateBNetworkPosture, Assert-GateBAuthority, Get-GateBApprovedGuest, Assert-GateBApprovedMedium, Assert-GateBVmConfiguration,
     Assert-GateBEvidenceDisk, Test-GateBExportTree, Test-GateBManifest, Test-GateBCleanupEvidence, Get-GateBSha256, ConvertFrom-GateBGuardOutput,
     Test-GateBMediumDescriptor, Test-GateBIsoCarries, Add-GateBLedgerLine, Test-GateBExportDestination, Test-GateBEvidenceVolume,
-    Test-GateBExpectedMembers, Test-GateBAttachmentProvenance, Complete-GateBExport, Test-GateBCleanupScope, Test-GateBAuthorityScope -Variable VmNames
+    Test-GateBExpectedMembers, Test-GateBAttachmentProvenance, Complete-GateBExport, Test-GateBCleanupScope, Test-GateBAuthorityScope,
+    Get-GateBCurrentId, Test-GateBRebuildLineage, Test-GateBAdmission -Variable VmNames

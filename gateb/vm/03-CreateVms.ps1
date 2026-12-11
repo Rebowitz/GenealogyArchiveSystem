@@ -25,7 +25,11 @@ if ($specs[0].Cpu -ne $g.Cpu -or $specs[0].Ram -ne ($g.MemoryMB * 1MB) -or $spec
     throw "The approved configuration of $VmName differs from this script's. Nothing created."
 }
 foreach ($s in $specs) { if (Get-VM -Name $s.Name -ErrorAction SilentlyContinue) { throw "$($s.Name) already exists. Stop and report." } }
-# The system disk and the 2 GB evidence disk at their maximum sizes, before anything is created.
+# D4-43 CP-05: a rebuild (a new guest under a previously used name) only after the previous guest was retired by 09-Cleanup.
+$idsFile = Join-Path $root 'vm-ids.txt'
+$prior = @(Test-GateBRebuildLineage @(if (Test-Path -LiteralPath $idsFile) { Get-Content -LiteralPath $idsFile }) $VmName -ForNewProvision)
+if ($prior.Count) { throw "Rebuild refused, nothing created: $($prior -join '; ')" }
+# The system disk and the 2 GiB evidence disk at their maximum sizes, before anything is created.
 Assert-GateBStorage -AdditionalBytes ($specs[0].Disk + 2GB + $specs[0].Ram) -Step "Create $VmName (fully grown, with saved-state allowance)"
 $ids = Join-Path $root 'vm-ids.txt'
 foreach ($s in $specs) {
@@ -50,6 +54,6 @@ foreach ($s in $specs) {
     Disable-VMIntegrationService -VMName $s.Name -Name 'Guest Service Interface'
     Set-GateBNetworkPosture $s.Name Offline
     Assert-GateBVmConfiguration $approved $s.Name Offline | Out-Null
-    "created $($s.Name) ($($vm.Id.Guid)): $($s.Cpu) vCPU, $([int]($s.Ram/1GB)) GB, $([int]($s.Disk/1GB)) GB dynamic VHDX, 2 GB evidence VHDX, adapter disconnected"
+    "created $($s.Name) ($($vm.Id.Guid)): $($s.Cpu) vCPU, $([int]($s.Ram/1GB)) GiB, $([int]($s.Disk/1GB)) GiB dynamic VHDX, 2 GiB evidence VHDX, adapter disconnected"
 }
 'Start ONE VM at a time (Assert-OneActiveGuest); the other guest is provisioned only after this one is exported and removed.'

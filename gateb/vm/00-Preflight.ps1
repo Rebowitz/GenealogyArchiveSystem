@@ -21,12 +21,12 @@ if (-not (Get-VMSwitch -Name 'Default Switch' -ErrorAction SilentlyContinue)) {
     throw "'Default Switch' not found. The VMs use it so that no switch is created. Stop and report."
 }
 $f = Get-Volume -DriveLetter F
-"F: {0} ({1}), {2:N1} GB free of {3:N1} GB" -f $f.FileSystemLabel, $f.FileSystem, ($f.SizeRemaining/1GB), ($f.Size/1GB)
+"F: {0} ({1}), {2:N2} GiB free of {3:N2} GiB" -f $f.FileSystemLabel, $f.FileSystem, ($f.SizeRemaining/1GB), ($f.Size/1GB)
 $dyn = Get-Disk | Where-Object { $_.IsBoot -or $_.IsSystem } | Select-Object Number, FriendlyName, PartitionStyle
 "Boot/system disks (informational):"; $dyn | Format-Table -AutoSize | Out-String | Write-Host
-# D4-41 CP-06 hard worst-case admission (every disk at its maximum, 5 GB headroom). The two guests are provisioned and
-# run ONE AT A TIME (03-CreateVms.ps1 -VmName); both fully grown together (ISOs ~12 GB + 120 GB + evidence disks) do not
-# fit the 140 GB budget, and a checkpoint counts its differencing disks at their full virtual size.
-'Worst cases (GB, fully grown, before headroom): Linux base 3+40+2=45, with one checkpoint +42=87; Windows base 6+80+2=88, with one checkpoint +82=170 (exceeds 140: no Windows checkpoint is admissible at the approved 80 GB disk)'
+# D4-41 CP-06 hard worst-case admission (every disk at its maximum, 5 GiB headroom). The two guests are provisioned and
+# run ONE AT A TIME (03-CreateVms.ps1 -VmName); both fully grown together (ISOs ~12 GiB + 120 GiB + evidence disks) do not
+# fit the 140 GiB budget, and a checkpoint counts its differencing disks at their full virtual size.
+'Worst cases (GiB, fully grown, before headroom): Linux base 3+40+2=45, with one checkpoint +42=87; Windows base 6+80+2=88, with one checkpoint +82=170 (exceeds 140: no Windows checkpoint is admissible at the approved 80 GiB disk)'
 Assert-GateBStorage -AdditionalBytes (3GB + 40GB + 2GB) -Step 'Preflight (Linux guest base, fully grown)'
 'PREFLIGHT OK (read-only; nothing changed)'

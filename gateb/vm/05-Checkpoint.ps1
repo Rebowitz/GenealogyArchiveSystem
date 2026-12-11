@@ -1,6 +1,6 @@
 # TEST-ONLY. Takes ONE named checkpoint of the stopped LINUX Gate B VM, only under an explicitly approved 'checkpoint'
 # operation. D4-42 FC-07: the procedure is checkpoint-free; a Windows checkpoint is never admissible at the approved
-# 80 GB disk (88 + 82 GB fully grown exceeds 140 GB), so this script refuses the Windows guest outright. Hard admission
+# 80 GiB disk (88 + 82 GiB fully grown exceeds 140 GiB), so this script refuses the Windows guest outright. Hard admission
 # counts the new differencing disks at the full virtual size of the disks they difference.
 param([Parameter(Mandatory)][string]$Repo,
       [Parameter(Mandatory)][ValidateSet('GAS-GateB-Linux', 'GAS-GateB-Windows')][string]$VmName,
