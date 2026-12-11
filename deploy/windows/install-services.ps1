@@ -149,6 +149,9 @@ Invoke-Icacls $AppDir /grant "*${web}:(OI)(CI)RX" "*${worker}:(OI)(CI)RX"
 Invoke-Icacls $DataDir /grant "*${web}:RX" "*${worker}:RX"
 Invoke-Icacls "$DataDir\installation.yml" /grant "*${web}:R" "*${worker}:R"
 Invoke-Icacls "$DataDir\logs" /grant "*${web}:(OI)(CI)M" "*${worker}:(OI)(CI)M"
+# D4-43 CP-01: logs\service is created with its own protected descriptor, so it no longer inherits the grant above; the
+# WinSW wrappers run as the virtual accounts and write their logs here (the rights it had before CP-01, now explicit).
+Invoke-Icacls "$DataDir\logs\service" /grant "*${web}:(OI)(CI)M" "*${worker}:(OI)(CI)M"
 Invoke-Icacls "$DataDir\secrets" /grant "*${web}:(OI)(CI)R" "*${worker}:(OI)(CI)R"
 Invoke-Icacls "$DataDir\staging" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" `
     "*${web}:(OI)(CI)M" "*${worker}:(OI)(CI)M"
