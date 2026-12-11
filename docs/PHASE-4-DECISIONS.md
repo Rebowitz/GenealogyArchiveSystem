@@ -660,6 +660,50 @@ interim `Gate-B-D4-42-Consolidated-Corrective-Work-Report.md`).
 These decisions supplement D4-42A–J. They do not replace, supersede or broaden the remaining authorization
 boundaries. The D4-42 holds above are unchanged, and no operative persistent or AU-9 record is created.
 
+## Approved decision (owner, 2026-12-10): D4-43 WP1 Gate B consolidated bounded corrective work (CP-01…CP-06)
+
+**Status: APPROVED by the owner** (all eight D4-43 decisions, owner assignment "D4-43 Consolidated Bounded Corrective
+Work Assignment", §1 and §5). These are owner-approved decisions, not builder recommendations. Identifier D4-43
+confirmed available before recording: its only prior occurrence in the repository is the D4-42 continuation clause
+"no D4-43 be created". Recorded by the builder (Claude Code) on branch `phase-4-gate-b-feasibility` only. No
+governing-branch change is authorized by D4-43.
+
+**Starting state verified.**
+- Feasibility branch `a9b068d71c00a6ef7719ee90e33aabf06890db04`: local = published, clean.
+- D4-42 final executable baseline `50041fd31409011c42a8102f7583bbe2be7657c5`; final behavioral correction `c44950c`.
+- `bbca739…`, `0a90c5e…`, `900734b…`, `e2c8676…` and `b51babc…` are ancestors of the starting head.
+- `phase-4` `59a1bb4b6494bd41f91f6b387803e4f7b3c72cc1`.
+- `main` and `phase-3` `20d68c13bc2f23cb5f0d258aef3ba6bce224a4b4`; `phase-2` `76adf06d53ca4d1af8faa76b61bdbd535c971cac`.
+- Contract `5cfb0b4…` and plan Revision 6 `709da2c…` are present.
+
+**Basis.** The independent (Codex) D4-42 consolidated corrective work review of 2026-12-10, preserved unaltered as
+[`PHASE-4-WP1-GATE-B-D4-42-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md`](PHASE-4-WP1-GATE-B-D4-42-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md).
+- SHA-256 `30880f88baf9f0683c6a472c7e896e63db9ed43649947a65b85d1534f0f1e072`, 39,291 bytes, identical to the
+  owner-supplied `Gate-B-D4-42-Independent-Corrective-Work-Review.md`. Git text conversion is unset.
+- It reviews `bbca739…` → `a9b068d…`, with final executable `50041fd…`.
+- Verdict: **REVISIONS REQUIRED — RETAIN ARCHITECTURE C**. Findings: 45 total, 28 CLOSED, 16 PARTIALLY CLOSED, 1 OPEN
+  (D4-42-IR-01). No previous closure reopened.
+
+Retained report identities:
+- D4-41 review `68da2431e6c08f3334d10f2a76dd0648ca466c2ee1be073f279b525749da6feb`.
+- D4-42 interim report `2cd7089e82e1b3862ea545dd71f536fc772efff218cb527af8a0879af5c1216c` (16,436 bytes).
+
+| Part | Decision (owner-approved text, summarised from the assignment §5) |
+|---|---|
+| **D4-43A** | Accept the D4-42 independent REVISIONS REQUIRED verdict; retain Architecture C; preserve all independently established finding closures; accept the independently reconciled 152-ZIP evidence archive, including the explained SD-36 incomplete infrastructure artifact. |
+| **D4-43B** | Authorize the bounded GAS-P4-026 product installer correction: establish the required trusted owner and protected security descriptor for newly created installation-controlled objects; do not silently change ownership of existing customer directories or shared ancestors; no expanded trusted-SID policy. |
+| **D4-43C** | Authorize replacement of the guarded Windows external unzip dependency using an existing supported platform facility, preserving authenticated Maven distribution identity, safe extraction, private execution inputs, cache restrictions and discriminating negative controls; no new project dependency or Maven dependency cache. |
+| **D4-43D** | Authorize ordinary regression testing, final guarded preparation and narrowly targeted W16 observer-lifecycle and dependent verification; preserve all shakedown restrictions, prerequisite rules and classified infrastructure retry limits; do not repeat unaffected investigations solely for commit uniformity. |
+| **D4-43E** | Authorize correction of exact record-to-medium binding, independent authority provenance, actual execution binding and associated export and cleanup preparation; synthetic and nonoperative verification only; no persistent provisioning, execution, actual authority-medium attachment or destructive VM operation. |
+| **D4-43F** | Approve checkpoint-free Windows planning; retain existing resource limits and the one-active-guest restriction; normalize operative accounting to exact bytes or explicit binary units; investigate a source-state-preserving sequential clone method at the planning level; do not execute a clone, increase the resource budget or substitute reinstall for V-H(6). |
+| **D4-43G** | Record the D4-42 independent amendment dispositions; prepare complete exact replacement wording where required; defer substantive governing adoption and B-7; retain the legacy-token reconciliation procedure as a nonoperative proposal requiring separate named authority. |
+| **D4-43H** | Retain all existing holds on persistent provisioning, execution, media acquisition, calibration, implementation transfers, formal Gate B execution, AU-9, Gate C and Work Package 2; no additional paid expenditure; another independent review is required before further authority. |
+
+**Holds:** AU-9 NOT AUTHORIZED; Gate B UNACCEPTED; Gate C NOT AUTHORIZED; WP2 HOLD. Persistent provisioning and
+execution, media acquisition, authority-medium attachment, clone, calibration, operative reconciliation, transfers,
+governing amendment adoption and paid expenditure are NOT AUTHORIZED. No operative persistent or AU-9 record is
+created.
+
 ---
 
 ## Decision trail (preserved; superseded where the approved record differs)
