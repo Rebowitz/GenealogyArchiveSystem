@@ -1,11 +1,21 @@
-# TEST-ONLY. D4-42 FC-05: builds the read-only AUTHORITY MEDIUM for one Gate B guest and attaches it to the stopped VM.
-# Guests are offline, so this optical image is their only channel for the owner-approved digest of the persistent-
-# preparation record (gateb.guard.OwnerDigestChannel, guest side). It is built ONLY after the host authority has verified
-# the record against the owner's repository variable (operation 'authority'); the digest written is the SHA-256 of the
-# record bytes the host guard just admitted, never a caller-supplied value. Contents: GASPV/PV.sha256 and a copy of the
-# record (GASPV/PERSISTENT-PREPARATION.authorization). ISO 9660 + Joliet via the Windows built-in IMAPI2 file-system
-# image COM component (no new dependency). The image is written under F:\GAS-GateB\Authority and never modified; a new
-# record means a new image file. Nothing here runs a recorder.
+# TEST-ONLY. D4-42 FC-05, corrected under D4-43 CP-04: builds the read-only AUTHORITY MEDIUM for one Gate B guest and
+# attaches it to the stopped VM. Guests are offline, so this optical image is their only channel for the owner-approved
+# digest of the persistent-preparation record (gateb.guard.OwnerDigestChannel, guest side).
+#
+# Exact validated-byte handoff (D4-43 §23): the medium carries EXACTLY the record bytes the host guard admitted for
+# operation 'authority' (verified by the guard against the owner's repository variable; handed over by the guard as
+# ADMITTED record_base64 and re-verified against ADMITTED record_sha256 by ConvertFrom-GateBGuardOutput). This script
+# never reads the record file, so a record replaced after validation is never transferred. The medium descriptor
+# (GASPV/MEDIUM.txt) is produced by the guard and checked here: it binds the record identity, generation, stage, guest,
+# enrolled machine, record digest and expiry.
+#
+# Construction: staged under the workspace, written as <name>.iso.partial, verified to carry the exact record,
+# descriptor and digest bytes, then renamed. A failed or interrupted construction leaves the .partial file (an
+# attributable incomplete attempt, never attached, and it stops cleanup). Attachment: exactly one authority medium,
+# whose path and SHA-256 are re-verified after attachment. Every step is written to Authority\attachments.txt
+# (BUILD-STARTED, BUILD-FAILED, ATTACH-FAILED, ATTACHED with VM GUID, generation, record, digests); export later
+# requires that each guest admission names an ATTACHED medium of that VM. Nothing here runs a recorder.
+# ISO 9660 + Joliet via the Windows built-in IMAPI2 file-system image COM component (no new dependency).
 param([Parameter(Mandatory)][string]$Repo,
       [Parameter(Mandatory)][ValidateSet('GAS-GateB-Linux', 'GAS-GateB-Windows')][string]$VmName)
 Import-Module (Join-Path $PSScriptRoot 'GateBVm.psm1') -Force
@@ -15,19 +25,28 @@ $approved = Assert-GateBAuthority -Repo $Repo -Operation authority -Guest $VmNam
 Assert-GateBWorkspace
 $vm = Assert-GateBVm $VmName
 if ($vm.State -ne 'Off') { throw "$VmName must be Off before its authority medium is attached." }
-$recordPath = Join-Path $Repo 'gateb\PERSISTENT-PREPARATION.authorization'
-$bytes = [IO.File]::ReadAllBytes($recordPath)
-$digest = (([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)) | ForEach-Object { $_.ToString('x2') }) -join ''
+$bytes = [byte[]]$approved['admitted_bytes']          # the exact admitted bytes (never re-read from the record file)
+$digest = $approved['admitted_sha256']
+$descriptor = [byte[]]$approved['medium_descriptor']
+$dp = @(Test-GateBMediumDescriptor $descriptor $approved $VmName)
+if ($dp.Count) { throw "Medium descriptor refused, nothing built: $($dp -join '; ')" }
 $dir = Assert-UnderRoot (Join-Path (Get-GateBRoot) 'Authority')
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
-$iso = Join-Path $dir ("{0}-{1}-{2}.iso" -f $VmName, $approved['record'], $digest.Substring(0, 16))
-if (Test-Path -LiteralPath $iso) { throw "$iso already exists; an authority medium is never rewritten." }
+$ledger = Join-Path $dir 'attachments.txt'
+$descSha = Get-GateBSha256 $descriptor
+$who = "vm=$($vm.Id.Guid) guest=$VmName generation=$($approved['generation']) record=$($approved['record']) record_sha256=$digest descriptor_sha256=$descSha"
+$iso = Join-Path $dir ("{0}-{1}-g{2}-{3}.iso" -f $VmName, $approved['record'], $approved['generation'], $digest.Substring(0, 16))
+$partial = "$iso.partial"
+if ((Test-Path -LiteralPath $iso) -or (Test-Path -LiteralPath $partial)) { throw "$iso (or an incomplete attempt of it) already exists; an authority medium is never rewritten." }
 Assert-GateBStorage -AdditionalBytes 16MB -Step "Authority medium for $VmName"
-$stage = Join-Path ([IO.Path]::GetTempPath()) ("gaspv-" + [Guid]::NewGuid())
+Add-GateBLedgerLine $ledger "BUILD-STARTED $who"
+$pvLine = [Text.Encoding]::ASCII.GetBytes("$digest`n")
+$stage = Assert-UnderRoot (Join-Path $dir ("stage-" + [Guid]::NewGuid()))
 New-Item -ItemType Directory -Path (Join-Path $stage 'GASPV') | Out-Null
 try {
-    [IO.File]::WriteAllText((Join-Path $stage 'GASPV\PV.sha256'), "$digest`n", [Text.Encoding]::ASCII)
+    [IO.File]::WriteAllBytes((Join-Path $stage 'GASPV\PV.sha256'), $pvLine)
     [IO.File]::WriteAllBytes((Join-Path $stage 'GASPV\PERSISTENT-PREPARATION.authorization'), $bytes)
+    [IO.File]::WriteAllBytes((Join-Path $stage 'GASPV\MEDIUM.txt'), $descriptor)
     $fsi = New-Object -ComObject IMAPI2FS.MsftFileSystemImage
     $fsi.FileSystemsToCreate = 3   # ISO 9660 + Joliet
     $fsi.VolumeName = 'GASPV'
@@ -48,15 +67,29 @@ namespace GateB {
 }
 '@
     }
-    [GateB.IsoWriter]::Write($stream, $iso)
+    [GateB.IsoWriter]::Write($stream, $partial)
+    $carry = @(Test-GateBIsoCarries $partial @{ 'admitted record' = $bytes; 'medium descriptor' = $descriptor; 'digest line' = $pvLine })
+    if ($carry.Count) { throw "the built image is not the admitted medium: $($carry -join '; ')" }
+} catch {
+    Add-GateBLedgerLine $ledger "BUILD-FAILED $who reason=$($_.Exception.Message -replace '\s+', '_')"
+    throw "Authority medium construction failed; $partial (if any) is kept as an incomplete attempt and never attached: $($_.Exception.Message)"
 } finally {
     Remove-Item -LiteralPath $stage -Recurse -Force
 }
+Move-Item -LiteralPath $partial -Destination $iso
 Set-ItemProperty -LiteralPath $iso -Name IsReadOnly -Value $true
 $isoSha = (Get-FileHash -Algorithm SHA256 -LiteralPath $iso).Hash.ToLowerInvariant()
 "$VmName-Authority $isoSha $digest" | Add-Content -Encoding ASCII -LiteralPath (Join-Path (Get-GateBRoot) 'vm-ids.txt')
-Get-VMDvdDrive -VMName $VmName | Where-Object { $_.Path -and (Split-Path $_.Path -Leaf) -like "$VmName-*.iso" -and (Split-Path (Split-Path $_.Path) -Leaf) -eq 'Authority' } |
-    Remove-VMDvdDrive
-Add-VMDvdDrive -VMName $VmName -Path $iso
-Assert-GateBVmConfiguration $approved $VmName Offline | Out-Null
-"authority medium $iso (sha256 $isoSha) carrying record digest $digest attached to $VmName"
+try {
+    Get-VMDvdDrive -VMName $VmName | Where-Object { $_.Path -and (Split-Path (Split-Path $_.Path) -Leaf) -eq 'Authority' } | Remove-VMDvdDrive
+    Add-VMDvdDrive -VMName $VmName -Path $iso
+    $att = @(Get-VMDvdDrive -VMName $VmName | Where-Object { $_.Path -and (Split-Path (Split-Path $_.Path) -Leaf) -eq 'Authority' })
+    if ($att.Count -ne 1 -or $att[0].Path -ne $iso) { throw "$($att.Count) authority media attached (exactly $iso required)" }
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $att[0].Path).Hash.ToLowerInvariant() -ne $isoSha) { throw 'the attached image changed after construction' }
+    Assert-GateBVmConfiguration $approved $VmName Offline | Out-Null
+} catch {
+    Add-GateBLedgerLine $ledger "ATTACH-FAILED $who medium_sha256=$isoSha reason=$($_.Exception.Message -replace '\s+', '_')"
+    throw "Authority medium attachment failed (recorded; no recorder may rely on it): $($_.Exception.Message)"
+}
+Add-GateBLedgerLine $ledger "ATTACHED $who medium_sha256=$isoSha"
+"authority medium $iso (sha256 $isoSha) carrying record $($approved['record']) generation $($approved['generation']) digest $digest attached to $VmName"

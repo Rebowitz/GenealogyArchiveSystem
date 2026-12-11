@@ -41,9 +41,13 @@ public final class VmVhRecord {
             System.exit(64);
         }
         // D4-41 CP-06: the separate persistent-preparation authority (never AU-9).
-        PersistentGuard.require(repo, gateb.identity.PersistentRequests.requestFor(repo, args[4], "record", args[3], false));
+        PersistentGuard.Verdict admitted = PersistentRequests.admit(repo, args[4], "record", args[3], false, null);
         String event = args[1];
         Path records = Path.of(args[2]);
+        String authority = "LABEL=" + PersistentGuard.CLASSIFICATION.replace(' ', '_') + " EVENT=" + event + "-authority "
+                + PersistentRequests.admissionLine(admitted) + " AT=" + Instant.now() + "\n";
+        Files.writeString(records, authority, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        System.out.print(authority);
         HostSetup host = new HostSetup();
         try {
             Path classes = host.subjectClasses(repo.resolve("gateb/target/classes"));

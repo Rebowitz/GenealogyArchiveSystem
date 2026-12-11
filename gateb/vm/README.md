@@ -139,6 +139,7 @@ owner_decision=D4-nn
 classification=PERSISTENT PREPARATION OBSERVATION — NOT GATE B EVIDENCE
 grants=none beyond the named schedules and operations; no AU-9, no network-filesystem, no Gate C, no WP2
 stage=<provision|record>
+generation=<positive integer; each new record for the same guests takes a higher one (D4-43 CP-04)>
 implementation_commit=<40-hex clean commit the guests and host run>
 procedure_sha256=<SHA-256 of this README at that commit>
 build_sha256=<class-tree digest from PersistentBindingMain>
@@ -150,7 +151,7 @@ media=<iso-name>:<sha256>,<iso-name>:<sha256>
 schedules=<none (stage=provision) | subset of V-H-5,V-H-6,D-8-identity,D-8-linux-exclusion>
 operations=<subset of media,provision,setup,authority,record,resume,checkpoint,export,cleanup>
 workspace=F:\GAS-GateB
-evidence=F:\GAS-GateB\evidence\<run label>
+evidence=<F:\GAS-GateB\Evidence\<run label> | F:\GAS-GateB\Evidence>
 resources=workspace_gb=140,free_floor_gb=30,active_guests=1
 valid_from=<ISO-8601 instant>
 valid_until=<ISO-8601 instant>
@@ -158,7 +159,7 @@ valid_until=<ISO-8601 instant>
 **Independent owner digest channel (D4-42 FC-05).** The approved digest is never taken from the caller: a set
 `GAS_GATEB_PV` is itself a refusal. The owner sets the repository variable `GAS_GATEB_PV_APPROVED` (GitHub repository
 settings; the builder never sets it) to the SHA-256 of the record bytes. Host operations read it through the owner's
-authenticated GitHub CLI (`%ProgramFiles%\GitHub CLI\gh.exe`). Offline guests read it only from the read-only
+authenticated GitHub CLI (fixed path `C:\Program Files\GitHub CLI\gh.exe`; D4-43 CP-04 admission below). Offline guests read it only from the read-only
 **authority medium** that `07-AuthorityMedium.ps1` (operation `authority`) builds after the host guard has verified the
 record (`GASPV/PV.sha256` on an ISO 9660 optical image; Linux reads it from a read-only `/dev/sr*` mount, Windows from a
 read-only CDFS/UDF volume). **Executable binding:** the guard compares `build_sha256` with the class tree it was loaded
@@ -176,6 +177,48 @@ or evidence path outside `F:\GAS-GateB`. It also refuses a missing or caller-env
 scripts tree or JDK, an invoking script outside `gateb/vm`, and a stage violation. Resume, checkpoint, export and
 cleanup are separate operations. Digests (read-only): `java -cp gateb/target/classes gateb.identity.MachineDigestMain`
 and `gateb.identity.PersistentBindingMain <repo>`.
+
+**Authority trust boundary (D4-43 CP-04; owner verification required before any use).** What the mechanism establishes
+and what it relies on:
+- *Who may set the approved digest.* Only accounts with administration rights on `Rebowitz/GenealogyArchiveSystem` can
+  create or change the Actions variable `GAS_GATEB_PV_APPROVED`. The mechanism treats that variable as owner-controlled
+  ONLY if the owner confirms that no account other than the owner's holds those rights (collaborators, organization
+  owners, deploy keys or GitHub Apps with `actions_variables:write`, and Actions workflows with a token that can write
+  variables). **Not inspected by the builder** (live repository settings are outside the present authorization).
+- *Which repository, variable and endpoint.* Exactly that repository and variable on `github.com`, named explicitly on
+  the command line (`gh api --hostname github.com --method GET repos/<repo>/actions/variables/<name>`); the response
+  must name that variable and carry exactly one digest.
+- *Which identity.* The CLI's authenticated login must be the owner account `Rebowitz` (checked at every use with
+  `gh api user`). The token stays in the CLI's own credential store; it is never read, printed or passed by the guard.
+- *Which client.* Only `C:\Program Files\GitHub CLI\gh.exe`, owned with its directory chain by SYSTEM,
+  Administrators or TrustedInstaller with no other principal holding a modifying right; no PATH or `ProgramFiles`
+  resolution. The caller's environment may not set `GH_HOST`, `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`,
+  `GITHUB_ENTERPRISE_TOKEN`, `GH_CONFIG_DIR`, `XDG_CONFIG_HOME`, `GH_REPO`, `GH_PATH`, `GH_DEBUG`, `DEBUG`, `GODEBUG`,
+  `HTTP(S)_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE` or `SSL_CERT_DIR`; `APPDATA` must be the profile's own; the
+  CLI configuration may not set `http_unix_socket`. The child gets an allow-listed environment (PATH = System32 only).
+  Each query is a fresh process: 60 s observation deadline, then the process and its descendants are destroyed and
+  awaited for up to 15 s (retirement); output over 4 KiB, after a timeout, or not complete at exit is discarded.
+- *Who may invoke the channel and build or attach media.* An elevated host administrator running the bound
+  `gateb/vm` scripts. Host administrators are trusted (they control the owner's credential store, Hyper-V and the
+  workspace); a hostile host administrator is outside the supported model. Running the Java guard directly only
+  evaluates: it changes no host or VM state.
+- *Guests.* A read-only optical medium does not establish the provenance of its contents. The guest admits exactly one
+  `GASPV` medium whose record copy, `PV.sha256` and descriptor (`GASPV/MEDIUM.txt`: record, generation, stage, guest,
+  enrolled machine, record digest, expiry) agree with each other and with the checkout's own record byte for byte;
+  missing, wrong, multiple or disagreeing media are refused. Provenance is established on the host: `07` appends
+  `ATTACHED vm=<GUID> ... descriptor_sha256=<d>` to `Authority\attachments.txt` only after verifying the host channel
+  and the attached image; every guest admission writes `MEDIUM_DESCRIPTOR_SHA256=<d>` into its records; export refuses
+  COMPLETE unless every such admission names an ATTACHED medium of that VM. A guest administrator controls the guest
+  kernel; a hostile guest kernel is outside the model.
+- *Generation.* Each machine keeps a high-water mark of admitted generations (guest: `.git/gateb-authority-generation`
+  in its checkout; host: `F:\GAS-GateB\admitted-generations.txt`) and refuses a lower one.
+- *Actual execution.* The class tree must carry `gateb-build.sources.sha256` (written by `gateb/build.sh|ps1`) equal to
+  the digest of the checkout's `gateb/src` now (a stale or foreign build is refused), besides `build_sha256`,
+  `scripts_sha256`, the JDK and the invoking script. Classes loaded from a JAR have no class tree and are refused.
+
+**Owner verification required before any persistent use** (none performed here): repository administration and
+variable-write rights limited to the owner; the host CLI logged in as `Rebowitz`; the CLI installed at the fixed path
+with the ownership above; and the owner's own creation of the variable after reviewing the record bytes.
 
 **Host operations and their checks.** `01-CreateFolders.ps1 -Repo` (setup; records the F: volume identity),
 `02-VerifyMedia.ps1 -Repo` (media), `03-CreateVms.ps1 -Repo -VmName -Iso` (provision; ONE named VM; records its
@@ -208,7 +251,7 @@ production database is ever used in a guest.
 DiskIdentifier recorded in `vm-ids.txt`) holding exactly one volume formatted inside the guest (Linux: FAT32, mounted
 at `/mnt/gas-evidence`, readable by the host; Windows: NTFS, `E:\`). Recorders append durably (fsync) to files under
 `<RunLabel>/` on it, with wall-clock (`AT=`) and monotonic (`MONO_NS=`) times. With the guest Off,
-`06-ExportEvidence.ps1 -VmName -RunLabel` does the following:
+`06-ExportEvidence.ps1 -VmName -RunLabel -ExpectedMember <relative files>` does the following:
 - binds the disk by its recorded identifier;
 - mounts it read-only and requires one partition and one volume of the expected filesystem;
 - takes only the run directory;
@@ -218,12 +261,21 @@ at `/mnt/gas-evidence`, readable by the host; Windows: NTFS, `E:\`). Recorders a
   replaced by their SHA-256; the exact binding stays local);
 - marks the export `INCOMPLETE` first and `COMPLETE` only after the whole manifest re-verifies (none missing, none
   extra, every hash). An empty run is never complete.
+- D4-43 CP-04: consumes the guard's export authority for that guest; requires the record's approved evidence
+  destination; requires the run directory to hold exactly the `-ExpectedMember` files (the schedule's expected records;
+  none missing, none extra); requires every guest authority admission in the evidence to name a medium the host
+  ATTACHED to this VM; publishes `COMPLETE` (via a temporary file and rename) only after all of that, otherwise appends
+  the reason to `INCOMPLETE` and keeps the attempt.
 
 Incomplete and adverse records are exported the same way and never discarded. `09-Cleanup.ps1` requires a non-empty
 `-RequiredExports` list naming every export present, each COMPLETE and re-verified, and an external copy outside the
 workspace with a byte-identical manifest that also re-verifies. Every disk and medium it removes must be recorded or
-approved. Synthetic controls (no Hyper-V, nothing outside a temporary directory):
-`powershell -File gateb/vm-controls/FC06-SyntheticControls.ps1`.
+approved. D4-43 CP-04: cleanup authority is checked for each guest removed; a guest folder is removed only when every
+file is accounted for by a disk identifier recorded for that guest or by the VM's GUID, the Authority folder only when
+every image is recorded and no `.partial` attempt exists; each step is appended to `<ExternalCopyRoot>\cleanup-ledger.txt`;
+a repeated cleanup re-runs every check. Synthetic controls (no Hyper-V, nothing outside a temporary directory):
+`powershell -File gateb/vm-controls/FC06-SyntheticControls.ps1` and `gateb/vm-controls/CP04-SyntheticControls.ps1`;
+the Java controls run in `gateb/build.sh|ps1` (lines `ok: CP-04 ...`).
 
 **Valid, incomplete and invalid runs.** A run is **valid** when the authority covered it, the guest was Offline, the
 records are complete and the recorder printed a `VERDICT=`; **incomplete** when a recorder ended without a verdict or a

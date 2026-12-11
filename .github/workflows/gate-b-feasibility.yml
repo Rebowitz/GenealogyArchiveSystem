@@ -42,6 +42,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File gateb/vm-controls/FC06-SyntheticControls.ps1
+      - name: D4-43 CP-04 synthetic authority handoff, medium, export and cleanup binding controls (no Hyper-V, temporary directory only)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File gateb/vm-controls/CP04-SyntheticControls.ps1
       - name: GAS-GB-PREP-005 pinned Handle download verifies, and a tampered pin fails closed (never runs the tool)
         if: runner.os == 'Windows'
         shell: pwsh

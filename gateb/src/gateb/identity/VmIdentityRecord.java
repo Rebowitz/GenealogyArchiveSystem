@@ -68,7 +68,7 @@ public final class VmIdentityRecord {
         Path repo = Path.of(args[1]).toAbsolutePath();
         String guest = args[4];
         String scenario = args[5];
-        PersistentGuard.require(repo, gateb.identity.PersistentRequests.requestFor(repo, "D-8-identity", "record", guest, false));
+        PersistentGuard.Verdict admitted = PersistentRequests.admit(repo, "D-8-identity", "record", guest, false, null);
         String mode = args[0];
         Path state = Path.of(args[2]);
         Path records = Path.of(args[3]);
@@ -88,6 +88,7 @@ public final class VmIdentityRecord {
         String matrix = String.join(",", accounts.stream().map(Account::name).toList());
         String boot = bootIdentity(host.windows());
         String machine = machine();
+        record(records, "LABEL=" + PersistentGuard.CLASSIFICATION.replace(' ', '_') + " EVENT=" + mode + "-authority " + PersistentRequests.admissionLine(admitted));
         record(records, "LABEL=" + PersistentGuard.CLASSIFICATION.replace(' ', '_') + " EVENT=" + mode + " SCENARIO=" + scenario
                 + " GUEST=" + guest + " BOOT=" + boot + " MACHINE=" + machine + " CONTEXT="
                 + (host.windows() ? "windows" : OsProcessIdentity.linuxContextReport().replace(' ', '_')));

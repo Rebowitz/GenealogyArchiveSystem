@@ -53,6 +53,21 @@ import java.util.regex.Pattern;
  *       for a guest enrolled by its own machine digest (a clone or rebuild is a different guest entry, enrolled
  *       separately). It admits no media or provisioning operation.</li>
  * </ul>
+ * <p>
+ * <b>D4-43 CP-04.</b>
+ * <ul>
+ *   <li><b>Exact bytes.</b> The digest is computed over the record's raw bytes (strict UTF-8 decoding; malformed text is
+ *       refused), and an authorizing verdict carries exactly those bytes, so a consumer (the authority-medium builder)
+ *       transfers the validated bytes and never re-reads the record.</li>
+ *   <li><b>Generation.</b> The record names {@code generation=N}. A machine never admits a lower generation than one it
+ *       already admitted (its high-water mark: {@code .git/gateb-authority-generation} in a guest checkout,
+ *       {@code F:\GAS-GateB\admitted-generations.txt} on the host).</li>
+ *   <li><b>Stale compiled artifact.</b> The executing class tree must carry the stamp {@value #SOURCES_STAMP} written by
+ *       {@code gateb/build.sh|ps1} and equal to the digest of the checkout's {@code gateb/src} tree now.</li>
+ *   <li><b>Guest medium.</b> A guest-side recorder is admitted only with exactly one admitted authority medium whose
+ *       record copy is byte-identical to the checkout's record and whose descriptor names this record, generation,
+ *       stage, guest, enrolled machine, record digest and expiry ({@link #mediumProblem}).</li>
+ * </ul>
  */
 public final class PersistentGuard {
 
@@ -61,6 +76,8 @@ public final class PersistentGuard {
     /** D4-42 FC-05: the owner-set repository variable holding the approved record digest (host channel). */
     public static final String HOST_VARIABLE = "GAS_GATEB_PV_APPROVED";
     public static final String CLASSIFICATION = "PERSISTENT PREPARATION OBSERVATION — NOT GATE B EVIDENCE";
+    /** D4-43 CP-04: stamp file in the class tree: the digest of the gateb/src tree it was compiled from. */
+    public static final String SOURCES_STAMP = "gateb-build.sources.sha256";
     public static final String GRANTS = "none beyond the named schedules and operations; no AU-9, no network-filesystem, no Gate C, no WP2";
 
     public static final Set<String> SCHEDULES = Set.of("V-H-5", "V-H-6", "D-8-identity", "D-8-linux-exclusion");
@@ -71,7 +88,7 @@ public final class PersistentGuard {
     /** D4-42 FC-05 stage 2 (recording on enrolled guests). */
     public static final Set<String> RECORD_OPERATIONS = Set.of("setup", "authority", "record", "resume", "checkpoint", "export", "cleanup");
 
-    static final List<String> KEYS = List.of("record", "owner_decision", "classification", "grants", "stage", "implementation_commit",
+    static final List<String> KEYS = List.of("record", "owner_decision", "classification", "grants", "stage", "generation", "implementation_commit",
             "procedure_sha256", "build_sha256", "scripts_sha256", "jdk", "host_machine_sha256", "guests", "media", "schedules",
             "operations", "workspace", "evidence", "resources", "valid_from", "valid_until");
 
@@ -87,12 +104,15 @@ public final class PersistentGuard {
     /** A requested use of the authority. {@code machineSha256}: the current machine's identifier digest. */
     public record Request(String schedule, String operation, String guest, boolean hostSide, String machineSha256,
                           String headCommit, boolean cleanTree, String procedureSha256, Instant now, String buildSha256,
-                          String scriptsSha256, String jdk, String invokingScript) {
+                          String scriptsSha256, String jdk, String invokingScript, int minimumGeneration, String sourcesSha256,
+                          String buildSourcesSha256) {
     }
 
-    public record Verdict(boolean authorized, String detail, Map<String, String> record) {
+    /** An authorizing verdict carries the exact admitted record bytes, their digest and (guest side) the admitted medium. */
+    public record Verdict(boolean authorized, String detail, Map<String, String> record, byte[] recordBytes, String recordSha256,
+                          OwnerDigestChannel.Medium medium) {
         static Verdict refuse(String why) {
-            return new Verdict(false, "PERSISTENT PREPARATION GUARD: REFUSED. " + why, Map.of());
+            return new Verdict(false, "PERSISTENT PREPARATION GUARD: REFUSED. " + why, Map.of(), null, null, null);
         }
     }
 
@@ -176,19 +196,68 @@ public final class PersistentGuard {
         return m;
     }
 
-    /** Pure evaluation (the self-check drives it with synthetic records only). */
+    /** Pure evaluation of a text record without a medium (host side; the self-check). */
     public static Verdict evaluate(String recordText, String approvedDigest, String channel, boolean au9Context, boolean shakedownContext,
                                    Request rq) {
+        return evaluate(recordText == null ? null : recordText.getBytes(StandardCharsets.UTF_8), approvedDigest, channel, au9Context,
+                shakedownContext, rq, null);
+    }
+
+    /**
+     * D4-43 CP-04: the binding of an admitted authority medium to the record and the request; null when bound. Pure.
+     * {@code record}: the checkout's exact record bytes; {@code r}: their parsed values.
+     */
+    public static String mediumProblem(OwnerDigestChannel.Medium m, byte[] record, String digest, Map<String, String> r, Request rq) {
+        if (m == null) {
+            return "a guest-side recorder requires exactly one admitted authority medium";
+        }
+        Map<String, String> d = m.descriptor();
+        if (!java.util.Arrays.equals(m.record(), record)) {
+            return "record-to-medium substitution: the checkout's record is not byte-identical to the medium's record";
+        }
+        if (!digest.equals(d.get("record_sha256"))) {
+            return "wrong record digest on the authority medium";
+        }
+        if (!r.get("record").equals(d.get("record"))) {
+            return "the authority medium is for record " + d.get("record") + ", not " + r.get("record");
+        }
+        if (!r.get("generation").equals(d.get("generation"))) {
+            return "the authority medium carries generation " + d.get("generation") + ", the record " + r.get("generation");
+        }
+        if (!r.get("stage").equals(d.get("stage"))) {
+            return "the authority medium is for stage " + d.get("stage") + ", the record is stage " + r.get("stage");
+        }
+        if (rq.guest() == null || !rq.guest().equals(d.get("guest"))) {
+            return "the authority medium is for guest " + d.get("guest") + ", not " + rq.guest();
+        }
+        if (!d.get("guest_machine").equals(rq.machineSha256())) {
+            return "the authority medium names another enrolled machine";
+        }
+        if (!r.get("valid_until").equals(d.get("valid_until"))) {
+            return "the authority medium's expiry differs from the record's";
+        }
+        return null;
+    }
+
+    /** Pure evaluation (the self-check drives it with synthetic records only). */
+    public static Verdict evaluate(byte[] recordBytes, String approvedDigest, String channel, boolean au9Context, boolean shakedownContext,
+                                   Request rq, OwnerDigestChannel.Medium medium) {
         if (channel == null || channel.isBlank() || channel.equals("environment")) {
             return Verdict.refuse("no independent owner digest channel (the approved digest is never taken from the caller)");
         }
-        if (recordText == null) {
+        if (recordBytes == null) {
             return Verdict.refuse("record " + RECORD + " is absent: persistent preparation NOT AUTHORIZED");
         }
         if (au9Context || shakedownContext) {
             return Verdict.refuse("an AU-9 or shakedown authority context is present; persistent preparation never shares it");
         }
-        String digest = sha256(recordText.getBytes(StandardCharsets.UTF_8));
+        String recordText;
+        try {
+            recordText = StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(recordBytes)).toString();
+        } catch (java.nio.charset.CharacterCodingException e) {
+            return Verdict.refuse("the record is not well-formed UTF-8");
+        }
+        String digest = sha256(recordBytes);
         if (approvedDigest == null || !approvedDigest.strip().equals(digest)) {
             return Verdict.refuse("the owner-approved digest from " + channel + " does not equal the SHA-256 of the record (" + digest + ")");
         }
@@ -202,6 +271,13 @@ public final class PersistentGuard {
         }
         if (!r.get("classification").equals(CLASSIFICATION) || !r.get("grants").equals(GRANTS)) {
             return Verdict.refuse("classification or grants differ from the required text");
+        }
+        if (!r.get("generation").matches("[1-9][0-9]{0,5}")) {
+            return Verdict.refuse("generation must be a positive integer");
+        }
+        if (Integer.parseInt(r.get("generation")) < rq.minimumGeneration()) {
+            return Verdict.refuse("stale authorization generation " + r.get("generation") + ": this machine already admitted generation "
+                    + rq.minimumGeneration());
         }
         if (!COMMIT.matcher(r.get("implementation_commit")).matches() || !SHA.matcher(r.get("procedure_sha256")).matches()
                 || !SHA.matcher(r.get("host_machine_sha256")).matches() || !SHA.matcher(r.get("build_sha256")).matches()
@@ -284,6 +360,10 @@ public final class PersistentGuard {
         if (!r.get("scripts_sha256").equals(rq.scriptsSha256())) {
             return Verdict.refuse("the gateb/vm scripts (" + rq.scriptsSha256() + ") are not the approved scripts");
         }
+        if (rq.sourcesSha256() == null || !SHA.matcher(rq.sourcesSha256()).matches() || !rq.sourcesSha256().equals(rq.buildSourcesSha256())) {
+            return Verdict.refuse("stale compiled artifact: the executing classes were not built from the checkout's gateb/src (stamp "
+                    + rq.buildSourcesSha256() + ", sources " + rq.sourcesSha256() + ")");
+        }
         if (!r.get("jdk").equals(rq.jdk())) {
             return Verdict.refuse("the executing JDK " + rq.jdk() + " is not the approved " + r.get("jdk"));
         }
@@ -309,17 +389,24 @@ public final class PersistentGuard {
             if (!g[4].equals(rq.machineSha256())) {
                 return Verdict.refuse("this machine is not the record's guest " + rq.guest());
             }
+            String m = mediumProblem(medium, recordBytes, digest, r, rq);
+            if (m != null) {
+                return Verdict.refuse(m);
+            }
         }
-        return new Verdict(true, "PERSISTENT PREPARATION AUTHORIZED by " + r.get("record") + " (" + r.get("owner_decision")
-                + ") for " + rq.schedule() + "/" + rq.operation() + "; results labelled " + CLASSIFICATION, Map.copyOf(r));
+        return new Verdict(true, "PERSISTENT PREPARATION AUTHORIZED by " + r.get("record") + " generation " + r.get("generation") + " ("
+                + r.get("owner_decision") + ") for " + rq.schedule() + "/" + rq.operation() + "; record sha256 " + digest
+                + (medium == null ? "" : "; medium descriptor sha256 " + medium.descriptorSha256()) + "; results labelled " + CLASSIFICATION,
+                Map.copyOf(r), recordBytes.clone(), digest, rq.hostSide() ? null : medium);
     }
 
     /** Reads the real record, variable and context; {@code rq} carries the requested scope and observed identities. */
     public static Verdict evaluate(Path repositoryRoot, Request rq) {
         Path record = repositoryRoot.resolve(RECORD);
-        String text;
+        byte[] bytes;
         try {
-            text = Files.isRegularFile(record, LinkOption.NOFOLLOW_LINKS) ? Files.readString(record, StandardCharsets.UTF_8) : null;
+            // D4-43 CP-04: one read of the raw bytes; every later use takes them from the verdict.
+            bytes = Files.isRegularFile(record, LinkOption.NOFOLLOW_LINKS) ? Files.readAllBytes(record) : null;
         } catch (IOException e) {
             return Verdict.refuse("record unreadable: " + e.getClass().getSimpleName());
         }
@@ -332,7 +419,7 @@ public final class PersistentGuard {
         if (reading.digest() == null) {
             return Verdict.refuse("owner digest channel " + reading.channel() + " unavailable: " + reading.detail());
         }
-        return evaluate(text, reading.digest(), reading.channel(), au9, shakedown, rq);
+        return evaluate(bytes, reading.digest(), reading.channel(), au9, shakedown, rq, reading.medium());
     }
 
     /** Exits the JVM with status 3 unless the persistent-preparation authority covers {@code rq}. */

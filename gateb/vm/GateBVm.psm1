@@ -145,10 +145,63 @@ function Assert-GateBAuthority {
     $classes = Join-Path $Repo 'gateb\target\classes'
     $out = & $java -cp $classes gateb.identity.PersistentGuardMain $Repo $Schedule $Operation $Guest host $invoker
     if ($LASTEXITCODE -ne 0) { throw "Persistent-preparation authority REFUSED operation '$Operation' (exit $LASTEXITCODE). Nothing changed." }
-    $approved = @{}
-    foreach ($l in $out) { if ($l -match '^APPROVED ([a-z_0-9]+)=(.*)$') { $approved[$Matches[1]] = $Matches[2] } }
+    ConvertFrom-GateBGuardOutput @($out)
+}
+
+function Get-GateBSha256([byte[]]$Bytes) {
+    (([Security.Cryptography.SHA256]::Create().ComputeHash($Bytes)) | ForEach-Object { $_.ToString('x2') }) -join ''
+}
+
+# D4-43 CP-04: the guard's output -> the approved record values plus the EXACT admitted record bytes, verified against
+# the digest the guard admitted (which it verified against the owner channel). Callers use admitted_bytes and never
+# read the record file again, so a record swapped after validation is never transferred. medium_descriptor: the exact
+# descriptor bytes the guard produced for operation 'authority'.
+function ConvertFrom-GateBGuardOutput([string[]]$Lines) {
+    $approved = @{}; $admitted = @{}
+    foreach ($l in @($Lines)) {
+        if ($l -cmatch '^APPROVED ([a-z_0-9]+)=(.*)$') { $t = $approved } elseif ($l -cmatch '^ADMITTED ([a-z_0-9]+)=(.*)$') { $t = $admitted } else { continue }
+        if ($t.ContainsKey($Matches[1])) { throw "The guard output repeats $($Matches[1]). Nothing changed." }
+        $t[$Matches[1]] = $Matches[2]
+    }
     if (-not $approved['record']) { throw 'The guard returned no approved record values. Nothing changed.' }
+    if ($admitted['record_sha256'] -cnotmatch '^[0-9a-f]{64}$' -or -not $admitted['record_base64']) { throw 'The guard did not hand over the admitted record. Nothing changed.' }
+    try { $bytes = [Convert]::FromBase64String($admitted['record_base64']) } catch { throw 'The handed-over record is not valid base64. Nothing changed.' }
+    if ((Get-GateBSha256 $bytes) -cne $admitted['record_sha256']) { throw 'The handed-over record bytes do not match the admitted digest. Nothing changed.' }
+    $approved['admitted_sha256'] = $admitted['record_sha256']
+    $approved['admitted_bytes'] = $bytes
+    if ($admitted.ContainsKey('medium_descriptor_base64')) {
+        try { $approved['medium_descriptor'] = [Convert]::FromBase64String($admitted['medium_descriptor_base64']) } catch { throw 'The medium descriptor is not valid base64. Nothing changed.' }
+    }
     $approved
+}
+
+# D4-43 CP-04: problems of the medium descriptor against the admitted record and the named guest (empty when exact).
+function Test-GateBMediumDescriptor([byte[]]$Descriptor, [hashtable]$Approved, [string]$VmName) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    $g = $null
+    try { $g = Get-GateBApprovedGuest $Approved $VmName } catch { $problems.Add("guest $VmName is not named by the approved record"); return $problems }
+    $want = "medium_format=1`nrecord=$($Approved['record'])`ngeneration=$($Approved['generation'])`nstage=$($Approved['stage'])`nguest=$VmName`nguest_machine=$($g.Machine)`nrecord_sha256=$($Approved['admitted_sha256'])`nvalid_until=$($Approved['valid_until'])`n"
+    $have = if ($Descriptor) { [Text.Encoding]::ASCII.GetString($Descriptor) } else { '' }
+    if ($have -cne $want) { $problems.Add('the medium descriptor does not state exactly this record, generation, stage, guest, enrolled machine, digest and expiry') }
+    $problems
+}
+
+# D4-43 CP-04: a built image carries each needle as contiguous bytes (ISO 9660 stores file data uncompressed and
+# contiguously). Empty when every needle is present; a partially constructed medium is refused.
+function Test-GateBIsoCarries([string]$Path, [hashtable]$Needles) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { $problems.Add("$Path does not exist"); return $problems }
+    $latin = [Text.Encoding]::GetEncoding(28591)
+    $hay = $latin.GetString([IO.File]::ReadAllBytes($Path))
+    foreach ($k in $Needles.Keys) {
+        if ($hay.IndexOf($latin.GetString([byte[]]$Needles[$k]), [StringComparison]::Ordinal) -lt 0) { $problems.Add("the image does not carry the exact $k") }
+    }
+    $problems
+}
+
+# D4-43 CP-04: an attributable ledger line (UTC time first). Ledgers are append-only.
+function Add-GateBLedgerLine([string]$Path, [string]$Line) {
+    "$((Get-Date).ToUniversalTime().ToString('o')) $Line" | Add-Content -Encoding ASCII -LiteralPath $Path
 }
 
 # D4-42 FC-05: the approved configuration of one guest from the record ("name:os:vcpu:memoryMB:diskGB:machine").
@@ -241,11 +294,14 @@ function Test-GateBExportTree([string]$Root, [int]$MaxFiles = 20000, [int]$MaxDe
 
 # D4-42 FC-06: an export directory <Base> is complete and exact: COMPLETE marker, no INCOMPLETE marker, its manifest
 # lists exactly the files under <Base>\exact (none missing, none extra) and every hash matches. Empty when verified.
-function Test-GateBManifest([string]$Base) {
+# D4-43 CP-04: -BeforePublication checks the manifest and tree only (the markers are not yet final).
+function Test-GateBManifest([string]$Base, [switch]$BeforePublication) {
     $problems = New-Object System.Collections.Generic.List[string]
     $m = Join-Path $Base 'SHA256SUMS-exact.txt'
-    if (Test-Path -LiteralPath (Join-Path $Base 'INCOMPLETE')) { $problems.Add("$Base is marked INCOMPLETE") }
-    if (-not (Test-Path -LiteralPath (Join-Path $Base 'COMPLETE'))) { $problems.Add("$Base has no COMPLETE marker") }
+    if (-not $BeforePublication) {
+        if (Test-Path -LiteralPath (Join-Path $Base 'INCOMPLETE')) { $problems.Add("$Base is marked INCOMPLETE") }
+        if (-not (Test-Path -LiteralPath (Join-Path $Base 'COMPLETE'))) { $problems.Add("$Base has no COMPLETE marker") }
+    }
     if (-not (Test-Path -LiteralPath $m)) { $problems.Add("$Base has no manifest"); return $problems }
     $exact = Join-Path $Base 'exact'
     $tree = @(Test-GateBExportTree $exact)
@@ -298,7 +354,114 @@ function Test-GateBCleanupEvidence([string]$Root, [string[]]$RequiredExports, [s
     $problems
 }
 
+# D4-43 CP-04 export binding -------------------------------------------------------------------------------------
+
+# The export destination is the approved one: <Root>\Evidence\<RunLabel>, where the record's evidence names exactly
+# that directory or the whole <Root>\Evidence tree.
+function Test-GateBExportDestination([hashtable]$Approved, [string]$Root, [string]$RunLabel) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    $dest = Join-Path (Join-Path $Root 'Evidence') $RunLabel
+    $ev = [string]$Approved['evidence']
+    if (-not ($ev -ieq $dest -or $ev -ieq (Join-Path $Root 'Evidence'))) { $problems.Add("the approved evidence destination $ev does not cover $dest") }
+    $problems
+}
+
+# The evidence volume is the recorded disk with exactly one partition and one volume of the expected filesystem.
+function Test-GateBEvidenceVolume([string]$RecordedId, [string]$ObservedId, [int]$Partitions, [int]$Volumes, [string]$FileSystem, [string]$Wanted, [string]$DriveLetter) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    if (-not $RecordedId -or $ObservedId -ne $RecordedId) { $problems.Add("foreign evidence disk $ObservedId (recorded $RecordedId)") }
+    if ($Partitions -ne 1 -or $Volumes -ne 1) { $problems.Add("unexpected volume layout ($Partitions partitions, $Volumes volumes)") }
+    if ($FileSystem -ne $Wanted) { $problems.Add("unexpected filesystem $FileSystem (expected $Wanted)") }
+    if (-not $DriveLetter) { $problems.Add('the read-only evidence volume has no drive letter') }
+    $problems
+}
+
+# Explicit expected membership: the run directory holds exactly the expected relative files (none missing, none extra).
+function Test-GateBExpectedMembers([string[]]$Present, [string[]]$Expected) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    $exp = @($Expected | Where-Object { $_ })
+    if ($exp.Count -lt 1) { $problems.Add('no expected evidence member named (an export is never complete without one)'); return $problems }
+    $pre = @($Present | Where-Object { $_ })
+    foreach ($e in $exp) { if ($pre -notcontains $e) { $problems.Add("missing expected evidence: $e") } }
+    foreach ($q in $pre) { if ($exp -notcontains $q) { $problems.Add("unexpected evidence member: $q") } }
+    $problems
+}
+
+# Attachment provenance: every guest admission recorded in the exported evidence (MEDIUM_DESCRIPTOR_SHA256=..., written
+# by each guest recorder) names a medium the HOST attached to this VM (Authority\attachments.txt ATTACHED line). The
+# guest's optical contents alone never establish provenance.
+function Test-GateBAttachmentProvenance([string]$ExactDir, [string]$Ledger, [string]$VmGuid) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    $tokens = @{}
+    foreach ($f in @(Get-ChildItem -LiteralPath $ExactDir -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in '.txt', '.log' })) {
+        foreach ($m in [regex]::Matches([IO.File]::ReadAllText($f.FullName), 'MEDIUM_DESCRIPTOR_SHA256=(\S+)')) { $tokens[$m.Groups[1].Value] = $true }
+    }
+    if ($tokens.Count -eq 0) { $problems.Add('unestablished attachment provenance: the evidence records no guest authority admission'); return $problems }
+    $attached = if (Test-Path -LiteralPath $Ledger) { @(Get-Content -LiteralPath $Ledger | Where-Object { $_ -match " ATTACHED " -and $_ -match " vm=$([regex]::Escape($VmGuid)) " }) } else { @() }
+    foreach ($t in $tokens.Keys) {
+        if ($t -notmatch '^[0-9a-f]{64}$' -or -not ($attached | Where-Object { $_ -match " descriptor_sha256=$t( |$)" })) {
+            $problems.Add("unestablished attachment provenance: guest admission with medium descriptor $t has no host ATTACHED entry for VM $VmGuid")
+        }
+    }
+    $problems
+}
+
+# Publishes COMPLETE only after the manifest re-verifies the whole exact tree and no other problem is outstanding;
+# otherwise the reasons are appended to INCOMPLETE and the attempt is preserved.
+function Complete-GateBExport([string]$Dest, [string[]]$OtherProblems, [string]$Note) {
+    $problems = @(@($OtherProblems | Where-Object { $_ }) + @(Test-GateBManifest $Dest -BeforePublication))
+    if ($problems.Count) {
+        "not published: $($problems -join '; ')" | Add-Content -Encoding ASCII -LiteralPath (Join-Path $Dest 'INCOMPLETE')
+        throw "Export $Dest is kept INCOMPLETE: $($problems -join '; ')"
+    }
+    $tmp = Join-Path $Dest 'COMPLETE.tmp'
+    $Note | Set-Content -Encoding ASCII -LiteralPath $tmp
+    Move-Item -LiteralPath $tmp -Destination (Join-Path $Dest 'COMPLETE')
+    Remove-Item -LiteralPath (Join-Path $Dest 'INCOMPLETE')
+    $final = @(Test-GateBManifest $Dest)
+    if ($final.Count) { throw "Export $Dest failed final verification: $($final -join '; ')" }
+}
+
+# D4-43 CP-04 cleanup binding ------------------------------------------------------------------------------------
+
+# A guest folder is removed only when every file in it is accounted for: each virtual disk by a DiskIdentifier recorded
+# at creation for THIS guest, every other file by the VM's own GUID in its path. Nothing is removed by name alone. An
+# absent folder (repeated cleanup) has no problems.
+function Test-GateBCleanupScope([string]$Folder, [string]$VmName, [string]$VmGuid, [hashtable]$Recorded, [hashtable]$DiskIds) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    if (-not (Test-Path -LiteralPath $Folder)) { return $problems }
+    foreach ($f in @(Get-ChildItem -LiteralPath $Folder -Recurse -File -Force)) {
+        $rel = $f.FullName.Substring($Folder.TrimEnd('\').Length + 1)
+        if ($f.Extension -in '.vhdx', '.avhdx') {
+            $id = $DiskIds[$f.FullName]
+            if (-not $id -or -not $Recorded.ContainsKey($id) -or -not ($Recorded[$id] -like "$VmName*")) { $problems.Add("wrong cleanup resource: disk $rel ($id) was not recorded at creation for $VmName") }
+        } elseif (-not $VmGuid -or $rel -notmatch [regex]::Escape($VmGuid)) {
+            $problems.Add("wrong cleanup resource: $rel is not identified as $VmName's ($VmGuid); not removed by name alone")
+        }
+    }
+    $problems
+}
+
+# The Authority folder: each image is one recorded at construction (vm-ids "<Name>-Authority <iso sha256> ..."); a
+# partial image is a preserved incomplete attempt and stops cleanup.
+function Test-GateBAuthorityScope([string]$Folder, [string[]]$VmIdLines) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    if (-not (Test-Path -LiteralPath $Folder)) { return $problems }
+    $known = @{}
+    foreach ($l in @($VmIdLines)) { $f = $l -split ' '; if ($f.Count -ge 2 -and $f[0] -like '*-Authority') { $known[$f[1]] = $true } }
+    foreach ($f in @(Get-ChildItem -LiteralPath $Folder -Recurse -File -Force)) {
+        if ($f.Name -eq 'attachments.txt') { continue }
+        if ($f.Name -like '*.partial') { $problems.Add("incomplete medium attempt $($f.Name) is preserved; cleanup stops"); continue }
+        if ($f.Extension -ne '.iso' -or -not $known.ContainsKey((Get-FileHash -Algorithm SHA256 -LiteralPath $f.FullName).Hash.ToLowerInvariant())) {
+            $problems.Add("wrong cleanup resource: $($f.Name) is not a recorded authority medium")
+        }
+    }
+    $problems
+}
+
 Export-ModuleMember -Function Get-GateBRoot, Get-GateBUsageBytes, Get-FFreeBytes, Get-GateBPossibleGrowthBytes, Assert-GateBStorage,
     Assert-Elevated, Assert-UnderRoot, Assert-GateBWorkspace, Assert-GateBVm, Assert-OneActiveGuest, Set-GateBNetworkPosture,
     Assert-GateBNetworkPosture, Assert-GateBAuthority, Get-GateBApprovedGuest, Assert-GateBApprovedMedium, Assert-GateBVmConfiguration,
-    Assert-GateBEvidenceDisk, Test-GateBExportTree, Test-GateBManifest, Test-GateBCleanupEvidence -Variable VmNames
+    Assert-GateBEvidenceDisk, Test-GateBExportTree, Test-GateBManifest, Test-GateBCleanupEvidence, Get-GateBSha256, ConvertFrom-GateBGuardOutput,
+    Test-GateBMediumDescriptor, Test-GateBIsoCarries, Add-GateBLedgerLine, Test-GateBExportDestination, Test-GateBEvidenceVolume,
+    Test-GateBExpectedMembers, Test-GateBAttachmentProvenance, Complete-GateBExport, Test-GateBCleanupScope, Test-GateBAuthorityScope -Variable VmNames

@@ -28,8 +28,13 @@ public final class FreezeCli {
         }
         Path repo = Path.of(args[0]).toAbsolutePath();
         String op = args[2].equals("unfreeze") ? "resume" : "record";
-        PersistentGuard.require(repo, gateb.identity.PersistentRequests.requestFor(repo, "D-8-linux-exclusion", op, args[1], false));
+        PersistentGuard.Verdict admitted = gateb.identity.PersistentRequests.admit(repo, "D-8-linux-exclusion", op, args[1], false, null);
         ServiceFreeze f = ServiceFreeze.forThisHost(Path.of(args[3]));
+        String authority = gateb.identity.PersistentRequests.admissionLine(admitted) + " OPERATION=" + op + " AT=" + java.time.Instant.now() + "\n";
+        java.nio.file.Files.createDirectories(Path.of(args[3]));
+        java.nio.file.Files.writeString(Path.of(args[3]).resolve("AUTHORITY-ADMISSIONS.txt"), authority, java.nio.charset.StandardCharsets.UTF_8,
+                java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+        System.out.print(authority);
         List<String> units = List.of(args).subList(4, args.length);
         System.out.println("LABEL=" + PersistentGuard.CLASSIFICATION);
         try {

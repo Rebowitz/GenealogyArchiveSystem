@@ -10,7 +10,9 @@ import java.nio.file.Path;
  * {@code PersistentGuardMain <repo> <schedule|-> <operation> <guest|-> host|guest [invoking-script]}. Exit 0 when
  * authorized, 3 when refused, 64 on usage error. D4-42 FC-05: host scripts pass their own path as the invoking script;
  * on success the approved record lines are printed as {@code APPROVED <key>=<value>} for the scripts' at-use checks
- * (guest configuration, media digests).
+ * (guest configuration, media digests). D4-43 CP-04: then {@code ADMITTED record_sha256=}, {@code ADMITTED record_base64=}
+ * (the exact admitted bytes) and, for operation {@code authority}, {@code ADMITTED medium_descriptor_base64=}. This entry
+ * point only evaluates: it changes no host or VM state, so invoking it directly confers nothing.
  */
 public final class PersistentGuardMain {
 
@@ -23,9 +25,18 @@ public final class PersistentGuardMain {
             System.exit(64);
         }
         Path repo = Path.of(args[0]).toAbsolutePath();
-        PersistentGuard.Verdict v = PersistentGuard.require(repo, PersistentRequests.requestFor(repo, args[1].equals("-") ? null : args[1],
-                args[2], args[3].equals("-") ? null : args[3], args[4].equals("host"), args.length == 6 ? args[5] : null));
+        String guest = args[3].equals("-") ? null : args[3];
+        PersistentGuard.Verdict v = PersistentRequests.admit(repo, args[1].equals("-") ? null : args[1], args[2], guest,
+                args[4].equals("host"), args.length == 6 ? args[5] : null);
         v.record().forEach((k, val) -> System.out.println("APPROVED " + k + "=" + val));
+        // D4-43 CP-04: the exact admitted bytes and their digest, so that no script re-reads the record; and, for the
+        // authority operation, the medium descriptor (one source of its format).
+        System.out.println("ADMITTED record_sha256=" + v.recordSha256());
+        System.out.println("ADMITTED record_base64=" + java.util.Base64.getEncoder().encodeToString(v.recordBytes()));
+        if (args[2].equals("authority") && guest != null) {
+            System.out.println("ADMITTED medium_descriptor_base64=" + java.util.Base64.getEncoder().encodeToString(
+                    gateb.guard.OwnerDigestChannel.descriptor(v.record(), guest, v.recordSha256()).getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
+        }
         System.exit(0);
     }
 }

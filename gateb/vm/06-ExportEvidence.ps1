@@ -7,9 +7,17 @@
 # and a separate sanitized publication copy to ...\published (raw machine identifiers replaced by their SHA-256).
 # The export directory is marked INCOMPLETE first and COMPLETE only after every check; a failed or interrupted export
 # stays INCOMPLETE and is preserved (never overwritten, never counted by cleanup). Requires operation 'export'.
+# D4-43 CP-04: the authority consumed is the guard's (the record admitted against the owner channel, for this guest);
+# the destination must be the record's approved evidence destination; the volume must be the recorded disk with the
+# expected layout (Test-GateBEvidenceVolume); the run directory must hold exactly -ExpectedMember (relative paths, from
+# the procedure's per-schedule list: none missing, none extra); every guest authority admission recorded in the
+# evidence must name a medium the host ATTACHED to this VM (Test-GateBAttachmentProvenance); and COMPLETE is published
+# only after all of that and the manifest re-verification (Complete-GateBExport). Every failure after the INCOMPLETE
+# marker appends its reason there and keeps the attempt.
 param([Parameter(Mandatory)][string]$Repo,
       [Parameter(Mandatory)][ValidateSet('GAS-GateB-Linux', 'GAS-GateB-Windows')][string]$VmName,
-      [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9._-]{3,60}$')][string]$RunLabel)
+      [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9._-]{3,60}$')][string]$RunLabel,
+      [Parameter(Mandatory)][string[]]$ExpectedMember)
 Import-Module (Join-Path $PSScriptRoot 'GateBVm.psm1') -Force
 Assert-Elevated
 $ErrorActionPreference = 'Stop'
@@ -19,20 +27,23 @@ $vm = Assert-GateBVm $VmName
 if ($vm.State -ne 'Off') { throw "$VmName must be Off before its evidence disk is read." }
 $ev = Assert-GateBEvidenceDisk $VmName
 $fsWanted = if ($VmName -eq 'GAS-GateB-Windows') { 'NTFS' } else { 'FAT32' }
+$dp = @(Test-GateBExportDestination $approved (Get-GateBRoot) $RunLabel)
+if ($dp.Count) { throw "Export refused, nothing changed: $($dp -join '; ')" }
 $dest = Assert-UnderRoot (Join-Path (Get-GateBRoot) "Evidence\$RunLabel")
 if (Test-Path -LiteralPath $dest) { throw "$dest already exists; evidence is never overwritten." }
+$recordedEv = ((Get-Content -LiteralPath (Join-Path (Get-GateBRoot) 'vm-ids.txt') | Where-Object { $_ -like "$VmName-Evidence *" }) -split ' ')[1]
 Assert-GateBStorage -AdditionalBytes (2 * (Get-VHD -Path $ev).Size) -Step "Export evidence of $VmName"
 New-Item -ItemType Directory -Path $dest | Out-Null
 "export of $VmName ($($vm.Id.Guid)) evidence disk $((Get-VHD -Path $ev).DiskIdentifier) run $RunLabel started $((Get-Date).ToUniversalTime().ToString('o'))" |
     Set-Content -Encoding ASCII -LiteralPath (Join-Path $dest 'INCOMPLETE')
 $copied = New-Object System.Collections.Generic.List[string]
+try {
 $img = Mount-VHD -Path $ev -ReadOnly -PassThru
 try {
     $parts = @($img | Get-Disk | Get-Partition | Where-Object { $_.Type -ne 'Reserved' })
     $vols = @($parts | Get-Volume)
-    if ($parts.Count -ne 1 -or $vols.Count -ne 1) { throw "The evidence disk must hold exactly one partition and volume ($($parts.Count) partitions, $($vols.Count) volumes)." }
-    if ($vols[0].FileSystem -ne $fsWanted) { throw "The evidence volume is $($vols[0].FileSystem), expected $fsWanted." }
-    if (-not $vols[0].DriveLetter) { throw 'The read-only evidence volume has no drive letter.' }
+    $vp = @(Test-GateBEvidenceVolume $recordedEv $img.DiskIdentifier $parts.Count $vols.Count $(if ($vols.Count) { $vols[0].FileSystem }) $fsWanted $(if ($vols.Count) { $vols[0].DriveLetter }))
+    if ($vp.Count) { throw "Evidence volume refused: $($vp -join '; ')" }
     $src = "$($vols[0].DriveLetter):\$RunLabel"
     if (-not (Test-Path -LiteralPath $src -PathType Container)) { throw "The evidence volume has no run directory $RunLabel (scope)." }
     if ((Get-Item -LiteralPath $src -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$src is a reparse point." }
@@ -40,6 +51,8 @@ try {
     if ($problems.Count) { throw "Unsafe evidence tree, nothing exported: $($problems -join '; ')" }
     $files = @(Get-ChildItem -LiteralPath $src -Recurse -File -Force)
     if ($files.Count -eq 0) { throw "The run directory $RunLabel is empty; an empty export is never complete." }
+    $mp = @(Test-GateBExpectedMembers @($files | ForEach-Object { $_.FullName.Substring($src.Length + 1) }) $ExpectedMember)
+    if ($mp.Count) { throw "Evidence membership refused: $($mp -join '; ')" }
     New-Item -ItemType Directory -Path "$dest\exact", "$dest\published" | Out-Null
     foreach ($f in $files) {
         $rel = $f.FullName.Substring($src.Length + 1)
@@ -65,14 +78,11 @@ Get-ChildItem -LiteralPath "$dest\exact" -Recurse -File | ForEach-Object {
     $text = [regex]::Replace($text, '(VALID )(\S+)', { param($m) $m.Groups[1].Value + 'sha256:' + (($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($m.Groups[2].Value)) | ForEach-Object { $_.ToString('x2') }) -join '') })
     Set-Content -Encoding UTF8 -LiteralPath $out -Value $text
 }
-# COMPLETE only after the manifest re-verifies the whole exact tree (none missing, none extra, every hash).
-"export complete $((Get-Date).ToUniversalTime().ToString('o')); manifest sha256 $((Get-FileHash -Algorithm SHA256 -LiteralPath "$dest\SHA256SUMS-exact.txt").Hash.ToLowerInvariant()); files $($copied.Count); record $($approved['record'])" |
-    Set-Content -Encoding ASCII -LiteralPath (Join-Path $dest 'COMPLETE')
-Remove-Item -LiteralPath (Join-Path $dest 'INCOMPLETE')
-$verify = @(Test-GateBManifest $dest)
-if ($verify.Count) {
-    Remove-Item -LiteralPath (Join-Path $dest 'COMPLETE')
-    "re-verification failed: $($verify -join '; ')" | Set-Content -Encoding ASCII -LiteralPath (Join-Path $dest 'INCOMPLETE')
-    throw "Export of $RunLabel failed re-verification and is kept INCOMPLETE: $($verify -join '; ')"
+# COMPLETE only after attachment provenance and the manifest re-verification of the whole exact tree hold.
+$prov = @(Test-GateBAttachmentProvenance "$dest\exact" (Join-Path (Get-GateBRoot) 'Authority\attachments.txt') $vm.Id.Guid)
+Complete-GateBExport $dest $prov ("export complete $((Get-Date).ToUniversalTime().ToString('o')); manifest sha256 $((Get-FileHash -Algorithm SHA256 -LiteralPath "$dest\SHA256SUMS-exact.txt").Hash.ToLowerInvariant()); files $($copied.Count); export authority $($approved['record']) generation $($approved['generation']) record sha256 $($approved['admitted_sha256'])")
+} catch {
+    if (Test-Path -LiteralPath (Join-Path $dest 'INCOMPLETE')) { "failed: $($_.Exception.Message)" | Add-Content -Encoding ASCII -LiteralPath (Join-Path $dest 'INCOMPLETE') }
+    throw
 }
 "Evidence of $VmName run $RunLabel exported to $dest ($($copied.Count) files; exact copy with SHA256SUMS-exact.txt; sanitized copy in published; COMPLETE)"

@@ -49,6 +49,7 @@ public final class SelfCheck {
         shakedownSeparation();
         eligibility();
         persistentGuard();
+        cp04Authority();
         serviceFreeze();
         vhEvaluator();
         foAnalyzer();
@@ -317,6 +318,8 @@ public final class SelfCheck {
         if (!ok) {
             failures++;
             System.out.println("FAILED: " + what);
+        } else if (what.startsWith("CP-04 ")) {
+            System.out.println("ok: " + what); // D4-43 CP-04: individual synthetic-control results are reported
         }
     }
 
@@ -371,7 +374,7 @@ public final class SelfCheck {
         String ch = "synthetic-channel";
         String rec = String.join("\n", "# SYNTHETIC self-check record (never committed)", "record=PV-01", "owner_decision=D4-99",
                 "classification=" + gateb.guard.PersistentGuard.CLASSIFICATION, "grants=" + gateb.guard.PersistentGuard.GRANTS,
-                "stage=record", "implementation_commit=" + commit, "procedure_sha256=" + proc, "build_sha256=" + build,
+                "stage=record", "generation=1", "implementation_commit=" + commit, "procedure_sha256=" + proc, "build_sha256=" + build,
                 "scripts_sha256=" + scripts, "jdk=" + jdk, "host_machine_sha256=" + host,
                 "guests=GAS-GateB-Linux:ubuntu-24.04:2:4096:40:" + guestSha + ",GAS-GateB-Windows:windows-server-2025:2:6144:80:unprovisioned",
                 "media=ubuntu-24.04.iso:" + "e".repeat(64), "schedules=D-8-identity,D-8-linux-exclusion", "operations=record,resume",
@@ -380,14 +383,14 @@ public final class SelfCheck {
                 "valid_from=2026-12-01T00:00:00Z", "valid_until=2026-12-31T00:00:00Z") + "\n";
         String digest = gateb.guard.PersistentGuard.sha256(rec.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         java.time.Instant now = java.time.Instant.parse("2026-12-10T00:00:00Z");
-        var ok = new gateb.guard.PersistentGuard.Request("D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, commit, true, proc, now, build, scripts, jdk, null);
-        check(gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false, ok).authorized(), "persistent guard: synthetic in-scope record authorizes");
+        var ok = pvRequest("D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, commit, true, proc, now, build, scripts, jdk, null);
+        check(pv(rec, digest, ch, false, false, ok).authorized(), "persistent guard: synthetic in-scope record authorizes");
         java.util.function.BiConsumer<String, Boolean> refused = (label, auth) -> check(!auth, "persistent guard: " + label + " -> refused");
-        refused.accept("absent record", gateb.guard.PersistentGuard.evaluate(null, digest, ch, false, false, ok).authorized());
-        refused.accept("digest mismatch", gateb.guard.PersistentGuard.evaluate(rec, "0".repeat(64), ch, false, false, ok).authorized());
-        refused.accept("no digest variable", gateb.guard.PersistentGuard.evaluate(rec, null, ch, false, false, ok).authorized());
-        refused.accept("AU-9 context present", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, true, false, ok).authorized());
-        refused.accept("shakedown context present", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, true, ok).authorized());
+        refused.accept("absent record", pv(null, digest, ch, false, false, ok).authorized());
+        refused.accept("digest mismatch", pv(rec, "0".repeat(64), ch, false, false, ok).authorized());
+        refused.accept("no digest variable", pv(rec, null, ch, false, false, ok).authorized());
+        refused.accept("AU-9 context present", pv(rec, digest, ch, true, false, ok).authorized());
+        refused.accept("shakedown context present", pv(rec, digest, ch, false, true, ok).authorized());
         String[][] mutations = {{"record=PV-01", "record=PV-01\nrecord=PV-02", "duplicate key"}, {"record=PV-01", "record=D4-41", "AU-9-style id"},
             {"owner_decision=D4-99", "decision=D4-99", "decision= line"}, {"record=PV-01", "record=PV-01\nauthorization=D4-38", "authorization= line"},
             {"record=PV-01", "record=PV-01\nextra=1", "unknown key"}, {"operations=record,resume\n", "", "missing key"},
@@ -405,65 +408,65 @@ public final class SelfCheck {
         for (String[] m : mutations) {
             String bad = rec.replace(m[0], m[1]);
             String d = gateb.guard.PersistentGuard.sha256(bad.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            refused.accept(m[2], gateb.guard.PersistentGuard.evaluate(bad, d, ch, false, false, ok).authorized());
+            refused.accept(m[2], pv(bad, d, ch, false, false, ok).authorized());
         }
-        refused.accept("other guest", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false, new gateb.guard.PersistentGuard.Request(
+        refused.accept("other guest", pv(rec, digest, ch, false, false, pvRequest(
                 "D-8-identity", "record", "GAS-GateB-Other", false, guestSha, commit, true, proc, now, build, scripts, jdk, null)).authorized());
-        refused.accept("wrong guest machine", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false, new gateb.guard.PersistentGuard.Request(
+        refused.accept("wrong guest machine", pv(rec, digest, ch, false, false, pvRequest(
                 "D-8-identity", "record", "GAS-GateB-Linux", false, "f".repeat(64), commit, true, proc, now, build, scripts, jdk, null)).authorized());
-        refused.accept("unprovisioned guest as executing machine", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false,
-                new gateb.guard.PersistentGuard.Request("D-8-identity", "record", "GAS-GateB-Windows", false, guestSha, commit, true, proc, now, build, scripts, jdk, null)).authorized());
-        refused.accept("other commit", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false, new gateb.guard.PersistentGuard.Request(
+        refused.accept("unprovisioned guest as executing machine", pv(rec, digest, ch, false, false,
+                pvRequest("D-8-identity", "record", "GAS-GateB-Windows", false, guestSha, commit, true, proc, now, build, scripts, jdk, null)).authorized());
+        refused.accept("other commit", pv(rec, digest, ch, false, false, pvRequest(
                 "D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, "9".repeat(40), true, proc, now, build, scripts, jdk, null)).authorized());
-        refused.accept("dirty tree", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false, new gateb.guard.PersistentGuard.Request(
+        refused.accept("dirty tree", pv(rec, digest, ch, false, false, pvRequest(
                 "D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, commit, false, proc, now, build, scripts, jdk, null)).authorized());
-        refused.accept("changed procedure", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false, new gateb.guard.PersistentGuard.Request(
+        refused.accept("changed procedure", pv(rec, digest, ch, false, false, pvRequest(
                 "D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, commit, true, "0".repeat(64), now, build, scripts, jdk, null)).authorized());
-        refused.accept("host-side operation on another host", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false,
-                new gateb.guard.PersistentGuard.Request("D-8-identity", "record", "GAS-GateB-Linux", true, "f".repeat(64), commit, true, proc, now, build, scripts, jdk, null)).authorized());
+        refused.accept("host-side operation on another host", pv(rec, digest, ch, false, false,
+                pvRequest("D-8-identity", "record", "GAS-GateB-Linux", true, "f".repeat(64), commit, true, proc, now, build, scripts, jdk, null)).authorized());
         // D4-42 FC-05: independent channel, executable binding, two stages (SYNTHETIC records only)
-        refused.accept("FC-05 caller environment as the digest channel", gateb.guard.PersistentGuard.evaluate(rec, digest, "environment", false, false, ok).authorized());
-        refused.accept("FC-05 no channel", gateb.guard.PersistentGuard.evaluate(rec, digest, null, false, false, ok).authorized());
-        java.util.function.Function<String[], gateb.guard.PersistentGuard.Request> rq = v -> new gateb.guard.PersistentGuard.Request(v[0], v[1],
+        refused.accept("FC-05 caller environment as the digest channel", pv(rec, digest, "environment", false, false, ok).authorized());
+        refused.accept("FC-05 no channel", pv(rec, digest, null, false, false, ok).authorized());
+        java.util.function.Function<String[], gateb.guard.PersistentGuard.Request> rq = v -> pvRequest(v[0], v[1],
                 v[2], Boolean.parseBoolean(v[3]), v[4], commit, true, proc, now, v[5], v[6], v[7], v[8]);
-        refused.accept("FC-05 other build", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false, rq.apply(new String[] {
+        refused.accept("FC-05 other build", pv(rec, digest, ch, false, false, rq.apply(new String[] {
                 "D-8-identity", "record", "GAS-GateB-Linux", "false", guestSha, "9".repeat(64), scripts, jdk, null})).authorized());
-        refused.accept("FC-05 unreadable build", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false, rq.apply(new String[] {
+        refused.accept("FC-05 unreadable build", pv(rec, digest, ch, false, false, rq.apply(new String[] {
                 "D-8-identity", "record", "GAS-GateB-Linux", "false", guestSha, "unreadable", scripts, jdk, null})).authorized());
-        refused.accept("FC-05 other scripts", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false, rq.apply(new String[] {
+        refused.accept("FC-05 other scripts", pv(rec, digest, ch, false, false, rq.apply(new String[] {
                 "D-8-identity", "record", "GAS-GateB-Linux", "false", guestSha, build, "9".repeat(64), jdk, null})).authorized());
-        refused.accept("FC-05 other JDK", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false, rq.apply(new String[] {
+        refused.accept("FC-05 other JDK", pv(rec, digest, ch, false, false, rq.apply(new String[] {
                 "D-8-identity", "record", "GAS-GateB-Linux", "false", guestSha, build, scripts, "17.0.1", null})).authorized());
         String hostRec = rec.replace("operations=record,resume", "operations=record,resume,export");
         String hostDigest = gateb.guard.PersistentGuard.sha256(hostRec.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        check(gateb.guard.PersistentGuard.evaluate(hostRec, hostDigest, ch, false, false, rq.apply(new String[] {
+        check(pv(hostRec, hostDigest, ch, false, false, rq.apply(new String[] {
                 null, "export", "GAS-GateB-Linux", "true", host, build, scripts, jdk, inv})).authorized(), "FC-05 host export invoked by a bound script authorizes");
-        refused.accept("FC-05 host operation without an invoking script", gateb.guard.PersistentGuard.evaluate(hostRec, hostDigest, ch, false, false,
+        refused.accept("FC-05 host operation without an invoking script", pv(hostRec, hostDigest, ch, false, false,
                 rq.apply(new String[] {null, "export", "GAS-GateB-Linux", "true", host, build, scripts, jdk, null})).authorized());
-        refused.accept("FC-05 host operation invoked by a copy outside gateb/vm", gateb.guard.PersistentGuard.evaluate(hostRec, hostDigest, ch,
+        refused.accept("FC-05 host operation invoked by a copy outside gateb/vm", pv(hostRec, hostDigest, ch,
                 false, false, rq.apply(new String[] {null, "export", "GAS-GateB-Linux", "true", host, build, scripts, jdk,
                 "F:/GAS-GateB/Scripts/06-ExportEvidence.ps1"})).authorized());
         String prov = rec.replace("stage=record", "stage=provision").replace("schedules=D-8-identity,D-8-linux-exclusion", "schedules=none")
                 .replace("operations=record,resume", "operations=media,provision,setup,authority,export")
                 .replace(":2:4096:40:" + guestSha, ":2:4096:40:unprovisioned");
         String provDigest = gateb.guard.PersistentGuard.sha256(prov.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        check(gateb.guard.PersistentGuard.evaluate(prov, provDigest, ch, false, false, rq.apply(new String[] {
+        check(pv(prov, provDigest, ch, false, false, rq.apply(new String[] {
                 null, "provision", "GAS-GateB-Linux", "true", host, build, scripts, jdk, "gateb/vm/03-CreateVms.ps1"})).authorized(),
                 "FC-05 stage=provision authorizes host provisioning of an unprovisioned guest");
-        refused.accept("FC-05 stage=provision with a guest-side recorder", gateb.guard.PersistentGuard.evaluate(prov, provDigest, ch, false, false,
+        refused.accept("FC-05 stage=provision with a guest-side recorder", pv(prov, provDigest, ch, false, false,
                 rq.apply(new String[] {"D-8-identity", "record", "GAS-GateB-Linux", "false", guestSha, build, scripts, jdk, null})).authorized());
         String provRecord = prov.replace("operations=media,provision,setup,authority,export", "operations=media,provision,record");
-        refused.accept("FC-05 stage=provision listing a record operation", gateb.guard.PersistentGuard.evaluate(provRecord,
+        refused.accept("FC-05 stage=provision listing a record operation", pv(provRecord,
                 gateb.guard.PersistentGuard.sha256(provRecord.getBytes(java.nio.charset.StandardCharsets.UTF_8)), ch, false, false,
                 rq.apply(new String[] {null, "provision", "GAS-GateB-Linux", "true", host, build, scripts, jdk, "gateb/vm/03-CreateVms.ps1"})).authorized());
         String provEnrolled = prov.replace(":2:4096:40:unprovisioned", ":2:4096:40:" + guestSha);
-        refused.accept("FC-05 stage=provision with an already enrolled guest", gateb.guard.PersistentGuard.evaluate(provEnrolled,
+        refused.accept("FC-05 stage=provision with an already enrolled guest", pv(provEnrolled,
                 gateb.guard.PersistentGuard.sha256(provEnrolled.getBytes(java.nio.charset.StandardCharsets.UTF_8)), ch, false, false,
                 rq.apply(new String[] {null, "provision", "GAS-GateB-Linux", "true", host, build, scripts, jdk, "gateb/vm/03-CreateVms.ps1"})).authorized());
         String recProvision = rec.replace("operations=record,resume", "operations=record,provision");
-        refused.accept("FC-05 stage=record listing provisioning", gateb.guard.PersistentGuard.evaluate(recProvision,
+        refused.accept("FC-05 stage=record listing provisioning", pv(recProvision,
                 gateb.guard.PersistentGuard.sha256(recProvision.getBytes(java.nio.charset.StandardCharsets.UTF_8)), ch, false, false, ok).authorized());
-        refused.accept("FC-05 clone not enrolled (its own machine digest)", gateb.guard.PersistentGuard.evaluate(rec, digest, ch, false, false,
+        refused.accept("FC-05 clone not enrolled (its own machine digest)", pv(rec, digest, ch, false, false,
                 rq.apply(new String[] {"D-8-identity", "record", "GAS-GateB-Linux", "false", "e".repeat(64), build, scripts, jdk, null})).authorized());
         check(gateb.guard.OwnerDigestChannel.parse("x", "  " + "a".repeat(64) + "\n").digest() != null
                 && gateb.guard.OwnerDigestChannel.parse("x", "A".repeat(64)).digest() == null
@@ -480,6 +483,292 @@ public final class SelfCheck {
         check(!Files.exists(Path.of("..").resolve(gateb.guard.PersistentGuard.RECORD)), "no operative persistent record is committed");
         check(gateb.guard.Au9Guard.PERSISTENT_RECORD.equals(gateb.guard.PersistentGuard.RECORD)
                 && gateb.guard.Au9Guard.PERSISTENT_ENV.equals(gateb.guard.PersistentGuard.ENV), "AU-9's persistent-context constants equal the persistent guard's");
+    }
+
+
+    // ---- D4-43 CP-04 (FP-IR-01, GAS-P4-012): SYNTHETIC authority, client, medium and binding controls -------------
+
+    /** A full request for the synthetic controls: generation floor 0, build stamp equal to the sources. */
+    static gateb.guard.PersistentGuard.Request pvRequest(String schedule, String op, String guest, boolean host, String machine, String head,
+                                                          boolean clean, String proc, java.time.Instant now, String build, String scripts, String jdk,
+                                                          String inv) {
+        return new gateb.guard.PersistentGuard.Request(schedule, op, guest, host, machine, head, clean, proc, now, build, scripts, jdk, inv, 0,
+                "3".repeat(64), "3".repeat(64));
+    }
+
+    /** Evaluation with, on the guest side, a valid synthetic authority medium for the requested guest built from the record. */
+    static gateb.guard.PersistentGuard.Verdict pv(String rec, String digest, String ch, boolean au9, boolean sd, gateb.guard.PersistentGuard.Request rq) {
+        byte[] b = rec == null ? null : rec.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return gateb.guard.PersistentGuard.evaluate(b, digest, ch, au9, sd, rq, rq.hostSide() || rec == null ? null : syntheticMedium(rec, rq.guest()));
+    }
+
+    static Map<String, String> lenient(String rec) {
+        Map<String, String> r = new java.util.LinkedHashMap<>();
+        for (String l : rec.split("\n")) {
+            int eq = l.indexOf('=');
+            if (eq > 0 && !l.startsWith("#")) {
+                r.putIfAbsent(l.substring(0, eq), l.substring(eq + 1));
+            }
+        }
+        return r;
+    }
+
+    static gateb.guard.OwnerDigestChannel.Medium syntheticMedium(String rec, String guest) {
+        byte[] b = rec.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        String sha = gateb.guard.PersistentGuard.sha256(b);
+        String d = gateb.guard.OwnerDigestChannel.descriptor(lenient(rec), guest, sha);
+        return new gateb.guard.OwnerDigestChannel.Medium(gateb.guard.OwnerDigestChannel.parseDescriptor(d), b,
+                gateb.guard.PersistentGuard.sha256(d.getBytes(java.nio.charset.StandardCharsets.US_ASCII)), "synthetic");
+    }
+
+    static gateb.guard.OwnerDigestChannel.Medium withDescriptor(gateb.guard.OwnerDigestChannel.Medium m, String key, String value) {
+        Map<String, String> d = new java.util.LinkedHashMap<>(m.descriptor());
+        d.put(key, value);
+        return new gateb.guard.OwnerDigestChannel.Medium(d, m.record(), m.descriptorSha256(), m.root());
+    }
+
+    /** Writes a synthetic medium tree (GASPV/...) under {@code root}. */
+    static Path writeMedium(Path root, String rec, String guest, String pvOverride) throws java.io.IOException {
+        Path d = Files.createDirectories(root.resolve("GASPV"));
+        byte[] b = rec.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        String sha = gateb.guard.PersistentGuard.sha256(b);
+        Files.write(d.resolve("PERSISTENT-PREPARATION.authorization"), b);
+        Files.writeString(d.resolve("PV.sha256"), (pvOverride == null ? sha : pvOverride) + "\n");
+        Files.writeString(d.resolve("MEDIUM.txt"), gateb.guard.OwnerDigestChannel.descriptor(lenient(rec), guest, sha));
+        return root;
+    }
+
+    static gateb.guard.OwnerDigestChannel.Outcome child(java.time.Duration deadline, int cap, Path image, String... args) {
+        List<String> cmd = new ArrayList<>(List.of(ProcessHandle.current().info().command().orElse("java"), "-cp",
+                System.getProperty("java.class.path"), "gateb.selfcheck.ChildFixture"));
+        cmd.addAll(List.of(args));
+        return gateb.guard.OwnerDigestChannel.runBounded(cmd, new java.util.HashMap<>(System.getenv()), deadline, java.time.Duration.ofSeconds(15), cap, image);
+    }
+
+    static void cp04Authority() throws Exception {
+        String commit = "a".repeat(40);
+        String proc = "b".repeat(64);
+        String host = "c".repeat(64);
+        String guestSha = "d".repeat(64);
+        String build = "1".repeat(64);
+        String scripts = "2".repeat(64);
+        String jdk = "21.0.9+10-LTS";
+        String ch = "synthetic-channel";
+        String rec = String.join("\n", "# SYNTHETIC CP-04 record (never committed)", "record=PV-02", "owner_decision=D4-99",
+                "classification=" + gateb.guard.PersistentGuard.CLASSIFICATION, "grants=" + gateb.guard.PersistentGuard.GRANTS,
+                "stage=record", "generation=3", "implementation_commit=" + commit, "procedure_sha256=" + proc, "build_sha256=" + build,
+                "scripts_sha256=" + scripts, "jdk=" + jdk, "host_machine_sha256=" + host,
+                "guests=GAS-GateB-Linux:ubuntu-24.04:2:4096:40:" + guestSha + ",GAS-GateB-Windows:windows-server-2025:2:6144:80:" + "e".repeat(64),
+                "media=ubuntu-24.04.iso:" + "e".repeat(64), "schedules=D-8-identity", "operations=authority,record,export,cleanup",
+                "workspace=F:\\GAS-GateB", "evidence=F:\\GAS-GateB\\Evidence", "resources=workspace_gb=140,free_floor_gb=30,active_guests=1",
+                "valid_from=2026-12-01T00:00:00Z", "valid_until=2026-12-31T00:00:00Z") + "\n";
+        byte[] recBytes = rec.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        String digest = gateb.guard.PersistentGuard.sha256(recBytes);
+        java.time.Instant now = java.time.Instant.parse("2026-12-10T00:00:00Z");
+        var guestRq = pvRequest("D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, commit, true, proc, now, build, scripts, jdk, null);
+        var medium = syntheticMedium(rec, "GAS-GateB-Linux");
+        java.util.function.BiConsumer<String, gateb.guard.PersistentGuard.Verdict> refused = (label, v) ->
+                check(!v.authorized(), "CP-04 " + label + " -> refused (" + v.detail().replace("PERSISTENT PREPARATION GUARD: REFUSED. ", "") + ")");
+        java.util.function.BiFunction<gateb.guard.PersistentGuard.Request, gateb.guard.OwnerDigestChannel.Medium, gateb.guard.PersistentGuard.Verdict> ev =
+                (rq, m) -> gateb.guard.PersistentGuard.evaluate(recBytes, digest, ch, false, false, rq, m);
+
+        // exact validated-byte handoff; record swap after validation
+        var ok = ev.apply(guestRq, medium);
+        check(ok.authorized() && java.util.Arrays.equals(ok.recordBytes(), recBytes) && digest.equals(ok.recordSha256())
+                && ok.detail().contains("medium descriptor sha256 " + medium.descriptorSha256()),
+                "CP-04 exact handoff: the authorizing verdict carries exactly the admitted bytes, their digest and the medium");
+        byte[] swapped = rec.replace("schedules=D-8-identity", "schedules=V-H-5").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        check(!java.util.Arrays.equals(ok.recordBytes(), swapped) && gateb.guard.PersistentGuard.sha256(ok.recordBytes()).equals(digest),
+                "CP-04 record swap after validation: the handed-over bytes are the validated ones, not the later file");
+        ok.recordBytes()[0] ^= 1;
+        check(gateb.guard.PersistentGuard.sha256(ev.apply(guestRq, medium).recordBytes()).equals(digest), "CP-04 the verdict's bytes are a copy");
+        refused.accept("swapped record against the approved digest", gateb.guard.PersistentGuard.evaluate(swapped, digest, ch, false, false, guestRq, medium));
+        byte[] bad = {(byte) 0xC3, (byte) 0x28};
+        refused.accept("malformed UTF-8 record", gateb.guard.PersistentGuard.evaluate(bad, gateb.guard.PersistentGuard.sha256(bad), ch, false, false, guestRq, medium));
+        refused.accept("wrong owner digest", gateb.guard.PersistentGuard.evaluate(recBytes, "0".repeat(64), ch, false, false, guestRq, medium));
+
+        // guest medium binding
+        refused.accept("guest recorder without an authority medium", ev.apply(guestRq, null));
+        refused.accept("record-to-medium substitution", ev.apply(guestRq, new gateb.guard.OwnerDigestChannel.Medium(medium.descriptor(), swapped,
+                medium.descriptorSha256(), "synthetic")));
+        refused.accept("medium for another guest", ev.apply(guestRq, withDescriptor(medium, "guest", "GAS-GateB-Windows")));
+        refused.accept("medium for another record identity", ev.apply(guestRq, withDescriptor(medium, "record", "PV-01")));
+        refused.accept("medium with a stale generation", ev.apply(guestRq, withDescriptor(medium, "generation", "2")));
+        refused.accept("medium for another stage", ev.apply(guestRq, withDescriptor(medium, "stage", "provision")));
+        refused.accept("medium with a wrong record digest", ev.apply(guestRq, withDescriptor(medium, "record_sha256", "0".repeat(64))));
+        refused.accept("medium naming another enrolled machine", ev.apply(guestRq, withDescriptor(medium, "guest_machine", "e".repeat(64))));
+        refused.accept("medium with another expiry", ev.apply(guestRq, withDescriptor(medium, "valid_until", "2027-12-31T00:00:00Z")));
+        refused.accept("wrong guest (medium and request for an unnamed guest)", ev.apply(pvRequest("D-8-identity", "record", "GAS-GateB-Other",
+                false, guestSha, commit, true, proc, now, build, scripts, jdk, null), withDescriptor(medium, "guest", "GAS-GateB-Other")));
+
+        // generation and expiry
+        java.util.function.IntFunction<gateb.guard.PersistentGuard.Request> floor = g -> new gateb.guard.PersistentGuard.Request("D-8-identity",
+                "record", "GAS-GateB-Linux", false, guestSha, commit, true, proc, now, build, scripts, jdk, null, g, "3".repeat(64), "3".repeat(64));
+        check(ev.apply(floor.apply(3), medium).authorized(), "CP-04 generation equal to the machine's high-water mark is admitted");
+        refused.accept("stale authorization generation (machine already admitted 4)", ev.apply(floor.apply(4), medium));
+        refused.accept("expired authorization", ev.apply(pvRequest("D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, commit, true, proc,
+                java.time.Instant.parse("2027-01-01T00:00:00Z"), build, scripts, jdk, null), medium));
+        String noGen = rec.replace("generation=3\n", "");
+        refused.accept("record without a generation", gateb.guard.PersistentGuard.evaluate(noGen.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                gateb.guard.PersistentGuard.sha256(noGen.getBytes(java.nio.charset.StandardCharsets.UTF_8)), ch, false, false, guestRq, medium));
+        refused.accept("wrong operation (resume not in scope)", ev.apply(pvRequest("D-8-identity", "resume", "GAS-GateB-Linux", false, guestSha,
+                commit, true, proc, now, build, scripts, jdk, null), medium));
+        refused.accept("hosted/persistent/formal conflict (AU-9 context)", gateb.guard.PersistentGuard.evaluate(recBytes, digest, ch, true, false, guestRq, medium));
+        refused.accept("hosted/persistent/formal conflict (shakedown context)", gateb.guard.PersistentGuard.evaluate(recBytes, digest, ch, false, true, guestRq, medium));
+
+        // actual execution binding
+        java.util.function.BiFunction<String, String, gateb.guard.PersistentGuard.Request> stamp = (src, st) -> new gateb.guard.PersistentGuard.Request(
+                "D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, commit, true, proc, now, build, scripts, jdk, null, 0, src, st);
+        refused.accept("stale compiled artifact (stamp from other sources)", ev.apply(stamp.apply("3".repeat(64), "4".repeat(64)), medium));
+        refused.accept("compiled artifact without a stamp", ev.apply(stamp.apply("3".repeat(64), "absent"), medium));
+        refused.accept("unreadable sources", ev.apply(stamp.apply("unreadable", "unreadable"), medium));
+        refused.accept("classes loaded from a JAR (no class tree)", ev.apply(pvRequest("D-8-identity", "record", "GAS-GateB-Linux", false, guestSha,
+                commit, true, proc, now, "unreadable", scripts, jdk, null), medium));
+        refused.accept("wrong JDK", ev.apply(pvRequest("D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, commit, true, proc, now, build,
+                scripts, "21.0.1+1", null), medium));
+        refused.accept("stale scripts tree", ev.apply(pvRequest("D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, commit, true, proc, now,
+                build, "9".repeat(64), jdk, null), medium));
+        var hostRq = pvRequest(null, "export", "GAS-GateB-Linux", true, host, commit, true, proc, now, build, scripts, jdk, "gateb/vm/06-ExportEvidence.ps1");
+        check(ev.apply(hostRq, null).authorized(), "CP-04 host export by a bound script authorizes (no medium on the host side)");
+        refused.accept("direct entry without an invoking script", ev.apply(pvRequest(null, "export", "GAS-GateB-Linux", true, host, commit, true, proc,
+                now, build, scripts, jdk, null), null));
+        refused.accept("copied invoking script (nested path)", ev.apply(pvRequest(null, "export", "GAS-GateB-Linux", true, host, commit, true, proc,
+                now, build, scripts, jdk, "gateb/vm/copies/06-ExportEvidence.ps1"), null));
+        refused.accept("copied invoking script (outside the checkout)", ev.apply(pvRequest(null, "export", "GAS-GateB-Linux", true, host, commit, true,
+                proc, now, build, scripts, jdk, "unresolvable:C:/Temp/06-ExportEvidence.ps1"), null));
+        refused.accept("wrong cleanup resource (guest not named)", ev.apply(pvRequest(null, "cleanup", "GAS-GateB-Other", true, host, commit, true, proc,
+                now, build, scripts, jdk, "gateb/vm/09-Cleanup.ps1"), null));
+        String guestMed = gateb.guard.OwnerDigestChannel.descriptor(lenient(rec), "GAS-GateB-Linux", digest);
+        check(guestMed.equals("medium_format=1\nrecord=PV-02\ngeneration=3\nstage=record\nguest=GAS-GateB-Linux\nguest_machine=" + guestSha
+                + "\nrecord_sha256=" + digest + "\nvalid_until=2026-12-31T00:00:00Z\n") && gateb.guard.OwnerDigestChannel.parseDescriptor(guestMed) != null
+                && gateb.guard.OwnerDigestChannel.parseDescriptor(guestMed + "extra=1\n") == null
+                && gateb.guard.OwnerDigestChannel.parseDescriptor(guestMed.replace("medium_format=1", "medium_format=2")) == null,
+                "CP-04 medium descriptor: one exact format (extra or unknown-format descriptors refused)");
+
+        // guest media admission over synthetic optical roots
+        Path base = Files.createTempDirectory("gateb-cp04-media");
+        try {
+            Path a = writeMedium(base.resolve("a"), rec, "GAS-GateB-Linux", null);
+            Path b2 = writeMedium(base.resolve("b"), rec, "GAS-GateB-Linux", null);
+            Path other = writeMedium(base.resolve("c"), rec.replace("PV-02", "PV-03"), "GAS-GateB-Linux", null);
+            Path selfBad = writeMedium(base.resolve("d"), rec, "GAS-GateB-Linux", "f".repeat(64));
+            Path noDesc = writeMedium(base.resolve("e"), rec, "GAS-GateB-Linux", null);
+            Files.delete(noDesc.resolve("GASPV/MEDIUM.txt"));
+            var C = (java.util.function.BiFunction<Path, String, gateb.guard.OwnerDigestChannel.Candidate>) gateb.guard.OwnerDigestChannel.Candidate::new;
+            var single = gateb.guard.OwnerDigestChannel.admitMedia(List.of(C.apply(a, "GASPV")));
+            check(single.digest() != null && single.medium() != null && ev.apply(guestRq, single.medium()).authorized(),
+                    "CP-04 exactly one consistent medium is admitted and binds the record");
+            java.util.function.BiConsumer<String, gateb.guard.OwnerDigestChannel.Reading> mref = (label, r) ->
+                    check(r.digest() == null && r.medium() == null, "CP-04 " + label + " -> refused (" + r.detail() + ")");
+            mref.accept("missing authority medium", gateb.guard.OwnerDigestChannel.admitMedia(List.of()));
+            var two = gateb.guard.OwnerDigestChannel.admitMedia(List.of(C.apply(a, "GASPV"), C.apply(b2, "GASPV")));
+            mref.accept("multiple eligible media", two);
+            var dis = gateb.guard.OwnerDigestChannel.admitMedia(List.of(C.apply(a, "GASPV"), C.apply(other, "GASPV")));
+            check(dis.digest() == null && dis.detail().contains("disagree"), "CP-04 disagreeing media -> refused (" + dis.detail() + ")");
+            mref.accept("wrong medium identity (volume label)", gateb.guard.OwnerDigestChannel.admitMedia(List.of(C.apply(a, "OTHER"))));
+            mref.accept("medium disagreeing with itself", gateb.guard.OwnerDigestChannel.admitMedia(List.of(C.apply(selfBad, "GASPV"))));
+            mref.accept("medium without a descriptor", gateb.guard.OwnerDigestChannel.admitMedia(List.of(C.apply(noDesc, "GASPV"))));
+            var otherRec = gateb.guard.OwnerDigestChannel.admitMedia(List.of(C.apply(other, "GASPV")));
+            refused.accept("consistent medium of another record (substitution)", ev.apply(guestRq, otherRec.medium()));
+        } finally {
+            try (var w = Files.walk(base)) {
+                for (Path q : w.sorted(java.util.Comparator.reverseOrder()).toList()) {
+                    Files.deleteIfExists(q);
+                }
+            }
+        }
+
+        // host client: origin, environment, configuration, endpoint, response
+        var OO = (java.util.function.Function<Object[], gateb.guard.OwnerDigestChannel.ObjectObservation>) o ->
+                new gateb.guard.OwnerDigestChannel.ObjectObservation((String) o[0], (Boolean) o[1], (Boolean) o[2], (String) o[3], List.of((String[]) o[4]));
+        List<gateb.guard.OwnerDigestChannel.ObjectObservation> good = List.of(
+                OO.apply(new Object[] {"C:\\Program Files\\GitHub CLI\\gh.exe", true, false, "BUILTIN\\Administrators", new String[] {"NT AUTHORITY\\SYSTEM:[WRITE_DATA]"}}),
+                OO.apply(new Object[] {"C:\\Program Files\\GitHub CLI", false, false, "NT AUTHORITY\\SYSTEM", new String[] {}}),
+                OO.apply(new Object[] {"C:\\Program Files", false, false, "NT SERVICE\\TrustedInstaller", new String[] {}}),
+                OO.apply(new Object[] {"C:\\", false, false, "NT SERVICE\\TrustedInstaller", new String[] {}}));
+        check(gateb.guard.OwnerDigestChannel.originProblems(good).isEmpty(), "CP-04 trusted CLI origin chain admitted");
+        java.util.function.BiConsumer<String, List<String>> pref = (label, p) -> check(!p.isEmpty(), "CP-04 " + label + " -> refused (" + p + ")");
+        List<gateb.guard.OwnerDigestChannel.ObjectObservation> userOwned = new ArrayList<>(good);
+        userOwned.set(0, OO.apply(new Object[] {"C:\\Program Files\\GitHub CLI\\gh.exe", true, false, "HOST\\someone", new String[] {}}));
+        pref.accept("untrusted CLI origin (user-owned executable)", gateb.guard.OwnerDigestChannel.originProblems(userOwned));
+        List<gateb.guard.OwnerDigestChannel.ObjectObservation> writable = new ArrayList<>(good);
+        writable.set(1, OO.apply(new Object[] {"C:\\Program Files\\GitHub CLI", false, false, "NT AUTHORITY\\SYSTEM", new String[] {"BUILTIN\\Users:[WRITE_DATA]"}}));
+        pref.accept("untrusted CLI origin (users may add files beside it)", gateb.guard.OwnerDigestChannel.originProblems(writable));
+        List<gateb.guard.OwnerDigestChannel.ObjectObservation> linked = new ArrayList<>(good);
+        linked.set(1, OO.apply(new Object[] {"C:\\Program Files\\GitHub CLI", false, true, "NT AUTHORITY\\SYSTEM", new String[] {}}));
+        pref.accept("untrusted CLI origin (junction in the chain)", gateb.guard.OwnerDigestChannel.originProblems(linked));
+        pref.accept("unobservable CLI origin", gateb.guard.OwnerDigestChannel.originProblems(List.of()));
+        String home = "C:\\Users\\owner";
+        Map<String, String> cleanEnv = Map.of("APPDATA", home + "\\AppData\\Roaming", "SystemRoot", "C:\\Windows", "PATH", "C:\\evil");
+        check(gateb.guard.OwnerDigestChannel.environmentProblems(cleanEnv, home).isEmpty(), "CP-04 a caller environment without overrides is admitted");
+        for (String k : List.of("GH_HOST", "GH_TOKEN", "GH_CONFIG_DIR", "HTTPS_PROXY", "https_proxy", "SSL_CERT_FILE", "GH_REPO", "GH_DEBUG")) {
+            Map<String, String> e = new java.util.HashMap<>(cleanEnv);
+            e.put(k, "secret-value-never-reported");
+            List<String> p = gateb.guard.OwnerDigestChannel.environmentProblems(e, home);
+            check(!p.isEmpty() && !String.join(";", p).contains("secret-value"), "CP-04 endpoint/credential/configuration substitution via " + k
+                    + " -> refused, value not reported");
+        }
+        Map<String, String> relocated = new java.util.HashMap<>(cleanEnv);
+        relocated.put("APPDATA", "C:\\Temp\\fake");
+        pref.accept("relocated CLI configuration (APPDATA)", gateb.guard.OwnerDigestChannel.environmentProblems(relocated, home));
+        pref.accept("transport redirection in the CLI configuration", gateb.guard.OwnerDigestChannel.configProblems("version: 1\nhttp_unix_socket: /tmp/s\n"));
+        check(gateb.guard.OwnerDigestChannel.configProblems("version: 1\nhttp_unix_socket:\nprompt: enabled\n").isEmpty(),
+                "CP-04 default CLI configuration admitted");
+        Map<String, String> childEnv = gateb.guard.OwnerDigestChannel.childEnvironment(Map.of("GH_TOKEN", "t", "SystemRoot", "C:\\Windows",
+                "PATH", "C:\\evil", "APPDATA", "a"));
+        check(!childEnv.containsKey("GH_TOKEN") && childEnv.get("PATH").equals("C:\\Windows\\System32") && "1".equals(childEnv.get("GH_PROMPT_DISABLED")),
+                "CP-04 child environment: allow-listed, no caller PATH, no token override");
+        java.util.function.Function<String, gateb.guard.OwnerDigestChannel.Outcome> exited = out ->
+                new gateb.guard.OwnerDigestChannel.Outcome(gateb.guard.OwnerDigestChannel.Status.EXITED, 0, out, true, "exited 0");
+        check(digest.equals(gateb.guard.OwnerDigestChannel.classifyVariable(exited.apply(gateb.guard.PersistentGuard.HOST_VARIABLE + "\t" + digest + "\n")).digest()),
+                "CP-04 a well-formed response naming the variable is admitted");
+        java.util.function.BiConsumer<String, gateb.guard.OwnerDigestChannel.Reading> href = (label, r) ->
+                check(r.digest() == null, "CP-04 " + label + " -> refused (" + r.detail() + ")");
+        href.accept("wrong authority source (another variable)", gateb.guard.OwnerDigestChannel.classifyVariable(exited.apply("OTHER_VAR\t" + digest + "\n")));
+        href.accept("ambiguous response (two lines)", gateb.guard.OwnerDigestChannel.classifyVariable(exited.apply(
+                gateb.guard.PersistentGuard.HOST_VARIABLE + "\t" + digest + "\n" + gateb.guard.PersistentGuard.HOST_VARIABLE + "\t" + digest + "\n")));
+        href.accept("malformed response", gateb.guard.OwnerDigestChannel.classifyVariable(exited.apply(digest + "\n")));
+        href.accept("empty response", gateb.guard.OwnerDigestChannel.classifyVariable(exited.apply("")));
+        href.accept("failed query", gateb.guard.OwnerDigestChannel.classifyVariable(new gateb.guard.OwnerDigestChannel.Outcome(
+                gateb.guard.OwnerDigestChannel.Status.EXITED, 1, "", true, "exited 1")));
+        href.accept("timed-out query", gateb.guard.OwnerDigestChannel.classifyVariable(new gateb.guard.OwnerDigestChannel.Outcome(
+                gateb.guard.OwnerDigestChannel.Status.TIMED_OUT, -1, null, true, "timeout")));
+        check(gateb.guard.OwnerDigestChannel.loginProblem(exited.apply(gateb.guard.OwnerDigestChannel.OWNER_LOGIN + "\n")) == null
+                && gateb.guard.OwnerDigestChannel.loginProblem(exited.apply("someone-else\n")) != null,
+                "CP-04 only the owner's authenticated identity is admitted");
+
+        // bounded execution with a real child process: timeout, retirement, stale output, truncation
+        String line = gateb.guard.PersistentGuard.HOST_VARIABLE + "\\t" + digest;
+        var normal = child(java.time.Duration.ofSeconds(60), 4096, null, "print", line);
+        check(normal.status() == gateb.guard.OwnerDigestChannel.Status.EXITED
+                && digest.equals(gateb.guard.OwnerDigestChannel.classifyVariable(normal).digest()), "CP-04 bounded child: normal response admitted");
+        long t0 = System.nanoTime();
+        var late = child(java.time.Duration.ofSeconds(3), 4096, null, "late", line, "120");
+        long took = (System.nanoTime() - t0) / 1_000_000_000L;
+        check(late.status() == gateb.guard.OwnerDigestChannel.Status.TIMED_OUT && late.output() == null && late.retired() && took < 60
+                && gateb.guard.OwnerDigestChannel.classifyVariable(late).digest() == null,
+                "CP-04 CLI timeout: a response printed before the deadline is discarded, the process retired within its own bound (" + late.detail() + ")");
+        var after = child(java.time.Duration.ofSeconds(60), 4096, null, "print", "OTHER_VAR\\t" + "0".repeat(64));
+        check(gateb.guard.OwnerDigestChannel.classifyVariable(after).digest() == null,
+                "CP-04 stale output: a later request never sees the timed-out request's response");
+        var flood = child(java.time.Duration.ofSeconds(60), 4096, null, "flood", "100000");
+        check(flood.status() == gateb.guard.OwnerDigestChannel.Status.TRUNCATED && flood.output() == null, "CP-04 oversized response discarded");
+        var image = child(java.time.Duration.ofSeconds(60), 4096, Path.of("C:\\Program Files\\GitHub CLI\\gh.exe"), "print", line);
+        check(image.status() == gateb.guard.OwnerDigestChannel.Status.WRONG_IMAGE || ProcessHandle.current().info().command().isEmpty(),
+                "CP-04 substituted executable image refused (" + image.detail() + ")");
+        check(!gateb.guard.OwnerDigestChannel.GH.toString().contains("%") && gateb.guard.OwnerDigestChannel.GH.isAbsolute(),
+                "CP-04 the CLI path is fixed and absolute (no PATH or ProgramFiles resolution)");
+        check(gateb.identity.PersistentRequests.highWater(Path.of("no-such-high-water-file")) == 0, "CP-04 no high-water file: generation floor 0");
+        Path hw = Files.createTempFile("gateb-hw", ".txt");
+        try {
+            Files.writeString(hw, "2 PV-01 x t\n5 PV-02 y t\n3 PV-02 z t\n");
+            boolean max = gateb.identity.PersistentRequests.highWater(hw) == 5;
+            Files.writeString(hw, "garbage\n");
+            check(max && gateb.identity.PersistentRequests.highWater(hw) == Integer.MAX_VALUE,
+                    "CP-04 high-water mark: highest admitted generation; a malformed mark fails closed");
+        } finally {
+            Files.deleteIfExists(hw);
+        }
     }
 
     /** D4-41 CP-05 (GAS-P4-010): formal fail-closed prerequisite eligibility; labelled diagnostic continuation. */

@@ -66,9 +66,71 @@ public final class PersistentRequests {
                 invoked = "unresolvable:" + invokingScript;
             }
         }
+        Path classes = PersistentGuard.loadedClassTree();
+        String stamp;
+        try {
+            stamp = classes == null ? "unreadable" : Files.readString(classes.resolve(PersistentGuard.SOURCES_STAMP), StandardCharsets.US_ASCII).strip();
+        } catch (IOException e) {
+            stamp = "absent";
+        }
         return new PersistentGuard.Request(schedule, operation, guest, hostSide, machine, head, clean, procedure, Instant.now(),
-                PersistentGuard.treeSha256(PersistentGuard.loadedClassTree()), PersistentGuard.treeSha256(repositoryRoot.resolve("gateb/vm")),
-                Runtime.version().toString(), invoked);
+                PersistentGuard.treeSha256(classes), PersistentGuard.treeSha256(repositoryRoot.resolve("gateb/vm")),
+                Runtime.version().toString(), invoked, highWater(highWaterFile(repositoryRoot, hostSide)),
+                PersistentGuard.treeSha256(repositoryRoot.resolve("gateb/src")), stamp);
+    }
+
+    /** D4-43 CP-04: the machine's generation high-water mark (host: workspace file; guest: inside the checkout's .git). */
+    static Path highWaterFile(Path repositoryRoot, boolean hostSide) {
+        return hostSide ? Path.of("F:\\GAS-GateB", "admitted-generations.txt") : repositoryRoot.resolve(".git").resolve("gateb-authority-generation");
+    }
+
+    /** The highest generation recorded in {@code f} (first field of each line); 0 when absent; MAX_VALUE when unreadable. */
+    public static int highWater(Path f) {
+        try {
+            if (!Files.exists(f)) {
+                return 0;
+            }
+            int max = 0;
+            for (String l : Files.readAllLines(f, StandardCharsets.US_ASCII)) {
+                String first = l.strip().split(" ")[0];
+                if (!first.matches("[1-9][0-9]{0,5}")) {
+                    return Integer.MAX_VALUE; // malformed: fail closed
+                }
+                max = Math.max(max, Integer.parseInt(first));
+            }
+            return max;
+        } catch (IOException | RuntimeException e) {
+            return Integer.MAX_VALUE;
+        }
+    }
+
+    /**
+     * D4-43 CP-04: the single admission entry for every recorder and host operation. Exits 3 unless authorized; then
+     * raises the machine's generation high-water mark (where its location exists) and returns the verdict, whose
+     * {@link #admissionLine} each guest recorder writes into its own records (export cross-checks the medium descriptor
+     * digest against the host's attachment ledger).
+     */
+    public static PersistentGuard.Verdict admit(Path repositoryRoot, String schedule, String operation, String guest, boolean hostSide,
+                                                String invokingScript) {
+        PersistentGuard.Verdict v = PersistentGuard.require(repositoryRoot, requestFor(repositoryRoot, schedule, operation, guest, hostSide,
+                invokingScript));
+        Path hw = highWaterFile(repositoryRoot, hostSide);
+        if (hw.getParent() != null && Files.isDirectory(hw.getParent())) {
+            try {
+                Files.writeString(hw, v.record().get("generation") + " " + v.record().get("record") + " " + v.recordSha256() + " " + Instant.now() + "\n",
+                        StandardCharsets.US_ASCII, java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
+            } catch (IOException e) {
+                System.err.println("PERSISTENT PREPARATION GUARD: REFUSED. the generation high-water mark " + hw + " cannot be recorded");
+                System.exit(3);
+            }
+        }
+        return v;
+    }
+
+    /** The attributable admission line a guest recorder writes into its records. */
+    public static String admissionLine(PersistentGuard.Verdict v) {
+        return "AUTHORITY=" + v.record().get("record") + " GENERATION=" + v.record().get("generation") + " STAGE=" + v.record().get("stage")
+                + " RECORD_SHA256=" + v.recordSha256() + " MEDIUM_DESCRIPTOR_SHA256=" + (v.medium() == null ? "none" : v.medium().descriptorSha256());
     }
 
     private static String run(Path dir, String... cmd) throws IOException {
@@ -90,8 +152,8 @@ public final class PersistentRequests {
     }
 
 
-    /** Exits 3 unless the persistent-preparation authority covers this process's request. */
+    /** Exits 3 unless the persistent-preparation authority covers this process's request (guest side: {@link #admit}). */
     public static PersistentGuard.Verdict require(Path repositoryRoot, String schedule, String operation, String guest, boolean hostSide) {
-        return PersistentGuard.require(repositoryRoot, requestFor(repositoryRoot, schedule, operation, guest, hostSide));
+        return admit(repositoryRoot, schedule, operation, guest, hostSide, null);
     }
 }
