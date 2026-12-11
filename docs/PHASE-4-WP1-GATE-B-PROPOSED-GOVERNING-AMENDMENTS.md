@@ -1,50 +1,85 @@
-# Phase 4 WP1 — Gate B: proposed governing-document amendments — Revision 3 (D4-42F)
+# Phase 4 WP1 — Gate B: proposed governing-document amendments — Revision 4 (D4-43G)
 
-**PROPOSED — NOT GOVERNING TEXT.** Nothing here amends the accepted Architecture C contract (Draft 7, `5cfb0b4`),
-the Gate B plan (Revision 6, `709da2c`, D4-36) or the `phase-4` decision register. Each item needs a separate owner
-approval of this reconciled text, identified by its reviewed digest, and an authorized change to `phase-4`. The
-feasibility branch carries the prototype that the wording describes. HARNESS SHAKEDOWN observations are cited only
-as such and earn no Gate B credit. AU-9 NOT AUTHORIZED; Gate B unaccepted; Gate C NOT AUTHORIZED; WP2 HOLD.
+**PROPOSED — NOT GOVERNING TEXT.** Nothing here amends the accepted Architecture C contract (Draft 7, `5cfb0b4`), the
+Gate B plan (Revision 6, `709da2c`, D4-36), the approved specifications or the `phase-4` decision register. Each item
+needs a separate owner approval of this text, identified by its reviewed digest, and an authorized change to
+`phase-4`. No wording here authorizes implementation or execution, retroactively or otherwise. HARNESS SHAKEDOWN
+observations are cited only as such, earn no Gate B credit and broaden no authority.
 
-**Provenance (Revision 3).**
-- **Revision 2 source.** This file at `phase-4-gate-b-feasibility`, SHA-256
-  `6e7202c861cd8d38a7f1aa67f717e4e3145e18466f5abde7519b6f2e85f318c4`. The builder re-verified the digest on
-  2026-12-10 before editing, and it equals the digest reproduced in the independent D4-41 corrective work review
-  (`docs/PHASE-4-WP1-GATE-B-D4-41-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md`, section "CP-07 · Administrative reconciliation
-  and amendments Revision 2").
-- **Revision 3 basis.** D4-42F (owner, 2026-12-09) accepts the independent Revision 2 dispositions and directs this
-  Revision 3. The owner's D4-42 continuation of 2026-12-10 directs that the digest, provenance and targets be recorded,
-  with no adoption.
-- **Method.** Where the review gives required language, it is reproduced **verbatim** as that item's proposed wording,
-  followed by the builder's implementation note (the D4-42 corrections that bear on it). Items the review accepts as
-  written keep their Revision 2 text.
-- **Revision 1 history** (unchanged): `a059d16`, D4-40 FP-01/D-9, reviewed in
-  `docs/PHASE-4-WP1-GATE-B-INDEPENDENT-FINAL-PREPARATION-REVIEW.md`.
-- **Targets** (unchanged): `docs/PHASE-4-WP1-ARCHITECTURE-C-BOUNDARY-CONTRACT.md` (B), `docs/PHASE-4-WP1-GATE-B-PLAN.md`
-  (C), the readiness inventory (D), and `docs/PHASE-4-DECISIONS.md` on `phase-4` (A).
-- **Approval digest.** The SHA-256 of this Revision 3 file at the commit the D4-42 consolidated report names.
+| Status | Value |
+|---|---|
+| AU-9 | NOT AUTHORIZED |
+| Gate B | UNACCEPTED |
+| Gate C | NOT AUTHORIZED |
+| WP2 | HOLD |
 
-**No adoption.** Revision 3 is a proposal only. No item is adopted, transcribed or applied to a governing document.
+**Provenance (Revision 4).**
+- **Revision 3 source.**
+  - This file at `phase-4-gate-b-feasibility`, last changed by `f64cb3c` (D4-42 FC-08).
+  - SHA-256 `4609ca10991917b09bb62a0a29a654f8f350447346ab487746316413c1f7d509`, 19,811 bytes.
+  - The builder re-verified the digest on 2026-12-11 before editing. It equals the digest reproduced in the independent
+    D4-42 review (`docs/PHASE-4-WP1-GATE-B-D4-42-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md`, "FC-08 · Records, Revision 3
+    and legacy procedure").
+  - Revision 3 stays retrievable unchanged as `git show f64cb3c:docs/PHASE-4-WP1-GATE-B-PROPOSED-GOVERNING-AMENDMENTS.md`.
+- **Revision 4 basis.** D4-43G (owner-approved, recorded on the feasibility branch) directs:
+  - record the D4-42 independent amendment dispositions;
+  - prepare complete exact replacement wording for B-3, C and D;
+  - defer substantive adoption and B-7;
+  - keep the legacy-token procedure nonoperative.
+- **Method.**
+  - Items the D4-42 review accepts keep their Revision 3 proposed wording unchanged. Only the disposition line is
+    updated.
+  - B-3, C and D carry **complete proposed replacement text** with exact target sections. The quoted text is the
+    proposal; notes outside the quotes are not proposed governing text.
+- **Earlier history** (unchanged):
+  - Revision 2: SHA-256 `6e7202c8…18c4` (`364db4e`);
+  - Revision 1: `a059d16`.
+- **Targets:**
+  - `docs/PHASE-4-WP1-ARCHITECTURE-C-BOUNDARY-CONTRACT.md` (B);
+  - `docs/PHASE-4-WP1-GATE-B-PLAN.md` (C);
+  - `docs/PHASE-4-WP1-GATE-B-READINESS-INVENTORY.md` (D);
+  - `docs/PHASE-4-DECISIONS.md` on `phase-4` (A, executed).
+- **Approval digest.** The SHA-256 of this Revision 4 file at the commit the D4-43 consolidated report names.
 
-| Item | Independent disposition of Revision 2 (accepted by D4-42F) | Remaining verification dependency before governing use |
+**No adoption.** Revision 4 is a proposal only. No item is adopted, transcribed or applied to a governing document.
+A successful shakedown, ordinary CI run or synthetic control does not satisfy an adoption prerequisite unless the
+prerequisite names it, and none broadens authority.
+
+## Accepted mechanisms versus proposed governing language
+
+| Kind | Meaning | Items |
 |---|---|---|
-| A | ACCEPT AS WRITTEN (executed by administrative commit `59a1bb4`) | none; provenance and holds preserved |
-| B-1 | ACCEPT AS WRITTEN | none beyond the retained binding to the installation host/PID |
-| B-2 | ACCEPT AS WRITTEN for the supported scope | persistent repeatability (D-8 reboot schedule; persistent preparation, NOT AUTHORIZED) |
-| B-3 | ACCEPT WITH SPECIFIED REVISION | D4-42 FC-01 trusted native executable and lifecycle independently verified |
-| B-4 | ACCEPT AS WRITTEN as a proposal | separately authorized procedure; independent backend and I/O evidence (D4-42G) |
-| B-5 | ACCEPT WITH SPECIFIED REVISION | D4-42 FC-02 authenticated execution resources independently verified |
-| B-6 | ACCEPT AS WRITTEN | none beyond the retained independent observations |
-| B-7 | DEFER PENDING PERSISTENT VERIFICATION | reboot and interrupted-restore schedules (persistent; NOT AUTHORIZED) |
-| B-8 | ACCEPT AS WRITTEN | none (cumulative-input inventory qualification kept) |
-| C | ACCEPT WITH SPECIFIED REVISION | D4-41 CP-05 eligibility; persistent authority (D4-42 FC-05) independently verified |
-| D | ACCEPT WITH SPECIFIED REVISION | as for the prerequisites it names, including the D4-42B/GAS-P4-021 Windows staging chain |
+| **Independently accepted technical mechanism** (D4-42 review) | The feasibility-branch prototype behaviour the review accepted, at preparation level. It is a basis for governing consideration, not governing text. | versioned PID/host binding (B-1); supported Linux observation context (B-2); authenticated immutable Flyway snapshot, exact inputs, managed transactionality (B-5); distinct fence and advisory-lock lifetimes and fresh classification (B-6); UTC executable identities and three-stage verification (B-8); the case- and cell-specific prerequisite dispatcher and formal-mode refusal (C) |
+| **Accepted with a verification condition** | The mechanism is accepted, but a named observation is still owed. | B-3 (final applicable W16 lifecycle) |
+| **Proposed governing language** | The quoted text below. Adoption needs the owner's approval of this revision's digest and the prerequisites listed. | every item |
+| **Deferred** | Not proposed for adoption. | B-7 (persistent reboot, interruption and exact restoration) |
 
-Preserved unchanged by every item below: E-1, E-2, E-5, T-2, T-3, M-2, M-4, X-3, q, OD-R5, OD-R10, AU-5 and AU-7.
+## Dispositions (D4-42 independent review, recorded by D4-43G) and remaining adoption prerequisites
+
+| Item | Independent disposition (D4-42) | Remaining adoption prerequisites (none is satisfied by this document) |
+|---|---|---|
+| A | Accept completed administrative reconciliation; preserve provenance and holds | none (executed `59a1bb4`); holds preserved |
+| B-1 | Accept versioned PID/host binding | owner approval of the wording |
+| B-2 | Accept supported Linux observation context; D-8 pending | owner approval; **D-8 persistent host and boot identity** (persistent, NOT AUTHORIZED) |
+| B-3 | Accept with verification conditions | owner approval; **independent acceptance of the final applicable W16 observer lifecycle** (D4-43 CP-03 request `sd-20261211-38`; builder observation only until reviewed) |
+| B-4 | Accept the offline one-operation proposal only; automatic legacy and mixed-version refusal kept | owner approval of the wording; any execution needs its own named authority, independent backend and I/O evidence and second-operator or owner signoff (not authorized) |
+| B-5 | Accept authenticated immutable snapshot, exact effective inputs, managed transactionality | owner approval |
+| B-6 | Accept distinct fence and advisory-lock lifetimes and fresh committed-state classification | owner approval |
+| B-7 | **DEFER** pending authorized persistent reboot, interruption and exact restoration evidence; unit-layout-only scope | persistent schedules (NOT AUTHORIZED); not proposed for adoption |
+| B-8 | Accept UTC identities and three-stage verification, preserving historical digests | owner approval |
+| C | Prepare complete wording (eligibility, attributable final Windows lifecycle, separate real copy/rename, separate persistent authority, distinct clone/rebuild) | owner approval; independent review of the D4-43 W16 observation; Windows real stalled copy remains NOT RUN until a separately authorized calibration; persistent authority remains PREPARED — NOT EXECUTED |
+| D | Prepare complete wording (installer ownership, final Windows lifecycle, guarded extraction, authenticated migration resources, exact ordinary regression, end-to-end medium/guest/execution binding) | owner approval; independent review of D4-43 CP-01/CP-02/CP-04; final ordinary CI and guarded preparation on the D4-43 head (builder-observed only); end-to-end medium binding is **synthetic only**: actual host/guest admission requires separately authorized persistent operations |
+
+Preserved unchanged by every item:
+- E-1, E-2, E-5, T-2, T-3, M-2, M-4, X-3, q, OD-R5, OD-R10, AU-5 and AU-7;
+- the actual Windows copy and rename requirements;
+- the applicable persistent obligations;
+- case- and cell-specific prerequisite enforcement;
+- no broadened authority from successful shakedowns.
 
 ## A. Administrative reconciliation of the `phase-4` decision register (D-9)
 
-**Disposition (Revision 2 review): ACCEPT AS WRITTEN.** “Reconciliation executed by the named administrative commit. Preserve provenance and holds.” Executed at `59a1bb4b6494bd41f91f6b387803e4f7b3c72cc1` (D4-41G) from source `a9870d1e1b9938ff6cdc507162ad81074fb2ae22`; D4-41 and D4-42 remain on the feasibility branch. Historical Revision 1/2 text, retained for provenance:
+**Disposition (D4-42 review): accept completed administrative reconciliation; preserve provenance and existing holds.** (Revision 2 review: ACCEPT AS WRITTEN.) “Reconciliation executed by the named administrative commit. Preserve provenance and holds.” Executed at `59a1bb4b6494bd41f91f6b387803e4f7b3c72cc1` (D4-41G) from source `a9870d1e1b9938ff6cdc507162ad81074fb2ae22`; D4-41 and D4-42 remain on the feasibility branch. Historical Revision 1/2 text, retained for provenance:
 
 Copy verbatim from the feasibility branch's `docs/PHASE-4-DECISIONS.md` into `phase-4`'s register, in order, after
 D4-37: **D4-38** (2026-12-01), **D4-39** (2026-12-04), **D4-40** (2026-12-07, including the conditional approvals
@@ -56,7 +91,7 @@ commit; AU-9 NOT AUTHORIZED; Gate B unaccepted; Gate C NOT AUTHORIZED; WP2 HOLD)
 
 ### B-1. Versioned per-OS process identity (contract §5.1, §5.3, §5.4 token fields; P1; Proof 2 (f), (q)) — D-1
 
-**Disposition (Revision 2 review): ACCEPT AS WRITTEN.** “Retain canonical per-OS versioned identity and binding to the installation host/PID.” Text unchanged:
+**Disposition (D4-42 review): accept versioned PID/host binding.** (Revision 2 review: ACCEPT AS WRITTEN.) “Retain canonical per-OS versioned identity and binding to the installation host/PID.” Text unchanged:
 
 Replace the §5.3 "P1 hypothesis" paragraph (Java 21 `ProcessHandle`, `startInstant` through `timestamptz`) with:
 
@@ -78,7 +113,7 @@ Replace the §5.3 "P1 hypothesis" paragraph (Java 21 `ProcessHandle`, `startInst
 
 ### B-2. Linux observation context (§5.3) — D-1
 
-**Disposition (Revision 2 review): ACCEPT AS WRITTEN for the supported scope.** “Keep trusted initial PID namespace and
+**Disposition (D4-42 review): accept supported Linux observation context; D-8 remains pending.** (Revision 2 review: ACCEPT AS WRITTEN for the supported scope.) “Keep trusted initial PID namespace and
 resolved observation context. Persistent repeatability remains required.” Revision 2 wording unchanged:
 
 > “Establish a trusted initial-namespace procfs view, including the actual resolved mounts of process, self and boot identity observations. Refuse stacked, hidden, substituted or ambiguous views unless their effective identity is established. Verify the same context before and after every observation permitting reclaim. Within a boot, only independently established ENOENT of the PID entry proves absence. A different boot is usable only after both trusted boot and unchanged designated host are established.”
@@ -92,33 +127,70 @@ decisions; an ended boot also requires an established machine identity (host bin
 the caller's check before E-1). D4-42 FC-03 adds the exact native identity layout and dedicated changed-descriptor and
 replacement controls (`2de5a41`).
 
-### B-3. Windows authoritative absence and conservative refusal (§5.3) — D-1
+### B-3. Windows authoritative absence, executable trust and conservative refusal (§5.3) — D-1
 
-**Disposition (Revision 2 review): ACCEPT WITH SPECIFIED REVISION.** Proposed wording (required language,
-verbatim):
+**Disposition (D4-42 review): ACCEPT WITH VERIFICATION CONDITIONS.** Specify protected pre-launch executable trust,
+same-handle observation, complete enumeration scope, observation deadline versus retirement and conservative refusal;
+verify the final W16 observer reuse.
 
-> “Complete supported-host system enumeration supplies a negative observation. Error codes corroborate it. Bind observations and affirmative termination to the trusted native executable and validated process object. Refuse on any disagreement or unestablished observation context.”
+**Target.** Contract §5.3 "Evidence of exclusion". Insert the following as a new paragraph, "**Windows process
+observation (E-1, Windows)**", immediately after the "P1 hypothesis" paragraph (as replaced by B-1). It supersedes the
+Revision 3 B-3 sentence. Complete proposed text:
 
-Keep E-2 and no debug authority (review condition).
+> **Windows process observation (E-1, Windows).** On Windows, a reclaimer establishes the state of the recorded
+> process only through an observation that meets all of the following. An observation that does not meet one of them
+> establishes nothing, and the reclaim refuses (availability only; never absence).
+>
+> 1. **Protected pre-launch executable trust.** Before any native observation helper is started, the reclaimer admits
+>    the exact executable it will launch:
+>    - a 64-bit, non-WOW64 execution context;
+>    - `SystemRoot` and `windir` consistent with the operating system's own Windows directory;
+>    - an absolute, link-free path of ordinary components, with no reparse point and no look-alike root;
+>    - every directory from the volume root to the executable, and the executable itself, owned and protected by
+>      SYSTEM, Administrators or TrustedInstaller, with no replacement right for any other principal.
+>
+>    The helper starts with an allow-listed environment. The image actually started is re-verified after launch. That
+>    check corroborates the pre-launch decision; it cannot undo an execution, so the supported safety model requires
+>    the Windows directory and executable chain to remain under independently protected operating-system
+>    administration from validation through launch. A non-absolute or unadmitted candidate is refused on every
+>    platform.
+> 2. **Same-handle observation.** The recorded identity (`gas-pid/1;windows;pid=<pid>;created=<FILETIME>`) is compared
+>    with the creation time read through `GetProcessTimes` on a handle opened to that PID. Liveness is read on the
+>    **same** handle (`WaitForSingleObject(handle, 0)`). An observation that combines values from different handles
+>    or different opens is not an observation.
+> 3. **Complete enumeration scope.** A negative observation (ABSENT) requires both:
+>    - two complete system process enumerations with established system scope (the enumeration completed, its size
+>      is consistent, and it includes the observer and system processes) that both omit the PID;
+>    - corroboration by `ERROR_INVALID_PARAMETER` on two `OpenProcess` attempts.
+>
+>    A partial, failed or inconsistent enumeration, an access error or any other error code is REFUSE, never ABSENT.
+> 4. **Observation deadline versus retirement.** An observation must return within its deadline. Lock wait, request
+>    write and response are inside that deadline. Native helper startup and retirement are asynchronous and are not
+>    extended into it. A timed-out or failed helper is retired:
+>    - its output is never delivered to a later request;
+>    - its identity is not reused while retirement is pending;
+>    - a channel whose retirement has not completed is unavailable (REFUSE), not reused.
+>
+>    An observer launched under a service identity is confirmed gone by the operating system (exit confirmed, or its
+>    registration retired and its absence confirmed) **before** that service identity is used again.
+> 5. **Affirmative termination.** Where the protocol requires termination of the recorded process, termination is
+>    requested and confirmed on the validated process object (the same admitted handle) after its pending I/O has
+>    completed or been cancelled. Service-manager status, a returned stop call or a lost session is not confirmation.
+> 6. **Conservative refusal.** Any disagreement between observations, any unestablished observation context (an
+>    unadmitted executable, an inconsistent system root, an incomplete enumeration, a deadline or retirement failure,
+>    a malformed or unsupported identity) is REFUSE. No debug privilege is used or required. E-2 and every target-I/O
+>    condition still apply after a usable ABSENT or DIFFERENT.
 
-Implementation note:
-- **D4-41 CP-01** (`WindowsProcessQuery.java`) is unchanged:
-  - two complete `EnumProcesses` lists with established system scope must omit the PID, corroborated by
-    `ERROR_INVALID_PARAMETER` on two `OpenProcess` attempts;
-  - creation time and `WaitForSingleObject(h, 0)` termination are read on the same handle.
-- **D4-42 FC-01** (`2490bd6`, `e0e6784`):
-  - JVM-side pre-launch admission of the system PowerShell (`WindowsExecutableAdmission`): consistent
-    `SystemRoot`/`windir`, a 64-bit non-WOW64 JVM, a link-free path, a trusted ancestor chain and a fingerprint
-    re-checked after launch;
-  - an allowlisted environment;
-  - a bounded helper lifecycle (`HelperChannel`);
-  - a non-absolute candidate is refused on any platform.
-- Termination completes only after pending I/O has completed or been cancelled. E-2 and the target-I/O conditions still
-  apply.
+Implementation note (feasibility branch; not proposed text):
+- D4-41 CP-01 `WindowsProcessQuery.java`.
+- D4-42 FC-01 `WindowsExecutableAdmission`, `HelperChannel`, `HelperLifecycleCheck` (`2490bd6`, `e0e6784`).
+- GAS-P4-027 `Launcher.finish` (`c44950c`/`50041fd`).
+- W18 final lifecycle observed in `sd-20261210-37`. The W16 final lifecycle is requested by D4-43 CP-03
+  (`sd-20261211-38`); its builder result is in the D4-43 consolidated report and awaits independent review.
 
 ### B-4. Legacy tokens and mixed versions (§5.4, §7) — D-1
 
-**Disposition (Revision 2 review): ACCEPT AS WRITTEN as a proposal.** “Any eventual one-operation action also requires
+**Disposition (D4-42 review): accept the offline one-operation reconciliation proposal only; automatic legacy and mixed-version refusal maintained.** (Revision 2 review: ACCEPT AS WRITTEN as a proposal.) “Any eventual one-operation action also requires
 independent backend and I/O evidence and its own owner authorization.” Approval of wording authorises no reconciliation
 execution. Revision 2 wording unchanged:
 
@@ -130,7 +202,7 @@ boot, with no automatic or operative clearing.
 
 ### B-5. Migration configuration and managed-transaction admission (§7.1 E-3/E-5, §7.4, §9.2 SEED; Proof 1 (e), (h), (o)) — D-2
 
-**Disposition (Revision 2 review): ACCEPT WITH SPECIFIED REVISION.** Retain configuration values and the existing
+**Disposition (D4-42 review): accept authenticated immutable snapshot, exact approved effective inputs and managed transactionality for governing consideration.** (Revision 2 review: ACCEPT WITH SPECIFIED REVISION.) Retain configuration values and the existing
 nontransactional and transaction-control refusal. Proposed wording (required language, verbatim):
 
 > “Execute only authenticated approved corpus bytes and effective inputs under an immutable or enforceably protected execution source. Verify identity of the resources consumed by the parser and executor.”
@@ -153,7 +225,7 @@ Implementation note:
 
 ### B-6. Connection loss and the installation fence (§5.6, §6.3, §7.4) — D-2
 
-**Disposition (Revision 2 review): ACCEPT AS WRITTEN.** “Preserve distinct fence and advisory lock lifetimes and both unknown-COMMIT outcomes.” Text unchanged:
+**Disposition (D4-42 review): accept distinct process fence and database advisory-lock lifetimes and fresh committed-state classification.** (Revision 2 review: ACCEPT AS WRITTEN.) “Preserve distinct fence and advisory lock lifetimes and both unknown-COMMIT outcomes.” Text unchanged:
 
 Add to §7.4:
 
@@ -167,8 +239,8 @@ Add to §7.4:
 
 ### B-7. Linux unit layout, safe upgrade and exact restoration (§6.4 M-2, M-4; §6.5 X-3; Proof 1 (g)) — D-3
 
-**Disposition (Revision 2 review): DEFER PENDING PERSISTENT VERIFICATION** (D4-42F preserves the B-7 persistent
-deferral). “SD-31 supports the unit-layout mechanism. Retain the exact restoration and drift conditions and the explicit
+**Disposition (D4-42 review): DEFER** pending separately authorized persistent reboot, interruption and exact
+restoration evidence; the unit-layout-only rollback boundary stands (D4-43G). “SD-31 supports the unit-layout mechanism. Retain the exact restoration and drift conditions and the explicit
 unit-layout rollback boundary. Reboot and interrupted restore remain owed.” Not proposed for adoption. Wording once
 verified (unchanged):
 
@@ -182,7 +254,7 @@ that is an owner design decision.
 
 ### B-8. Legacy executable identities (AU-6; Proof 1 (a), (k)) — D-6
 
-**Disposition (Revision 2 review): ACCEPT AS WRITTEN.** “Maintain exact AU-6 UTC map, both historical digests and the cumulative-input inventory qualification.” The legacy build's second input list is a **cumulative job-local Maven-repository inventory**, not an exact per-build dependency graph, and is so identified if used. Revision 1 text unchanged:
+**Disposition (D4-42 review): accept UTC executable identities and three-stage verification, preserving historical digests.** (Revision 2 review: ACCEPT AS WRITTEN.) “Maintain exact AU-6 UTC map, both historical digests and the cumulative-input inventory qualification.” The legacy build's second input list is a **cumulative job-local Maven-repository inventory**, not an exact per-build dependency graph, and is so identified if used. Revision 1 text unchanged:
 
 > AU-6 legacy JARs are built with the build JVM's time zone pinned to UTC. The approved identities are
 > `genealogy-archive-phase3-accepted-c494d6a.jar` from `c494d6ac…` SHA-256
@@ -196,40 +268,154 @@ that is an owner design decision.
 
 ## C. Plan (Revision 6) amendments
 
-**Disposition (Revision 2 review): ACCEPT WITH SPECIFIED REVISION.** Retain the accepted F-R timing and AU-5/AU-7
-scope. Proposed wording (required language, verbatim):
+**Disposition (D4-42 review): ACCEPT WITH SPECIFIED REVISION.**
+- Record explicitly: the W16 eligibility/attribution gap, the Windows real copy and the separate persistent authority.
+- Clone and rebuild are distinct.
+- Retain the accepted F-R timing, AU-5/AU-7 scope and the corrected older-Q and ordered-claimant wording.
 
-> “Apply case- and cell-specific established prerequisites. Bind persistent observations to the dedicated authorization. Preserve separate real Windows rename/copy schedules. A sustained lack of a copy witness remains NOT RUN or INCONCLUSIVE with a reason.”
+Complete proposed text, by target section:
 
-Preserve the corrected older Q and ordered claimant wording (review condition). Revision 2 wording retained for those
-details:
+**C-1. Target: plan §7 "Execution order and dependencies", replace the paragraph "Dependency stops." with:**
+
+> **Eligibility (case and cell).** Each item's prerequisites (V-H, V-R, P1, P2 and F-T as listed above) apply per
+> applicable case **and per cell**. Dependent formal execution on a cell requires every applicable prerequisite to be
+> an established PASS **on that cell**, in the same execution, at the tested commit. A failed, missing, inconclusive,
+> NOT RUN or invalid applicable prerequisite prevents dependent formal execution on that cell. Each such dependent case
+> is recorded NOT RUN with the prerequisite and the reason. Exemptions are only those explicitly approved and listed
+> with their scope (platform-scope exemptions and AU-7 deferrals). None is inferred from an absent record. No prior
+> evidence is admitted for formal use unless the owner approves it by name. A shakedown case filter can never be
+> present in a formal run, and a formal run that finds one refuses. Independent items continue. No replacement
+> mechanism is built to unblock a dependency.
+
+**C-2. Target: plan §4.6 "Evidence and outcome categories", append:**
+
+> **Attributable final Windows lifecycle observations.** A Windows result that depends on process observation (P1 and
+> every E-1 decision of Proof 2, F-O and §12.1) is attributable only when its evidence records, for the tested commit
+> and cell:
+> - the subject's recorded identity;
+> - each observer's identity and the account it ran under (the exact ADR-0010 identities
+>   `NT SERVICE\GenealogyArchiveWeb` and `NT SERVICE\GenealogyArchiveWorker` where a service account is required);
+> - the lifetime overlap of the subjects that must be live together;
+> - the database backend identity where a backend is part of the decision;
+> - the observer's retirement, confirmed by the operating system before its service identity is reused;
+> - the affirmative termination of any subject the case terminates;
+> - the subsequent admission or refusal.
+>
+> An observation made before the final observer-lifecycle mechanism of the tested commit does not establish that
+> mechanism on that cell.
+
+**C-3. Target: plan §5.7 "Proof 2", case (g) row and its Windows note, replace the Windows part with:**
+
+> **Windows (g): separate real rename and copy schedules.** On Windows, (g) has two separately attributed schedules:
+> - a **real rename** schedule: a native rename on the product path, observed pending and released;
+> - a **real stalled copy** schedule: an attributable pending product write, with file, offset and length, process and
+>   thread identity, write start, end and status, observed while the live owner is refused, then a termination request
+>   during the pending write, affirmative termination, the post-release bytes and namespace, and recovery.
+>
+> Neither substitutes for the other. Slow throughput, buffering, an artificial user-mode delay or an isolated native
+> unbuffered write is not a pending product-path observation. Until a real stalled copy is observed, the copy schedule
+> remains NOT RUN, or INCONCLUSIVE with a reason, and (g) on Windows is not passed. OD-R5 applies only as approved to
+> Windows Proof 2(b).
+
+**C-4. Target: plan §10 "Owner decisions and authorizations required before execution", append:**
+
+> **Persistent observations are separately authorized.** V-H points (5) and (6), D-8 host and boot identity and the
+> persistent Linux restoration schedules run only under a separately recorded, owner-approved persistent-preparation
+> authorization for the named operation, stage, generation, guest and execution artifacts. That authorization is
+> never AU-9, never a hosted shakedown and never formal Gate B, and its results are never Gate B evidence unless the
+> owner separately decides so. A hosted or synthetic observation never satisfies a persistent obligation.
+>
+> **Clone and rebuild are distinct objectives.**
+> - V-H(6) requires a clone that keeps an attributable relationship to source-derived guest state. It needs:
+>   - the source's identity observations, recorded before generalization;
+>   - the preserved, unchanged source state;
+>   - the clone's own identity observations after generalization;
+>   - the recorded source-to-clone lineage;
+>   - classification of the result as RECORDED MATCHES or RECORDED DIFFERS.
+> - A **rebuild** (a new installation) is a new guest with its own enrolment. It serves schedules that need a clean
+>   guest. It does **not** satisfy V-H(6).
+> - Neither is executed without its own named authorization and a resource admission within the approved limits.
+
+Revision 2/3 wording retained for the details it carries (F-O older Q, ordered claimant), unchanged:
 
 > “Apply required prerequisites per applicable case and cell. A failed, missing or inconclusive applicable prerequisite prevents dependent formal execution until it is established, with explicit permitted exemptions and NOT RUN reasons. F-O requires one committed settlement of A's older intended Q move of a path now claimed by R, with prefix [A,R]. Windows (g) retains separately attributed real rename and copy; an unmet copy remains NOT RUN. D-8 uses separately recorded persistent authority and grants no proof credit.”
 
-Nomenclature correction (reviewer): the older Q in the F-O cross-operation fixture is **A's intended quarantine move of
-a path now claimed by R**, with ordered prefix [A,R]. It is not R's Q entry associated with A's claim, and the ownership
-relationship is not reversed. Implementation note: D4-41 CP-05 (`gateb/src/gateb/run/Eligibility.java`) and CP-06
-(`gateb/src/gateb/guard/PersistentGuard.java`). D4-42 FC-05 (`ebd8d59`) binds persistent observations to the
-dedicated authorization through an independent owner digest channel, executable binding and two stages. FC-07
-(`3440979`) makes the persistent Windows procedure checkpoint-free.
+The nomenclature correction is unchanged. The older Q in the F-O cross-operation fixture is A's intended quarantine move
+of a path now claimed by R, with ordered prefix [A,R].
+
+Implementation note:
+- `gateb/src/gateb/run/Eligibility.java` (D4-41 CP-05) and the `ItemRunner` formal-mode refusal.
+- Persistent authority: D4-42 FC-05 and D4-43 CP-04, PREPARED — NOT EXECUTED.
+- Clone planning: D4-43 CP-05, `docs/PHASE-4-WP1-GATE-B-CHECKPOINT-FREE-WINDOWS-PROCEDURE.md` §3. The Windows clone is
+  not feasible within the existing limits; it awaits an owner resource decision.
 
 ## D. Readiness-inventory prerequisites to add
 
-**Disposition (Revision 2 review): ACCEPT WITH SPECIFIED REVISION.** Proposed wording (required language, verbatim):
+**Disposition (D4-42 review): REVISE.** Require admitted installer ownership, final applicable Windows lifecycle
+observations, successful guarded extraction, and end-to-end authorized medium, guest and execution binding. D4-43G
+adds actual authenticated migration resources and the exact ordinary regression.
 
-> “Before execution verify applicable prerequisite evidence, selected identity, actual approved migration execution bytes, supported Windows staging chain, exact ordinary regression matrix and admitted persistent configuration. No broadened authority follows from successful shakedowns.”
+**Target.** `docs/PHASE-4-WP1-GATE-B-READINESS-INVENTORY.md`: a new section, "Execution prerequisites (proposed)",
+placed before "Remaining obligations". The text below replaces Revision 3's D wording. Complete proposed text:
 
-Revision 2 wording, retained for its enumerated prerequisites:
+> **Execution prerequisites.** Before any formal Gate B execution, and before any persistent operation where
+> indicated, each of the following is verified and recorded for the exact commit to be executed. A prerequisite that
+> is not verified is recorded NOT RUN with its reason, and the dependent execution does not start. A successful
+> shakedown, ordinary CI run or synthetic control does not satisfy a prerequisite unless the prerequisite names it,
+> and none broadens authority.
+>
+> 1. **Admitted installer ownership (Windows).** Every installation-controlled object the installer creates
+>    (DataDir, its missing ancestors and every security-relevant child, including staging) is owned by
+>    Administrators with its complete protected descriptor set at creation. This is verified natively after creation,
+>    not inferred from a command's success. Existing customer directories and shared ancestors are observed and never
+>    re-owned. Existing objects the services would refuse are refused before anything is created. The completed tree
+>    is admitted under the services' own runtime rule, and both ADR-0010 services are observed operating on it
+>    (upload and staging; worker stop, kill, restart and recovery) on both Windows cells.
+> 2. **Final applicable Windows lifecycle observations.** On each Windows cell, the final observer lifecycle (observer
+>    identity and account, OS-confirmed retirement before service-identity reuse, affirmative termination) and one
+>    dependent identity/staging contention schedule were observed at the executable commit, or at a commit with no
+>    intervening change to those mechanisms.
+> 3. **Successful guarded extraction.** On both operating systems, the guarded preparation compiled and verified the
+>    Gate B code and ran its self-checks from a Maven distribution:
+>    - whose archive bytes were authenticated against the approved SHA-256 before extraction;
+>    - which was extracted by an approved mechanism that rejects unsafe, duplicate, colliding, linked, malformed or
+>      truncated members into a fresh private destination;
+>    - whose extracted layout was verified against the admitted archive.
+>
+>    No external extraction utility is assumed present.
+> 4. **Actual authenticated migration resources.** Migration executes only the authenticated approved corpus bytes
+>    and effective inputs, from the immutable admitted snapshot, with execution binding verified before `migrate`.
+> 5. **Exact ordinary regression.** The complete ordinary matrix passed at the executable commit with zero failures,
+>    errors or skips:
+>    - Linux and Windows, PostgreSQL 16 and 18;
+>    - the recorded unit and integration counts;
+>    - packaged smoke;
+>    - real Linux systemd and Windows WinSW services.
+>
+>    Every change in counts is explained.
+> 6. **End-to-end authorized medium, guest and execution binding (persistent operations only).** A persistent
+>    operation starts only when all of the following hold:
+>    - the host admitted the exact owner-approved record bytes against the owner's digest through the admitted GitHub
+>      client;
+>    - the authority medium carries exactly those bytes and a descriptor binding record, generation, stage, guest,
+>      enrolled machine, digest and expiry;
+>    - the medium was attached by an attributable, ledgered host action to the identified VM;
+>    - the guest admitted exactly one matching medium;
+>    - the executing classes, scripts, JDK and configuration match the record at the point of use;
+>    - export and cleanup verify that chain before acting.
+>
+>    Synthetic controls of this chain are not actual host/guest admission. Each actual admission is a separately
+>    authorized persistent operation.
+> 7. **Retained prerequisites (Revision 2, unchanged):** "Establish effective selected identity in each
+>    writer/reclaimer and every E-1 subject. Fence-only subjects need not perform timed identity helper startup, but
+>    scope and mechanism must remain attributable. Require verified distribution, approved AU-6 digests, approved
+>    migration bytes and Linux effective layout, staging parent protection, settled applicable prerequisites, and
+>    independently authorised persistent readiness. Record any qualifying missing prerequisites as NOT RUN."
 
-> “Establish effective selected identity in each writer/reclaimer and every E-1 subject. Fence-only subjects need not perform timed identity helper startup, but scope and mechanism must remain attributable. Require verified distribution, approved AU-6 digests, approved migration bytes and Linux effective layout, staging parent protection, settled applicable prerequisites, and independently authorised persistent readiness. Record any qualifying missing prerequisites as NOT RUN.”
-
-Implementation note (D4-42):
-- **Supported Windows staging chain:** D4-42B and GAS-P4-021 (`d1926ea`). Windows schedules run under the exact ADR-0010
-  identities `NT SERVICE\GenealogyArchiveWeb` and `NT SERVICE\GenealogyArchiveWorker`, with protected installation-local
-  ProgramData placement and placement controls. See `docs/PHASE-4-WP1-GATE-B-WINDOWS-SCHEDULE-IDENTITY-INVENTORY.md`.
-- **Actual approved migration execution bytes:** FC-02.
-- **Admitted persistent configuration:** FC-05 and FC-07.
-- **Exact ordinary regression matrix:** the final ordinary CI on the D4-42 head, including both Windows native-service
-  cells (D4-42E).
-
-Each of these is BUILDER-CORRECTED pending independent review. None is adopted.
+Status of the prerequisites at Revision 4 (builder; not proposed text):
+- (1) and (3): BUILDER-VERIFIED on the D4-43 head (ordinary CI and guarded preparation). Pending independent review.
+- (2): W18 at `50041fd`. W16 requested by CP-03; see the report.
+- (4): independently accepted (D4-42).
+- (5): see the D4-43 consolidated report.
+- (6): **synthetic only**, not satisfied. Actual admission is NOT AUTHORIZED.
+- (7): unchanged.
