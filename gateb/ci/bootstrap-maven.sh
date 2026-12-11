@@ -34,6 +34,12 @@ ARCHIVE_NAME="apache-maven-3.9.11-bin.zip"
 DIST_DIR_NAME="apache-maven-3.9.11"
 
 sha256_of() { sha256sum "$1" | cut -d' ' -f1; }
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# D4-43 CP-02 (D4-42-IR-01): Windows runners extract with the job's own JDK (gateb/ci/SafeUnzip.java), never with an
+# external unzip, whether or not one is installed. There is no fallback to another tool. Linux keeps unzip unchanged.
+WINDOWS=false
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) WINDOWS=true ;; esac
+winpath() { if [ "$WINDOWS" = true ]; then cygpath -w "$1"; else printf %s "$1"; fi; }
 
 if [ "${1:-}" = "--cache-key" ]; then
   url_digest="$(printf %s "$APPROVED_URL" | sha256sum | cut -c1-16)"
@@ -127,12 +133,36 @@ fi
 
 # --- 3. extract the verified private copy into a fresh directory ------------------------------------------------------
 [ "$(sha256_of "$copy")" = "$APPROVED_SHA256" ] || fail CHECKSUM "private copy changed before extraction"
-command -v unzip >/dev/null || fail EXTRACTION "unzip is not available (the approved archive is a .zip)"
-mkdir -p -- "$private/x" && unzip -q "$copy" -d "$private/x" || fail EXTRACTION "unzip of the verified archive failed"
+if [ "$WINDOWS" = true ]; then
+  # The extractor re-authenticates the exact bytes it reads (one read into memory) against the approved digest, admits
+  # the archive structure before writing (safe names under the expected top directory, regular files and directories
+  # only, unique exactly and case-insensitively, central and local headers agreeing), writes into a destination that
+  # must not exist with CREATE_NEW, checks CRC and size, requires the distribution layout and writes a manifest of
+  # every extracted file. Its JDK is the job's approved JDK (actions/setup-java, Temurin 21).
+  [ -n "${JAVA_HOME:-}" ] && [ -x "$JAVA_HOME/bin/java" ] && [ -x "$JAVA_HOME/bin/javac" ] \
+    || fail CONFIGURATION "JAVA_HOME must name the job's approved JDK (needed for extraction on Windows)"
+  echo "bootstrap-maven: extractor JDK $("$JAVA_HOME/bin/java" -version 2>&1 | head -1) at $JAVA_HOME"
+  "$JAVA_HOME/bin/javac" -d "$(winpath "$private/su")" "$(winpath "$HERE/SafeUnzip.java")" \
+    || fail EXTRACTION "the extractor could not be compiled with the approved JDK"
+  xout="$("$JAVA_HOME/bin/java" -cp "$(winpath "$private/su")" SafeUnzip extract "$(winpath "$copy")" "$APPROVED_SHA256" \
+    "$(winpath "$private/x")" "$DIST_DIR_NAME" "$(winpath "$private/manifest.sha256")" bin/mvn bin/mvn.cmd boot lib conf/settings.xml 2>&1)"
+  echo "$xout" | tail -n 3
+  printf %s "$xout" | grep -q '^SAFE-UNZIP RESULT class=OK ' \
+    || fail EXTRACTION "safe extraction of the verified archive refused: $(printf %s "$xout" | grep '^SAFE-UNZIP RESULT' | tail -1)"
+else
+  command -v unzip >/dev/null || fail EXTRACTION "unzip is not available (the approved archive is a .zip)"
+  mkdir -p -- "$private/x" && unzip -q "$copy" -d "$private/x" || fail EXTRACTION "unzip of the verified archive failed"
+fi
 [ -f "$private/x/$DIST_DIR_NAME/bin/mvn" ] || fail EXTRACTION "the verified archive has no $DIST_DIR_NAME/bin/mvn"
 mkdir -p -- "${maven_home%/*}" || fail EXTRACTION "cannot create ${maven_home%/*}"
 printf %s\\n "$APPROVED_URL" >"$private/x/$DIST_DIR_NAME/mvnw.url"
 mv -- "$private/x/$DIST_DIR_NAME" "$maven_home" || fail EXTRACTION "cannot install into $maven_home"
+if [ "$WINDOWS" = true ]; then
+  # The installed tree must be exactly the admitted archive's files before the wrapper runs any of them.
+  vout="$("$JAVA_HOME/bin/java" -cp "$(winpath "$private/su")" SafeUnzip verify "$(winpath "$maven_home")" "$(winpath "$private/manifest.sha256")" 2>&1)"
+  echo "$vout" | tail -n 1
+  printf %s "$vout" | grep -q '^SAFE-UNZIP RESULT class=OK ' || fail EXTRACTION "the installed distribution does not match the admitted archive: $vout"
+fi
 
 # --- 4. the wrapper must use exactly this installation and report the approved version ---------------------------------
 if ! out="$(MVNW_VERBOSE=true sh ./mvnw -B -ntp --version 2>&1)"; then
