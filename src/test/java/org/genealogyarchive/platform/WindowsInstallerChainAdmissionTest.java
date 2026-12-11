@@ -7,7 +7,9 @@ import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.UserPrincipal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -31,11 +33,19 @@ class WindowsInstallerChainAdmissionTest {
     void anAccountOwnedDirectoryIsRefusedUnderTheServicesModelEvenWhenItsCreatorWouldTrustIt() throws Exception {
         Path own = Files.createDirectory(temp.resolve("created-by-this-account"));
         String me = WindowsTrustedChain.ownSid().orElseThrow();
+        // The condition is established, not assumed: the directory is owned by this individual account (an account may
+        // always make itself owner). The process's default owner varies by host (Administrators on an elevated UAC
+        // token; the account itself on the hosted runner image).
+        UserPrincipal self = own.getFileSystem().getUserPrincipalLookupService()
+                .lookupPrincipalByName(System.getProperty("user.name"));
+        Files.setOwner(own, self);
+        assertThat(Files.getOwner(own, LinkOption.NOFOLLOW_LINKS)).isEqualTo(self);
 
         WindowsTrustedChain.Check existing = WindowsTrustedChain.checkExistingForServices(own);
         assertThat(existing.problems())
-                .as("the creating account is not trusted by the services (an LA-aliased owner is not even resolvable)")
-                .anySatisfy(p -> assertThat(p).containsAnyOf(me + " is not a trusted principal", "owner not established"));
+                .as("the owning account is not trusted by the services (an LA-aliased owner is not even resolvable)")
+                .anySatisfy(p -> assertThat(p).startsWith(own + ": owner")
+                        .containsAnyOf(me + " is not a trusted principal", "owner not established"));
         assertThat(WindowsTrustedChain.checkForServices(own.resolve("staging")).ok()).isFalse();
 
         // The calling account's own model trusts its own SID: the owner of this directory is no problem there. This is
