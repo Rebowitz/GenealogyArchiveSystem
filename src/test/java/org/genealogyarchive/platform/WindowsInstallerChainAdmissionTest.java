@@ -42,10 +42,24 @@ class WindowsInstallerChainAdmissionTest {
         assertThat(Files.getOwner(own, LinkOption.NOFOLLOW_LINKS)).isEqualTo(self);
 
         WindowsTrustedChain.Check existing = WindowsTrustedChain.checkExistingForServices(own);
+        String observed = existing.identities().get(own);
+        assertThat(observed).as("the directory itself is observed").isNotNull();
+        String sddl = observed.substring(observed.indexOf('|') + 1);
+        // The premise in the observed descriptor: under the creating account's own resolution (which can read the
+        // machine-relative alias LA when the account is the built-in Administrator, as on the hosted runner), the owner
+        // field names that account.
+        assertThat(WindowsTrustedChain.ownerSid(sddl, WindowsTrustedChain.machineAliases()))
+                .as("owner of the observed descriptor %s", sddl).isEqualTo(me);
+        // The services refuse the directory ITSELF (not only its ancestors), and the refusal is attributable to the
+        // creating account: either its owner field is untrusted (an explicit account SID) or not even resolvable (the
+        // LA alias, which a virtual service account cannot interpret), or an entry for the account is (LA).
         assertThat(existing.problems())
-                .as("the owning account is not trusted by the services (an LA-aliased owner is not even resolvable)")
-                .anySatisfy(p -> assertThat(p).startsWith(own + ": owner")
-                        .containsAnyOf(me + " is not a trusted principal", "owner not established"));
+                .as("services-model problems of %s (descriptor %s)", own, sddl)
+                .anySatisfy(p -> assertThat(p).satisfiesAnyOf(
+                        q -> assertThat(q).startsWith(own + ": owner")
+                                .containsAnyOf(me + " is not a trusted principal", "owner not established"),
+                        q -> assertThat(q).isEqualTo(own + ": uninterpretable trustee 'LA'")));
+        assertThat(existing.ok()).isFalse();
         assertThat(WindowsTrustedChain.checkForServices(own.resolve("staging")).ok()).isFalse();
 
         // The calling account's own model trusts its own SID: the owner of this directory is no problem there. This is
