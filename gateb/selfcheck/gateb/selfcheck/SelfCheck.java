@@ -770,7 +770,8 @@ public final class SelfCheck {
         var image = child(java.time.Duration.ofSeconds(60), 4096, Path.of("C:\\Program Files\\GitHub CLI\\gh.exe"), "print", line);
         check(image.status() == gateb.guard.OwnerDigestChannel.Status.WRONG_IMAGE || ProcessHandle.current().info().command().isEmpty(),
                 "CP-04 substituted executable image refused (" + image.detail() + ")");
-        check(!gateb.guard.OwnerDigestChannel.GH.toString().contains("%") && gateb.guard.OwnerDigestChannel.GH.isAbsolute(),
+        // Windows path text on every build platform (a Windows path is never absolute under Linux Path semantics).
+        check(gateb.guard.OwnerDigestChannel.GH.toString().equals("C:\\Program Files\\GitHub CLI\\gh.exe"),
                 "CP-04 the CLI path is fixed and absolute (no PATH or ProgramFiles resolution)");
         check(gateb.identity.PersistentRequests.highWater(Path.of("no-such-high-water-file")) == 0, "CP-04 no high-water file: generation floor 0");
         Path hw = Files.createTempFile("gateb-hw", ".txt");

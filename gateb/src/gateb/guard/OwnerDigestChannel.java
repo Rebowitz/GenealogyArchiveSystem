@@ -123,7 +123,9 @@ public final class OwnerDigestChannel {
             }
         }
         String appdata = get(env, "APPDATA");
-        String expected = userHome == null ? null : Path.of(userHome, "AppData", "Roaming").toString();
+        // The host channel is Windows-only: the expected location is Windows path text on every build platform (a Path would
+        // use the build platform's separator).
+        String expected = userHome == null ? null : userHome.replaceAll("[\\\\/]+$", "") + "\\AppData\\Roaming";
         if (appdata == null || expected == null || !appdata.equalsIgnoreCase(expected)) {
             problems.add("APPDATA is not the account profile's AppData\\Roaming (the CLI configuration location would be caller-selected)");
         }
