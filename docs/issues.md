@@ -1072,3 +1072,92 @@ Infrastructure, classified per D4-42I and preserved, without credit:
 
 There was no dependency cache and no paid expenditure.
 
+
+## D4-43 (2026-12-11; builder findings and status updates; independent D4-42 dispositions govern)
+
+Baseline preserved: 45 findings (28 CLOSED, 16 PARTIALLY CLOSED, 1 OPEN), per the D4-42 independent review. The builder
+closes nothing. New builder findings below are numbered from GAS-P4-028.
+
+### GAS-P4-028 — MAJOR — CP-01 left `logs\service` without the services' Modify right (WinSW wrapper logs; graceful stop lost)
+
+| | |
+|---|---|
+| Found | 2026-12-11. Ordinary CI 48720024725 (`9c6c53b`), both Windows cells: "web service stop was not graceful". The wrapper log had no service-mode entries. |
+| Cause | CP-01 (`a2a1e31`) creates each installation child with its own protected descriptor. `logs\service` therefore stopped inheriting the services' `(OI)(CI)M` grant on `logs`, and the WinSW wrappers (running as the virtual accounts) could not write there. |
+| Fix | `a75b7a7`: an explicit grant on `logs\service` restores the pre-CP-01 effective rights. Owner and protection are unchanged. |
+| Status | BUILDER-VERIFIED: ordinary CI 48724150120 (`343cc70`) and 48729493215 (`293b0e6`), both Windows cells, graceful stops. |
+
+### GAS-P4-029 — MINOR — CP-04 host-channel path expectations used build-platform path semantics
+
+| | |
+|---|---|
+| Found | 2026-12-11. Guarded Prepare/ubuntu-24.04, run 48724150131 (`343cc70`): 2 of 602 self-checks FAILED on Linux; Windows passed. |
+| Cause | `OwnerDigestChannel.environmentProblems` built the expected `APPDATA` with `Path.of` (POSIX separators on Linux). The self-check tested `GH.isAbsolute()`, which is false for a Windows path under Linux semantics. The host channel is Windows-only, so runtime behaviour on the host was unaffected. |
+| Fix | `169e4e2`: both use exact Windows path text. |
+| Status | BUILDER-VERIFIED: Prepare/ubuntu 603 self-checks, 0 failures, in run 48729493224. The failed Prepare/ubuntu of run 48724150131 is preserved as an adverse result. |
+
+### GAS-P4-030 — MAJOR (preparation only) — the V-H(5/6) recorder bypassed the CP-04 admission
+
+| | |
+|---|---|
+| Found | 2026-12-11, builder review during CP-03 dependency analysis. |
+| Cause | `gateb/harness/gateb/run/VhProbe.java` called `PersistentGuard.require` directly. It therefore neither raised the guest's generation high-water mark (stale-generation refusal) nor wrote the admission line binding the record digest and the medium descriptor digest that export cross-checks. Fail-closed at export, but an unbound recorder path. |
+| Fix | `7b2ba47`: `PersistentRequests.admit` plus the printed admission line. A new self-check refuses any caller outside `PersistentRequests` that reaches `PersistentGuard.require`. |
+| Status | BUILDER-CORRECTED (synthetic). Nothing executed. |
+
+### GAS-P4-031 — MINOR — VM identity checks read the first recorded GUID; a checkpoint-free rebuild was not distinguishable from resume
+
+| | |
+|---|---|
+| Found | 2026-12-11, CP-05 review. |
+| Cause | `Assert-GateBVm`, `Assert-GateBEvidenceDisk`, `06-ExportEvidence.ps1` and `09-Cleanup.ps1` took the first `<Name> <id>` line of `vm-ids.txt`. After a rebuild under the same name, they would refuse the new guest or match the retired one. Nothing recorded the retirement of the previous guest. |
+| Fix | `343cc70`: `Get-GateBCurrentId` and `Test-GateBRebuildLineage`. 09 records `<Name>-Retired <GUID>` after `Remove-VM`; 03 refuses a new guest while a previous GUID of the name is unretired. CP-05 synthetic controls. |
+| Status | BUILDER-CORRECTED (synthetic). Nothing executed. |
+
+### GAS-P4-032 — MINOR — the saved-state allowance was counted only at guest creation
+
+| | |
+|---|---|
+| Found | 2026-12-11, CP-05 §34 component review. |
+| Cause | `03-CreateVms.ps1` admitted the guest's static memory as saved-state storage, but later admissions (04, 05, 06, 07) did not count it for registered guests. A `Save-VM` could exceed the projection. |
+| Fix | `343cc70`: `Get-GateBPossibleGrowthBytes` adds each registered Gate B guest's static memory at every transition. |
+| Status | BUILDER-CORRECTED (synthetic). Nothing executed. |
+
+### GAS-P4-033 — MINOR — a targeted shakedown filter left Proof 2 "(p) backend identity" unrecorded (reported INVALID)
+
+| | |
+|---|---|
+| Found | 2026-12-11. `sd-20261211-38` (run 48729493224, `293b0e6`, `cases=Proof 2:(f)`), W16 and W18: `Proof 2 (p) backend identity — OBSERVED-INVALID — harness defect: the runner ended without recording this case`. |
+| Cause | `Proof2Extra.caseP` also records the matrix case `(p) backend identity`. Its guarded call in `Proof2Runner` named only `(p)`, so a filter excluding `(p)` skipped the whole step without recording that case, and the dispatcher's end-of-item sweep marked it INVALID. Filter bookkeeping only: the case was out of schedule, and formal runs never filter. |
+| Fix | `b3307f4`: the guarded call names both cases, so a filtered run records NOT_RUN. |
+| Status | BUILDER-CORRECTED. Not re-observed by a filtered hosted run; no further request was made. Compiled by the final ordinary CI and guarded preparation. |
+
+### D4-43 reconciliation of the actionable findings (D4-43 §50; independent dispositions govern; nothing is closed by the builder)
+
+| Finding | D4-42 independent disposition | D4-43 implementation | Builder verification | Evidence | Remaining deferred obligation | Proposed independent closure condition |
+|---|---|---|---|---|---|---|
+| GAS-P4-026 | PARTIALLY CLOSED (MAJOR installer remainder) | CP-01 `a2a1e31`, `dcf71fc`, `a11af6b`, `a75b7a7` (GAS-P4-028) | BUILDER-VERIFIED | ordinary CI 48729493215 W16 and W18 service test: individual-admin token control, 11 created objects owned by BA with protected DACLs, shared ancestors unchanged, reinstall admitted, unsafe owner, descriptor and reparse refused (preflight only), both services graceful, upload, worker kill/restart/recovery | none | review of the boundary code and controls |
+| GAS-P4-008 | PARTIALLY CLOSED | as GAS-P4-026 | BUILDER-VERIFIED | as GAS-P4-026 | none | as GAS-P4-026 |
+| D4-42-IR-01 | OPEN (MAJOR) | CP-02 `9c6c53b` (SafeUnzip) | BUILDER-VERIFIED | guarded Prepare/windows passed on runs 48720024592, 48724150131, 48729290338, 48729493224 (bootstrap self-test 9 cases, incl. U: fake unzip first on PATH, not used; SafeUnzipSelfTest 31/0) | none | review of the extraction and negative controls |
+| GAS-P4-027 | PARTIALLY CLOSED (final W16) | CP-03 targeted `sd-20261211-38` | BUILDER-VERIFIED on W16 and W18 | run 48729493224: P1 5 and 7 PASS; lifecycle journal with no reuse refusal or problems | none hosted | review of the W16 witnesses |
+| GAS-P4-021 | PARTIALLY CLOSED | CP-03 (Proof 2 (f) and placement controls) | BUILDER-VERIFIED on W16 and W18 | run 48729493224 | none hosted | as GAS-P4-027 |
+| FP-IR-01 | PARTIALLY CLOSED | CP-04 `5fdbc64`, `7b2ba47` (GAS-P4-030), `169e4e2` (GAS-P4-029) | PREPARED — NOT EXECUTED; synthetic controls pass | self-checks 603 on both OSes (run 48729493224 Prepare); CP-04 PowerShell controls 53/0 | actual owner trust boundary and host/guest admission (persistent, NOT AUTHORIZED) | review; actual admission only under separate authority |
+| GAS-P4-012 | PARTIALLY CLOSED | CP-04 export and cleanup binding | PREPARED — NOT EXECUTED | CP-04 controls 53/0; FC-06 23/0 | actual export and cleanup (NOT AUTHORIZED) | as FP-IR-01 |
+| GAS-P4-017 | PARTIALLY CLOSED | CP-05 `343cc70` (GAS-P4-031, GAS-P4-032) | PREPARED — NOT EXECUTED | CP-05 controls 43/0; procedure §2–§3 | V-H(6) Windows clone not feasible within the limits: **owner resource decision** | review of the accounting and the clone report |
+| GB-IR-01 | PARTIALLY CLOSED | CP-03 hosted part | hosted part BUILDER-VERIFIED | run 48729493224 | persistent part DEFERRED PENDING AUTHORIZATION | hosted: as GAS-P4-027; persistent: after authorized execution |
+| PREP-009 | PARTIALLY CLOSED | as GB-IR-01 | as GB-IR-01 | as GB-IR-01 | as GB-IR-01 | as GB-IR-01 |
+| PREP-001 | PARTIALLY CLOSED | Revision 4 item D (proposed prerequisites) | proposal only | Revision 4 | adoption by the owner | owner adoption after review |
+
+Unchanged:
+- GAS-P4-007: PARTIALLY CLOSED, nonblocking; no recurrence.
+- GB-IR-02, PREP-010, GAS-P4-019 and GAS-P4-020: CLOSED.
+
+New builder findings GAS-P4-028…033 are additions; the 45-finding baseline is not re-counted by the builder.
+
+Infrastructure in D4-43, preserved without credit: Maven Central HTTP 429 in
+- run 48724150131 AU-6 legacy;
+- run 48729290338 Prepare/ubuntu (harness compilation);
+- run 48729493224 attempt 1: AU-6 legacy (retried once in attempt 2: complete), L16 and L18 (incidental, not retried).
+
+CI run 48729290352 (`aca3b0f`) was cancelled by the next push (`cancel-in-progress`; its head is code-identical to the
+request commit). No dependency cache and no paid expenditure.

@@ -122,6 +122,45 @@ CP-04 and the shakedown path:
 - No dependency cache.
 - Included capacity only.
 
-## 8. Results
+## 8. Results (appended after retrieval, 2026-12-11)
 
-(appended after retrieval)
+Run 48729493224 (`293b0e6`). Attempt 1: every shakedown cell. Attempt 2: the AU-6 legacy job only (one classified
+HTTP 429 retry). Artifacts are in `test-evidence/gate-b-shakedown/RETRIEVAL-INVENTORY-D4-43.csv`.
+
+| Cell | Result |
+|---|---|
+| **W16 (target)** | Prerequisites P1, V-R and F-T established on W16. **P1 points 1–8 OBSERVED-PASS** (selected mechanism). **Proof 2 (f) OBSERVED-PASS** and **(f) ADR-0010 placement controls OBSERVED-PASS**. Artifact `16496061378`, 131,841 bytes. |
+| W18 (incidental) | identical to W16. Artifact `16494909100`. |
+| L16, L18 (incidental) | lost: Maven Central HTTP 429 at harness compilation, before any case. No observation. Not retried (not targeted). |
+
+**W16 detail:**
+- **P1 5:** observer `NT SERVICE\GenealogyArchiveWeb`, 180 s and a +90 s / −90 s wall-clock step. The live subject
+  was REFUSE throughout (cross-account; safe). The administrator stability series is SAME. Each observer was
+  retired by `Launcher.finish` before the next registration of the same name. No `REFUSED reuse` occurred, and there
+  is no `service lifecycle` INVALID record.
+- **P1 7:** every negative control REFUSE against the live subject; the positive wrapper control read SAME. The synthetic delayed-helper control (70,000 ms
+  delay, 60,000 ms deadline) read `REFUSE … no answer within the 60000 ms deadline (helper_retired)` (60,035 ms): the
+  observation deadline is enforced and the helper retired.
+- **Lifecycle journal** (P1 and Proof 2 events): **0** `REFUSED reuse`; the `service lifecycle (D4-42 Decision 2)`
+  problems are `[]` for both items. Every reuse is preceded by `retired … (reuse: subject … confirmed gone by the OS;
+  [stop ok, uninstall ok]; absent from the SCM)`.
+- **Proof 2 (f):** for each of the pairs web→worker, web→runneradmin and runneradmin→worker:
+  - the follower was **refused while the owner was alive**;
+  - the owner was terminated and its exit confirmed by the OS, then the follower **reclaimed**.
+
+  The web name was reused in pair 2 and the worker name in pair 3, after OS-confirmed retirement.
+- **Placement controls:** both ADR-0010 identities were live together; the installer-shaped placements were
+  admitted; untrusted owner, broad grant, WRITE_DAC-only rights, junction and substitution were refused.
+- Witness fields are in the run's `events.jsonl` (subject and observer launch identities and accounts, backend PIDs,
+  the lifecycle journal, exit confirmations).
+
+**Adverse observation (both Windows cells): `Proof 2 (p) backend identity — OBSERVED-INVALID`.** "The runner ended
+without recording this case." The case was **outside the requested schedule**. `caseP` also records that matrix case,
+but its guarded call named only `(p)`, so the filter skipped it unrecorded and the dispatcher's sweep marked it
+INVALID. This is a filter bookkeeping defect, not a behavioural observation. It is recorded as **GAS-P4-033** and
+corrected in `b3307f4`. The correction is not re-observed by a filtered hosted run; no further request is made.
+
+**Retry reconciliation:**
+- AU-6 legacy: attempt 1 lost to HTTP 429; attempt 2 (job 149810907128) complete. Both approved digests verified;
+  tampered, swapped and missing artifacts refused. The retry boundary for that job is used.
+- No behavioural result was retried.

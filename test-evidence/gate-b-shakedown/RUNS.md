@@ -3547,3 +3547,14 @@ Every run below was unfiltered on four cells. Artifacts are listed in `RETRIEVAL
   - Attempt 1: Windows prepare lost (unzip unavailable).
   - Attempt 2: **L18 and W18 complete, with no FAIL or INVALID outside labelled diagnostics.** W16 lost (unzip) and L16
     lost (HTTP 429), with no observation.
+
+## D4-43 (2026-12-11) — HARNESS SHAKEDOWN, NOT GATE B EVIDENCE
+
+- **sd-20261211-38** (run 48729493224, `293b0e6`; `scope=P1,V-R,F-T,Proof 2`, `cases=Proof 2:(f)`; plan
+  `docs/PHASE-4-WP1-GATE-B-D4-43-CP03-TARGETED-VERIFICATION.md`):
+  - **W16 (target)** and W18: P1 1–8, V-R, F-T, Proof 2 (f) and the ADR-0010 placement controls OBSERVED-PASS. The
+    observer lifecycle journal shows OS-confirmed retirement before every reuse, no `REFUSED reuse`, and no lifecycle
+    problems.
+  - `(p) backend identity` OBSERVED-INVALID (filter bookkeeping, GAS-P4-033; out of schedule).
+  - L16 and L18 lost (HTTP 429 at harness compilation; incidental; not retried).
+  - AU-6 legacy: attempt 1 lost (HTTP 429), attempt 2 complete.

@@ -84,3 +84,107 @@ and artifact, including those lost to infrastructure.
   - Persistent-preparation record and calibration authority, after independent review (D4-42J).
   - Transfers.
 - **Formal execution:** NOT RUN for every item (AU-9 NOT AUTHORIZED).
+
+## 5. D4-43 corrective work (2026-12-11; builder statuses, pending independent review)
+
+The D4-42 independent review (`PHASE-4-WP1-GATE-B-D4-42-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md`, SHA-256
+`30880f88…1e072`, 39,291 bytes) and D4-43A–H govern. The baseline is 45 findings: 28 CLOSED, 16 PARTIALLY CLOSED,
+1 OPEN. The builder closes nothing. The full report is
+`F:\Claude\GenealogyArchiveSystem\Gate-B-D4-43-Consolidated-Corrective-Work-Report.md`.
+
+### 5.1 Findings → D4-43 work → builder status
+
+| Finding (D4-42 disposition) | D4-43 work (commits) | Builder status | Proposed independent closure condition |
+|---|---|---|---|
+| GAS-P4-026 (partial, MAJOR installer remainder) | CP-01: Administrators-owned, protected descriptors set atomically at creation; existing objects admitted only under the services' rule and never re-owned; completed tree admitted at runtime (`a2a1e31`, `dcf71fc`, `a11af6b`; `a75b7a7`, GAS-P4-028) | BUILDER-VERIFIED (ordinary CI, both Windows cells; see §5.3) | review of the creation and boundary code and the hosted controls |
+| GAS-P4-008 (partial, supported-installer prerequisite) | as GAS-P4-026 | BUILDER-VERIFIED | as GAS-P4-026 |
+| D4-42-IR-01 (OPEN, MAJOR) | CP-02: `gateb/ci/SafeUnzip.java` under the job's approved JDK on Windows; no external unzip (`9c6c53b`) | BUILDER-VERIFIED (Windows guarded Prepare passed on `9c6c53b` and later heads; see §5.3) | review of the extraction controls and a final guarded preparation on both OSes |
+| GAS-P4-027 (partial, W16 observer retirement) | CP-03 targeted W16 `sd-20261211-38` | see §5.3 | independent review of the W16 witnesses |
+| GAS-P4-021 (partial, final Windows harness) | CP-03 (Proof 2 (f) and its placement controls under the ADR-0010 identities) | see §5.3 | as GAS-P4-027 |
+| GB-IR-01, PREP-009 (partial) | CP-03 (final Windows lifecycle); the persistent obligations are unchanged and deferred | hosted part: see §5.3; persistent part: DEFERRED PENDING AUTHORIZATION | hosted part as GAS-P4-027; persistent part after an authorized persistent execution |
+| FP-IR-01 (partial) | CP-04 (`5fdbc64`, `7b2ba47`/GAS-P4-030, `169e4e2`/GAS-P4-029) | PREPARED — NOT EXECUTED; synthetic controls pass | review; actual admission only under separate authority |
+| GAS-P4-012 (partial) | CP-04 export and cleanup binding (`5fdbc64`) | PREPARED — NOT EXECUTED | as FP-IR-01 |
+| GAS-P4-017 (partial) | CP-05 (`343cc70`; GAS-P4-031, GAS-P4-032) | PREPARED — NOT EXECUTED; the Windows V-H(6) clone is not feasible within the limits (owner resource decision) | review of the accounting and the clone report; owner resource decision |
+| PREP-001 (partial) | the D readiness prerequisites (Revision 4, proposed) | proposal only | owner adoption after review |
+| GAS-P4-007 | none | PARTIALLY CLOSED, nonblocking, unchanged | reopen only on recurrence |
+| GB-IR-02, PREP-010, GAS-P4-019, GAS-P4-020 | none | CLOSED, unchanged | — |
+
+### 5.2 Persistent readiness (D4-43 §32), reported separately
+
+1. **Corrected preparation mechanisms:**
+   - exact validated-byte medium handoff and the guard-produced medium descriptor;
+   - fixed, origin-checked host GitHub CLI with environment-override refusal, allow-listed child environment, bounded
+     observation, retirement and output cap;
+   - guest admission of exactly one matching medium;
+   - generation high-water marks;
+   - stale-compiled-artifact stamp;
+   - attachment ledger and provenance cross-check;
+   - export membership, volume, destination and COMPLETE publication;
+   - cleanup per-guest authority and identity scope;
+   - every recorder admitted through `PersistentRequests.admit`;
+   - rebuild lineage;
+   - saved-state counting;
+   - independent ceiling and floor admission.
+2. **Builder-verified synthetic controls:**
+   - Java self-checks: 603 on Windows locally; hosted results in §5.3;
+   - CP-04 PowerShell controls: 53;
+   - CP-05 controls: 43;
+   - FC-06 controls: 23 (unchanged);
+   - bootstrap self-test: 9;
+   - `SafeUnzipSelfTest`: 31.
+
+   Synthetic controls are **not** actual host-to-guest verification.
+3. **Owner trust-boundary prerequisites (not verified by the builder):**
+   - who may write the `GAS_GATEB_PV` repository variable (owner account and repository permissions);
+   - that the host GitHub CLI is authenticated as the owner login `Rebowitz` on the owner's host account;
+   - that only the owner's host operators can run 07 and attach media.
+
+   These are listed in `gateb/vm/README.md` ("Owner verification required").
+4. **Actual host and guest admission prerequisites:**
+   - provisioning and enrolment by machine digest;
+   - the attachment ledger of a real medium;
+   - guest admission of a real medium;
+   - the executing artifacts at the point of use.
+
+   All of these need separately authorized persistent operations.
+5. **Unexecuted persistent behavioural obligations:**
+   - V-H 5 and 6;
+   - D-8 host and boot identity;
+   - old-token classification;
+   - affirmative termination;
+   - PID reuse;
+   - operator and service-account context;
+   - durable before/after evidence;
+   - Linux mask and unit-layout restoration;
+   - interrupted entry and rollback;
+   - dependency/manual-start refusal;
+   - positive restart;
+   - Windows stalled copy.
+6. **Required future named authorizations:**
+   - provisioning;
+   - enrolment;
+   - recording;
+   - resume;
+   - export;
+   - cleanup;
+   - any clone (also needs the resource decision);
+   - calibration;
+   - legacy-token reconciliation (if ever).
+
+### 5.3 D4-43 hosted verification (HARNESS SHAKEDOWN and ordinary CI; NOT GATE B EVIDENCE)
+
+| Run | Head | Outcome |
+|---|---|---|
+| CI 48729493215 | `293b0e6` | all four cells PASS: Linux 466 + 411 per cell, Windows 475 + 411 per cell = **3,526** executions, 0 failures/errors/skips. Both Windows service tests: every CP-01 control. Both Linux systemd tests. |
+| Gate B 48729493224 (`sd-20261211-38`) | `293b0e6` | Prepare ubuntu and windows PASS (603 self-checks each; CP-04 53, CP-05 43, FC-06 23; bootstrap 8 or 9, SafeUnzip 31). **W16: P1 1–8, V-R, F-T, Proof 2 (f) and placement controls PASS.** W18 identical. L16/L18 lost (HTTP 429). AU-6 legacy: attempt 1 HTTP 429, attempt 2 complete. GAS-P4-033 bookkeeping INVALID on `(p) backend identity` (out of schedule). |
+| earlier D4-43 runs | `a2a1e31`…`aca3b0f` | adverse results preserved: CP-01 test-premise failures (CI 48712530854, 48715005262); GAS-P4-028 (CI 48720024725); GAS-P4-029 (Gate B 48724150131); HTTP 429 (48724150131 AU-6, 48729290338 Prepare/ubuntu); CI 48729290352 cancelled by the next push |
+
+Retrieval: `test-evidence/gate-b-shakedown/RETRIEVAL-INVENTORY-D4-43.csv` (11 artifacts, 288,118,663 bytes).
+
+**Owner decisions remaining (D4-43):**
+- the V-H(6) Windows clone resource decision (procedure §3.3);
+- Revision 4 adoption (separate);
+- the persistent-preparation authorities (after independent review);
+- whether an independent filtered re-observation of GAS-P4-033 is wanted.
+
+Holds unchanged.
