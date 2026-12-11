@@ -19,8 +19,11 @@ public final class VhProbe {
             System.exit(64);
         }
         Path repo = Path.of("").toAbsolutePath();
-        PersistentGuard.require(repo, gateb.identity.PersistentRequests.requestFor(repo, args[1], "record", args[0], false));
+        // D4-43 CP-04: the single admission entry (generation high-water mark; attributable admission line binding the
+        // record digest and the authority medium descriptor, which export cross-checks against the attachment ledger).
+        PersistentGuard.Verdict admitted = gateb.identity.PersistentRequests.admit(repo, args[1], "record", args[0], false, null);
         System.out.println("LABEL=" + PersistentGuard.CLASSIFICATION);
+        System.out.println(gateb.identity.PersistentRequests.admissionLine(admitted));
         String account = System.getProperty("user.name");
         MachineIdentifier.Result r = MachineIdentifier.read();
         if (r instanceof MachineIdentifier.Valid v) {

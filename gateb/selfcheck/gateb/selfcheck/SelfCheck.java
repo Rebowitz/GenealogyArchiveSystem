@@ -546,6 +546,20 @@ public final class SelfCheck {
     }
 
     static void cp04Authority() throws Exception {
+        // D4-43 CP-04: every persistent recorder and host operation is admitted through PersistentRequests.admit (high-water
+        // mark, admission line); no caller outside it reaches PersistentGuard.require directly.
+        Path repoRoot = Path.of("..").toAbsolutePath().normalize();
+        List<String> bypass = new ArrayList<>();
+        for (String tree : List.of("gateb/src", "gateb/harness")) {
+            try (var w = Files.walk(repoRoot.resolve(tree))) {
+                for (Path f : w.filter(x -> x.toString().endsWith(".java")).toList()) {
+                    if (!f.getFileName().toString().equals("PersistentRequests.java") && Files.readString(f).contains("PersistentGuard.require(")) {
+                        bypass.add(repoRoot.relativize(f).toString());
+                    }
+                }
+            }
+        }
+        check(bypass.isEmpty(), "CP-04 every persistent recorder is admitted through PersistentRequests.admit (direct PersistentGuard.require: " + bypass + ")");
         String commit = "a".repeat(40);
         String proc = "b".repeat(64);
         String host = "c".repeat(64);
