@@ -1,4 +1,4 @@
-# Phase 4 WP1 Gate B — readiness inventory (D4-42 corrective implementation and continuation)
+# Phase 4 WP1 Gate B — readiness inventory (D4-42 corrective implementation and continuation; D4-43 §5; D4-44 §6)
 
 **Feasibility branch only. Not Gate B evidence. AU-9 NOT AUTHORIZED. Gate B UNACCEPTED. Gate C NOT AUTHORIZED. WP2
 HOLD.** This revision supersedes the D4-41 revision (`bbca739`; git history keeps it). It records the builder's D4-42
@@ -189,5 +189,107 @@ Retrieval: `test-evidence/gate-b-shakedown/RETRIEVAL-INVENTORY-D4-43.csv` (16 ar
 - Revision 4 adoption (separate);
 - the persistent-preparation authorities (after independent review);
 - whether an independent filtered re-observation of GAS-P4-033 is wanted.
+
+Holds unchanged.
+
+## 6. D4-44 corrective work (2026-12-12; builder statuses, pending independent review)
+
+D4-44 corrects D4-43-IR-01, IR-02 and IR-03 under the owner-approved D4-44A–J. The independent D4-43 dispositions
+govern; the builder closes nothing.
+
+### 6.1 Findings → D4-44 work → builder status
+
+| Finding | Work | Commit | Builder status |
+|---|---|---|---|
+| D4-43-IR-01 (with the GAS-P4-008 AppDir remainder) | CP-01: native AppDir admission before privileged use; protected creation; no existing wrapper executed | `d8ed670` | BUILDER-CORRECTED; hosted W16 and W18 controls (§6.3) |
+| D4-43-IR-02 (with the FP-IR-01 and GAS-P4-012 parts) | CP-02: owner-approved schedule and retention contract binding recording, export and cleanup | `48b5583` | BUILDER-CORRECTED (synthetic; preparation only) |
+| D4-43-IR-03 (with the GAS-P4-017 and GAS-P4-012 parts) | CP-03: effective authenticated limits, a complete fail-closed inventory and admission at every storage transition | `d8be341` | BUILDER-CORRECTED (synthetic; preparation only) |
+| PREP-001 | CP-05: Revision 5 D item 8 (PROPOSED — NOT ADOPTED) | `86b77f9` | proposal only |
+
+### 6.2 Persistent readiness (D4-44 §60): six classes
+
+**Admission-only work versus evidence-bearing persistent recording.** These are separate stages:
+- *Admission-only* covers the guard's admission of an owner-approved record, the owner trust-boundary observation,
+  provisioning and enrolment, an attached authority medium, and the guest's admission of it. It produces no evidence
+  bearing on any schedule.
+- *Evidence-bearing persistent recording* starts only after the schedule, attempt identities, expected members, VM
+  identity and authority generation are frozen (Revision 5 D item 8). Export, retention and cleanup are verified
+  against that schedule.
+
+**Neither stage is authorized.**
+
+| Class | Previously accepted elements | D4-44 changes | Builder verification | Remaining independent review | Remaining owner prerequisites | Remaining actual observations | Responsible | Required authority | Stage blocked until satisfied |
+|---|---|---|---|---|---|---|---|---|---|
+| 1. Corrected preparation mechanisms | Medium handoff and descriptor; host CLI admission; single-medium guest admission; generation high-water marks; attachment ledger; recorder admission; rebuild lineage; saved-state counting (D4-43 review §6) | AppDir admission (CP-01); schedule, attempt, export-coverage, retention-receipt and cleanup-reconciliation binding (CP-02); effective limits, complete inventory, admission at every transition and `08-StartGuest.ps1` (CP-03) | §6.3 | the three corrections | none beyond class 3 | none (preparation) | builder; independent reviewer | none to review | admission-only stage |
+| 2. Builder-verified synthetic controls | Self-checks 603; CP-04 53; CP-05 43; FC-06 23; bootstrap 9; SafeUnzip 31 | Self-checks **674** (+71 `Cp02Controls`); **CP-03 75** (new); CP-05 **44** (+1 for the new script `08-StartGuest.ps1`); CP-04 53 and FC-06 23 unchanged | Guarded preparation 48942530758: 674 on both OSes; Windows CP-03 75, CP-04 53, CP-05 44, FC-06 23 | controls' discriminating power | none | Synthetic controls are **not** actual host and guest verification | builder; independent reviewer | none | admission-only stage (independent acceptance needed) |
+| 3. Owner trust-boundary prerequisites | Trust model D4-43 §24/§25 (README "Authority trust boundary") | Read-only procedure `docs/PHASE-4-WP1-GATE-B-OWNER-TRUST-BOUNDARY-PROCEDURE.md`: 14 items, commands, expected observations, evidence format, refusals. **Not performed.** | none (procedure only) | the procedure | perform items 1–14; the item-12 credential position | the owner's observation itself | **owner** | none to observe; any change is separate | admission-only stage |
+| 4. Actual host/guest admission prerequisites | Synthetic chain only | Admission now also requires the frozen schedule (`schedule_sha256`) and per-transition resource admission under effective limits | none actual | — | approve a record, schedule and media; set the digest | host identity, guest identity, attached medium, execution inputs (Revision 5 D item 8) | owner, then operator | separately authorized admission-only stage | evidence-bearing recording |
+| 5. Unexecuted persistent behavioural obligations | Listed in §5.2 item 5 | none executed | none | — | — | all of the §6.4 obligations | owner-authorized operator | separate persistent schedules | formal Gate B |
+| 6. Required future named authorizations | §5.2 item 6 | adds the frozen schedule and the retention receipt (`GAS_GATEB_RETENTION_APPROVED`) as owner-approved inputs | — | — | each authorization by name | — | **owner** | each named operation: provisioning, enrolment, admission, recording, resume, export, retention, cleanup; any clone (resource decision); calibration; legacy reconciliation (if ever) | each named stage |
+
+### 6.3 D4-44 hosted verification (ordinary CI and guarded preparation; NOT GATE B EVIDENCE)
+
+| Run | Head | Outcome |
+|---|---|---|
+| CI 48938912739 | `d8ed670` (CP-01) | All four cells PASS: Linux 466 + 411 per cell and Windows **476** + 411 per cell, **3,528** executions with 0 failures, errors or skips. W16 (job 150518862331) and W18 (job 150518862671) each show 17 CONTROL lines, including the previous AppDir primitive refused, 8 AppDir refusals before any privileged use (no change, no service, no wrapper run), fresh AppDir protected, and reinstall with SCM removal and no wrapper run. |
+| Gate B 48938912742 | `d8ed670` | Prepare ubuntu and windows PASS (603 self-checks each; FC-06 23, CP-04 53, CP-05 43); AU-6 legacy complete. No shakedown. |
+| CI 48942530740 | `d8be341` (final executable) | All four cells PASS with the same counts, **3,528**. W16 (job 150530657005) and W18 (job 150530656945) each show 17 CONTROL lines. |
+| Gate B 48942530758 | `d8be341` | Prepare windows (job 150530657049) and ubuntu (job 150530657170) PASS: **674** self-checks each. Windows also: FC-06 23, CP-04 53, CP-05 44, **CP-03 75**. AU-6 legacy complete (artifact 16603680294). AU-9 guard PASS. Proofs and shakedown skipped. |
+
+Count changes:
+- Ordinary CI: 3,526 → 3,528 (+2): `WindowsInstallerChainAdmissionTest.applicationDirectoryTrustsNeitherTheCallingAccountNorItsEntriesOwners`, one per Windows cell.
+- Guarded self-checks: 603 → 674 (+71): `Cp02Controls`.
+- PowerShell controls: CP-03 75 (new); CP-05 43 → 44 (the per-script structural check now also covers `08-StartGuest.ps1`).
+
+Retrieval: `test-evidence/gate-b-shakedown/RETRIEVAL-INVENTORY-D4-44.csv` (10 artifacts, 121,374,936 bytes). Owner-side preservation of these
+artifacts has **not** occurred. Runs on the records head after this commit are reported in the consolidated report.
+
+No hosted shakedown was dispatched in D4-44 (none authorized). There was no W16 repeat and no GAS-P4-033 run.
+
+### 6.4 Remaining persistent and formal obligations (D4-44 §61; preserved)
+
+The following remain outstanding:
+- V-H(5) and V-H(6);
+- D-8 and actual host and boot identity;
+- old-token classification;
+- affirmative process termination;
+- applicable PID reuse;
+- Linux persistent mask and unit-layout restoration;
+- interrupted entry and rollback;
+- manual and dependency-start refusal;
+- positive restart;
+- B-7 persistent evidence;
+- actual host/guest authority-medium admission;
+- actual executing artifact and configuration binding;
+- recording and resume;
+- evidence completeness;
+- export and retention;
+- scoped cleanup;
+- Windows native rename;
+- Windows stalled-copy calibration;
+- applicable formal proof;
+- AU-7 deferred NFS obligations.
+
+The Windows real-kernel copy requirements are preserved:
+- an actual product-path pending write;
+- an attributable file, offset and length;
+- the actual process and thread identity;
+- the start, end and status;
+- live-owner refusal;
+- a termination request during the pending write;
+- affirmative termination;
+- the post-release bytes and namespace;
+- recovery.
+
+Artificial delay, slow throughput, buffering or native-only I/O does not substitute for these. No calibration is
+authorized.
+
+**Owner decisions remaining (D4-44):**
+- independent review of D4-44;
+- the V-H(6) Windows clone resource decision (procedure §3.3, §00);
+- Revision 5 adoption (separate);
+- performing the trust-boundary procedure;
+- the admission-only stage authorization;
+- whether enrolment output becomes a scheduled case (issues.md, D4-44 builder notes).
 
 Holds unchanged.

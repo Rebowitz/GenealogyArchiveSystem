@@ -1163,3 +1163,54 @@ Infrastructure in D4-43, preserved without credit: Maven Central HTTP 429 in
 
 CI run 48729290352 (`aca3b0f`) was cancelled by the next push (`cancel-in-progress`; its head is code-identical to the
 request commit). No dependency cache and no paid expenditure.
+
+## D4-44 (2026-12-12; builder corrections and reconciliation; the independent D4-43 dispositions govern)
+
+**Baseline preserved.** The D4-43 independent review establishes 54 findings:
+- 38 CLOSED;
+- 13 PARTIALLY CLOSED: GB-IR-01, GB-IR-03, GB-IR-06, PREP-001, PREP-006, PREP-007, PREP-009, PREP-011, GAS-P4-007,
+  GAS-P4-008, GAS-P4-012, GAS-P4-017, FP-IR-01;
+- 3 OPEN: D4-43-IR-01, D4-43-IR-02, D4-43-IR-03.
+
+The builder closes nothing. The auditor's finding text is in
+`docs/PHASE-4-WP1-GATE-B-D4-43-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md` §7 and is not restated or altered here.
+"BUILDER-CORRECTED" means the builder implemented the preparation correction and its discriminating controls passed.
+It is not independent closure. Deferred execution obligations are not new defects.
+
+### D4-44 reconciliation of the three open findings and the affected partials
+
+| Finding | Previous independent disposition | D4-44 implementation | Verification | Builder assessment | Remaining independent review | Remaining actual persistent or formal obligations |
+|---|---|---|---|---|---|---|
+| D4-43-IR-01 | OPEN (MAJOR) | CP-01 `d8ed670`. The full chain is native: `WindowsTrustedChain --mode=application`, `deploy/windows/service-config.ps1` (`Assert-GasApplicationFile`, `Install-GasApplicationFile`, `Remove-GasService`) and `install-services.ps1`, as follows. AppDir, its ancestors and every existing file are admitted (owner SY/BA/TI, no untrusted mutation right, no reparse point) before any privileged use. Missing application directories are created with the protected descriptor at creation. Files are written by temporary file, verify and rename. An existing service is removed through the SCM, so no wrapper is ever executed. The services get read and execute only. | Ordinary CI 48938912739 on W16 (job 150518862331) and W18 (job 150518862671), at the production installer, against a compiled witness executable that records any invocation. The previous AppDir primitive is refused. Eight AppDir refusals pass, each with "no change, no service, no wrapper run": unsupported owner, ordinary mutation right, service mutation right, unsafe parent chain, reparse AppDir, reparse ancestor, writable wrapper and individual-owned wrapper. On fresh install, 2 directories and 5 files are owned by BA with protected DACLs, and the services have read and execute only. On reinstall, the existing services are removed through the SCM with no wrapper run. `WindowsInstallerChainAdmissionTest` +1 test per Windows cell. | **BUILDER-CORRECTED** | review of the native chain, installer ordering and the controls | none hosted; formal installer use under the accepted gate conditions |
+| GAS-P4-008 | PARTIALLY CLOSED (AppDir remainder tracked under D4-43-IR-01) | as D4-43-IR-01 | as D4-43-IR-01 | the AppDir remainder is builder-corrected | as D4-43-IR-01 | as D4-43-IR-01 |
+| D4-43-IR-02 | OPEN (MAJOR) | CP-02 `48b5583`. An owner-approved companion schedule (`gateb/PERSISTENT-SCHEDULE.authorization`, `gateb.guard.EvidenceSchedule`) is bound through the record's `schedule_sha256` and frozen before recording. It defines exact cases, guests, recorders, maximum attempts, phases, expected members, sanitization, deferrals and the retention destination. Admission opens or continues an identified attempt directory. Recorders write only inside it and close it COMPLETE, FAILED or INCONCLUSIVE. Export (`EvidenceMain export-verify`, `06-ExportEvidence.ps1`) requires exact coverage and provenance for every expected record and attempt. Cleanup (`EvidenceMain cleanup-verify`, `09-Cleanup.ps1`) requires a retention receipt approved through the owner variable `GAS_GATEB_RETENTION_APPROVED`, a verified commit object, the repository identity, the receipt content, and reconciliation of every authorized attempt. | gateb self-checks 674/0 on both OSes. The +71 over 603 are the `Cp02Controls`: the 30 §25 negative controls with sub-variants, plus positive controls. Guarded preparation 48942530758 passed on Windows (job 150530657049) and Linux (job 150530657170). CP-04 controls 53/0 and FC-06 23/0 pass, with pins updated. | **BUILDER-CORRECTED** (preparation; synthetic) | review of the schedule, admission, export and retention design and the controls | actual recording, resume, export, retention and cleanup are persistent operations, **NOT AUTHORIZED**; actual completeness is not claimed |
+| FP-IR-01 | PARTIALLY CLOSED | CP-02, which supplies the evidence completeness and retention parts | as D4-43-IR-02 | the preparation parts are corrected | as D4-43-IR-02 | actual owner trust boundary (procedure `docs/PHASE-4-WP1-GATE-B-OWNER-TRUST-BOUNDARY-PROCEDURE.md`, not performed); actual host and guest binding; stays **PARTIAL** |
+| GAS-P4-012 | PARTIALLY CLOSED | CP-02 and CP-03 (retention and resource corrections) | as D4-43-IR-02 and D4-43-IR-03 | the preparation parts are corrected | as D4-43-IR-02 | actual admission, export and cleanup; stays **PARTIAL** |
+| D4-43-IR-03 | OPEN (MAJOR) | CP-03 `d8be341`, in `gateb/vm/GateBVm.psm1`. `Get-GateBEffectiveLimits` takes the effective ceiling and floor from the exact admitted record bytes: ceiling min(140 GiB, `workspace_gb`), floor max(30 GiB, `free_floor_gb`). The bytes are bound to the digest, the operation and their validity. No caller weakening is possible, and arithmetic is exact [decimal]. `Get-GateBInventory` takes a complete, fail-closed inventory. It covers hidden files and disks, remaining growth, parent chains, registered saved-state reserves counted once, and active guests. Unexpected absences, unsupported topologies and errors are refusals, and an error is never zero. `Assert-GateBStorage` runs immediately before 01, 03, 05, 06, 07, the new `08-StartGuest.ps1` and 09. 00 and 04 are planning-only. A refusal changes and deletes nothing. | `gateb/vm-controls/CP03-SyntheticControls.ps1`: 75 checks covering the 25 §34 controls through `Assert-GateBStorage` with seams, 75/0 locally and in guarded Prepare/windows (run 48942530758, job 150530657049). CP-05 controls 44/0 (+1 for the new script `08-StartGuest.ps1`; the saved-state pin follows the inventory). | **BUILDER-CORRECTED** (preparation; synthetic) | review of the limits, inventory, entry points and controls | actual host admission at every transition is persistent, **NOT AUTHORIZED** |
+| GAS-P4-017 | PARTIALLY CLOSED | CP-03, plus the planning arithmetic (procedure §00: qualified conditional Windows peak 124.5 GiB, margin 15.5 GiB) | as D4-43-IR-03 | strict limits and inventory corrected | as D4-43-IR-03 | live admission; Windows V-H(6) clone not feasible within the limits (owner resource decision); stays **PARTIAL** |
+| PREP-001 | PARTIALLY CLOSED | Revision 5 D item 8 (proposed; not adopted) | proposal only | unchanged | owner adoption | revised readiness inventory adoption; persistent and copy prerequisites |
+
+Unchanged by D4-44:
+- the other partials (GB-IR-01, GB-IR-03, GB-IR-06, PREP-006, PREP-007, PREP-009, PREP-011, GAS-P4-007), with their
+  remaining persistent and formal obligations;
+- all 38 independent closures, including GAS-P4-032, whose independent closure is preserved; CP-03's strict-limit and
+  inventory work is the separate D4-43-IR-03.
+
+### D4-44 builder notes (no new defect findings)
+
+No new implementation defect was found in an accepted mechanism. The following are recorded so they are not concealed:
+- **Owner question (CP-02 design).** Export now publishes only scheduled, sanitized cases. The guest's enrolment digest
+  (`gateb.identity.MachineDigestMain`, read-only) is not an admitted recorder, so it is transcribed by the operator,
+  not exported. Whether enrolment output should become a scheduled case is an owner decision.
+- **Residual (CP-02 trust model).** A privileged guest operator could delete the newest attempt directory before export,
+  and nothing would detect it. The schedule bounds the attempts but cannot prove that a deleted latest attempt existed.
+  A hostile guest administrator is outside the D4-43 §24 model.
+- **Residual (CP-02).** Preserved-byte verification relies on the host tool plus the owner-approved receipt digest.
+- **Residual (CP-03).** Admission assumes nothing else writes F: between admission and the transition; admission is
+  re-run at every transition. Free space comes from `Get-Volume` of F:.
+- **Process.** Shell escapes collapsed twice while editing on this host: in `gateb/vm/README.md`, `\a` became BEL
+  (fixed in `48b5583`) and `\08` became NUL (fixed before `d8be341`). A control-character scan of all edited files is
+  clean.
+
+Infrastructure in D4-44: none observed. There was no HTTP 429, no retry, no cancellation, no dependency cache and no
+paid expenditure.
