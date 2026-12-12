@@ -58,7 +58,7 @@ class CliTest {
         assertThat(stderr()).contains("--path=<directory>");
         assertThat(cli(Map.of()).run(new String[]{"check-installation-chain", "--path=x", "--mode=lenient"}).exitCode())
                 .isEqualTo(Cli.EXIT_USAGE);
-        assertThat(stderr()).contains("--mode must be runtime or existing");
+        assertThat(stderr()).contains("--mode must be runtime, existing or application");
     }
 
     @Test

@@ -12,7 +12,9 @@ foreach ($v in 'JAVA_HOME', 'GAS_PG_BIN', 'GAS_PG_PORT', 'GAS_TEST_DB_USER', 'GA
     if (-not [Environment]::GetEnvironmentVariable($v)) { throw "Missing environment variable $v" }
 }
 $Port = 18082
-$AppDir = Join-Path $env:RUNNER_TEMP 'Genealogy & Family App'
+# D4-44 CP-01 (D4-43-IR-01): the application directory under Program Files (supported placement for application code),
+# with a missing intermediate installation-controlled ancestor. RUNNER_TEMP (D:) is not a supported AppDir placement.
+$AppDir = Join-Path $env:ProgramFiles "GenealogyArchive-GateB-$($env:GITHUB_RUN_ID)-$($env:GITHUB_RUN_ATTEMPT)-$($env:GAS_PG_PORT)\Genealogy & Family App"
 # D4-42 FC-04: an installer-shaped, run-specific installation root under ProgramData (supported placement; the
 # installer verifies its chain). The former RUNNER_TEMP placement on D: is retained below as a negative control.
 $DataDir = Join-Path $env:ProgramData "GenealogyArchive\GateB-$($env:GITHUB_RUN_ID)-$($env:GITHUB_RUN_ATTEMPT)-$($env:GAS_PG_PORT)\Genealogy & Family Data"
@@ -87,9 +89,99 @@ Assert-PreflightRefused 'reparse-point' "$junction\Data" 'reparse point'
 if ((Get-OwnerSid $probe) -ne $probeOwner) { Fail "the refused individual-owned directory was re-owned" }
 [IO.Directory]::Delete($junction)   # removes the junction itself, never its target
 Remove-Item -LiteralPath $unsafe, $probe -Recurse -Force
+# ---- D4-44 CP-01 (D4-43-IR-01): application-directory admission controls (still under the individual token) -------
+# Each refusal runs the FULL installer (not -PreflightOnly): it must refuse before any privileged use, and the refused
+# object's bytes, owner and descriptor, the DataDir location and the service registry stay unchanged.
+$me = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$webSidC = ConvertTo-GasServiceSid -Name 'GenealogyArchiveWeb'
+$workerSidC = ConvertTo-GasServiceSid -Name 'GenealogyArchiveWorker'
+$appDirSddlC = Get-GasApplicationDirectorySddl -WebSid $webSidC -WorkerSid $workerSidC
+$appFileSddlC = Get-GasApplicationFileSddl -WebSid $webSidC -WorkerSid $workerSidC
+# A harmless invocation witness: when run it only writes "<its own path>.ran". Built with the OS's .NET Framework
+# compiler; checked once in a scratch directory to show it is discriminating (it does record an invocation).
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if (-not (Test-Path -LiteralPath $csc)) { Fail "the witness compiler $csc is not present" }
+$wdir = Join-Path $env:RUNNER_TEMP "gas-witness-$Tag"
+New-Item -ItemType Directory -Path $wdir | Out-Null
+Set-Content -LiteralPath "$wdir\W.cs" -Encoding ascii -Value 'class W { static void Main(string[] a) { System.IO.File.WriteAllText(System.Reflection.Assembly.GetEntryAssembly().Location + ".ran", string.Join(" ", a)); } }'
+& $csc /nologo /out:"$wdir\witness.exe" "$wdir\W.cs" | Out-Null
+if ($LASTEXITCODE -ne 0) { Fail "the witness could not be compiled" }
+& "$wdir\witness.exe" stop
+if (-not (Test-Path -LiteralPath "$wdir\witness.exe.ran")) { Fail "the witness does not record an invocation" }
+Remove-Item -LiteralPath "$wdir\witness.exe.ran"
+$witnessBytes = [IO.File]::ReadAllBytes("$wdir\witness.exe")
+Write-Output "WITNESS $wdir\witness.exe records an invocation (checked once in its scratch directory)"
+function Get-Snapshot([string]$Root) {
+    $items = @(Get-Item -LiteralPath $Root -Force) + @(Get-ChildItem -LiteralPath $Root -Recurse -Force)
+    ($items | Sort-Object FullName | ForEach-Object {
+        "$($_.FullName)|$((Get-Acl -LiteralPath $_.FullName).Sddl)|$(if (-not $_.PSIsContainer) { (Get-FileHash -LiteralPath $_.FullName).Hash })" }) -join "`n"
+}
+function New-ControlDir([string]$Path, [string]$Sddl) {
+    $sec = New-Object System.Security.AccessControl.DirectorySecurity
+    $sec.SetSecurityDescriptorSddlForm($Sddl)
+    [void][IO.FileSystemAclExtensions]::Create([IO.DirectoryInfo]::new($Path), $sec)
+}
+function Assert-AppDirRefused([string]$Label, [string]$Root, [string]$App, [string]$Expect) {
+    $data = Join-Path $env:ProgramData "GasCp01AppData-$Tag-$Label\Data"
+    $before = Get-Snapshot $Root
+    $r = $null
+    try { & .\deploy\windows\install-services.ps1 -JarPath $Jar -WinSWPath $WinSW -AppDir $App -DataDir $data -JavaExe $Java | Out-Null; $r = 'NOT REFUSED' }
+    catch { $r = $_.Exception.Message }
+    if ($r -notmatch 'Unsupported AppDir' -or $r -notmatch $Expect) { Fail "AppDir control $Label not refused as required: $r" }
+    if (Test-Path -LiteralPath (Split-Path $data)) { Fail "AppDir control ${Label}: the refused installation created its DataDir" }
+    $null = & sc.exe query GenealogyArchiveWeb
+    if ($LASTEXITCODE -ne 1060) { Fail "AppDir control ${Label}: a service was registered" }
+    if ((Get-Snapshot $Root) -ne $before) { Fail "AppDir control ${Label}: bytes, owner or descriptor under $Root changed" }
+    if (Get-ChildItem -LiteralPath $Root -Recurse -Force -Filter '*.ran') { Fail "AppDir control ${Label}: the existing wrapper was executed" }
+    Write-Output "CONTROL AppDir $Label REFUSED before any privileged use (full installer; no change, no service, no wrapper run): $(($r -split "`n" | Where-Object { $_ -match $Expect } | Select-Object -First 1))"
+}
+$cRoot = { param($n) $p = Join-Path $env:ProgramFiles "GasCp01App-$Tag-$n"; [void](New-GasInstallationDirectory -Path $p -Sddl $appDirSddlC); $p }
+# (A) the previous installer's AppDir primitive (New-Item with ordinary inheritance, then a later owner change) is
+# refused by the application rule: the inherited CREATOR OWNER entry leaves the individual creator a write right.
+$old = Join-Path $env:ProgramFiles "GasCp01AppOld-$Tag"
+New-Item -ItemType Directory -Path $old | Out-Null
+Invoke-Icacls $old /setowner "*$GasAdministratorsSid"
+try { Invoke-GasChainCheck -JavaExe $Java -JarPath $Jar -Path $old -Mode application | Out-Null; Fail "the previous AppDir primitive was admitted: $(Get-Sddl $old)" }
+catch { if ($_.Exception.Message -notmatch 'Unsupported AppDir') { throw }; Write-Output "CONTROL previous AppDir primitive (New-Item, then /setowner) refused: $((($_.Exception.Message -split "`n") | Where-Object { $_ -match 'holds|owner|trustee' } | Select-Object -First 1))" }
+Remove-Item -LiteralPath $old -Recurse -Force
+# (5) unsupported ordinary owner
+$r5 = & $cRoot 'owner'; New-ControlDir "$r5\App" "O:${me}G:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+Assert-AppDirRefused 'unsupported-owner' $r5 "$r5\App" 'App: owner \S+( established)? is not a trusted principal'   # RID 500 renders as LA (owner not established)
+# (6) ordinary-principal mutation rights; (6b) a service account's mutation right over application code
+$r6 = & $cRoot 'mutable'; New-ControlDir "$r6\App" "O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;BU)"
+Assert-AppDirRefused 'ordinary-mutation-right' $r6 "$r6\App" 'untrusted principal S-1-5-32-545 holds'
+$r6b = & $cRoot 'svcwrite'; New-ControlDir "$r6b\App" "O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;$webSidC)"
+Assert-AppDirRefused 'service-mutation-right' $r6b "$r6b\App" "untrusted principal $([regex]::Escape($webSidC)) holds"
+# (7) unsafe parent chain: an ordinary principal may delete children of AppDir's parent (replace AppDir)
+$r7 = Join-Path $env:ProgramFiles "GasCp01App-$Tag-parent"
+[void](New-GasInstallationDirectory -Path $r7 -Sddl 'O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x100040;;;BU)')
+New-ControlDir "$r7\App" $appDirSddlC
+Assert-AppDirRefused 'unsafe-parent-chain' $r7 "$r7\App" 'S-1-5-32-545 holds delete-child'
+# (8) AppDir a junction; (8b) an ancestor a junction
+$r8 = & $cRoot 'reparse'; New-ControlDir "$r8\Target" $appDirSddlC
+New-Item -ItemType Junction -Path "$r8\App" -Target "$r8\Target" | Out-Null
+Assert-AppDirRefused 'reparse-appdir' $r8 "$r8\App" 'reparse point'
+New-ControlDir "$r8\Target\App" $appDirSddlC
+New-Item -ItemType Junction -Path "$r8\Link" -Target "$r8\Target" | Out-Null
+Assert-AppDirRefused 'reparse-ancestor' $r8 "$r8\Link\App" 'reparse point'
+# (9)-(10) an existing wrapper that is not admissible: writable by an ordinary principal; owned by an individual.
+# Each is the harmless witness: had the installer run it, "<wrapper>.ran" would exist.
+$r9 = & $cRoot 'wrapper'; New-ControlDir "$r9\App" $appDirSddlC
+[void](Install-GasApplicationFile -Path "$r9\App\GenealogyArchive-Web.exe" -Bytes $witnessBytes -Sddl 'O:BAG:SYD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x120116;;;BU)')
+Assert-AppDirRefused 'writable-wrapper' $r9 "$r9\App" 'GenealogyArchive-Web\.exe: untrusted principal S-1-5-32-545 holds'
+$r9b = & $cRoot 'plantedwrapper'; New-ControlDir "$r9b\App" $appDirSddlC
+[IO.File]::WriteAllBytes("$r9b\App\GenealogyArchive-Worker.exe", $witnessBytes)   # created under the individual token
+Assert-AppDirRefused 'individual-owned-wrapper' $r9b "$r9b\App" 'GenealogyArchive-Worker\.exe: owner'
+foreach ($d in $r5, $r6, $r6b, $r7, $r8, $r9, $r9b) {
+    foreach ($j in Get-ChildItem -LiteralPath $d -Recurse -Force -Attributes ReparsePoint) { [IO.Directory]::Delete($j.FullName) }
+    Remove-Item -LiteralPath $d -Recurse -Force
+}
+
 # (2)-(5), (8) Fresh installation under that token, then a supported reinstall over the same tree.
 $shared = @{}
-foreach ($a in [IO.Path]::GetPathRoot($DataDir), $env:ProgramData) { $shared[$a] = "$(Get-Sddl $a)" }
+foreach ($a in [IO.Path]::GetPathRoot($DataDir), $env:ProgramData, $env:ProgramFiles) { $shared[$a] = "$(Get-Sddl $a)" }
+$willCreateApp = @()
+for ($q = $AppDir; -not (Test-Path -LiteralPath $q); $q = [IO.Path]::GetDirectoryName($q)) { $willCreateApp = @($q) + $willCreateApp }
 $willCreate = @()
 for ($q = $DataDir; -not (Test-Path -LiteralPath $q); $q = [IO.Path]::GetDirectoryName($q)) { $willCreate = @($q) + $willCreate }
 & .\deploy\windows\install-services.ps1 -JarPath $Jar -WinSWPath $WinSW -AppDir $AppDir -DataDir $DataDir -JavaExe $Java
@@ -101,10 +193,38 @@ foreach ($c in $created) {
 }
 foreach ($a in $shared.Keys) { if ("$(Get-Sddl $a)" -ne $shared[$a]) { Fail "the existing shared ancestor $a was changed" } }
 Write-Output "CONTROL fresh install by an individual administrator: $($created.Count) created objects owned by Administrators with protected DACLs; shared ancestors unchanged ($($shared.Keys -join ', '))"
+# D4-44 CP-01 (1)-(3), (13): the application directory, its missing ancestor and every application file.
+function Assert-ApplicationObject([string]$Path) {
+    $acl = Get-Acl -LiteralPath $Path
+    $o = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+    if ($o -ne $GasAdministratorsSid -or -not $acl.AreAccessRulesProtected) { Fail "application object $Path has owner $o / unprotected DACL" }
+    if ((Get-Item -LiteralPath $Path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { Fail "application object $Path is a reparse point" }
+    foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        $sid = $rule.IdentityReference.Value
+        if ($rule.AccessControlType -ne 'Allow') { continue }
+        if ($sid -in 'S-1-5-18', $GasAdministratorsSid) { continue }
+        if ($sid -in $webSidC, $workerSidC -and [int]$rule.FileSystemRights -eq 0x1200a9) { continue }
+        Fail "application object $Path grants $sid $($rule.FileSystemRights) (expected only SYSTEM/Administrators full and each service read and execute)"
+    }
+}
+foreach ($c in $willCreateApp) { Assert-ApplicationObject $c; Write-Output "CREATED (application) $c : $(Get-Sddl $c)" }
+$appFiles = 'genealogy-archive.jar', 'GenealogyArchive-Web.exe', 'GenealogyArchive-Web.xml', 'GenealogyArchive-Worker.exe', 'GenealogyArchive-Worker.xml'
+foreach ($f in $appFiles) { Assert-ApplicationObject (Join-Path $AppDir $f); Write-Output "INSTALLED (application) $f : $(Get-Sddl (Join-Path $AppDir $f))" }
+$extra = @(Get-ChildItem -LiteralPath $AppDir -Force | Where-Object { $_.Name -notin $appFiles })
+if ($extra) { Fail "unexpected application entries: $($extra.Name -join ', ')" }
+foreach ($svc in 'GenealogyArchiveWeb', 'GenealogyArchiveWorker') {
+    $bin = (Get-CimInstance Win32_Service -Filter "Name='$svc'").PathName.Trim('"')
+    if (-not $bin.StartsWith("$AppDir\", [StringComparison]::OrdinalIgnoreCase)) { Fail "$svc runs $bin, not a wrapper in the admitted AppDir" }
+}
+Write-Output "CONTROL fresh application directory by an individual administrator: $($willCreateApp.Count) created directories and $($appFiles.Count) files owned by Administrators with protected DACLs; services read and execute only; both services registered on wrappers in the admitted AppDir"
 & .\deploy\windows\install-services.ps1 -JarPath $Jar -WinSWPath $WinSW -AppDir $AppDir -DataDir $DataDir -JavaExe $Java | Tee-Object -Variable reinstall | Out-Null
 if (($reinstall -join "`n") -match 'Created \(installation-controlled\)') { Fail "reinstall re-created installation objects" }
 foreach ($c in $created) { if ((Get-OwnerSid $c) -ne $GasAdministratorsSid) { Fail "reinstall changed the owner of $c" } }
-Write-Output "CONTROL supported reinstall over the existing installation tree: admitted, nothing re-created or re-owned"
+foreach ($c in $willCreateApp) { Assert-ApplicationObject $c }
+foreach ($f in $appFiles) { Assert-ApplicationObject (Join-Path $AppDir $f) }
+if (($reinstall -join "`n") -notmatch 'Removed the existing service GenealogyArchiveWeb \(SCM\)') { Fail "reinstall did not remove the existing services through the SCM" }
+if (Get-ChildItem -LiteralPath $AppDir -Force -Filter '*.ran') { Fail "a wrapper witness ran" }
+Write-Output "CONTROL supported reinstall over the existing installation tree: admitted, nothing re-created or re-owned; application files replaced with protected descriptors; existing services removed through the SCM (no wrapper run)"
 [GasTokenOwner]::Set($runnerDefaultOwner)
 
 $Volume = Join-Path $env:RUNNER_TEMP 'GenealogyArchiveVolumes\primary'

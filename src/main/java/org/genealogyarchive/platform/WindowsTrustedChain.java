@@ -388,6 +388,143 @@ public final class WindowsTrustedChain {
         return check(dir, serviceModel(), Map.of(), true);
     }
 
+    /** D4-44 CP-01: the application tree holds at most this many entries; more is refused (bounded observation). */
+    static final int MAX_APPLICATION_ENTRIES = 256;
+
+    /**
+     * D4-44 CP-01 (D4-43-IR-01): admission of the Windows application directory (AppDir) before any privileged use of it
+     * by the installer (copying or replacing the application JAR, WinSW wrappers and their XML, applying permissions,
+     * registering services, and anything the services later execute from it).
+     * <p>
+     * <b>Executable trust</b>, as for the system PowerShell ({@link #executableProblems}): SYSTEM, Administrators and
+     * TrustedInstaller only. The two ADR-0010 service accounts and the calling account are untrusted here, so neither
+     * service may own or hold any write-capable right over application code. Machine-relative aliases stay
+     * uninterpretable (fail closed).
+     * <ul>
+     *   <li>Every EXISTING component from the drive root to AppDir (or to its deepest existing ancestor when AppDir is
+     *       missing): an ordinary directory, no reparse point, a trusted owner, no untrusted replacement right (DELETE,
+     *       WRITE_DAC, WRITE_OWNER, DELETE_CHILD) and, except at the drive root, no untrusted creation right (an
+     *       untrusted principal able to create in a parent could plant a missing component or a sibling the installer
+     *       would use).</li>
+     *   <li>An existing AppDir: no untrusted write-capable right at all, and every entry below it (files and
+     *       directories, recursively; at most {@value #MAX_APPLICATION_ENTRIES}) is no reparse point, has a trusted owner
+     *       and grants no untrusted principal any write-capable right. An entry the installer does not write, for example
+     *       a planted library next to a wrapper, is admitted only under the same rule.</li>
+     *   <li>Every observed object is observed twice through the native helper (one handle; owner and DACL from one
+     *       descriptor; volume serial and 64-bit file index); a change between the observations, or a change of any
+     *       directory's entry names, is refused.</li>
+     * </ul>
+     * A missing AppDir is created by the installer itself with a protected descriptor and verified afterwards; this check
+     * is then repeated over the completed tree before any service is registered. Read-only. The trusted-administrator
+     * quiescence boundary of the class comment applies unchanged.
+     */
+    public static Check checkApplication(Path appDir) {
+        Set<String> osTrusted = Set.of(SYSTEM, ADMINISTRATORS, TRUSTED_INSTALLER);
+        List<String> problems = new ArrayList<>();
+        Map<Path, String> ids = new java.util.LinkedHashMap<>();
+        Path candidate = powershellCandidate(System.getenv("SystemRoot"), System.getenv("windir"));
+        try {
+            String image = WindowsSecurityHelper.selfImage(candidate, OBSERVATION.multipliedBy(6));
+            problems.addAll(executableProblems(candidate, Path.of(image), osTrusted, Map.of()));
+        } catch (IOException | RuntimeException e) {
+            problems.add("the system PowerShell is not established (" + e.getMessage() + ")");
+            return new Check(problems, ids);
+        }
+        if (!problems.isEmpty()) {
+            return new Check(problems, ids);
+        }
+        Path abs = appDir.toAbsolutePath().normalize();
+        Path deepest = abs;
+        while (deepest != null && !Files.exists(deepest, LinkOption.NOFOLLOW_LINKS)) {
+            deepest = deepest.getParent();
+        }
+        if (deepest == null) {
+            return new Check(List.of(abs + ": no component of the path exists (no volume root)"), ids);
+        }
+        List<Path> chain = new ArrayList<>();
+        for (Path q = deepest; q != null; q = q.getParent()) {
+            chain.add(0, q);
+        }
+        Map<Path, WindowsSecurityHelper.Observation> first = new java.util.LinkedHashMap<>();
+        Map<Path, List<String>> listings = new java.util.LinkedHashMap<>();
+        for (Path q : chain) {
+            boolean isApp = q.equals(abs);
+            int rights = isApp ? WRITE_ANY : q.getParent() == null ? REPLACE : REPLACE | CREATE;
+            try {
+                WindowsSecurityHelper.Observation o = WindowsSecurityHelper.describe(candidate, q, OBSERVATION);
+                first.put(q, o);
+                problems.addAll(objectProblems(q.toString(), o, osTrusted, Map.of(), rights, true));
+            } catch (IOException | RuntimeException e) {
+                problems.add(q + ": security descriptor cannot be observed (" + e.getMessage() + ")");
+            }
+        }
+        if (deepest.equals(abs) && problems.isEmpty()) {
+            java.util.ArrayDeque<Path> dirs = new java.util.ArrayDeque<>(List.of(abs));
+            while (!dirs.isEmpty() && problems.isEmpty()) {
+                Path dir = dirs.removeFirst();
+                List<String> names;
+                try {
+                    names = list(dir);
+                } catch (IOException | RuntimeException e) {
+                    problems.add(dir + ": entries cannot be enumerated (" + e.getMessage() + ")");
+                    break;
+                }
+                listings.put(dir, names);
+                for (String n : names) {
+                    if (first.size() >= chain.size() + MAX_APPLICATION_ENTRIES) {
+                        problems.add(abs + ": more than " + MAX_APPLICATION_ENTRIES + " entries (refused; bounded observation)");
+                        break;
+                    }
+                    Path child = dir.resolve(n);
+                    try {
+                        WindowsSecurityHelper.Observation o = WindowsSecurityHelper.describe(candidate, child, OBSERVATION);
+                        first.put(child, o);
+                        problems.addAll(objectProblems(child.toString(), o, osTrusted, Map.of(), WRITE_ANY, o.directory()));
+                        if (o.directory() && !o.reparsePoint()) {
+                            dirs.addLast(child);
+                        }
+                    } catch (IOException | RuntimeException e) {
+                        problems.add(child + ": security descriptor cannot be observed (" + e.getMessage() + ")");
+                    }
+                }
+            }
+        }
+        // The second pass: the same objects, descriptors and directory entries (validate-to-use window of the check).
+        for (var e : first.entrySet()) {
+            try {
+                WindowsSecurityHelper.Observation again = WindowsSecurityHelper.describe(candidate, e.getKey(), OBSERVATION);
+                if (!again.equals(e.getValue())) {
+                    problems.add(e.getKey() + ": the object or its descriptor changed during the check");
+                }
+                ids.put(e.getKey(), again.identity() + "|" + again.sddl());
+            } catch (IOException | RuntimeException x) {
+                problems.add(e.getKey() + ": security descriptor cannot be observed again (" + x.getMessage() + ")");
+            }
+        }
+        for (var e : listings.entrySet()) {
+            try {
+                if (!list(e.getKey()).equals(e.getValue())) {
+                    problems.add(e.getKey() + ": its entries changed during the check");
+                }
+            } catch (IOException | RuntimeException x) {
+                problems.add(e.getKey() + ": entries cannot be enumerated again (" + x.getMessage() + ")");
+            }
+        }
+        return new Check(problems, ids);
+    }
+
+    /** The sorted entry names of a directory (not following links; the directory itself was observed as no reparse point). */
+    private static List<String> list(Path dir) throws IOException {
+        List<String> names = new ArrayList<>();
+        try (var stream = Files.newDirectoryStream(dir)) {
+            for (Path p : stream) {
+                names.add(p.getFileName().toString());
+            }
+        }
+        names.sort(null);
+        return names;
+    }
+
     private static Set<String> serviceModel() {
         Set<String> t = new java.util.HashSet<>(Set.of(SYSTEM, ADMINISTRATORS, TRUSTED_INSTALLER));
         SERVICE_NAMES.forEach(n -> t.add(serviceSid(n)));

@@ -75,9 +75,11 @@ public final class Cli {
               check-installation-chain  Windows installer admission: evaluate the services' trusted-chain rule
                              (SYSTEM, Administrators, TrustedInstaller and the two ADR-0010 services only; not the
                              calling account). Changes nothing.
-                             --path=<directory> [--mode=runtime|existing]
+                             --path=<directory> [--mode=runtime|existing|application]
                              runtime (default): the rule the services apply to their staging directory.
                              existing: the existing components only, no replacement right (installer preflight).
+                             application: the application directory before privileged use (SYSTEM,
+                             Administrators and TrustedInstaller only; every existing entry observed).
               version        Print the application version.
               help           Print this help.
 
@@ -180,23 +182,29 @@ public final class Cli {
             return Outcome.exit(EXIT_USAGE);
         }
         String mode = parsed.option("mode") == null ? "runtime" : parsed.option("mode");
-        if (!mode.equals("runtime") && !mode.equals("existing")) {
-            err.println("check-installation-chain --mode must be runtime or existing");
+        if (!mode.equals("runtime") && !mode.equals("existing") && !mode.equals("application")) {
+            err.println("check-installation-chain --mode must be runtime, existing or application");
             return Outcome.exit(EXIT_USAGE);
         }
         if (org.genealogyarchive.platform.HostPlatform.current() != org.genealogyarchive.platform.HostPlatform.WINDOWS) {
             err.println("REFUSED: check-installation-chain applies to Windows installations only");
             return Outcome.exit(EXIT_REFUSED);
         }
-        var check = mode.equals("existing")
-                ? org.genealogyarchive.platform.WindowsTrustedChain.checkExistingForServices(Path.of(path))
-                : org.genealogyarchive.platform.WindowsTrustedChain.checkForServices(Path.of(path));
+        var check = switch (mode) {
+            case "existing" -> org.genealogyarchive.platform.WindowsTrustedChain.checkExistingForServices(Path.of(path));
+            case "application" -> org.genealogyarchive.platform.WindowsTrustedChain.checkApplication(Path.of(path));
+            default -> org.genealogyarchive.platform.WindowsTrustedChain.checkForServices(Path.of(path));
+        };
         if (!check.ok()) {
-            err.println("REFUSED: the services would refuse " + path + ":");
+            err.println(mode.equals("application")
+                    ? "REFUSED: the application directory is not admitted for privileged use " + path + ":"
+                    : "REFUSED: the services would refuse " + path + ":");
             check.problems().forEach(p -> err.println("  " + p));
             return Outcome.exit(EXIT_REFUSED);
         }
-        out.println("Installation chain admitted under the services' principal model (" + mode + "): " + path);
+        out.println(mode.equals("application")
+                ? "Application directory admitted for privileged use (SYSTEM, Administrators, TrustedInstaller): " + path
+                : "Installation chain admitted under the services' principal model (" + mode + "): " + path);
         check.identities().forEach((k, v) -> out.println("  " + k + "  " + v));
         return Outcome.exit(EXIT_OK);
     }

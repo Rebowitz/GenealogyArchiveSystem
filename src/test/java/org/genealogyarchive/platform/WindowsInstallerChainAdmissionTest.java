@@ -74,4 +74,20 @@ class WindowsInstallerChainAdmissionTest {
         WindowsTrustedChain.Check c = WindowsTrustedChain.checkExistingForServices(missing);
         assertThat(c.identities().keySet()).doesNotContain(missing, missing.getParent()).contains(temp);
     }
+
+    @Test
+    void applicationDirectoryTrustsNeitherTheCallingAccountNorItsEntriesOwners() throws Exception {
+        // D4-44 CP-01 (D4-43-IR-01): application code is trusted to SYSTEM, Administrators and TrustedInstaller only. A
+        // directory this account can modify, and a wrapper-named file inside it, are refused before any privileged use,
+        // and each refused entry is named. The caller's own SID is not trusted, unlike the runtime staging model.
+        Path app = Files.createDirectory(temp.resolve("application"));
+        Path wrapper = Files.write(app.resolve("GenealogyArchive-Web.exe"), new byte[]{1, 2, 3});
+        WindowsTrustedChain.Check check = WindowsTrustedChain.checkApplication(app);
+        assertThat(check.ok()).isFalse();
+        assertThat(check.problems()).as("problems %s", check.problems())
+                .anySatisfy(p -> assertThat(p).startsWith(app.toString()));
+        // The rule observes the existing entries only when the directory chain itself is admissible; a temp directory
+        // never is, so the entry is not reached here (the hosted installer controls cover entry refusal).
+        assertThat(Files.readAllBytes(wrapper)).containsExactly(1, 2, 3);
+    }
 }

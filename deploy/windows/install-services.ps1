@@ -88,7 +88,20 @@ if (Test-Path -LiteralPath $full) {
         if (Test-Path -LiteralPath $p) { Write-Output (Invoke-GasChainCheck -JavaExe $JavaExe -JarPath $JarPath -Path $p -Mode existing) }
     }
 }
-if ($PreflightOnly) { Write-Output "Supported DataDir: $full (would create: $(if ($missing) { $missing -join '; ' } else { 'nothing' }))"; return }
+# D4-44 CP-01 (D4-43-IR-01): the application directory is admitted before ANY privileged use of it: before a
+# directory is created, a service is stopped or removed, a file is copied or replaced, a permission is applied or a
+# wrapper is run. Application code is trusted to SYSTEM, Administrators and TrustedInstaller only; the rule covers the
+# existing chain from the drive root, AppDir itself and every existing entry below it (an existing wrapper included).
+# An existing AppDir the rule refuses is refused here: it is neither re-owned nor repaired, and nothing is changed.
+$fullApp = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($AppDir)   # relative to this session's location
+$appMissing = @()
+for ($q = $fullApp; $q -and -not (Test-Path -LiteralPath $q); $q = [IO.Path]::GetDirectoryName($q)) { $appMissing = @($q) + $appMissing }
+Write-Output (Invoke-GasChainCheck -JavaExe $JavaExe -JarPath $JarPath -Path $fullApp -Mode application)
+if ($PreflightOnly) {
+    Write-Output "Supported DataDir: $full (would create: $(if ($missing) { $missing -join '; ' } else { 'nothing' }))"
+    Write-Output "Supported AppDir: $fullApp (would create: $(if ($appMissing) { $appMissing -join '; ' } else { 'nothing' }))"
+    return
+}
 
 # Missing ancestors of DataDir: the protected installer-shaped descriptor, both services may read (traverse and observe
 # the chain at run time); nothing inherits from them. DataDir and its children: SYSTEM and Administrators only, the
@@ -111,11 +124,38 @@ foreach ($c in $children) {
         Write-Output "Created (installation-controlled) $p : $sddl"
     }
 }
-if (-not (Test-Path -LiteralPath $AppDir)) {
-    New-Item -ItemType Directory -Force -Path $AppDir | Out-Null
-    Invoke-Icacls $AppDir /setowner "*$GasAdministratorsSid"
+# D4-44 CP-01: missing application directories are created with their protected descriptor from creation (AppDir:
+# SYSTEM and Administrators full, both services read and execute; missing ancestors: the installer-shaped descriptor).
+$appDirSddl = Get-GasApplicationDirectorySddl -WebSid $webSid -WorkerSid $workerSid
+$appFileSddl = Get-GasApplicationFileSddl -WebSid $webSid -WorkerSid $workerSid
+foreach ($q in $appMissing) {
+    $sddl = New-GasInstallationDirectory -Path $q -Sddl $(if ($q -eq $fullApp) { $appDirSddl } else { $ancestorSddl })
+    Write-Output "Created (installation-controlled) $q : $sddl"
 }
-Copy-Item -Force $JarPath "$AppDir\genealogy-archive.jar"
+$AppDir = $fullApp   # the admitted path is the path used from here on
+
+# D4-44 CP-01: an existing installation's services are stopped and removed through the Service Control Manager before
+# their files are replaced. No wrapper found in AppDir is ever executed by the installer.
+foreach ($name in 'GenealogyArchive-Web', 'GenealogyArchive-Worker') {
+    if (Remove-GasService -ServiceId (Get-ServiceId -Name $name)) { Write-Output "Removed the existing service $(Get-ServiceId -Name $name) (SCM)" }
+}
+
+# D4-44 CP-01: every application file is written with its protected descriptor from creation and verified natively and
+# by digest (the WinSW bytes written are the bytes whose pinned digest was verified).
+$winswBytes = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $WinSWPath).ProviderPath)
+$winswPin = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'WinSW-x64.exe.sha256') -Raw).Trim()
+$sha = [Security.Cryptography.SHA256]::Create()
+try { $winswDigest = -join ($sha.ComputeHash($winswBytes) | ForEach-Object { $_.ToString('x2') }) } finally { $sha.Dispose() }
+if ($winswDigest -ne $winswPin) { throw 'WinSW SHA-256 mismatch on the bytes read; refusing to install the service wrapper' }
+Write-Output "Installed (protected) $AppDir\genealogy-archive.jar : $(Install-GasApplicationFile -Path "$AppDir\genealogy-archive.jar" -Bytes ([IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $JarPath).ProviderPath)) -Sddl $appFileSddl)"
+foreach ($name in 'GenealogyArchive-Web', 'GenealogyArchive-Worker') {
+    $template = Get-Content -LiteralPath (Join-Path $PSScriptRoot "$name.xml") -Raw
+    $content = ConvertTo-WinSWXml -Template $template -JavaExe $JavaExe -AppDir $AppDir -DataDir $DataDir
+    Write-Output "Installed (protected) $AppDir\$name.exe : $(Install-GasApplicationFile -Path (Join-Path $AppDir "$name.exe") -Bytes $winswBytes -Sddl $appFileSddl)"
+    Write-Output "Installed (protected) $AppDir\$name.xml : $(Install-GasApplicationFile -Path (Join-Path $AppDir "$name.xml") -Bytes ([Text.UTF8Encoding]::new($false).GetBytes($content)) -Sddl $appFileSddl)"
+}
+# D4-44 CP-01: the completed application tree is admitted again, natively, before any wrapper is run.
+Write-Output (Invoke-GasChainCheck -JavaExe $JavaExe -JarPath $JarPath -Path $AppDir -Mode application)
 
 # Secrets folder: SYSTEM and Administrators only until the service accounts exist (below).
 & icacls "$DataDir\secrets" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" | Out-Null
@@ -129,12 +169,7 @@ if (-not (Test-Path "$DataDir\installation.yml")) {
 
 foreach ($name in 'GenealogyArchive-Web', 'GenealogyArchive-Worker') {
     $exe = Join-Path $AppDir "$name.exe"
-    $xml = Join-Path $AppDir "$name.xml"
-    if (Test-Path $exe) { & $exe stop 2>$null | Out-Null; & $exe uninstall 2>$null | Out-Null }
-    Copy-Item -Force $WinSWPath $exe
-    $template = Get-Content -LiteralPath (Join-Path $PSScriptRoot "$name.xml") -Raw
-    $content = ConvertTo-WinSWXml -Template $template -JavaExe $JavaExe -AppDir $AppDir -DataDir $DataDir
-    Set-Content -LiteralPath $xml -Value $content -Encoding UTF8
+    [void](Assert-GasApplicationFile -Path $exe -ExpectedSddl $appFileSddl -Sha256 $winswPin)   # the wrapper written above
     & $exe install
     if ($LASTEXITCODE -ne 0) { throw "WinSW install failed for $name ($LASTEXITCODE)" }
     $serviceId = Get-ServiceId -Name $name
@@ -162,6 +197,8 @@ Invoke-Icacls "$DataDir\tmp\worker" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F
 # D4-43 CP-01: admission of the completed tree under the services' principal model, before any service starts. This is
 # the same native rule the services apply to their staging directory at run time.
 Write-Output (Invoke-GasChainCheck -JavaExe $JavaExe -JarPath "$AppDir\genealogy-archive.jar" -Path "$DataDir\staging" -Mode runtime)
+# D4-44 CP-01: and the application tree as the services will use it (both services read and execute only).
+Write-Output (Invoke-GasChainCheck -JavaExe $JavaExe -JarPath "$AppDir\genealogy-archive.jar" -Path $AppDir -Mode application)
 
 Write-Output @"
 

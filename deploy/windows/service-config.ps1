@@ -105,12 +105,106 @@ function Invoke-GasChainCheck {
     # The services' own trusted-chain rule (SYSTEM, Administrators, TrustedInstaller and the two ADR-0010 services; not
     # the installing account), evaluated by the product being installed. Read-only. Throws when the services would refuse.
     param([Parameter(Mandatory = $true)][string]$JavaExe, [Parameter(Mandatory = $true)][string]$JarPath,
-        [Parameter(Mandatory = $true)][string]$Path, [ValidateSet('existing', 'runtime')][string]$Mode = 'runtime')
+        [Parameter(Mandatory = $true)][string]$Path, [ValidateSet('existing', 'runtime', 'application')][string]$Mode = 'runtime')
     # Windows PowerShell 5.1 turns native stderr into terminating errors under 'Stop'; the exit code decides here.
     $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try { $out = & $JavaExe -jar $JarPath check-installation-chain "--path=$Path" "--mode=$Mode" 2>&1; $code = $LASTEXITCODE }
     finally { $ErrorActionPreference = $eap }
     $text = ($out | ForEach-Object { "$_" }) -join "`n"
-    if ($code -ne 0) { throw "Unsupported DataDir: the services would refuse ${Path} (mode ${Mode}, exit ${code}):`n$text" }
+    if ($code -ne 0) {
+        if ($Mode -eq 'application') { throw "Unsupported AppDir: ${Path} is not admitted for privileged use (exit ${code}):`n$text" }
+        throw "Unsupported DataDir: the services would refuse ${Path} (mode ${Mode}, exit ${code}):`n$text"
+    }
     return $text
+}
+
+# ---- D4-44 CP-01 (D4-43-IR-01): the application directory ------------------------------------------------------------
+# Application code (the JAR, the WinSW wrappers and their XML) is trusted to SYSTEM, Administrators and TrustedInstaller
+# only. The installer admits AppDir with `check-installation-chain --mode=application` (native observation, before any
+# privileged use), creates missing application directories and every application file with a protected descriptor
+# set at creation, and never executes a wrapper it did not write and verify in this run.
+
+function Get-GasApplicationDirectorySddl([string]$WebSid, [string]$WorkerSid) {
+    # AppDir: SYSTEM and Administrators full, both services read and execute (no write), inheritable.
+    return "O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;$WebSid)(A;OICI;0x1200a9;;;$WorkerSid)"
+}
+function Get-GasApplicationFileSddl([string]$WebSid, [string]$WorkerSid) {
+    # One application file: SYSTEM and Administrators full, both services read and execute (no write).
+    return "O:BAG:SYD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;$WebSid)(A;;0x1200a9;;;$WorkerSid)"
+}
+
+function Assert-GasApplicationFile {
+    # Native verification of an application file the installer wrote: an ordinary file (no reparse point), owner
+    # Administrators, exactly the expected protected DACL and, when given, exactly the expected SHA-256 of its bytes.
+    param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][string]$ExpectedSddl, [string]$Sha256)
+    $item = Get-Item -LiteralPath $Path -Force
+    if ($item.PSIsContainer) { throw "Refused: $Path is a directory" }
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Refused: $Path is a reparse point" }
+    $acl = Get-Acl -LiteralPath $Path
+    $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value
+    if ($owner -ne $GasAdministratorsSid) { throw "Refused: $Path is owned by $owner, not BUILTIN\Administrators" }
+    if (-not $acl.AreAccessRulesProtected) { throw "Refused: $Path does not carry a protected DACL" }
+    $expected = New-Object System.Security.AccessControl.FileSecurity
+    $expected.SetSecurityDescriptorSddlForm($ExpectedSddl)
+    $want = $expected.GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::Access)
+    $have = $acl.GetSecurityDescriptorSddlForm([Security.AccessControl.AccessControlSections]::Access)
+    if ($have -ne $want) { throw "Refused: $Path DACL is $have, expected $want" }
+    if ($Sha256) {
+        $actual = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actual -ne $Sha256) { throw "Refused: $Path SHA-256 is $actual, expected $Sha256" }
+    }
+    return $acl.Sddl
+}
+
+function Install-GasApplicationFile {
+    # Writes $Bytes as $Path inside the admitted AppDir. The bytes go to a NEW temporary file that carries the protected
+    # descriptor $Sddl (owner Administrators) from creation (CreateNew; an existing name is refused), which is verified
+    # natively and by digest, then renamed into place (a rename keeps that descriptor). A previous file of the same name
+    # is removed only after the new one is verified. No individual-administrator default owner and no inherited entry
+    # ever applies to an application file. Returns the observed SDDL.
+    param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][byte[]]$Bytes,
+        [Parameter(Mandatory = $true)][string]$Sddl)
+    if ($Sddl -notmatch '^O:BAG:SYD:P\(') { throw "Internal error: application file descriptor must set owner BA and a protected DACL: $Sddl" }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $digest = -join ($sha.ComputeHash($Bytes) | ForEach-Object { $_.ToString('x2') }) } finally { $sha.Dispose() }
+    $tmp = "$Path.install-$([guid]::NewGuid().ToString('N'))"
+    $sec = New-Object System.Security.AccessControl.FileSecurity
+    $sec.SetSecurityDescriptorSddlForm($Sddl)
+    $rights = [Security.AccessControl.FileSystemRights]'ReadData, WriteData, Synchronize'
+    $legacy = [IO.FileStream].GetConstructor([type[]]@([string], [IO.FileMode], [Security.AccessControl.FileSystemRights],
+            [IO.FileShare], [int], [IO.FileOptions], [Security.AccessControl.FileSecurity]))
+    if ($legacy) { $fs = New-Object IO.FileStream($tmp, [IO.FileMode]::CreateNew, $rights, [IO.FileShare]::None, 65536, [IO.FileOptions]::None, $sec) }   # Windows PowerShell 5.1
+    else { $fs = [IO.FileSystemAclExtensions]::Create([IO.FileInfo]::new($tmp), [IO.FileMode]::CreateNew, $rights, [IO.FileShare]::None, 65536, [IO.FileOptions]::None, $sec) }   # PowerShell 7 (.NET)
+    try { $fs.Write($Bytes, 0, $Bytes.Length); $fs.Flush($true) } finally { $fs.Dispose() }
+    [void](Assert-GasApplicationFile -Path $tmp -ExpectedSddl $Sddl -Sha256 $digest)
+    if (Test-Path -LiteralPath $Path) {
+        $old = Get-Item -LiteralPath $Path -Force
+        if ($old.PSIsContainer -or ($old.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Refused: $Path is not an ordinary file" }
+        [IO.File]::Delete($Path)
+    }
+    [IO.File]::Move($tmp, $Path)
+    return (Assert-GasApplicationFile -Path $Path -ExpectedSddl $Sddl -Sha256 $digest)
+}
+
+function Remove-GasService {
+    # Stops and removes a registered service through the Service Control Manager, never by executing a wrapper from an
+    # application directory. "Service does not exist" (1060) is the only accepted absence; any other query failure is
+    # refused. Waits until the SCM no longer lists the service.
+    param([Parameter(Mandatory = $true)][string]$ServiceId)
+    $null = & sc.exe query $ServiceId
+    if ($LASTEXITCODE -eq 1060) { return $false }
+    if ($LASTEXITCODE -ne 0) { throw "Could not query the service $ServiceId ($LASTEXITCODE)" }
+    $svc = Get-Service -Name $ServiceId
+    if ($svc.Status -ne 'Stopped') {
+        Stop-Service -Name $ServiceId -Force
+        $svc.WaitForStatus('Stopped', [TimeSpan]::FromMinutes(2))
+    }
+    $null = & sc.exe delete $ServiceId
+    if ($LASTEXITCODE -ne 0) { throw "Could not remove the service $ServiceId ($LASTEXITCODE)" }
+    for ($i = 0; $i -lt 120; $i++) {
+        $null = & sc.exe query $ServiceId
+        if ($LASTEXITCODE -eq 1060) { return $true }
+        Start-Sleep -Milliseconds 500
+    }
+    throw "The service $ServiceId is still registered (marked for deletion); close its handles and retry"
 }
