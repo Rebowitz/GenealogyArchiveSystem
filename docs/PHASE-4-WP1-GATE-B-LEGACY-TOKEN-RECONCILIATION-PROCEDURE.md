@@ -89,3 +89,23 @@ V9002.1 and the startup capability checks keep old writers out at the offline bo
 versioned identity refuses to acquire. Reviewed for D4-41 CP-01. D4-42G update: P-7 now requires the backend proof in
 every case, and P-8 applies after an ended boot. Nothing operative is added: no tool implements the procedure, and no
 reconciliation, erasure or clearing is authorized.
+
+## 7. D4-44 §52 preservation note (2026-12-12)
+
+This procedure is preserved unchanged as a **nonoperative proposal**. No legacy reconciliation is authorized, and
+nothing in D4-44 implements or executes it. The following remain required:
+- named single-operation owner authority;
+- offline scope, with exact installation, host and token identity;
+- independent process observation, independent database-backend observation and independent target-I/O quiescence
+  (P-7, P-8);
+- durable prestate, persistent producer exclusion (P-5), the exclusive installation fence (P-6) and ordered locks;
+- exact compare-and-set, accepted recovery transitions only, and a fresh independent committed readback;
+- byte and audit evidence (§4), with owner or second-operator signoff (§5);
+- unknown-COMMIT refusal, and exclusion of mixed writers and V9002.1.
+
+An ended OS boot does not by itself establish that a remote database backend has ended (§3).
+
+Interruption handling is conservative. An interruption at any step leaves the instance frozen and is recorded. An
+interruption whose transaction outcome is unknown is an unknown-COMMIT refusal. Its state is classified only from a
+fresh committed readback after the attempting backend is independently confirmed absent. Nothing is retried without a
+new owner decision.

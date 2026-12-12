@@ -1,6 +1,6 @@
-# Phase 4 WP1 — Gate B: proposed governing-document amendments — Revision 4 (D4-43G)
+# Phase 4 WP1 — Gate B: proposed governing-document amendments — Revision 5 (D4-44 CP-05)
 
-**PROPOSED — NOT GOVERNING TEXT.** Nothing here amends the accepted Architecture C contract (Draft 7, `5cfb0b4`), the
+**PROPOSED — NOT ADOPTED. NOT GOVERNING TEXT.** Nothing here amends the accepted Architecture C contract (Draft 7, `5cfb0b4`), the
 Gate B plan (Revision 6, `709da2c`, D4-36), the approved specifications or the `phase-4` decision register. Each item
 needs a separate owner approval of this text, identified by its reviewed digest, and an authorized change to
 `phase-4`. No wording here authorizes implementation or execution, retroactively or otherwise. HARNESS SHAKEDOWN
@@ -13,7 +13,27 @@ observations are cited only as such, earn no Gate B credit and broaden no author
 | Gate C | NOT AUTHORIZED |
 | WP2 | HOLD |
 
-**Provenance (Revision 4).**
+**Provenance (Revision 5).**
+- **Revision 4 source.**
+  - This file at `phase-4-gate-b-feasibility`, prepared by `aca3b0f4e7974096e52226f87ea7a6c6181566f3` (D4-43 CP-06).
+  - SHA-256 `f2671ee95628801e051f52cdb25ecc456c60f2e5c1e9368ba5fe06ef61fc26c2`, 35,077 bytes. The builder re-verified
+    both on 2026-12-12 before editing; they equal the D4-44 §46 expected identity.
+  - Revision 4 stays retrievable unchanged as `git show aca3b0f:docs/PHASE-4-WP1-GATE-B-PROPOSED-GOVERNING-AMENDMENTS.md`.
+- **Revision 5 basis.** D4-44 (owner-approved D4-44A–J, 2026-12-12), CP-05 §46–§51: the owner's individual amendment
+  decisions (§47) and the exact owner-approved texts of §48 (B-3 readiness annotation), §49 (C applicability paragraph)
+  and §50 (D added readiness requirement), reproduced without paraphrase. These decisions approve proposal content for
+  Revision 5 preparation only; they do not establish satisfaction of any outstanding execution requirement.
+- **Changed sections (Revision 4 → Revision 5).** Only:
+  - the title and the status line (PROPOSED — NOT ADOPTED);
+  - this provenance block;
+  - the new sections "Owner decisions (D4-44 §47)" and "Status distinctions (D4-44 §51)";
+  - B-3: the implementation note's readiness annotation is replaced by the §48 text;
+  - C: the §49 applicability paragraph is added after the disposition, replacing Revision 4's C applicability notes;
+  - D: item 8 (the §50 text) is added to the proposed text, and the builder status notes are updated to Revision 5.
+
+  Every other section, including all proposed wording of A, B-1, B-2, B-4–B-8 and C-1–C-4, is byte-for-byte that of
+  Revision 4.
+- **Revision 4 provenance (retained unchanged below).**
 - **Revision 3 source.**
   - This file at `phase-4-gate-b-feasibility`, last changed by `f64cb3c` (D4-42 FC-08).
   - SHA-256 `4609ca10991917b09bb62a0a29a654f8f350447346ab487746316413c1f7d509`, 19,811 bytes.
@@ -41,9 +61,47 @@ observations are cited only as such, earn no Gate B credit and broaden no author
   - `docs/PHASE-4-DECISIONS.md` on `phase-4` (A, executed).
 - **Approval digest.** The SHA-256 of this Revision 4 file at the commit the D4-43 consolidated report names.
 
-**No adoption.** Revision 4 is a proposal only. No item is adopted, transcribed or applied to a governing document.
+**No adoption.** Revision 5, like Revision 4, is a proposal only. No item is adopted, transcribed or applied to a governing document.
 A successful shakedown, ordinary CI run or synthetic control does not satisfy an adoption prerequisite unless the
 prerequisite names it, and none broadens authority.
+
+## Owner decisions (D4-44 §47)
+
+Recorded from the D4-44 assignment (owner-approved 2026-12-12). They approve proposal content for this revision; they
+are not formal governing adoption and do not satisfy any execution requirement.
+
+| Item | Owner decision (D4-44 §47) |
+|---|---|
+| A | Approve the completed administrative reconciliation and preservation of provenance and holds. |
+| B-1 | Approve the proposed versioned PID and host-binding language. |
+| B-2 | Approve the supported Linux observation-context rule. D-8 actual host and boot observation remains outstanding. |
+| B-3 | Approve the substantive authoritative-absence, executable prelaunch trust and conservative-refusal language. The stale readiness annotation is replaced by the exact §48 wording (see B-3). |
+| B-4 | Approve only the offline, single-operation proposal. Automatic legacy and mixed-version refusal is preserved. Separate operation-specific authority is required. |
+| B-5 | Approve authenticated immutable migration snapshots, exact effective inputs and managed transactionality. |
+| B-6 | Approve distinct publication-fence and advisory-lock lifetimes and fresh committed-state classification. |
+| B-7 | **DEFER adoption.** Attributable, separately authorized Linux persistent reboot, interruption and exact restoration evidence is required. Unit-layout-only rollback scope is preserved. |
+| B-8 | Approve UTC identities and three-stage verification with the existing historical digests. |
+| C | Approve with the exact replacement applicability paragraph of §49 (see C). |
+| D | Approve with the exact added readiness requirement of §50 (see D, item 8). |
+
+**Remaining adoption prerequisites (Revision 5).** Formal incorporation of any item into the contract, the plan, the
+approved specifications, the readiness inventory or a governing branch needs a separate owner authorization naming
+this revision's digest. Execution requirements stay outstanding as listed in the D4-42 dispositions table below and in
+D items 1–8; in particular D-8, B-7's persistent evidence, the actual Windows stalled copy and native rename, V-H(5)
+and V-H(6), and every actual persistent admission, recording, resume, export and cleanup.
+
+## Status distinctions (D4-44 §51)
+
+| Category | Meaning in this document | Items now in it |
+|---|---|---|
+| Approved proposal wording | Text the owner approved for Revision 5 preparation (§47–§50) | A, B-1–B-6, B-8, C, D; B-7 deferred |
+| Formal governing adoption | Incorporation into a governing document under separate authorization | **none** |
+| Implemented preparation | Feasibility-branch mechanisms built by the builder | e.g. D4-44 CP-01 AppDir admission, CP-02 schedule and retention binding, CP-03 strict resource admission (builder-corrected, awaiting independent review) |
+| Independently accepted preparation | Mechanisms an independent review accepted at preparation level | as listed in "Accepted mechanisms" below and in the D4-43 review |
+| Actual persistent evidence | Results of separately authorized persistent operations | **none** (no persistent operation is authorized) |
+| Formal proof evidence | Gate B formal execution results | **none** (AU-9 NOT AUTHORIZED; Gate B UNACCEPTED) |
+
+Preserved unchanged: E-1, E-2, E-5, T-2, T-3, M-2, M-4, X-3, q, OD-R5, OD-R10, AU-5 and AU-7; B-7 deferment.
 
 ## Accepted mechanisms versus proposed governing language
 
@@ -185,8 +243,11 @@ Implementation note (feasibility branch; not proposed text):
 - D4-41 CP-01 `WindowsProcessQuery.java`.
 - D4-42 FC-01 `WindowsExecutableAdmission`, `HelperChannel`, `HelperLifecycleCheck` (`2490bd6`, `e0e6784`).
 - GAS-P4-027 `Launcher.finish` (`c44950c`/`50041fd`).
-- W18 final lifecycle observed in `sd-20261210-37`. The W16 final lifecycle is requested by D4-43 CP-03
-  (`sd-20261211-38`); its builder result is in the D4-43 consolidated report and awaits independent review.
+- W18 final lifecycle observed in `sd-20261210-37`.
+
+Readiness annotation (D4-44 §48; owner-approved exact text; replaces Revision 4's stale W16 annotation):
+
+> Hosted Windows observer retirement and reuse are independently supported on the applicable W16 executable by request sd-20261211-38, run 48729493224, attempts 1 and 2. Preserve prelaunch executable and parent-chain trust, attributable helper retirement before reuse, and conservative refusal whenever identity, visibility, settlement or retirement is indeterminate. Persistent D-8 host and boot identity and formal schedules require their own evidence.
 
 ### B-4. Legacy tokens and mixed versions (§5.4, §7) — D-1
 
@@ -272,6 +333,11 @@ that is an owner design decision.
 - Record explicitly: the W16 eligibility/attribution gap, the Windows real copy and the separate persistent authority.
 - Clone and rebuild are distinct.
 - Retain the accepted F-R timing, AU-5/AU-7 scope and the corrected older-Q and ordered-claimant wording.
+
+**Applicability (D4-44 §49; owner-approved exact text; replaces Revision 4's C applicability notes, including the
+W16 review condition in the dispositions table).**
+
+> The targeted hosted W16 observation satisfies the remaining applicable hosted Windows lifecycle preparation condition. Actual Windows stalled-copy calibration and native rename remain separate schedule obligations, with each result classified under its own timing, identity and settlement contract. Persistent admission, recording, resume, export and cleanup require separate named authority and attributable results. V-H(6) requires an admitted clone with verified source lineage and distinct guest OS identity. A rebuild may be reported separately under its own schedule. Formal proof eligibility requires the published executable and its applicable dependencies, preserved adverse attempts, and the accepted gate and authorization conditions.
 
 Complete proposed text, by target section:
 
@@ -411,8 +477,21 @@ placed before "Remaining obligations". The text below replaces Revision 3's D wo
 >    scope and mechanism must remain attributable. Require verified distribution, approved AU-6 digests, approved
 >    migration bytes and Linux effective layout, staging parent protection, settled applicable prerequisites, and
 >    independently authorised persistent readiness. Record any qualifying missing prerequisites as NOT RUN."
+> 8. **Protected application directories, strict resource admission and persistent evidence binding (D4-44 §50).**
+>    Before the affected stage, verify protected Windows application executable directories through privileged use, and ensure resource admission applies the stricter of governing and authenticated record limits using a complete, attributable inventory at every storage transition. Before evidence-bearing persistent recording, freeze the authorized schedule, attempt identities, expected members, VM identity and authority generation. Before marking export complete, require exact coverage and verify provenance for every expected record. Before cleanup, reconcile all authorized attempts against independently approved durable preservation receipts and verify the preserved bytes. Actual host identity, guest identity, attached medium and execution inputs require a separately authorized admission observation.
 
-Status of the prerequisites at Revision 4 (builder; not proposed text):
+Status of the prerequisites at Revision 5 (builder; not proposed text). A preparation mechanism implemented by D4-44
+does not remove or satisfy a requirement:
+- (1), (3), (5): see the D4-44 consolidated report (ordinary CI and guarded preparation on the D4-44 head).
+- (2): hosted W16 and W18 lifecycle preparation as stated in the §48 annotation; persistent D-8 still owed.
+- (4): independently accepted (D4-42).
+- (6): **synthetic only**, not satisfied. Actual admission is NOT AUTHORIZED.
+- (7): unchanged.
+- (8): D4-44 CP-01/CP-02/CP-03 implement the preparation mechanisms (builder-corrected, synthetic and hosted CI
+  controls only). Not satisfied: actual host, guest, medium and execution admission, schedule freeze, export and
+  cleanup are persistent operations NOT AUTHORIZED.
+
+Status of the prerequisites at Revision 4 (builder; not proposed text; retained for provenance):
 - (1) and (3): BUILDER-VERIFIED on the D4-43 head (ordinary CI and guarded preparation). Pending independent review.
 - (2): W18 at `50041fd`. W16 requested by CP-03; see the report.
 - (4): independently accepted (D4-42).
