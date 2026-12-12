@@ -13,12 +13,142 @@ $script:VmNames      = @('GAS-GateB-Linux', 'GAS-GateB-Windows')
 
 function Get-GateBRoot { $script:Root }
 
-function Get-GateBUsageBytes {
-    if (-not (Test-Path -LiteralPath $script:Root)) { return [int64]0 }
-    $sum = (Get-ChildItem -LiteralPath $script:Root -Recurse -File -Force -ErrorAction Stop |
-            Measure-Object -Property Length -Sum).Sum
-    if ($null -eq $sum) { return [int64]0 }
-    [int64]$sum
+# ---- D4-44 CP-03 (D4-43-IR-03): strict, fail-closed resource admission -------------------------------------------------
+# Every storage-changing transition is admitted by Assert-GateBStorage immediately before it, against:
+#  * the EFFECTIVE limits: ceiling = min(140 GiB governing, the admitted record's workspace_gb), floor = max(30 GiB
+#    governing, the admitted record's free_floor_gb), parsed from the exact admitted record bytes (verified against the
+#    digest the guard admitted for THIS operation), never from a caller argument or default (Get-GateBEffectiveLimits);
+#  * a COMPLETE, attributable inventory (Get-GateBInventory): every workspace file including hidden and system files;
+#    every virtual disk including hidden ones, at its remaining dynamic growth (capacity - allocation), with complete
+#    parent chains; every registered Gate B guest with its saved-state reserve; the active-guest count. Discovery never
+#    suppresses an error: an enumeration or capacity failure, an unsupported disk type, an incomplete parent chain, a
+#    reparse point, a disk outside the workspace or an unrecorded or unexpectedly absent guest is a refusal reason. Only
+#    an absence the calling transition names (-ExpectedAbsent) or the recorded state establishes is absence.
+#  * exact byte arithmetic in [decimal] (no overflow); invalid, negative or non-integer values refuse.
+# Refusal changes nothing and deletes nothing: resource pressure is never cleanup authority.
+# -PlanningOnly (00-Preflight, 04-Status) evaluates the governing limits and admits nothing. -Seam exists only for the
+# synthetic controls (gateb/vm-controls/CP03-SyntheticControls.ps1); no gateb/vm script passes it.
+
+$script:VhdExtensions = @('.vhdx', '.avhdx', '.vhd', '.avhd', '.vhds')
+
+# A non-negative integral byte count as [decimal], or $null (invalid, negative, non-integral, NaN, infinite, too large).
+function ConvertTo-GateBBytes([object]$Value) {
+    if ($null -eq $Value -or $Value -is [string] -or $Value -is [bool]) { return $null }
+    try { $d = [decimal]$Value } catch { return $null }
+    if ($d -lt 0 -or $d -ne [decimal]::Truncate($d) -or $d -gt [decimal]4611686018427387904) { return $null }   # <= 2^62
+    $d
+}
+
+# Effective limits from the admitted authority for this operation. Problems are refusal reasons.
+function Get-GateBEffectiveLimits([hashtable]$Approved, [string]$Operation, [datetime]$Now = [datetime]::UtcNow) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    $r = @{ Ceiling = [decimal]$script:BudgetBytes; Floor = [decimal]$script:FloorBytes; ActiveGuests = 1; RecordSha = $null; Operation = $Operation; Problems = $problems }
+    if (-not $Approved -or -not $Operation) { $problems.Add('no admitted authority for this transition (resource admission requires the admitted record and operation)'); return $r }
+    $bytes = $Approved['admitted_bytes']
+    if (-not ($bytes -is [byte[]]) -or $Approved['admitted_sha256'] -cnotmatch '^[0-9a-f]{64}$' -or (Get-GateBSha256 $bytes) -cne $Approved['admitted_sha256']) {
+        $problems.Add('the admitted record bytes do not match the admitted digest (stale or mismatched authority)'); return $r
+    }
+    if ($Approved['admitted_operation'] -cne $Operation) {
+        $problems.Add("the authority was admitted for operation '$($Approved['admitted_operation'])', not '$Operation' (stale or mismatched authority)"); return $r
+    }
+    $r.RecordSha = $Approved['admitted_sha256']
+    $text = [Text.Encoding]::UTF8.GetString($bytes)
+    $res = @([regex]::Matches($text, '(?m)^resources=(.*?)\r?$') | ForEach-Object { $_.Groups[1].Value })
+    $until = @([regex]::Matches($text, '(?m)^valid_until=(.*?)\r?$') | ForEach-Object { $_.Groups[1].Value })
+    if ($res.Count -ne 1 -or $res[0] -cnotmatch '^workspace_gb=([0-9]{1,3}),free_floor_gb=([0-9]{1,3}),active_guests=1$') {
+        $problems.Add("missing, duplicated or malformed resources limit in the admitted record ($($res -join ' | '))"); return $r
+    }
+    $ws = [decimal]$Matches[1]; $fl = [decimal]$Matches[2]
+    if ($Approved.ContainsKey('resources') -and [string]$Approved['resources'] -cne $res[0]) {
+        $problems.Add('the resources value handed to the transition differs from the admitted record (inconsistent authority)'); return $r
+    }
+    if ($ws -lt 1) { $problems.Add('the admitted workspace ceiling is zero') }
+    $GiB = [decimal]1073741824
+    $r.Ceiling = [Math]::Min([decimal]$script:BudgetBytes, $ws * $GiB)
+    $r.Floor = [Math]::Max([decimal]$script:FloorBytes, $fl * $GiB)
+    $u = [datetime]::MinValue
+    if ($until.Count -ne 1 -or -not [datetime]::TryParse($until[0], [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::AdjustToUniversal -bor [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$u)) {
+        $problems.Add('the admitted record has no valid validity end')
+    } elseif ($Now -ge $u) { $problems.Add("the admitted authority expired at $($until[0]) (stale authority)") }
+    $r
+}
+
+# The complete attributable inventory. Seams (synthetic controls only): -Root, -VmQuery, -FileQuery, -VhdQuery, -VmIdLines.
+function Get-GateBInventory {
+    param([string]$Root = $script:Root, [scriptblock]$VmQuery = { @(Get-VM -ErrorAction Stop) },
+          [scriptblock]$FileQuery = { param($r) @(Get-ChildItem -LiteralPath $r -Recurse -Force -ErrorAction Stop) },
+          [scriptblock]$VhdQuery = { param($p) Get-VHD -Path $p -ErrorAction Stop }, [object]$VmIdLines = $null, [string[]]$ExpectedAbsent = @())
+    $problems = New-Object System.Collections.Generic.List[string]
+    $inv = @{ Used = [decimal]0; Growth = [decimal]0; Reserve = [decimal]0; Active = 0; Disks = @(); Vms = @(); Problems = $problems }
+    $files = @()
+    if (Test-Path -LiteralPath $Root) {
+        try { $files = @(& $FileQuery $Root) }
+        catch { $problems.Add("workspace enumeration failed ($($_.Exception.Message)); discovery incomplete") }
+        foreach ($f in $files) {
+            if ($f.Attributes -band [IO.FileAttributes]::ReparsePoint) { $problems.Add("reparse point in the workspace: $($f.FullName) (ambiguous resource identity)"); continue }
+            if (-not $f.PSIsContainer) { $inv.Used += [decimal]$f.Length }
+        }
+    }
+    if ($null -eq $VmIdLines) {
+        $idf = Join-Path $Root 'vm-ids.txt'
+        $VmIdLines = if (Test-Path -LiteralPath $idf) { @(Get-Content -LiteralPath $idf -ErrorAction Stop) } else { @() }
+    }
+    # Disks: every supported virtual disk (hidden included: -Force above), remaining growth, complete parent chains.
+    $disks = @{}
+    foreach ($f in @($files | Where-Object { -not $_.PSIsContainer -and $script:VhdExtensions -contains $_.Extension.ToLowerInvariant() })) {
+        if ($f.Extension -notin '.vhdx', '.avhdx') { $problems.Add("unsupported disk type $($f.FullName) (only VHDX/AVHDX are in the approved model)"); continue }
+        try { $info = & $VhdQuery $f.FullName } catch { $problems.Add("capacity unreadable for $($f.FullName): $($_.Exception.Message)"); continue }
+        $size = ConvertTo-GateBBytes $info.Size; $alloc = ConvertTo-GateBBytes $info.FileSize
+        if ($null -eq $size -or $null -eq $alloc) { $problems.Add("capacity unreadable for $($f.FullName) (invalid size values)"); continue }
+        $disks[$f.FullName.ToLowerInvariant()] = $info
+        $inv.Growth += [Math]::Max([decimal]0, $size - $alloc)
+        if ([string]$info.VhdType -notin 'Fixed', 'Dynamic', 'Differencing') { $problems.Add("unsupported disk topology $($info.VhdType) for $($f.FullName)") }
+    }
+    foreach ($k in @($disks.Keys)) {
+        $d = $disks[$k]
+        if ([string]$d.VhdType -ne 'Differencing') { continue }
+        $parent = [string]$d.ParentPath
+        if (-not $parent -or -not $parent.StartsWith($Root + '\', [StringComparison]::OrdinalIgnoreCase) -or -not $disks.ContainsKey($parent.ToLowerInvariant())) {
+            $problems.Add("incomplete parent or differencing chain: $($d.Path) -> '$parent' (the parent must be an inventoried disk in the workspace)")
+        }
+    }
+    $inv.Disks = @($disks.Keys)
+    # Guests: complete enumeration; the recorded current guests must be present unless the transition expects absence.
+    $all = $null
+    try { $all = @(& $VmQuery) } catch { $problems.Add("VM enumeration failed ($($_.Exception.Message)); discovery incomplete") }
+    if ($null -ne $all) {
+        $gate = @($all | Where-Object { $script:VmNames -contains $_.Name })
+        $inv.Vms = $gate
+        $current = @{}
+        foreach ($l in @($VmIdLines)) {
+            $t = ([string]$l) -split ' '
+            if ($t.Count -lt 2) { continue }
+            if ($script:VmNames -contains $t[0]) { $current[$t[0]] = $t[1] }
+            elseif ($t[0] -like '*-Retired') { $base = ($t[0] -replace '-Retired$', ''); if ($current[$base] -eq $t[1]) { $current.Remove($base) } }
+        }
+        foreach ($n in $current.Keys) {
+            if (-not ($gate | Where-Object { $_.Name -eq $n }) -and $ExpectedAbsent -notcontains $n) {
+                $problems.Add("recorded guest $n ($($current[$n])) is not registered (unexpected absence; its reserves cannot be attributed)")
+            }
+        }
+        foreach ($vm in $gate) {
+            if ($current.ContainsKey($vm.Name) -and [string]$vm.Id -ne $current[$vm.Name]) { $problems.Add("$($vm.Name) is registered as $($vm.Id), not the recorded $($current[$vm.Name])") }
+            elseif (-not $current.ContainsKey($vm.Name)) { $problems.Add("$($vm.Name) ($($vm.Id)) is registered but not recorded (ambiguous resource identity)") }
+            $mem = if ($vm.DynamicMemoryEnabled) { ConvertTo-GateBBytes $vm.MemoryMaximum } else { ConvertTo-GateBBytes $vm.MemoryStartup }
+            if ($null -eq $mem) { $problems.Add("memory configuration of $($vm.Name) unreadable") }
+            # Saved-state reserve: a guest not already Saved may be saved at any time (its static memory); a Saved guest's
+            # state file is already in the workspace bytes (not counted twice).
+            elseif ([string]$vm.State -ne 'Saved') { $inv.Reserve += $mem }
+            if ([string]$vm.State -ne 'Off') { $inv.Active++ }
+            foreach ($hd in @($vm.HardDrives)) {
+                $p = [string]$hd.Path
+                if (-not $p.StartsWith($Root + '\', [StringComparison]::OrdinalIgnoreCase)) { $problems.Add("$($vm.Name) uses disk $p outside the workspace (unattributed external storage)") }
+                elseif (-not $disks.ContainsKey($p.ToLowerInvariant())) { $problems.Add("$($vm.Name) disk $p is not in the workspace inventory") }
+            }
+        }
+    }
+    $inv
 }
 
 function Get-FFreeBytes {
@@ -26,48 +156,78 @@ function Get-FFreeBytes {
     [int64]$v.SizeRemaining
 }
 
-# Growth still possible for every virtual disk under the workspace: a dynamic VHDX up to its maximum size, a
-# differencing disk (checkpoint AVHDX) up to its virtual size, and the saved-state allowance of every registered guest.
-function Get-GateBPossibleGrowthBytes {
-    $growth = [int64]0
-    foreach ($vhd in (Get-ChildItem -LiteralPath $script:Root -Recurse -File -Include *.vhdx, *.avhdx -ErrorAction SilentlyContinue)) {
-        $info = Get-VHD -Path $vhd.FullName -ErrorAction Stop
-        $growth += [Math]::Max([int64]0, [int64]$info.Size - [int64]$info.FileSize)
-    }
-    # D4-43 CP-05: saved-state storage. A registered Gate B guest may be saved (Save-VM) at any time, writing up to its
-    # static memory; counted at every transition, not only at creation (conservative: its small runtime state files
-    # are already in the used bytes as well).
-    foreach ($vm in @(Get-VM -Name $script:VmNames -ErrorAction SilentlyContinue)) { $growth += [int64]$vm.MemoryStartup }
-    $growth
-}
+# Kept for callers that report usage: fail closed through the inventory.
+function Get-GateBUsageBytes { $i = Get-GateBInventory; if ($i.Problems.Count) { throw "resource discovery incomplete: $($i.Problems -join '; ')" }; $i.Used }
+function Get-GateBPossibleGrowthBytes { $i = Get-GateBInventory; if ($i.Problems.Count) { throw "resource discovery incomplete: $($i.Problems -join '; ')" }; $i.Growth + $i.Reserve }
 
-# D4-41 CP-06 HARD ADMISSION (no warnings): throws unless the step fits with every virtual disk fully grown.
-#   AdditionalBytes: the worst-case bytes this step adds (a new disk at its MAXIMUM size, a clone or import at the full
-#   size of what it copies, a checkpoint at the full virtual size of the disks it differences, an export at the size of
-#   what it exports, media, traces, temporary files). Current allocation below the ceiling is never enough.
-# Used + additional + possible growth + headroom <= 140 GB, and free - (additional + growth + headroom) >= 30 GB.
+# HARD ADMISSION immediately before a storage-changing transition (no warnings). AdditionalBytes: the worst-case bytes
+# this step adds (a new disk at its MAXIMUM size, an export at twice the evidence disk, media, traces, temporary files).
+# Used + additional + growth + reserves + headroom <= effective ceiling, and free - (additional + growth + reserves +
+# headroom) >= effective floor; at most one active guest (counting a guest this transition starts). Returns the
+# admission (record digest, operation, step, bytes) for the caller's record.
 function Assert-GateBStorage {
-    param([Parameter(Mandatory)][int64]$AdditionalBytes, [Parameter(Mandatory)][string]$Step)
-    $used = Get-GateBUsageBytes
-    $growth = Get-GateBPossibleGrowthBytes
-    $free = Get-FFreeBytes
-    $projected = $used + $AdditionalBytes + $growth + $script:HeadroomBytes
-    $projectedFree = $free - $AdditionalBytes - $growth - $script:HeadroomBytes
-    '{0}: used {1:N2} GiB + step {2:N2} GiB + possible growth {3:N2} GiB + headroom {4:N2} GiB = {5:N2} GiB ({8:N0} bytes) of 140 GiB; F: {6:N2} GiB free -> {7:N2} GiB ({9:N0} bytes)' -f `
-        $Step, ($used / 1GB), ($AdditionalBytes / 1GB), ($growth / 1GB), ($script:HeadroomBytes / 1GB), ($projected / 1GB),
-        ($free / 1GB), ($projectedFree / 1GB), $projected, $projectedFree | Write-Host
-    $p = @(Test-GateBAdmission $used $AdditionalBytes $growth $free)
-    if ($p.Count) { throw ("STOP ({0}): {1}. Nothing changed; report to the owner." -f $Step, ($p -join '; ')) }
+    param([Parameter(Mandatory)][object]$AdditionalBytes, [Parameter(Mandatory)][string]$Step, [hashtable]$Approved, [string]$Operation,
+          [switch]$PlanningOnly, [switch]$StartsGuest, [string[]]$ExpectedAbsent = @(), [hashtable]$Seam)
+    if ($PlanningOnly) {
+        $limits = @{ Ceiling = [decimal]$script:BudgetBytes; Floor = [decimal]$script:FloorBytes; RecordSha = 'none (planning only; admits nothing)'; Operation = 'planning'; Problems = @() }
+    } else {
+        $limits = Get-GateBEffectiveLimits $Approved $Operation $(if ($Seam -and $Seam.Now) { $Seam.Now } else { [datetime]::UtcNow })
+    }
+    $ia = @{ ExpectedAbsent = $ExpectedAbsent }
+    if ($Seam) { foreach ($k in 'Root', 'VmQuery', 'FileQuery', 'VhdQuery', 'VmIdLines') { if ($Seam.ContainsKey($k)) { $ia[$k] = $Seam[$k] } } }
+    $inv = Get-GateBInventory @ia
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($x in @($limits.Problems) + @($inv.Problems)) { if ($x) { $problems.Add($x) } }
+    $free = $null
+    try { $free = ConvertTo-GateBBytes $(if ($Seam -and $Seam.ContainsKey('Free')) { & $Seam.Free } else { Get-FFreeBytes }) }
+    catch { $problems.Add("F: free space unreadable ($($_.Exception.Message))") }
+    if ($null -eq $free -and -not ($problems | Where-Object { $_ -like 'F: free space unreadable*' })) { $problems.Add('F: free space unreadable (invalid value)') }
+    $active = $inv.Active + $(if ($StartsGuest) { 1 } else { 0 })
+    if ($active -gt 1) { $problems.Add("$active Gate B guests would be active; at most one may be") }
+    $used = $inv.Used
+    $growth = $inv.Growth + $inv.Reserve
+    if ($null -ne $free -and -not $problems.Count) {
+        $p = @(Test-GateBAdmission $used $AdditionalBytes $growth $free $limits.Ceiling $limits.Floor)
+        foreach ($x in $p) { $problems.Add($x) }
+    }
+    $GiB = [decimal]1073741824
+    $add = ConvertTo-GateBBytes $AdditionalBytes
+    '{0}: used {1:N0} + step {2:N0} + growth {3:N0} + saved-state reserve {4:N0} + headroom {5:N0} bytes vs effective ceiling {6:N0} ({7:N2} GiB); F: free {8:N0}, effective floor {9:N0} ({10:N2} GiB); active after {11}; authority {12} ({13})' -f `
+        $Step, $used, $add, $inv.Growth, $inv.Reserve, $script:HeadroomBytes, $limits.Ceiling, ($limits.Ceiling / $GiB), $free, $limits.Floor,
+        ($limits.Floor / $GiB), $active, $limits.RecordSha, $limits.Operation | Write-Host
+    if ($problems.Count) { throw ("STOP ({0}): {1}. Nothing changed; nothing deleted; report to the owner." -f $Step, ($problems -join '; ')) }
+    [pscustomobject]@{ Step = $Step; Operation = $limits.Operation; RecordSha = $limits.RecordSha; Ceiling = $limits.Ceiling; Floor = $limits.Floor
+                       Used = $used; Additional = $add; Growth = $growth; Free = $free; Active = $active }
 }
 
-# D4-43 CP-05: the pure admission rule (bytes). The ceiling and the floor are separate conditions; either refuses alone.
-function Test-GateBAdmission([int64]$Used, [int64]$Additional, [int64]$Growth, [int64]$Free) {
+# The pure admission rule (exact bytes, [decimal]; no overflow). The ceiling and the floor are separate conditions;
+# either refuses alone. Defaults are the governing limits (planning only); transitions pass the effective limits.
+function Test-GateBAdmission([object]$Used, [object]$Additional, [object]$Growth, [object]$Free,
+                             [object]$CeilingBytes = $script:BudgetBytes, [object]$FloorBytes = $script:FloorBytes) {
     $problems = New-Object System.Collections.Generic.List[string]
-    $projected = $Used + $Additional + $Growth + $script:HeadroomBytes
-    $projectedFree = $Free - $Additional - $Growth - $script:HeadroomBytes
-    if ($projected -gt $script:BudgetBytes) { $problems.Add(('the fully grown projection {0:N0} bytes ({1:N2} GiB) exceeds the 140 GiB ceiling' -f $projected, ($projected / 1GB))) }
-    if ($projectedFree -lt $script:FloorBytes) { $problems.Add(('the fully grown projection leaves {0:N0} bytes ({1:N2} GiB) free on F:, under the 30 GiB floor' -f $projectedFree, ($projectedFree / 1GB))) }
+    $v = @{}
+    foreach ($k in 'Used', 'Additional', 'Growth', 'Free', 'CeilingBytes', 'FloorBytes') {
+        $v[$k] = ConvertTo-GateBBytes (Get-Variable -Name $k -ValueOnly)
+        if ($null -eq $v[$k]) { $problems.Add("invalid resource value $k ($(Get-Variable -Name $k -ValueOnly)): not a non-negative integral byte count") }
+    }
+    if ($problems.Count) { return $problems }
+    if ($v.CeilingBytes -gt [decimal]$script:BudgetBytes -or $v.FloorBytes -lt [decimal]$script:FloorBytes) {
+        $problems.Add('the limits passed are weaker than the governing 140 GiB ceiling and 30 GiB floor'); return $problems
+    }
+    $GiB = [decimal]1073741824
+    $projected = $v.Used + $v.Additional + $v.Growth + [decimal]$script:HeadroomBytes
+    $projectedFree = $v.Free - $v.Additional - $v.Growth - [decimal]$script:HeadroomBytes
+    if ($projected -gt $v.CeilingBytes) { $problems.Add(('the fully grown projection {0:N0} bytes ({1:N2} GiB) exceeds the {2:0.##} GiB ceiling ({3:N0} bytes)' -f $projected, ($projected / $GiB), ($v.CeilingBytes / $GiB), $v.CeilingBytes)) }
+    if ($projectedFree -lt $v.FloorBytes) { $problems.Add(('the fully grown projection leaves {0:N0} bytes ({1:N2} GiB) free on F:, under the {2:0.##} GiB floor ({3:N0} bytes)' -f $projectedFree, ($projectedFree / $GiB), ($v.FloorBytes / $GiB), $v.FloorBytes)) }
     $problems
+}
+
+# A VM by name, from a complete enumeration: $null only when the enumeration succeeded and holds no such VM.
+function Get-GateBVmOrNull([string]$Name) {
+    $all = @(Get-VM -ErrorAction Stop)
+    $m = @($all | Where-Object { $_.Name -eq $Name })
+    if ($m.Count -gt 1) { throw "More than one VM is named $Name (ambiguous). Stop and report." }
+    if ($m.Count) { $m[0] } else { $null }
 }
 
 function Assert-Elevated {
@@ -140,7 +300,8 @@ function Assert-GateBVm([string]$Name) {
 
 # D4-41 CP-06: at most one Gate B guest runs at a time.
 function Assert-OneActiveGuest([string]$Starting) {
-    $running = @(Get-VM -Name $script:VmNames -ErrorAction SilentlyContinue | Where-Object { $_.State -ne 'Off' -and $_.Name -ne $Starting })
+    # D4-44 CP-03: a complete enumeration (an enumeration error is never "no guest running").
+    $running = @(@(Get-VM -ErrorAction Stop) | Where-Object { $script:VmNames -contains $_.Name -and $_.State -ne 'Off' -and $_.Name -ne $Starting })
     if ($running.Count -gt 0) { throw "Another Gate B guest is not Off ($($running.Name -join ', ')). Only one guest may be active." }
 }
 
@@ -179,7 +340,11 @@ function Assert-GateBAuthority {
     $classes = Join-Path $Repo 'gateb\target\classes'
     $out = & $java -cp $classes gateb.identity.PersistentGuardMain $Repo $Schedule $Operation $Guest host $invoker
     if ($LASTEXITCODE -ne 0) { throw "Persistent-preparation authority REFUSED operation '$Operation' (exit $LASTEXITCODE). Nothing changed." }
-    ConvertFrom-GateBGuardOutput @($out)
+    $a = ConvertFrom-GateBGuardOutput @($out)
+    # D4-44 CP-03: the admission is bound to its operation and guest; resource admission refuses another operation's record.
+    $a['admitted_operation'] = $Operation
+    $a['admitted_guest'] = $Guest
+    $a
 }
 
 # D4-44 CP-02: runs gateb.identity.EvidenceMain (export-verify, cleanup-verify, receipt) from the checkout's verified
@@ -513,4 +678,5 @@ Export-ModuleMember -Function Get-GateBRoot, Get-GateBUsageBytes, Get-FFreeBytes
     Assert-GateBEvidenceDisk, Test-GateBExportTree, Test-GateBManifest, Test-GateBCleanupEvidence, Get-GateBSha256, ConvertFrom-GateBGuardOutput,
     Test-GateBMediumDescriptor, Test-GateBIsoCarries, Add-GateBLedgerLine, Test-GateBExportDestination, Test-GateBEvidenceVolume,
     Test-GateBExpectedMembers, Test-GateBAttachmentProvenance, Complete-GateBExport, Test-GateBCleanupScope, Test-GateBAuthorityScope,
-    Get-GateBCurrentId, Test-GateBRebuildLineage, Test-GateBAdmission, Invoke-GateBEvidenceMain -Variable VmNames
+    Get-GateBCurrentId, Test-GateBRebuildLineage, Test-GateBAdmission, Invoke-GateBEvidenceMain, ConvertTo-GateBBytes,
+    Get-GateBEffectiveLimits, Get-GateBInventory, Get-GateBVmOrNull -Variable VmNames

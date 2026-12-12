@@ -83,7 +83,8 @@ Checkpoints are enabled (Standard), stored beside each VM. Neither VM starts aut
 
 ## Step 4 — Install Ubuntu (Linux VM only running)
 
-1. `Start-VM GAS-GateB-Linux; vmconnect localhost GAS-GateB-Linux`
+1. `.\08-StartGuest.ps1 -Repo <repo> -VmName GAS-GateB-Linux -Operation setup; vmconnect localhost GAS-GateB-Linux`
+   (D4-44 CP-03: the start is admitted under its own operation, posture and strict resource admission)
 2. Install Ubuntu Server with defaults: whole 40 GiB disk, **no LVM encryption**, hostname `gas-gateb-linux`, a local
    user of your choice (it is not an owner credential used anywhere else). Select **Install OpenSSH server** only
    if you want to copy evidence out over SSH; no other snaps.
@@ -101,7 +102,7 @@ Checkpoints are enabled (Standard), stored beside each VM. Neither VM starts aut
 
 ## Step 5 — Install Windows Server (Windows VM only running)
 
-1. Make sure the Linux VM is off. `Start-VM GAS-GateB-Windows; vmconnect localhost GAS-GateB-Windows`; press a
+1. Make sure the Linux VM is off. `.\08-StartGuest.ps1 -Repo <repo> -VmName GAS-GateB-Windows -Operation setup; vmconnect localhost GAS-GateB-Windows`; press a
    key to boot from the DVD.
 2. Choose **Windows Server 2025 Standard Evaluation (Desktop Experience)**, custom install on the 80 GiB disk,
    computer name `GAS-GATEB-WIN`, a local Administrator password of your choice (not reused anywhere).
@@ -265,9 +266,20 @@ makes the procedure **checkpoint-free**: both guests are created with checkpoint
 the Windows guest, and only one Linux checkpoint is possible, under an explicit `checkpoint` operation. Saved-state
 space (the static memory) is now counted at creation. The guests are provisioned and run **sequentially**: the second
 guest is created only after the first has been exported, copied externally, verified and removed (`09-Cleanup.ps1
--OnlyVm`). Exact phase budgets (conditional peak 118.5 GiB = 127,238,406,144 bytes, margin 21.5 GiB, including the proposed stalled-copy scratch: 8 GiB VHDX + 512 MiB trace) and
+-OnlyVm`). Exact phase budgets (D4-44 CP-03 qualified conditional peak 124.5 GiB = 133,680,857,088 bytes with the Windows saved-state reserve counted once, margin 15.5 GiB; originally 118.5 GiB, including the proposed stalled-copy scratch: 8 GiB VHDX + 512 MiB trace) and
 the Windows clone shortfall needing an owner decision are in
 `docs/PHASE-4-WP1-GATE-B-CHECKPOINT-FREE-WINDOWS-PROCEDURE.md`.
+
+**D4-44 CP-03 (strict resource admission).**
+- Every storage-changing script admits immediately before its transition, under its own authority: 01, 03, 05, 06, 07,
+  08 and 09. 00 and 04 are planning-only.
+- Effective limits: the stricter of the governing limits (140 GiB, 30 GiB) and the admitted record's `resources`,
+  read from the exact admitted record bytes.
+- Discovery is complete and fails closed. It covers hidden files and disks, parent chains, the saved-state reserves of
+  registered guests and the number of active guests. An error is never zero.
+- Guests are started only through `08-StartGuest.ps1`.
+- A refusal changes and deletes nothing.
+- Controls: `gateb/vm-controls/CP03-SyntheticControls.ps1`.
 
 **D4-43 CP-05.**
 - **Units.** The limits are exact GiB, as before, because PowerShell's `GB` is 2^30.
@@ -348,7 +360,7 @@ java -cp gateb/target/classes gateb.identity.VmIdentityRecord after-reboot ~/gas
 # exit 0 = VERDICT=PASS, 1 = FAIL (UNSAFE or wrong live/exit control), 2 = INCONCLUSIVE, 3 = refused by the guard
 ```
 Scenarios (one per before/after pair; never combined): `reboot` (`sudo reboot` / `Restart-Computer`),
-`guest-restart` (host `Restart-VM`), `os-update` (Setup posture for the update only, then Offline before
+`guest-restart` (host `08-StartGuest.ps1 -Restart`), `os-update` (Setup posture for the update only, then Offline before
 `after-reboot`), `clean-clone` (an import with `-GenerateNewId` of an exported guest whose machine identifier changes;
 the original stays Off; admission counts the full copy) and `identity-negative` (machine identifier deliberately
 regenerated: Linux `rm /etc/machine-id && systemd-machine-id-setup`, Windows `sysprep /generalize`). The recorder

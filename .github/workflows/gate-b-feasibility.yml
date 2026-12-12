@@ -50,6 +50,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File gateb/vm-controls/CP05-SyntheticControls.ps1
+      - name: D4-44 CP-03 synthetic strict resource admission controls through Assert-GateBStorage (no Hyper-V, temporary directory only)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File gateb/vm-controls/CP03-SyntheticControls.ps1
       - name: GAS-GB-PREP-005 pinned Handle download verifies, and a tampered pin fails closed (never runs the tool)
         if: runner.os == 'Windows'
         shell: pwsh

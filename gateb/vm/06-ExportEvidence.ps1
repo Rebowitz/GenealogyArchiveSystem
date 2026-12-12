@@ -42,7 +42,7 @@ if ($dp.Count) { throw "Export refused, nothing changed: $($dp -join '; ')" }
 $dest = Assert-UnderRoot (Join-Path (Get-GateBRoot) "Evidence\$RunLabel")
 if (Test-Path -LiteralPath $dest) { throw "$dest already exists; evidence is never overwritten." }
 $recordedEv = Get-GateBCurrentId @(Get-Content -LiteralPath (Join-Path (Get-GateBRoot) 'vm-ids.txt')) "$VmName-Evidence"
-Assert-GateBStorage -AdditionalBytes (2 * (Get-VHD -Path $ev).Size) -Step "Export evidence of $VmName"
+Assert-GateBStorage -AdditionalBytes (2 * (Get-VHD -Path $ev -ErrorAction Stop).Size) -Step "Export evidence of $VmName" -Approved $approved -Operation export | Out-Null
 New-Item -ItemType Directory -Path $dest | Out-Null
 "export of $VmName ($($vm.Id.Guid)) evidence disk $((Get-VHD -Path $ev).DiskIdentifier) run $RunLabel started $((Get-Date).ToUniversalTime().ToString('o'))" |
     Set-Content -Encoding ASCII -LiteralPath (Join-Path $dest 'INCOMPLETE')

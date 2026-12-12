@@ -16,7 +16,7 @@ if (@(Get-VMSnapshot -VMName $VmName).Count -ne 0) { throw 'A checkpoint already
 if ($vm.State -ne 'Off') { throw "Shut $VmName down cleanly first (from inside the guest)." }
 $full = [int64]0
 Get-VMHardDiskDrive -VMName $VmName | ForEach-Object { $full += [int64](Get-VHD -Path $_.Path).Size }
-Assert-GateBStorage -AdditionalBytes $full -Step "Checkpoint $VmName (differencing disks fully grown)"
+Assert-GateBStorage -AdditionalBytes $full -Step "Checkpoint $VmName (differencing disks fully grown)" -Approved $approved -Operation checkpoint | Out-Null
 Set-VM -Name $VmName -CheckpointType Standard -AutomaticCheckpointsEnabled $false
 Checkpoint-VM -Name $VmName -SnapshotName $CheckpointName
 foreach ($d in Get-VMHardDiskDrive -VMName $VmName) {   # D4-42 FC-06: differencing disks recorded for identity-bound cleanup

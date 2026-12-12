@@ -8,6 +8,89 @@ Classification of any future result: **PERSISTENT PREPARATION OBSERVATION — NO
 Addresses D4-41 review findings FC-07 (`docs/PHASE-4-WP1-GATE-B-D4-41-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md` lines
 84 and 86) under the D4-42 continuation (2026-12-10). The auditor's finding text is not restated or altered here.
 
+## 00. D4-44 CP-03 revision (2026-12-12): strict resource admission (D4-43-IR-03)
+
+Revised under D4-44 CP-03 (§27–37). The checkpoint-free Windows approach is preserved unchanged: automatic Windows
+checkpoints stay disabled, unexpected checkpoints are refused, and resume, rebuild and source-state-preserving clone
+stay distinct (§2.3, §2.4, §3). Nothing was executed; no VM, disk, checkpoint, clone or medium exists.
+
+**Effective limits.** `Get-GateBEffectiveLimits` (gateb/vm/GateBVm.psm1) derives them from the exact admitted record bytes,
+which are verified against the digest the guard admitted for the calling operation:
+- ceiling = min(140 GiB = 150,323,855,360 bytes, the record's `workspace_gb`);
+- floor = max(30 GiB = 32,212,254,720 bytes, the record's `free_floor_gb`).
+
+The following are refused:
+- a missing, duplicated or malformed `resources` value;
+- `active_guests` other than 1;
+- a zero ceiling;
+- another operation's admission;
+- bytes that differ from the admitted digest;
+- a handed-over value that differs from the record;
+- expired authority.
+
+No caller argument can set or weaken a limit. Arithmetic is exact [decimal] bytes; negative, non-integral, non-finite or
+oversized values are refused.
+
+**Complete inventory.** `Get-GateBInventory` counts:
+- every workspace file, including hidden and system files;
+- every VHDX/AVHDX disk, including hidden ones, at its remaining growth (capacity − allocation), with complete
+  differencing chains inside the workspace;
+- every registered Gate B guest, with its saved-state reserve: static memory (maximum memory if dynamic), or 0 if the
+  guest is already Saved, because its state file is then in the workspace bytes);
+- the number of active guests.
+
+The following are refusal reasons:
+- an enumeration or capacity failure;
+- an unsupported disk type;
+- a reparse point;
+- a guest disk outside the workspace;
+- a registered but unrecorded guest;
+- a recorded guest that is absent without a recorded retirement or an absence the transition names.
+
+An error is never zero.
+
+**Entry points.** Each of the following admits immediately before it, under its own authority:
+- 01 folders;
+- 03 provision;
+- 05 Linux checkpoint;
+- 06 export (twice the evidence disk);
+- 07 authority medium;
+- the new 08 guest start, restart and resume, which counts the guest as active;
+- 09 cleanup.
+
+00 and 04 are planning-only and admit nothing. The guest-side growth inside the guests' disks is already counted at
+their maximum. A refusal changes and deletes nothing. Quiescence assumption: nothing else writes F: between the
+admission and the transition; admission is re-run at every transition, never reused.
+
+**Qualified conditional Windows peak (§35; planning estimates, not host measurements).** These figures attribute the
+Windows media (6 GiB) outside the previously counted 18 GiB (ISOs 9, Linux export 4, headroom 5) and count the Windows
+saved-state reserve once, separately:
+
+| Phase | Terms (GiB) | Projected (GiB) | Bytes | Margin to 140 GiB |
+|---|---|---|---|---|
+| W1/W2 provision, enrol, record offline | 18 + 6 media + 80 base + 2 evidence + 6 saved state | 112.0 | 120,259,084,288 | 28.0 |
+| W3 *(future, separately authorized)* calibration | W2 + 8 scratch + 0.5 ETW | 120.5 | 129,385,889,792 | 19.5 |
+| W4 export | W3 + 4 export | **124.5** | **133,680,857,088** | **15.5** (16,642,998,272 bytes) |
+
+- Original conditional peak (§2.2): 6 + 80 + 2 + 18 + 8 + 0.5 + 4 = 118.5 GiB.
+- Conditional saved-state reservation when concurrently applicable: +6 GiB.
+- Qualified combined peak: 124.5 GiB, leaving a 15.5 GiB margin.
+
+The saved-state reserve is counted once. A Saved guest's state is in the workspace bytes, and no reserve is added for
+it.
+
+The margin is a workspace-ceiling margin, not available host disk space. The live admission counts the actual
+ISO bytes, the actual reserves and the effective limits (an authenticated ceiling under 140 GiB lowers the margin;
+under 124.5 GiB it refuses W4). The Linux phases (§2.2, L1–L4, peak 64.0 or 106.0 GiB with the optional checkpoint)
+already count the Linux saved state once. Each future authorized transition is recomputed live by its admission.
+
+**Clone (§36).** Unchanged and not executed:
+- full-copy estimates: 188 / 192 / 200.5 / 268 GiB, none established feasible within the limits;
+- the conditional frozen-parent child-growth bound of 19.5 GiB is a planning assumption only, not a live limit.
+
+Any clone needs separate owner authority, actual admission, verified source lineage and distinct guest OS identity. A
+fresh rebuild or a different Hyper-V GUID does not satisfy V-H(6).
+
 ## 0. D4-43 CP-05 revision (2026-12-11)
 
 Revised under D4-43F / CP-05 (§33–38). The approved host and guest configuration, the enforced limits and the

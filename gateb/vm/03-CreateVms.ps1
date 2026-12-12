@@ -24,13 +24,13 @@ $specs = @($specs | Where-Object { $_.Name -eq $VmName })
 if ($specs[0].Cpu -ne $g.Cpu -or $specs[0].Ram -ne ($g.MemoryMB * 1MB) -or $specs[0].Disk -ne ($g.DiskGB * 1GB)) {
     throw "The approved configuration of $VmName differs from this script's. Nothing created."
 }
-foreach ($s in $specs) { if (Get-VM -Name $s.Name -ErrorAction SilentlyContinue) { throw "$($s.Name) already exists. Stop and report." } }
+foreach ($s in $specs) { if (Get-GateBVmOrNull $s.Name) { throw "$($s.Name) already exists. Stop and report." } }
 # D4-43 CP-05: a rebuild (a new guest under a previously used name) only after the previous guest was retired by 09-Cleanup.
 $idsFile = Join-Path $root 'vm-ids.txt'
 $prior = @(Test-GateBRebuildLineage @(if (Test-Path -LiteralPath $idsFile) { Get-Content -LiteralPath $idsFile }) $VmName -ForNewProvision)
 if ($prior.Count) { throw "Rebuild refused, nothing created: $($prior -join '; ')" }
 # The system disk and the 2 GiB evidence disk at their maximum sizes, before anything is created.
-Assert-GateBStorage -AdditionalBytes ($specs[0].Disk + 2GB + $specs[0].Ram) -Step "Create $VmName (fully grown, with saved-state allowance)"
+Assert-GateBStorage -AdditionalBytes ($specs[0].Disk + 2GB + $specs[0].Ram) -Step "Create $VmName (fully grown, with saved-state allowance)" -Approved $approved -Operation provision -ExpectedAbsent $VmName | Out-Null
 $ids = Join-Path $root 'vm-ids.txt'
 foreach ($s in $specs) {
     $vhd = Join-Path $s.Dir "$($s.Name).vhdx"

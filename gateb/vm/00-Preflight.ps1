@@ -13,7 +13,7 @@ if (-not (Get-Command Get-VM -ErrorAction SilentlyContinue)) { throw 'Hyper-V Po
 "Existing VMs (left untouched):"
 Get-VM | Select-Object Name, State, Generation | Format-Table -AutoSize | Out-String | Write-Host
 foreach ($n in $VmNames) {
-    if (Get-VM -Name $n -ErrorAction SilentlyContinue) { throw "A VM named $n already exists. Stop and report." }
+    if (Get-GateBVmOrNull $n) { throw "A VM named $n already exists. Stop and report." }
 }
 "Virtual switches (left untouched):"
 Get-VMSwitch | Select-Object Name, SwitchType | Format-Table -AutoSize | Out-String | Write-Host
@@ -28,5 +28,5 @@ $dyn = Get-Disk | Where-Object { $_.IsBoot -or $_.IsSystem } | Select-Object Num
 # run ONE AT A TIME (03-CreateVms.ps1 -VmName); both fully grown together (ISOs ~12 GiB + 120 GiB + evidence disks) do not
 # fit the 140 GiB budget, and a checkpoint counts its differencing disks at their full virtual size.
 'Worst cases (GiB, fully grown, before headroom): Linux base 3+40+2=45, with one checkpoint +42=87; Windows base 6+80+2=88, with one checkpoint +82=170 (exceeds 140: no Windows checkpoint is admissible at the approved 80 GiB disk)'
-Assert-GateBStorage -AdditionalBytes (3GB + 40GB + 2GB) -Step 'Preflight (Linux guest base, fully grown)'
+Assert-GateBStorage -AdditionalBytes (3GB + 40GB + 2GB) -Step 'Preflight (Linux guest base, fully grown)' -PlanningOnly | Out-Null   # D4-44 CP-03: admits nothing
 'PREFLIGHT OK (read-only; nothing changed)'

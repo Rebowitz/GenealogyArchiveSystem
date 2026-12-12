@@ -83,12 +83,16 @@ if (Test-Path -LiteralPath $isoDir) {
         if ($media -notcontains $entry) { throw "$($m.FullName) is not an approved medium. Nothing removed." }
     }
 }
-foreach ($n in $VmNames) { if (Get-VM -Name $n -ErrorAction SilentlyContinue) { Assert-GateBVm $n | Out-Null } }
+foreach ($n in $VmNames) { if (Get-GateBVmOrNull $n) { Assert-GateBVm $n | Out-Null } }
+# D4-44 CP-03: removal can grow storage while a checkpoint merges into its parent (counted at its maximum); admitted like
+# every transition. Guests already removed by an earlier, completed cleanup are an expected absence.
+Assert-GateBStorage -AdditionalBytes 0 -Step "Cleanup of $($targets -join ', ')" -Approved $approved -Operation cleanup `
+    -ExpectedAbsent @($targets | Where-Object { -not (Get-GateBVmOrNull $_) }) | Out-Null
 $before = Get-FFreeBytes
 $answer = Read-Host "Type DELETE GATE B to remove $($targets -join ', ') and $(if ($OnlyVm) { 'its folder' } else { "the verified contents of $root" })"
 if ($answer -ne 'DELETE GATE B') { 'Cancelled. Nothing removed.'; return }
 foreach ($n in $targets) {
-    $vm = Get-VM -Name $n -ErrorAction SilentlyContinue
+    $vm = Get-GateBVmOrNull $n
     if (-not $vm) { continue }
     Assert-GateBVm $n | Out-Null
     if ($vm.State -ne 'Off') { Stop-VM -Name $n -TurnOff -Force }

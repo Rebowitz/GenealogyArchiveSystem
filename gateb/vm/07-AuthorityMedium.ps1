@@ -38,7 +38,7 @@ $who = "vm=$($vm.Id.Guid) guest=$VmName generation=$($approved['generation']) re
 $iso = Join-Path $dir ("{0}-{1}-g{2}-{3}.iso" -f $VmName, $approved['record'], $approved['generation'], $digest.Substring(0, 16))
 $partial = "$iso.partial"
 if ((Test-Path -LiteralPath $iso) -or (Test-Path -LiteralPath $partial)) { throw "$iso (or an incomplete attempt of it) already exists; an authority medium is never rewritten." }
-Assert-GateBStorage -AdditionalBytes 16MB -Step "Authority medium for $VmName"
+Assert-GateBStorage -AdditionalBytes 16MB -Step "Authority medium for $VmName" -Approved $approved -Operation authority | Out-Null
 Add-GateBLedgerLine $ledger "BUILD-STARTED $who"
 $pvLine = [Text.Encoding]::ASCII.GetBytes("$digest`n")
 $stage = Assert-UnderRoot (Join-Path $dir ("stage-" + [Guid]::NewGuid()))

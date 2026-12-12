@@ -76,8 +76,7 @@ $four = Src '04-Status.ps1'
 Check ($four -match 'STOP CONDITION' -and $four -match 'exit 1' -and $four -notmatch 'Stop-VM|Remove-|Export-VM') '04: growth check reports a STOP condition and changes nothing'
 $psm = Get-Content -Raw -LiteralPath (Join-Path $vmDir 'GateBVm.psm1')
 Check ($psm -match 'Test-GateBAdmission \$used \$AdditionalBytes \$growth \$free') 'Assert-GateBStorage applies the tested admission rule'
-Check ($psm -match 'foreach \(\$vm in @\(Get-VM -Name \$script:VmNames[^
-]*MemoryStartup') 'possible growth includes the saved-state allowance of every registered guest at every transition'
+Check ($psm -match 'MemoryStartup' -and $psm -match "elseif \(\[string\]\`$vm.State -ne 'Saved'\) \{ \`$inv.Reserve \+= \`$mem \}" -and $psm -match '\$growth = \$inv.Growth \+ \$inv.Reserve') 'possible growth includes the saved-state allowance of every registered guest at every transition (D4-44 CP-03 inventory)'
 $three2 = Src '03-CreateVms.ps1'
 Check ($three2 -match 'AdditionalBytes \(\$specs\[0\]\.Disk \+ 2GB \+ \$specs\[0\]\.Ram\)' -and $three2 -match 'AutomaticStopAction ShutDown') '03: new disk, evidence disk and saved state counted at maximum; host shutdown never saves state'
 foreach ($f in Get-ChildItem -LiteralPath $vmDir -Filter *.ps1) {
