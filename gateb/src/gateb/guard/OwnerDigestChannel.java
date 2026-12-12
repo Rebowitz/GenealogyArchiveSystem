@@ -342,6 +342,11 @@ public final class OwnerDigestChannel {
 
     /** The variable query's response: exactly one line "NAME TAB VALUE" naming the requested variable. Pure. */
     public static Reading classifyVariable(Outcome o) {
+        return classifyVariable(o, PersistentGuard.HOST_VARIABLE);
+    }
+
+    /** D4-44 CP-02: as above for a named owner-set variable (the retention-receipt digest uses the same channel). */
+    public static Reading classifyVariable(Outcome o, String variable) {
         if (o.status() != Status.EXITED) {
             return new Reading(HOST, null, "GitHub CLI " + o.status() + ": " + o.detail());
         }
@@ -357,7 +362,7 @@ public final class OwnerDigestChannel {
         if (f.length != 2) {
             return new Reading(HOST, null, "authority response is malformed");
         }
-        if (!f[0].equals(PersistentGuard.HOST_VARIABLE)) {
+        if (!f[0].equals(variable)) {
             return new Reading(HOST, null, "authority response names variable " + f[0] + " (wrong variable or repository)");
         }
         return parse(HOST, f[1]);
@@ -374,6 +379,11 @@ public final class OwnerDigestChannel {
 
     /** The host channel: admission of the client, then the identity, then the variable (each a fresh bounded process). */
     public static Reading host() {
+        return host(PersistentGuard.HOST_VARIABLE);
+    }
+
+    /** D4-44 CP-02: the owner-set repository variable {@code variable}, through the same admitted client and checks. */
+    public static Reading host(String variable) {
         if (!System.getProperty("os.name").toLowerCase(Locale.ROOT).startsWith("windows")) {
             return new Reading(HOST, null, "the host channel is read on the Windows host only");
         }
@@ -406,8 +416,8 @@ public final class OwnerDigestChannel {
             return new Reading(HOST, null, who);
         }
         return classifyVariable(runBounded(List.of(GH.toString(), "api", "--hostname", ENDPOINT, "--method", "GET",
-                "repos/" + REPOSITORY + "/actions/variables/" + PersistentGuard.HOST_VARIABLE, "--jq", ".name + \"\\t\" + .value"),
-                env, DEADLINE, RETIRE, OUTPUT_CAP, GH));
+                "repos/" + REPOSITORY + "/actions/variables/" + variable, "--jq", ".name + \"\\t\" + .value"),
+                env, DEADLINE, RETIRE, OUTPUT_CAP, GH), variable);
     }
 
     // ---- guest channel -------------------------------------------------------------------------------------------

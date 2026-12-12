@@ -182,6 +182,15 @@ function Assert-GateBAuthority {
     ConvertFrom-GateBGuardOutput @($out)
 }
 
+# D4-44 CP-02: runs gateb.identity.EvidenceMain (export-verify, cleanup-verify, receipt) from the checkout's verified
+# class tree; the verifier admits its own authority. Returns @{ Exit; Lines }.
+function Invoke-GateBEvidenceMain([string[]]$Arguments) {
+    $java = Join-Path $env:JAVA_HOME 'bin\java.exe'
+    if (-not (Test-Path -LiteralPath $java)) { throw "JAVA_HOME\bin\java.exe not found ($java)." }
+    $out = & $java -cp (Join-Path $Arguments[1] 'gateb\target\classes') gateb.identity.EvidenceMain @Arguments
+    @{ Exit = $LASTEXITCODE; Lines = @($out) }
+}
+
 function Get-GateBSha256([byte[]]$Bytes) {
     (([Security.Cryptography.SHA256]::Create().ComputeHash($Bytes)) | ForEach-Object { $_.ToString('x2') }) -join ''
 }
@@ -203,6 +212,8 @@ function ConvertFrom-GateBGuardOutput([string[]]$Lines) {
     if ((Get-GateBSha256 $bytes) -cne $admitted['record_sha256']) { throw 'The handed-over record bytes do not match the admitted digest. Nothing changed.' }
     $approved['admitted_sha256'] = $admitted['record_sha256']
     $approved['admitted_bytes'] = $bytes
+    # D4-44 CP-02: the admitted schedule's identity and the cases with a sanitized publication obligation.
+    foreach ($k in 'schedule_id', 'schedule_sha256', 'sanitized_cases') { if ($admitted.ContainsKey($k)) { $approved[$k] = $admitted[$k] } }
     if ($admitted.ContainsKey('medium_descriptor_base64')) {
         try { $approved['medium_descriptor'] = [Convert]::FromBase64String($admitted['medium_descriptor_base64']) } catch { throw 'The medium descriptor is not valid base64. Nothing changed.' }
     }
@@ -360,6 +371,8 @@ function Test-GateBManifest([string]$Base, [switch]$BeforePublication) {
 # D4-42 FC-06: cleanup's evidence preconditions; empty when cleanup may proceed. The required list is non-empty; every
 # export directory under <Root>\Evidence is required (an unlisted or interrupted attempt stops cleanup); every required
 # export verifies exactly; the external copy lies outside <Root>, carries a byte-identical manifest and verifies exactly.
+# D4-44 CP-02: SUPERSEDED for cleanup by EvidenceMain cleanup-verify (schedule-derived exports, approved destination,
+# owner-approved receipt); no script calls it. Retained only for the D4-42 FC-06 synthetic controls.
 function Test-GateBCleanupEvidence([string]$Root, [string[]]$RequiredExports, [string]$ExternalCopyRoot) {
     $problems = New-Object System.Collections.Generic.List[string]
     $req = @($RequiredExports | Where-Object { $_ })
@@ -410,6 +423,8 @@ function Test-GateBEvidenceVolume([string]$RecordedId, [string]$ObservedId, [int
 }
 
 # Explicit expected membership: the run directory holds exactly the expected relative files (none missing, none extra).
+# D4-44 CP-02: SUPERSEDED for export by the schedule population (EvidenceMain export-verify); no script calls it with a
+# caller-supplied list. Retained only for the D4-43 CP-04 synthetic controls.
 function Test-GateBExpectedMembers([string[]]$Present, [string[]]$Expected) {
     $problems = New-Object System.Collections.Generic.List[string]
     $exp = @($Expected | Where-Object { $_ })
@@ -498,4 +513,4 @@ Export-ModuleMember -Function Get-GateBRoot, Get-GateBUsageBytes, Get-FFreeBytes
     Assert-GateBEvidenceDisk, Test-GateBExportTree, Test-GateBManifest, Test-GateBCleanupEvidence, Get-GateBSha256, ConvertFrom-GateBGuardOutput,
     Test-GateBMediumDescriptor, Test-GateBIsoCarries, Add-GateBLedgerLine, Test-GateBExportDestination, Test-GateBEvidenceVolume,
     Test-GateBExpectedMembers, Test-GateBAttachmentProvenance, Complete-GateBExport, Test-GateBCleanupScope, Test-GateBAuthorityScope,
-    Get-GateBCurrentId, Test-GateBRebuildLineage, Test-GateBAdmission -Variable VmNames
+    Get-GateBCurrentId, Test-GateBRebuildLineage, Test-GateBAdmission, Invoke-GateBEvidenceMain -Variable VmNames

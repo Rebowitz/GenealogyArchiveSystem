@@ -1,5 +1,6 @@
 package gateb.identity;
 
+import gateb.guard.EvidenceSchedule;
 import gateb.guard.PersistentGuard;
 
 import java.io.IOException;
@@ -112,8 +113,17 @@ public final class PersistentRequests {
      */
     public static PersistentGuard.Verdict admit(Path repositoryRoot, String schedule, String operation, String guest, boolean hostSide,
                                                 String invokingScript) {
-        PersistentGuard.Verdict v = PersistentGuard.require(repositoryRoot, requestFor(repositoryRoot, schedule, operation, guest, hostSide,
-                invokingScript));
+        PersistentGuard.Request rq = requestFor(repositoryRoot, schedule, operation, guest, hostSide, invokingScript);
+        PersistentGuard.Verdict v = PersistentGuard.require(repositoryRoot, rq);
+        if (!hostSide) {
+            // D4-44 CP-02: a guest-side recorder records only a scheduled recording, as its scheduled recorder, into the
+            // attempt directory the schedule defines; the admission file is written here, never by the recorder.
+            String problem = openAttempt(v, rq, recorder(), evidenceMount(), System.getenv(RECORDING_ENV));
+            if (problem != null) {
+                System.err.println("PERSISTENT PREPARATION GUARD: REFUSED. " + problem);
+                System.exit(3);
+            }
+        }
         Path hw = highWaterFile(repositoryRoot, hostSide);
         if (hw.getParent() != null && Files.isDirectory(hw.getParent())) {
             try {
@@ -129,8 +139,154 @@ public final class PersistentRequests {
 
     /** The attributable admission line a guest recorder writes into its records. */
     public static String admissionLine(PersistentGuard.Verdict v) {
+        String rec = "";
+        Object r = EvidenceSchedule.parseRecording(System.getenv(RECORDING_ENV));
+        if (v.schedule() != null && r instanceof EvidenceSchedule.Recording x) {
+            rec = " SCHEDULE_SHA256=" + v.schedule().sha256() + " CASE=" + x.caseId() + " ATTEMPT=" + x.attempt();
+        }
         return "AUTHORITY=" + v.record().get("record") + " GENERATION=" + v.record().get("generation") + " STAGE=" + v.record().get("stage")
-                + " RECORD_SHA256=" + v.recordSha256() + " MEDIUM_DESCRIPTOR_SHA256=" + (v.medium() == null ? "none" : v.medium().descriptorSha256());
+                + " RECORD_SHA256=" + v.recordSha256() + " MEDIUM_DESCRIPTOR_SHA256=" + (v.medium() == null ? "none" : v.medium().descriptorSha256()) + rec;
+    }
+
+    // ---- D4-44 CP-02: scheduled recordings and attempts ---------------------------------------------------------------
+
+    /** The recording identity a guest recorder is started for: {@code <case>/a<N>/<phase>[+resumes=a<N-1>]}. */
+    public static final String RECORDING_ENV = "GAS_GATEB_RECORDING";
+
+    /** The guest's evidence volume (fixed by the procedure; never chosen by the caller). */
+    public static Path evidenceMount() {
+        return System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("windows") ? Path.of("E:\\") : Path.of("/mnt/gas-evidence");
+    }
+
+    /** The class that called into this boundary: the recorder identity (not a caller-supplied value). */
+    static String recorder() {
+        return StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE)
+                .walk(f -> f.map(StackWalker.StackFrame::getDeclaringClass).filter(c -> c != PersistentRequests.class).findFirst())
+                .map(Class::getName).orElse("unknown");
+    }
+
+    static java.util.Set<String> names(Path dir) {
+        if (!Files.isDirectory(dir, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            return null;
+        }
+        try (var st = Files.list(dir)) {
+            return new java.util.TreeSet<>(st.map(q -> q.getFileName().toString()).toList());
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    static String statusOf(Path dir) {
+        try {
+            Path st = dir.resolve("STATUS");
+            if (!Files.isRegularFile(st, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                return null;
+            }
+            String t = Files.readString(st, StandardCharsets.US_ASCII);
+            return t.startsWith("STATUS=") ? t.substring(7).split(" ")[0] : "MALFORMED";
+        } catch (IOException e) {
+            return "UNREADABLE";
+        }
+    }
+
+    /** The attempt directory of the recording this process was admitted for (guest side). */
+    public static Path attemptDirectory(PersistentGuard.Verdict v) {
+        Object r = EvidenceSchedule.parseRecording(System.getenv(RECORDING_ENV));
+        if (v.schedule() == null || !(r instanceof EvidenceSchedule.Recording x)) {
+            throw new IllegalStateException("no admitted recording");
+        }
+        return evidenceMount().resolve(x.attemptPath(v.schedule().id()));
+    }
+
+    /**
+     * Opens (or continues, for a later phase) the scheduled attempt: checks the recording against the schedule and the
+     * attempt directories' state ({@link EvidenceSchedule#admissionProblem}) and writes {@code ADMISSION-<phase>.txt}
+     * durably with create-new. Returns the refusal reason, or null.
+     */
+    public static String openAttempt(PersistentGuard.Verdict v, PersistentGuard.Request rq, String recorder, Path mount, String recording) {
+        if (v.schedule() == null) {
+            return "no admitted schedule";
+        }
+        Object r = EvidenceSchedule.parseRecording(recording);
+        if (r instanceof String why) {
+            return why;
+        }
+        EvidenceSchedule.Recording x = (EvidenceSchedule.Recording) r;
+        if (!Files.isDirectory(mount)) {
+            return "the evidence volume " + mount + " is not mounted";
+        }
+        Path dir = mount.resolve(x.attemptPath(v.schedule().id()));
+        Path prev = x.attempt() > 1 ? dir.resolveSibling("a" + (x.attempt() - 1)) : null;
+        java.util.Set<String> current = names(dir);
+        String problem = EvidenceSchedule.admissionProblem(v.schedule(), x, rq.schedule(), rq.operation(), rq.guest(), rq.machineSha256(), recorder,
+                current == null ? java.util.Set.of() : current, prev == null ? null : names(prev), prev == null ? null : statusOf(prev));
+        if (problem != null) {
+            return problem;
+        }
+        java.util.Map<String, String> a = new java.util.LinkedHashMap<>();
+        a.put("SCHEDULE", v.schedule().id());
+        a.put("SCHEDULE_SHA256", v.schedule().sha256());
+        a.put("CASE", x.caseId());
+        a.put("ATTEMPT", Integer.toString(x.attempt()));
+        a.put("PHASE", x.phase());
+        a.put("OPERATION", rq.operation());
+        a.put("RESUMES", x.resumes() == 0 ? "none" : "a" + x.resumes());
+        a.put("RECORDER", recorder);
+        a.put("GUEST", rq.guest());
+        a.put("GUEST_MACHINE", rq.machineSha256());
+        a.put("AUTHORITY", v.record().get("record"));
+        a.put("GENERATION", v.record().get("generation"));
+        a.put("RECORD_SHA256", v.recordSha256());
+        a.put("MEDIUM_DESCRIPTOR_SHA256", v.medium() == null ? "none" : v.medium().descriptorSha256());
+        a.put("BASELINE", rq.headCommit());
+        a.put("BUILD_SHA256", rq.buildSha256());
+        a.put("SCRIPTS_SHA256", rq.scriptsSha256());
+        a.put("JDK", rq.jdk().replace(' ', '_'));
+        a.put("AT", Instant.now().toString());
+        try {
+            Files.createDirectories(dir);
+            Files.writeString(dir.resolve("ADMISSION-" + x.phase() + ".txt"), EvidenceSchedule.admissionText(a), StandardCharsets.US_ASCII,
+                    java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE, java.nio.file.StandardOpenOption.DSYNC);
+        } catch (IOException | RuntimeException e) {
+            return "the admission of " + recording + " cannot be recorded durably: " + e.getClass().getSimpleName();
+        }
+        return null;
+    }
+
+    /** Exits 3 unless every output path lies inside the admitted attempt directory. */
+    public static void requireInAttempt(PersistentGuard.Verdict v, Path... outputs) {
+        Path dir = attemptDirectory(v).toAbsolutePath().normalize();
+        for (Path o : outputs) {
+            if (!o.toAbsolutePath().normalize().startsWith(dir) || o.toAbsolutePath().normalize().equals(dir)) {
+                System.err.println("PERSISTENT PREPARATION GUARD: REFUSED. output " + o + " is outside the admitted attempt directory " + dir);
+                System.exit(3);
+            }
+        }
+    }
+
+    /** True when this process was admitted for the last phase of its case (the phase that ends the attempt). */
+    public static boolean lastPhase(PersistentGuard.Verdict v) {
+        Object r = EvidenceSchedule.parseRecording(System.getenv(RECORDING_ENV));
+        if (v.schedule() == null || !(r instanceof EvidenceSchedule.Recording x)) {
+            return false;
+        }
+        var phases = v.schedule().cases().get(x.caseId()).phases();
+        return phases.get(phases.size() - 1).name().equals(x.phase());
+    }
+
+    /** Ends the admitted attempt with a status (COMPLETE, FAILED, INVALID or INCONCLUSIVE); create-new and durable. */
+    public static void closeAttempt(PersistentGuard.Verdict v, String status) {
+        if (!EvidenceSchedule.STATUSES.contains(status)) {
+            throw new IllegalArgumentException(status);
+        }
+        EvidenceSchedule.Recording x = (EvidenceSchedule.Recording) EvidenceSchedule.parseRecording(System.getenv(RECORDING_ENV));
+        try {
+            Files.writeString(attemptDirectory(v).resolve("STATUS"), "STATUS=" + status + " CASE=" + x.caseId() + " ATTEMPT=" + x.attempt() + " AT="
+                    + Instant.now() + "\n", StandardCharsets.US_ASCII, java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE,
+                    java.nio.file.StandardOpenOption.DSYNC);
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
     }
 
     private static String run(Path dir, String... cmd) throws IOException {

@@ -50,6 +50,7 @@ public final class SelfCheck {
         eligibility();
         persistentGuard();
         cp04Authority();
+        Cp02Controls.run();
         serviceFreeze();
         vhEvaluator();
         foAnalyzer();
@@ -380,7 +381,7 @@ public final class SelfCheck {
                 "media=ubuntu-24.04.iso:" + "e".repeat(64), "schedules=D-8-identity,D-8-linux-exclusion", "operations=record,resume",
                 "workspace=F:\\GAS-GateB", "evidence=F:\\GAS-GateB\\evidence\\pv-01",
                 "resources=workspace_gb=140,free_floor_gb=30,active_guests=1",
-                "valid_from=2026-12-01T00:00:00Z", "valid_until=2026-12-31T00:00:00Z") + "\n";
+                "valid_from=2026-12-01T00:00:00Z", "valid_until=2026-12-31T00:00:00Z", "schedule_sha256=" + "5".repeat(64)) + "\n";
         String digest = gateb.guard.PersistentGuard.sha256(rec.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         java.time.Instant now = java.time.Instant.parse("2026-12-10T00:00:00Z");
         var ok = pvRequest("D-8-identity", "record", "GAS-GateB-Linux", false, guestSha, commit, true, proc, now, build, scripts, jdk, null);
@@ -575,7 +576,7 @@ public final class SelfCheck {
                 "guests=GAS-GateB-Linux:ubuntu-24.04:2:4096:40:" + guestSha + ",GAS-GateB-Windows:windows-server-2025:2:6144:80:" + "e".repeat(64),
                 "media=ubuntu-24.04.iso:" + "e".repeat(64), "schedules=D-8-identity", "operations=authority,record,export,cleanup",
                 "workspace=F:\\GAS-GateB", "evidence=F:\\GAS-GateB\\Evidence", "resources=workspace_gb=140,free_floor_gb=30,active_guests=1",
-                "valid_from=2026-12-01T00:00:00Z", "valid_until=2026-12-31T00:00:00Z") + "\n";
+                "valid_from=2026-12-01T00:00:00Z", "valid_until=2026-12-31T00:00:00Z", "schedule_sha256=" + "5".repeat(64)) + "\n";
         byte[] recBytes = rec.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         String digest = gateb.guard.PersistentGuard.sha256(recBytes);
         java.time.Instant now = java.time.Instant.parse("2026-12-10T00:00:00Z");

@@ -33,6 +33,12 @@ public final class PersistentGuardMain {
         // authority operation, the medium descriptor (one source of its format).
         System.out.println("ADMITTED record_sha256=" + v.recordSha256());
         System.out.println("ADMITTED record_base64=" + java.util.Base64.getEncoder().encodeToString(v.recordBytes()));
+        // D4-44 CP-02: the admitted schedule (bound by the record's schedule_sha256) and its sanitized-publication cases.
+        System.out.println("ADMITTED schedule_id=" + v.schedule().id());
+        System.out.println("ADMITTED schedule_sha256=" + v.schedule().sha256());
+        String sanitized = String.join(",", v.schedule().cases().values().stream().filter(gateb.guard.EvidenceSchedule.Case::sanitized)
+                .map(gateb.guard.EvidenceSchedule.Case::id).toList());
+        System.out.println("ADMITTED sanitized_cases=" + (sanitized.isEmpty() ? "-" : sanitized));
         if (args[2].equals("authority") && guest != null) {
             System.out.println("ADMITTED medium_descriptor_base64=" + java.util.Base64.getEncoder().encodeToString(
                     gateb.guard.OwnerDigestChannel.descriptor(v.record(), guest, v.recordSha256()).getBytes(java.nio.charset.StandardCharsets.US_ASCII)));

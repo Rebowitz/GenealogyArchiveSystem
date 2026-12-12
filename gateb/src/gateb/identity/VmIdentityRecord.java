@@ -72,6 +72,8 @@ public final class VmIdentityRecord {
         String mode = args[0];
         Path state = Path.of(args[2]);
         Path records = Path.of(args[3]);
+        // D4-44 CP-02: the records lie in the admitted attempt directory; the attempt ends with STATUS after the last phase.
+        PersistentRequests.requireInAttempt(admitted, records);
         Files.createDirectories(state);
         HostSetup host = new HostSetup();
         Path classes = host.subjectClasses(repo.resolve("gateb/target/classes"));
@@ -212,6 +214,7 @@ public final class VmIdentityRecord {
         record(records, "VERDICT=" + verdict + " SCENARIO=" + scenario + " SPAWNED=" + spawned + " PROBLEMS=" + problems.toString().replace(' ', '_')
                 + " INCONCLUSIVE=" + inconclusive.toString().replace(' ', '_'));
         host.cleanup();
+        PersistentRequests.closeAttempt(admitted, verdict.equals("PASS") ? "COMPLETE" : verdict.equals("FAIL") ? "FAILED" : "INCONCLUSIVE");
         System.exit(verdict.equals("PASS") ? 0 : verdict.equals("FAIL") ? 1 : 2);
     }
 

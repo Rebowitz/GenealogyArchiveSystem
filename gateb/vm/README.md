@@ -155,7 +155,35 @@ evidence=<F:\GAS-GateB\Evidence\<run label> | F:\GAS-GateB\Evidence>
 resources=workspace_gb=140,free_floor_gb=30,active_guests=1
 valid_from=<ISO-8601 instant>
 valid_until=<ISO-8601 instant>
+schedule_sha256=<SHA-256 of gateb/PERSISTENT-SCHEDULE.authorization (D4-44 CP-02)>
 ```
+**Expected-evidence schedule and retention contract (D4-44 CP-02).** The record names `schedule_sha256`, the digest of
+the owner-approved companion `gateb/PERSISTENT-SCHEDULE.authorization`; because the owner approves the record's digest,
+the schedule is owner-approved through the same channel, and a record without the key (every record before D4-44) is
+refused. The schedule is canonical (LF, fixed header order, groups in ascending identity order; any other byte form is
+refused):
+```
+schema=gateb-evidence-schedule/1
+schedule=SC-nn
+record=PV-nn
+generation=<the record's generation>
+execution_baseline=<the record's implementation_commit>
+supersedes=<none | SC-nn:<sha256 of the superseded schedule, kept in gateb/schedule-history/<sha256>.schedule>>
+retention_destination=<absolute path outside F:\GAS-GateB, approved by the owner>
+retention_receipt=<owner-channel | git:<owner>/<repository>>
+reconciled_cleanup_ledger=<none | sha256 of a cleanup ledger the owner reconciled after an interrupted cleanup>
+guest=<name>|<VM GUID>|<enrolled machine sha256>
+case=<case id>|<schedule>|<guest>|<recorder class>|<max attempts>|<phase>:<record|resume>[+...]|<member>[+...]|<raw | raw+sanitized>
+deferral=<case id>|<from attempt>|<owner decision D4-nn>
+```
+A recorder runs only for a scheduled recording: `GAS_GATEB_RECORDING=<case>/a<N>/<phase>[+resumes=a<N-1>]`. The common
+admission (`PersistentRequests.admit`) checks the case, schedule, guest, enrolled machine, recorder class (the calling
+class, not an argument), operation, phase order and attempt state, writes `ADMISSION-<phase>.txt` (create-new, durable)
+into `<evidence volume>/<schedule id>/<case>/a<N>/`, and the recorder writes its members there and `STATUS` when it
+ends (`COMPLETE`, `FAILED`, `INVALID` or `INCONCLUSIVE`; none = INTERRUPTED). Attempts are numbered without gaps; an
+adverse attempt is kept and a retry or resume is the next attempt; a further attempt after a COMPLETE one is refused.
+A deferral exists only as a schedule line (an amendment needs a successor record and schedule that carries every
+superseded case forward) and is classified `DEFERRED — NOT EXECUTION CREDIT`. Optional diagnostics go under `diag/`.
 **Independent owner digest channel (D4-42 FC-05).** The approved digest is never taken from the caller: a set
 `GAS_GATEB_PV` is itself a refusal. The owner sets the repository variable `GAS_GATEB_PV_APPROVED` (GitHub repository
 settings; the builder never sets it) to the SHA-256 of the record bytes. Host operations read it through the owner's
@@ -260,8 +288,9 @@ production database is ever used in a guest.
 **Evidence egress (D4-42 FC-06).** Each guest has a 2 GiB evidence VHDX (created by `03-CreateVms.ps1`, its
 DiskIdentifier recorded in `vm-ids.txt`) holding exactly one volume formatted inside the guest (Linux: FAT32, mounted
 at `/mnt/gas-evidence`, readable by the host; Windows: NTFS, `E:\`). Recorders append durably (fsync) to files under
-`<RunLabel>/` on it, with wall-clock (`AT=`) and monotonic (`MONO_NS=`) times. With the guest Off,
-`06-ExportEvidence.ps1 -VmName -RunLabel -ExpectedMember <relative files>` does the following:
+`<schedule id>/<case>/a<N>/` on it (D4-44 CP-02), with wall-clock (`AT=`) and monotonic (`MONO_NS=`) times. With the
+guest Off, `06-ExportEvidence.ps1 -Repo <repo> -VmName <guest>` (export label `<schedule id>-<Linux|Windows>`) does the
+following:
 - binds the disk by its recorded identifier;
 - mounts it read-only and requires one partition and one volume of the expected filesystem;
 - takes only the run directory;
@@ -272,18 +301,30 @@ at `/mnt/gas-evidence`, readable by the host; Windows: NTFS, `E:\`). Recorders a
 - marks the export `INCOMPLETE` first and `COMPLETE` only after the whole manifest re-verifies (none missing, none
   extra, every hash). An empty run is never complete.
 - D4-43 CP-04: consumes the guard's export authority for that guest; requires the record's approved evidence
-  destination; requires the run directory to hold exactly the `-ExpectedMember` files (the schedule's expected records;
-  none missing, none extra); requires every guest authority admission in the evidence to name a medium the host
-  ATTACHED to this VM; publishes `COMPLETE` (via a temporary file and rename) only after all of that, otherwise appends
-  the reason to `INCOMPLETE` and keeps the attempt.
+  destination; publishes `COMPLETE` (via a temporary file and rename) only after all checks, otherwise appends the
+  reason to `INCOMPLETE` and keeps the attempt.
+- D4-44 CP-02: no caller names the expected members. `gateb.identity.EvidenceMain export-verify` (admitting its own
+  export authority) derives the population from the approved schedule and requires every scheduled case of the guest
+  (or its scheduled deferral), every attempt without gaps, every adverse attempt, the scheduled recorder, operation,
+  phase, generation, record digest and schedule digest in every admission and member, a host `ATTACHED` entry for this
+  VM, generation and record behind every admission, the required raw members and (only for `raw+sanitized` cases) the
+  sanitized members, and nothing published for raw-only cases. Its findings are kept in `POPULATION.txt`.
 
-Incomplete and adverse records are exported the same way and never discarded. `09-Cleanup.ps1` requires a non-empty
-`-RequiredExports` list naming every export present, each COMPLETE and re-verified, and an external copy outside the
-workspace with a byte-identical manifest that also re-verifies. Every disk and medium it removes must be recorded or
-approved. D4-43 CP-04: cleanup authority is checked for each guest removed; a guest folder is removed only when every
-file is accounted for by a disk identifier recorded for that guest or by the VM's GUID, the Authority folder only when
-every image is recorded and no `.partial` attempt exists; each step is appended to `<ExternalCopyRoot>\cleanup-ledger.txt`;
-a repeated cleanup re-runs every check. Synthetic controls (no Hyper-V, nothing outside a temporary directory):
+Incomplete and adverse records are exported the same way and never discarded. D4-44 CP-02: `09-Cleanup.ps1` takes no
+export list, destination or shape-only commit. `gateb.identity.EvidenceMain cleanup-verify` (admitting the cleanup
+authority for each guest in scope) requires, for every guest in scope, the schedule's export COMPLETE, its population
+re-derived without a problem and its manifest re-verified locally and at `<retention_destination>\<schedule id>\<label>`
+byte-exactly; the scope's receipt `RETENTION-RECEIPT-<Linux|Windows|all>.txt` there must be exactly the canonical text
+over those exports and every attempt (adverse and deferred included) and its SHA-256 must equal the owner's repository
+variable `GAS_GATEB_RETENTION_APPROVED`; for `retention_receipt=git:<owner>/<repo>` the same receipt must also be
+present at `gateb/retention/<schedule id>-<scope>.receipt` in `-RetentionCommit`, a commit object of that repository.
+`EvidenceMain receipt` writes the canonical receipt for the owner's review; writing it approves nothing. The owner (or
+an independent operator the owner names) verifies the retained bytes before approving. A cleanup ledger with an
+unfinished cleanup stops all destructive action until a successor schedule names it in `reconciled_cleanup_ledger`.
+Every disk and medium removed must be recorded or approved. D4-43 CP-04: cleanup authority is checked for each guest
+removed; a guest folder is removed only when every file is accounted for by a disk identifier recorded for that guest
+or by the VM's GUID, the Authority folder only when every image is recorded and no `.partial` attempt exists; each step
+is appended to `<retention_destination>\<schedule id>\cleanup-ledger.txt`; a repeated cleanup re-runs every check. Synthetic controls (no Hyper-V, nothing outside a temporary directory):
 `powershell -File gateb/vm-controls/FC06-SyntheticControls.ps1` and `gateb/vm-controls/CP04-SyntheticControls.ps1`;
 the Java controls run in `gateb/build.sh|ps1` (lines `ok: CP-04 ...`).
 
@@ -294,8 +335,11 @@ not hold (kept, labelled INVALID). Zero UNSAFE markers is never a pass; only `VE
 
 ## Step 8 — D-8 process identity across a guest restart (prepared; NOT authorized to run)
 
-Guest-side; schedule `D-8-identity`, operation `record`; Offline. `R=/mnt/gas-evidence/d8-identity.txt`
-(Windows: `E:\d8-identity.txt`), `S=/mnt/gas-evidence/d8-state` (Windows `E:\d8-state`).
+Guest-side; schedule `D-8-identity`, operation `record`; Offline. D4-44 CP-02: the attempt directory is
+`A=/mnt/gas-evidence/<schedule id>/<case>/a<N>` (Windows `E:\<schedule id>\<case>\a<N>`), `R=$A/d8-identity.txt` (the
+scheduled member), `S=$A/diag/d8-state`; each invocation names its scheduled phase, e.g.
+`export GAS_GATEB_RECORDING=<case>/a<N>/before-reboot`, then `<case>/a<N>/after-reboot` (which ends the attempt with
+`STATUS`). A recorder writing outside its admitted attempt directory is refused.
 ```bash
 java -cp gateb/target/classes gateb.identity.VmIdentityRecord before-reboot ~/gas "$S" "$R" GAS-GateB-Linux reboot
 # expected: exit 0, "Recorded 2 ownership tokens"; then the scenario event:
@@ -321,7 +365,8 @@ Guest-side (`GAS-GateB-Linux`); schedule `D-8-linux-exclusion`; operations `reco
 `resume` (unfreeze); Offline. No PostgreSQL: the units run the **manufactured stand-in JAR** (`gateb/vm/build-standin.sh`,
 a class that only sleeps), installed with the real `deploy/linux/install.sh`. Exact names:
 `U="genealogy-archive-web.service genealogy-archive-worker.service"`, state `F=/var/lib/gas-gateb-freeze`
-(`sudo install -d -m 0700 -o root -g root $F`), records `R=/mnt/gas-evidence/d8-linux.txt`,
+(`sudo install -d -m 0700 -o root -g root $F`), records `R=/mnt/gas-evidence/<schedule id>/<case>/a<N>/d8-linux.txt`
+(D4-44 CP-02: every invocation names its own scheduled phase in `GAS_GATEB_RECORDING`, `sudo -E` keeps it),
 `FC="sudo -E java -cp gateb/target/classes gateb.maint.FreezeCli $HOME/gas GAS-GateB-Linux"`.
 Dependency probe (manufactured): `/etc/systemd/system/gateb-dep.service` with `Requires=genealogy-archive-worker.service`,
 `Wants=genealogy-archive-web.service`, `Type=oneshot`, `ExecStart=/bin/true`.
@@ -376,6 +421,6 @@ record, any run. The Windows stalled-copy calibration is a separate proposed pro
 
 ## Final cleanup (only after results review, owner acceptance and "no further runs")
 
-`09-Cleanup.ps1 -Repo <repo> -ConfirmEvidencePreservedAtCommit <40-hex>` under the record's `cleanup` operation:
-re-verifies every exported evidence manifest, checks each VM's recorded GUID, then (after typing the confirmation)
+`09-Cleanup.ps1 -Repo <repo> [-RetentionCommit <40-hex>] [-OnlyVm <guest>]` under the record's `cleanup` operation:
+verifies the retention contract (above), checks each VM's recorded GUID, then (after typing the confirmation)
 removes only the Gate B VMs and the workspace folders. Nothing is deleted automatically.

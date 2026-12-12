@@ -44,6 +44,7 @@ public final class VmVhRecord {
         PersistentGuard.Verdict admitted = PersistentRequests.admit(repo, args[4], "record", args[3], false, null);
         String event = args[1];
         Path records = Path.of(args[2]);
+        PersistentRequests.requireInAttempt(admitted, records);   // D4-44 CP-02
         String authority = "LABEL=" + PersistentGuard.CLASSIFICATION.replace(' ', '_') + " EVENT=" + event + "-authority "
                 + PersistentRequests.admissionLine(admitted) + " AT=" + Instant.now() + "\n";
         Files.writeString(records, authority, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
@@ -73,6 +74,12 @@ public final class VmVhRecord {
                 Files.writeString(records, line, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
                 System.out.print(line);
             }
+            if (PersistentRequests.lastPhase(admitted)) {
+                PersistentRequests.closeAttempt(admitted, "COMPLETE");
+            }
+        } catch (Exception | Error e) {
+            PersistentRequests.closeAttempt(admitted, "FAILED");   // D4-44 CP-02: an adverse attempt is recorded and preserved
+            throw e;
         } finally {
             host.cleanup();
         }

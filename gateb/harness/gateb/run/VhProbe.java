@@ -22,14 +22,28 @@ public final class VhProbe {
         // D4-43 CP-04: the single admission entry (generation high-water mark; attributable admission line binding the
         // record digest and the authority medium descriptor, which export cross-checks against the attachment ledger).
         PersistentGuard.Verdict admitted = gateb.identity.PersistentRequests.admit(repo, args[1], "record", args[0], false, null);
-        System.out.println("LABEL=" + PersistentGuard.CLASSIFICATION);
-        System.out.println(gateb.identity.PersistentRequests.admissionLine(admitted));
+        // D4-44 CP-02: the probe's record is the scheduled member vh-probe.txt of the admitted attempt.
+        java.nio.file.Path out = gateb.identity.PersistentRequests.attemptDirectory(admitted).resolve("vh-probe.txt");
+        StringBuilder rec = new StringBuilder("LABEL=" + PersistentGuard.CLASSIFICATION.replace(' ', '_') + "\n"
+                + gateb.identity.PersistentRequests.admissionLine(admitted) + "\n");
         String account = System.getProperty("user.name");
         MachineIdentifier.Result r = MachineIdentifier.read();
+        boolean valid = r instanceof MachineIdentifier.Valid;
         if (r instanceof MachineIdentifier.Valid v) {
-            System.out.println("V-H account=" + account + " source=" + v.source() + " VALID " + v.value());
+            rec.append("V-H account=" + account + " source=" + v.source() + " VALID " + v.value() + "\n");
         } else if (r instanceof MachineIdentifier.Refused f) {
-            System.out.println("V-H account=" + account + " source=" + f.source() + " REFUSED " + f.reason());
+            rec.append("V-H account=" + account + " source=" + f.source() + " REFUSED " + f.reason() + "\n");
+        }
+        System.out.print(rec);
+        try {
+            java.nio.file.Files.writeString(out, rec, java.nio.charset.StandardCharsets.UTF_8, java.nio.file.StandardOpenOption.CREATE_NEW,
+                    java.nio.file.StandardOpenOption.WRITE, java.nio.file.StandardOpenOption.DSYNC);
+        } catch (java.io.IOException e) {
+            gateb.identity.PersistentRequests.closeAttempt(admitted, "FAILED");
+            System.exit(5);
+        }
+        gateb.identity.PersistentRequests.closeAttempt(admitted, valid ? "COMPLETE" : "FAILED");
+        if (!valid) {
             System.exit(2);
         }
     }

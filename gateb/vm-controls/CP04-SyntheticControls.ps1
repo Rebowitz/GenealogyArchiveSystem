@@ -119,8 +119,8 @@ try {
     Throws { Complete-GateBExport "$tmp\e\noprov" @('unestablished attachment provenance: synthetic') 'complete' } 'publication with an outstanding provenance problem' 'unestablished attachment provenance'
     Check (-not (Test-Path "$tmp\e\noprov\COMPLETE") -and (Test-Path "$tmp\e\noprov\INCOMPLETE")) 'provenance failure keeps the export INCOMPLETE'
     $six = Get-Content -Raw -LiteralPath (Join-Path $vmDir '06-ExportEvidence.ps1')
-    Check ($six -match 'Complete-GateBExport' -and $six -notmatch "Set-Content[^\r\n]*'COMPLETE'" -and $six -match 'Test-GateBExpectedMembers' -and
-           $six -match 'Test-GateBAttachmentProvenance' -and $six -match 'Test-GateBExportDestination' -and $six -match 'Test-GateBEvidenceVolume') '06 consumes the guard authority and publishes only through Complete-GateBExport'
+    Check ($six -match 'Complete-GateBExport' -and $six -notmatch "Set-Content[^\r\n]*'COMPLETE'" -and $six -match 'EvidenceMain export-verify|export-verify' -and
+           $six -notmatch '\$ExpectedMember' -and $six -match 'Test-GateBExportDestination' -and $six -match 'Test-GateBEvidenceVolume') '06 consumes the guard authority and publishes only through Complete-GateBExport'
     # ---- cleanup binding
     $f = Join-Path $tmp 'Linux'
     New-Item -ItemType Directory -Force -Path "$f\Virtual Machines" | Out-Null
@@ -143,7 +143,7 @@ try {
     'partial' | Set-Content "$au\GAS-GateB-Linux-PV-03-g4-def.iso.partial"
     Refused (Test-GateBAuthorityScope $au @("GAS-GateB-Linux-Authority $isoSha x")) 'incomplete medium attempt preserved' 'preserved; cleanup stops'
     $nine = Get-Content -Raw -LiteralPath (Join-Path $vmDir '09-Cleanup.ps1')
-    $iAuth = $nine.IndexOf('Assert-GateBAuthority -Repo $Repo -Operation cleanup -Guest $t'); $iEv = $nine.IndexOf('Test-GateBCleanupEvidence'); $iRm = $nine.IndexOf('Remove-VM')
+    $iAuth = $nine.IndexOf('Assert-GateBAuthority -Repo $Repo -Operation cleanup -Guest $t'); $iEv = $nine.IndexOf("@('cleanup-verify'"); $iRm = $nine.IndexOf('Remove-VM')
     Check ($iAuth -ge 0 -and $iEv -gt $iAuth -and $iRm -gt $iEv -and $nine -match 'Test-GateBCleanupScope' -and $nine -match 'Test-GateBAuthorityScope') '09: per-guest cleanup authority, then evidence, then identity scope, before any removal (-OnlyVm included)'
     Check ($nine -notmatch 'Remove-Item[^\r\n]*Evidence[^\r\n]*headroom') '09 never removes evidence for headroom'
 } finally {

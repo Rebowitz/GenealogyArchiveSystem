@@ -14,14 +14,24 @@
 # evidence must name a medium the host ATTACHED to this VM (Test-GateBAttachmentProvenance); and COMPLETE is published
 # only after all of that and the manifest re-verification (Complete-GateBExport). Every failure after the INCOMPLETE
 # marker appends its reason there and keeps the attempt.
+# D4-44 CP-02 (D4-43-IR-02): the evidence population is the owner-approved schedule's (gateb/PERSISTENT-SCHEDULE.authorization,
+# digest-bound by the admitted record), never a caller argument: -RunLabel and -ExpectedMember are removed. The source is
+# the schedule's run directory <schedule id> on the evidence volume; the export label is <schedule id>-<Linux|Windows>.
+# Only the cases whose schedule obligation is raw+sanitized are published. Before COMPLETE, gateb.identity.EvidenceMain
+# export-verify (which admits its own export authority) checks every scheduled case and attempt of this guest: attempt
+# numbering without gaps, every adverse attempt preserved, scheduled recorder, operation, phase, generation, record and
+# schedule digest in every admission and member, host attachment provenance for exactly this VM, generation and record,
+# deferrals only from the schedule, required raw and sanitized members, and raw/sanitized separation.
 param([Parameter(Mandatory)][string]$Repo,
-      [Parameter(Mandatory)][ValidateSet('GAS-GateB-Linux', 'GAS-GateB-Windows')][string]$VmName,
-      [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9._-]{3,60}$')][string]$RunLabel,
-      [Parameter(Mandatory)][string[]]$ExpectedMember)
+      [Parameter(Mandatory)][ValidateSet('GAS-GateB-Linux', 'GAS-GateB-Windows')][string]$VmName)
 Import-Module (Join-Path $PSScriptRoot 'GateBVm.psm1') -Force
 Assert-Elevated
 $ErrorActionPreference = 'Stop'
 $approved = Assert-GateBAuthority -Repo $Repo -Operation export -Guest $VmName
+$sched = [string]$approved['schedule_id']
+if ($sched -cnotmatch '^SC-[0-9]{2,3}$') { throw 'The guard did not hand over the approved schedule. Nothing changed.' }
+$RunLabel = "$sched-$($VmName -replace '^GAS-GateB-', '')"
+$sanitized = @(([string]$approved['sanitized_cases']) -split ',' | Where-Object { $_ -and $_ -ne '-' })
 Assert-GateBWorkspace
 $vm = Assert-GateBVm $VmName
 if ($vm.State -ne 'Off') { throw "$VmName must be Off before its evidence disk is read." }
@@ -44,15 +54,13 @@ try {
     $vols = @($parts | Get-Volume)
     $vp = @(Test-GateBEvidenceVolume $recordedEv $img.DiskIdentifier $parts.Count $vols.Count $(if ($vols.Count) { $vols[0].FileSystem }) $fsWanted $(if ($vols.Count) { $vols[0].DriveLetter }))
     if ($vp.Count) { throw "Evidence volume refused: $($vp -join '; ')" }
-    $src = "$($vols[0].DriveLetter):\$RunLabel"
-    if (-not (Test-Path -LiteralPath $src -PathType Container)) { throw "The evidence volume has no run directory $RunLabel (scope)." }
+    $src = "$($vols[0].DriveLetter):\$sched"
+    if (-not (Test-Path -LiteralPath $src -PathType Container)) { throw "The evidence volume has no schedule directory $sched (scope)." }
     if ((Get-Item -LiteralPath $src -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$src is a reparse point." }
     $problems = @(Test-GateBExportTree $src)
     if ($problems.Count) { throw "Unsafe evidence tree, nothing exported: $($problems -join '; ')" }
     $files = @(Get-ChildItem -LiteralPath $src -Recurse -File -Force)
-    if ($files.Count -eq 0) { throw "The run directory $RunLabel is empty; an empty export is never complete." }
-    $mp = @(Test-GateBExpectedMembers @($files | ForEach-Object { $_.FullName.Substring($src.Length + 1) }) $ExpectedMember)
-    if ($mp.Count) { throw "Evidence membership refused: $($mp -join '; ')" }
+    if ($files.Count -eq 0) { throw "The schedule directory $sched is empty; an empty export is never complete." }
     New-Item -ItemType Directory -Path "$dest\exact", "$dest\published" | Out-Null
     foreach ($f in $files) {
         $rel = $f.FullName.Substring($src.Length + 1)
@@ -73,14 +81,19 @@ Get-ChildItem -LiteralPath "$dest\exact" -Recurse -File | ForEach-Object {
     $rel = $_.FullName.Substring("$dest\exact".Length + 1)
     $out = Join-Path "$dest\published" $rel
     New-Item -ItemType Directory -Force -Path (Split-Path $out) | Out-Null
+    if (($rel -split '\\')[0] -notin $sanitized) { return }   # D4-44 CP-02: raw-only obligation, never published
     if ($_.Extension -notin '.txt', '.log', '.json', '.csv', '.properties') { "not published (binary, kept exact only): $rel" | Add-Content -LiteralPath "$dest\published\NOT-PUBLISHED.txt"; return }
     $text = Get-Content -LiteralPath $_.FullName -Raw
     $text = [regex]::Replace($text, '(VALID )(\S+)', { param($m) $m.Groups[1].Value + 'sha256:' + (($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($m.Groups[2].Value)) | ForEach-Object { $_.ToString('x2') }) -join '') })
     Set-Content -Encoding UTF8 -LiteralPath $out -Value $text
 }
-# COMPLETE only after attachment provenance and the manifest re-verification of the whole exact tree hold.
-$prov = @(Test-GateBAttachmentProvenance "$dest\exact" (Join-Path (Get-GateBRoot) 'Authority\attachments.txt') $vm.Id.Guid)
-Complete-GateBExport $dest $prov ("export complete $((Get-Date).ToUniversalTime().ToString('o')); manifest sha256 $((Get-FileHash -Algorithm SHA256 -LiteralPath "$dest\SHA256SUMS-exact.txt").Hash.ToLowerInvariant()); files $($copied.Count); export authority $($approved['record']) generation $($approved['generation']) record sha256 $($approved['admitted_sha256'])")
+# COMPLETE only after the schedule population (with per-attempt attachment provenance) and the manifest re-verification
+# of the whole exact tree hold.
+$pv = Invoke-GateBEvidenceMain @('export-verify', $Repo, $VmName, $vm.Id.Guid, $dest, (Join-Path (Get-GateBRoot) 'Authority\attachments.txt'), $PSCommandPath)
+$pv.Lines | Set-Content -Encoding ASCII -LiteralPath (Join-Path $dest 'POPULATION.txt')
+$prov = @($pv.Lines | Where-Object { $_ -like 'PROBLEM *' })
+if ($pv.Exit -ne 0 -and -not $prov.Count) { $prov = @("evidence verification exited $($pv.Exit)") }
+Complete-GateBExport $dest $prov ("export complete $((Get-Date).ToUniversalTime().ToString('o')); manifest sha256 $((Get-FileHash -Algorithm SHA256 -LiteralPath "$dest\SHA256SUMS-exact.txt").Hash.ToLowerInvariant()); files $($copied.Count); schedule $sched sha256 $($approved['schedule_sha256']); export authority $($approved['record']) generation $($approved['generation']) record sha256 $($approved['admitted_sha256'])")
 } catch {
     if (Test-Path -LiteralPath (Join-Path $dest 'INCOMPLETE')) { "failed: $($_.Exception.Message)" | Add-Content -Encoding ASCII -LiteralPath (Join-Path $dest 'INCOMPLETE') }
     throw

@@ -29,6 +29,8 @@ public final class FreezeCli {
         Path repo = Path.of(args[0]).toAbsolutePath();
         String op = args[2].equals("unfreeze") ? "resume" : "record";
         PersistentGuard.Verdict admitted = gateb.identity.PersistentRequests.admit(repo, "D-8-linux-exclusion", op, args[1], false, null);
+        // D4-44 CP-02: the admission of this phase is already recorded in the scheduled attempt directory (the restoration
+        // state stays in its root-only directory); the operator's record of the output is the scheduled member there.
         ServiceFreeze f = ServiceFreeze.forThisHost(Path.of(args[3]));
         String authority = gateb.identity.PersistentRequests.admissionLine(admitted) + " OPERATION=" + op + " AT=" + java.time.Instant.now() + "\n";
         java.nio.file.Files.createDirectories(Path.of(args[3]));
@@ -57,6 +59,7 @@ public final class FreezeCli {
                         System.out.println(line);
                     }
                     if (!all) {
+                        gateb.identity.PersistentRequests.closeAttempt(admitted, "FAILED");
                         System.exit(4);
                     }
                 }
@@ -67,7 +70,11 @@ public final class FreezeCli {
             }
         } catch (java.io.IOException e) {
             System.err.println("FAILED: " + e.getMessage());
+            gateb.identity.PersistentRequests.closeAttempt(admitted, "FAILED");
             System.exit(5);
+        }
+        if (gateb.identity.PersistentRequests.lastPhase(admitted)) {
+            gateb.identity.PersistentRequests.closeAttempt(admitted, "COMPLETE");
         }
     }
 }

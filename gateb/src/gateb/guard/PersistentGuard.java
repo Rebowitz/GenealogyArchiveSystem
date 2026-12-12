@@ -68,6 +68,13 @@ import java.util.regex.Pattern;
  *       record copy is byte-identical to the checkout's record and whose descriptor names this record, generation,
  *       stage, guest, enrolled machine, record digest and expiry ({@link #mediumProblem}).</li>
  * </ul>
+ * <p>
+ * <b>D4-44 CP-02 (D4-43-IR-02).</b> The record names {@code schedule_sha256}: the digest of the owner-approved
+ * expected-evidence schedule and retention contract {@link EvidenceSchedule#FILE} (an independently digest-bound
+ * companion; a record without the key, which is every record before D4-44, is refused). The real-path evaluation reads
+ * the checkout's schedule once, requires {@link EvidenceSchedule#bindingProblem} to hold (digest, record, generation,
+ * baseline, enrolled guests, schedules and operations, and any supersession) and carries the admitted schedule bytes in
+ * the verdict, so recorders, export and cleanup all consume the same approved schedule.
  */
 public final class PersistentGuard {
 
@@ -90,7 +97,7 @@ public final class PersistentGuard {
 
     static final List<String> KEYS = List.of("record", "owner_decision", "classification", "grants", "stage", "generation", "implementation_commit",
             "procedure_sha256", "build_sha256", "scripts_sha256", "jdk", "host_machine_sha256", "guests", "media", "schedules",
-            "operations", "workspace", "evidence", "resources", "valid_from", "valid_until");
+            "operations", "workspace", "evidence", "resources", "valid_from", "valid_until", "schedule_sha256");
 
     private static final Pattern RECORD_ID = Pattern.compile("PV-[0-9]{2,3}");
     private static final Pattern DECISION_ID = Pattern.compile("D4-[0-9]{2,3}");
@@ -110,9 +117,22 @@ public final class PersistentGuard {
 
     /** An authorizing verdict carries the exact admitted record bytes, their digest and (guest side) the admitted medium. */
     public record Verdict(boolean authorized, String detail, Map<String, String> record, byte[] recordBytes, String recordSha256,
-                          OwnerDigestChannel.Medium medium) {
+                          OwnerDigestChannel.Medium medium, byte[] scheduleBytes, EvidenceSchedule.Schedule schedule) {
         static Verdict refuse(String why) {
-            return new Verdict(false, "PERSISTENT PREPARATION GUARD: REFUSED. " + why, Map.of(), null, null, null);
+            return new Verdict(false, "PERSISTENT PREPARATION GUARD: REFUSED. " + why, Map.of(), null, null, null, null, null);
+        }
+
+        /** D4-44 CP-02: this verdict with its admitted schedule (bound by {@link EvidenceSchedule#bindingProblem}). */
+        public Verdict withSchedule(byte[] bytes, byte[] superseded) {
+            if (!authorized) {
+                return this;
+            }
+            String why = EvidenceSchedule.bindingProblem(bytes, record, superseded);
+            if (why != null) {
+                return refuse(why);
+            }
+            return new Verdict(true, detail + "; schedule " + ((EvidenceSchedule.Schedule) EvidenceSchedule.parse(bytes)).id() + " sha256 "
+                    + sha256(bytes), record, recordBytes, recordSha256, medium, bytes.clone(), (EvidenceSchedule.Schedule) EvidenceSchedule.parse(bytes));
         }
     }
 
@@ -281,8 +301,9 @@ public final class PersistentGuard {
         }
         if (!COMMIT.matcher(r.get("implementation_commit")).matches() || !SHA.matcher(r.get("procedure_sha256")).matches()
                 || !SHA.matcher(r.get("host_machine_sha256")).matches() || !SHA.matcher(r.get("build_sha256")).matches()
-                || !SHA.matcher(r.get("scripts_sha256")).matches() || !r.get("jdk").matches("[0-9][0-9.+a-zA-Z-]{0,40}")) {
-            return Verdict.refuse("implementation commit, procedure, build, scripts or host digest, or JDK version malformed");
+                || !SHA.matcher(r.get("scripts_sha256")).matches() || !r.get("jdk").matches("[0-9][0-9.+a-zA-Z-]{0,40}")
+                || !SHA.matcher(r.get("schedule_sha256")).matches()) {
+            return Verdict.refuse("implementation commit, procedure, build, scripts, schedule or host digest, or JDK version malformed");
         }
         String stage = r.get("stage");
         if (!stage.equals("provision") && !stage.equals("record")) {
@@ -397,7 +418,7 @@ public final class PersistentGuard {
         return new Verdict(true, "PERSISTENT PREPARATION AUTHORIZED by " + r.get("record") + " generation " + r.get("generation") + " ("
                 + r.get("owner_decision") + ") for " + rq.schedule() + "/" + rq.operation() + "; record sha256 " + digest
                 + (medium == null ? "" : "; medium descriptor sha256 " + medium.descriptorSha256()) + "; results labelled " + CLASSIFICATION,
-                Map.copyOf(r), recordBytes.clone(), digest, rq.hostSide() ? null : medium);
+                Map.copyOf(r), recordBytes.clone(), digest, rq.hostSide() ? null : medium, null, null);
     }
 
     /** Reads the real record, variable and context; {@code rq} carries the requested scope and observed identities. */
@@ -419,7 +440,24 @@ public final class PersistentGuard {
         if (reading.digest() == null) {
             return Verdict.refuse("owner digest channel " + reading.channel() + " unavailable: " + reading.detail());
         }
-        return evaluate(bytes, reading.digest(), reading.channel(), au9, shakedown, rq, reading.medium());
+        Verdict v = evaluate(bytes, reading.digest(), reading.channel(), au9, shakedown, rq, reading.medium());
+        if (!v.authorized()) {
+            return v;
+        }
+        // D4-44 CP-02: the approved schedule, read once, and (for an amendment) the preserved superseded schedule.
+        Path schedule = repositoryRoot.resolve(EvidenceSchedule.FILE);
+        try {
+            byte[] sb = Files.isRegularFile(schedule, LinkOption.NOFOLLOW_LINKS) ? Files.readAllBytes(schedule) : null;
+            byte[] sup = null;
+            Object parsed = EvidenceSchedule.parse(sb);
+            if (parsed instanceof EvidenceSchedule.Schedule s && !s.header().get("supersedes").equals("none")) {
+                Path old = repositoryRoot.resolve(EvidenceSchedule.HISTORY).resolve(s.header().get("supersedes").split(":")[1] + ".schedule");
+                sup = Files.isRegularFile(old, LinkOption.NOFOLLOW_LINKS) ? Files.readAllBytes(old) : null;
+            }
+            return v.withSchedule(sb, sup);
+        } catch (IOException e) {
+            return Verdict.refuse("schedule unreadable: " + e.getClass().getSimpleName());
+        }
     }
 
     /** Exits the JVM with status 3 unless the persistent-preparation authority covers {@code rq}. */
@@ -435,6 +473,7 @@ public final class PersistentGuard {
 
     /** True when any persistent-preparation context is present (formal execution must then refuse). */
     public static boolean contextPresent(Path repositoryRoot) {
-        return System.getenv(ENV) != null || Files.exists(repositoryRoot.resolve(RECORD), LinkOption.NOFOLLOW_LINKS);
+        return System.getenv(ENV) != null || Files.exists(repositoryRoot.resolve(RECORD), LinkOption.NOFOLLOW_LINKS)
+                || Files.exists(repositoryRoot.resolve(EvidenceSchedule.FILE), LinkOption.NOFOLLOW_LINKS);
     }
 }

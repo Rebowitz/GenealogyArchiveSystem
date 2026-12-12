@@ -21,8 +21,16 @@
 # step is appended to <ExternalCopyRoot>\cleanup-ledger.txt (outside the workspace, so it survives the cleanup); a
 # repeated or interrupted cleanup re-runs every check and removes only what is still present and accounted for.
 # Nothing is ever removed to reclaim storage headroom.
-param([Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$ConfirmEvidencePreservedAtCommit,
-      [Parameter(Mandatory)][string[]]$RequiredExports, [Parameter(Mandatory)][string]$ExternalCopyRoot,
+# D4-44 CP-02 (D4-43-IR-02): the caller no longer names the exports (-RequiredExports), the retention destination
+# (-ExternalCopyRoot) or a commit checked only for its shape. gateb.identity.EvidenceMain cleanup-verify (which admits
+# the cleanup authority for every guest in scope) derives the required exports from the owner-approved schedule,
+# re-verifies each export's population and manifest locally and at the schedule's approved retention destination,
+# requires the scope's retention receipt to be byte-exact and approved by the owner's digest in the repository variable
+# GAS_GATEB_RETENTION_APPROVED (for a git-backed model also present in the named -RetentionCommit object of the named
+# repository), and refuses after an earlier cleanup that started and did not complete until a successor schedule names
+# the reconciled ledger. -OnlyVm narrows the scope to one guest; that guest's whole population is still required.
+# The cleanup ledger is <retention destination>\<schedule id>\cleanup-ledger.txt.
+param([Parameter(Mandatory)][string]$Repo, [ValidatePattern('^([0-9a-f]{40})?$')][string]$RetentionCommit = '',
       [switch]$KeepEvidenceFolder, [ValidateSet('GAS-GateB-Linux', 'GAS-GateB-Windows')][string]$OnlyVm)
 Import-Module (Join-Path $PSScriptRoot 'GateBVm.psm1') -Force
 Assert-Elevated
@@ -31,20 +39,26 @@ $targets = if ($OnlyVm) { @($OnlyVm) } else { @($VmNames) }
 $approved = $null
 foreach ($t in $targets) { $approved = Assert-GateBAuthority -Repo $Repo -Operation cleanup -Guest $t }
 Assert-GateBWorkspace
-if ($ConfirmEvidencePreservedAtCommit -notmatch '^[0-9a-f]{40}$') { throw 'Give the 40-hex evidence commit SHA.' }
 $root = Get-GateBRoot
 $evidence = Join-Path $root 'Evidence'
-$ext = [IO.Path]::GetFullPath($ExternalCopyRoot)
-$pre = @(Test-GateBCleanupEvidence -Root $root -RequiredExports $RequiredExports -ExternalCopyRoot $ext)
-if ($pre.Count) { throw "Cleanup preconditions not met, nothing removed: $($pre -join '; ')" }
-"verified exports $($RequiredExports -join ', ') locally and at $ext"
-$cleanupLedger = Join-Path $ext 'cleanup-ledger.txt'
-Add-GateBLedgerLine $cleanupLedger "CLEANUP-STARTED targets=$($targets -join ',') authority=$($approved['record']) generation=$($approved['generation']) exports=$($RequiredExports -join ',') evidence_commit=$ConfirmEvidencePreservedAtCommit"
+$vmIdLines = @(Get-Content -LiteralPath (Join-Path $root 'vm-ids.txt'))
+$retiredSuffix = 'Retired'   # a removed guest's GUID stays attributable (repeated cleanup)
+$scope = if ($OnlyVm) { @($OnlyVm) } else { @($targets | Where-Object { $n = $_; @($vmIdLines | Where-Object { $_ -like "$n *" -or $_ -like "$n-$retiredSuffix *" }).Count }) }
+$pairs = foreach ($n in $scope) {
+    $id = @($vmIdLines | Where-Object { $_ -like "$n *" -or $_ -like "$n-$retiredSuffix *" } | ForEach-Object { ($_ -split ' ')[1] })
+    if (-not $id.Count) { throw "No recorded VM GUID for $n. Nothing removed." }
+    "$n=$($id[-1])"
+}
+$rc = if ($RetentionCommit) { $RetentionCommit } else { '-' }
+$cv = Invoke-GateBEvidenceMain (@('cleanup-verify', $Repo, $root, $PSCommandPath, $rc) + @($pairs))
+if ($cv.Exit -ne 0) { throw "Cleanup preconditions not met, nothing removed: $((@($cv.Lines | Where-Object { $_ -like 'PROBLEM *' })) -join '; ')" }
+$cleanupLedger = (@($cv.Lines | Where-Object { $_ -like 'LEDGER *' })[0]).Substring(7)
+"$(@($cv.Lines | Where-Object { $_ -like 'ELIGIBLE *' })[0])"
+Add-GateBLedgerLine $cleanupLedger "CLEANUP-STARTED targets=$($targets -join ',') authority=$($approved['record']) generation=$($approved['generation']) schedule=$($approved['schedule_id']) retention_commit=$rc"
 # Identify everything to be removed before removing anything.
 $recorded = @{}
 foreach ($l in Get-Content -LiteralPath (Join-Path $root 'vm-ids.txt')) { $f = $l -split ' '; $recorded[$f[1]] = $f[0] }
 $folders = @($targets | ForEach-Object { $_ -replace '^GAS-GateB-', '' })
-$vmIdLines = @(Get-Content -LiteralPath (Join-Path $root 'vm-ids.txt'))
 foreach ($n in $targets) {
     $p = Join-Path $root ($n -replace '^GAS-GateB-', '')
     if (-not (Test-Path -LiteralPath $p)) { continue }
@@ -98,10 +112,10 @@ foreach ($d in 'Linux', 'Windows', 'ISO', 'Authority') {
     if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force; "removed $p" }
 }
 if (-not $KeepEvidenceFolder) {
-    if (Test-Path -LiteralPath $evidence) { Remove-Item -LiteralPath $evidence -Recurse -Force; "removed $evidence (verified at $ext)" }
+    if (Test-Path -LiteralPath $evidence) { Remove-Item -LiteralPath $evidence -Recurse -Force; "removed $evidence (retention verified)" }
     foreach ($f in 'workspace.id', 'vm-ids.txt') { $p = Join-Path $root $f; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force } }
     if (-not (Get-ChildItem -LiteralPath $root -Force)) { Remove-Item -LiteralPath $root -Force; "removed $root" }
 }
 Add-GateBLedgerLine $cleanupLedger "CLEANUP-COMPLETED targets=$($targets -join ',')"
 $after = Get-FFreeBytes
-"Recovered {0:N2} GiB ({3:N0} bytes) on F: (evidence preserved at commit {1} and verified at {2})" -f (($after - $before)/1GB), $ConfirmEvidencePreservedAtCommit, $ext, ($after - $before)
+"Recovered {0:N2} GiB ({1:N0} bytes) on F: (retention receipt owner-approved and preserved bytes verified)" -f (($after - $before)/1GB), ($after - $before)
