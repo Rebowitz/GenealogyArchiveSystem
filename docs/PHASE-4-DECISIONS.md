@@ -706,6 +706,76 @@ created.
 
 ---
 
+## Approved decision (owner, 2026-12-12): D4-44 WP1 Gate B consolidated bounded corrective work (D4-43-IR-01…03)
+
+**Status: APPROVED by the owner** (all ten D4-44 decisions, owner assignment "D4-44 Consolidated Bounded Corrective
+Work Assignment", §1 and §6). These are owner-approved decisions, not builder recommendations.
+- **Identifier:** D4-44 was confirmed unused before recording; it appears nowhere in the repository.
+- **Where recorded:** by the builder (Claude Code), on branch `phase-4-gate-b-feasibility` only.
+- **No governing-branch change** is authorized by D4-44.
+
+**Starting state verified.**
+- Feasibility branch `99aae3369a540a7794a44ed19986c3358f7345fe`: local equals published, and the tree is clean.
+- D4-43 final executable `b3307f4d0a3b41e50852ad6c6971c15bcbbf3d6d`; applicable targeted hosted execution
+  `293b0e6839cea80777d25ada7102eb95c19b47e4`.
+- `phase-4` `59a1bb4b6494bd41f91f6b387803e4f7b3c72cc1`.
+- `main` and the Phase 3 reference `20d68c13bc2f23cb5f0d258aef3ba6bce224a4b4`; Phase 2 reference
+  `76adf06d53ca4d1af8faa76b61bdbd535c971cac`.
+- Contract `5cfb0b4df6cf244950d6dca52715ffd5c30504b5` and plan Revision 6 `709da2cc181caf8d3245a29c8bed557a866ebf60`
+  are present.
+
+**Basis.** The independent (Codex) D4-43 corrective work review of 2026-12-12, preserved unaltered as
+[`PHASE-4-WP1-GATE-B-D4-43-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md`](PHASE-4-WP1-GATE-B-D4-43-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md).
+- **Identity:** SHA-256 `5e29757ee35b611f2a77751bd0df33f2b8a8a882fc8841e3bbe4ffbbb0e96e62`, 42,910 bytes. Git text
+  conversion is unset (`-text`).
+- **Source:** the original was not at the requested
+  `F:\Claude\GenealogyArchiveSystem\Gate-B-D4-43-Independent-Corrective-Work-Review.md`. Codex wrote it to its outputs
+  directory (review §9), and the byte-identical original was preserved from there.
+- **Verdict:** **REVISIONS REQUIRED**. Architecture C: **RETAIN WITH SPECIFIED CONDITIONS**. Engineering gate:
+  **CONTINUE** with bounded corrections.
+- **Findings:** 54 total: 38 CLOSED, 13 PARTIALLY CLOSED, 3 OPEN (D4-43-IR-01, -02 and -03, all MAJOR). No previous
+  closure reopened.
+
+Retained report identities:
+
+| Report | SHA-256 | Bytes |
+|---|---|---|
+| D4-42 review | `30880f88baf9f0683c6a472c7e896e63db9ed43649947a65b85d1534f0f1e072` | 39,291 |
+| D4-43 consolidated builder report | `8e0147d1b5566cffb5905621f2f9ace7ff0fbafa9148697286cb60d6b496a233` | 74,012 |
+| D4-41 review | `68da2431e6c08f3334d10f2a76dd0648ca466c2ee1be073f279b525749da6feb` | |
+| D4-42 interim report | `2cd7089e82e1b3862ea545dd71f536fc772efff218cb527af8a0879af5c1216c` | 16,436 |
+
+| Part | Decision (owner-approved text, summarised from the assignment §6) |
+|---|---|
+| **D4-44A** | Accept the D4-43 independent REVISIONS REQUIRED verdict; retain Architecture C with the specified conditions; accept the 38 independently closed findings; preserve the 13 partially closed findings and their remaining obligations; recognize D4-43-IR-01, -02 and -03 as the three new open findings; accept the source-level closure of GAS-P4-033; preserve the historical INVALID observations. |
+| **D4-44B** | Accept the cumulative 169-original-ZIP archive reconciliation (2,221,943,938 bytes), the five incomplete D4-43 infrastructure artifact classifications and the independently established provenance of the supplementary final-head artifact 16497819777; preserve the exact D4-43 independent report; no further owner-side preservation of the D4-43 cohort is required. |
+| **D4-44C** | Authorize bounded correction of D4-43-IR-01 (privileged Windows application-directory admission) using the existing native trust and protected-creation mechanisms. |
+| **D4-44D** | Authorize bounded correction of D4-43-IR-02 (evidence completeness and retention) using an independently approved authenticated schedule and retention contract. |
+| **D4-44E** | Authorize bounded correction of D4-43-IR-03: enforce the stricter of governing and authenticated resource limits; require complete attributable discovery and fail-closed inventory handling. |
+| **D4-44F** | Authorize discriminating local and synthetic controls, ordinary regression and guarded preparation. No dedicated GAS-P4-033 shakedown; no repeated W16 lifecycle shakedown; any additional hosted shakedown requires material justification and separate owner authorization; no additional paid usage. |
+| **D4-44G** | Approve the individual governing amendment recommendations of the assignment (§47) and the exact independent B-3, C and D wording (§48–§50); prepare a successor Revision 5 proposal for verification; defer formal incorporation into governing baselines; defer B-7 adoption. |
+| **D4-44H** | Authorize read-only preparation of the owner verification procedure for authoritative GitHub variable writers, credential context, the protected GitHub client and host operators. No live authority creation or settings changes. |
+| **D4-44I** | Retain the existing hardware and resource limits (140 GiB ceiling, 30 GiB floor, one active guest); defer clone execution, resource purchases and Windows stalled-copy calibration; preserve the conditional differencing-disk option without commissioning another extensive clone investigation. |
+| **D4-44J** | Retain all persistent-operation, implementation-transfer, AU-9, Gate B, Gate C and Work Package 2 holds; require independent review of the three corrections before further operational authority. |
+
+**Holds:**
+- AU-9 NOT AUTHORIZED; Gate B UNACCEPTED; Gate C NOT AUTHORIZED; WP2 HOLD.
+- NOT AUTHORIZED:
+  - persistent provisioning, enrolment, recording, resume, export and cleanup;
+  - media acquisition;
+  - authority-medium attachment;
+  - clone;
+  - storage purchase;
+  - calibration;
+  - operative legacy reconciliation;
+  - transfers;
+  - governing amendment adoption;
+  - live GitHub variable or permission changes;
+  - paid expenditure.
+- No operative persistent or AU-9 record is created.
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 
