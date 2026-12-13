@@ -46,10 +46,16 @@ function Grant-GasSidAccess {
         'M' = [Security.AccessControl.FileSystemRights]::Modify; 'F' = [Security.AccessControl.FileSystemRights]::FullControl }
     $item = Get-Item -LiteralPath $Path -Force
     if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Refused: $Path is a reparse point" }
+    # Windows PowerShell 5.1 (.NET Framework) has instance Get/SetAccessControl; PowerShell 7 (.NET) has them only as
+    # FileSystemAclExtensions statics.
+    $sections = [Security.AccessControl.AccessControlSections]::Access
+    $legacy = $null -ne $item.GetType().GetMethod('SetAccessControl')
+    $read = { param($i) if ($legacy) { $i.GetAccessControl($sections) } else { [IO.FileSystemAclExtensions]::GetAccessControl($i, $sections) } }
+    $write = { param($i, $a) if ($legacy) { $i.SetAccessControl($a) } else { [IO.FileSystemAclExtensions]::SetAccessControl($i, $a) } }
     if ($Replace) {
         $acl = if ($item.PSIsContainer) { New-Object Security.AccessControl.DirectorySecurity } else { New-Object Security.AccessControl.FileSecurity }
         $acl.SetAccessRuleProtection($true, $false)
-    } else { $acl = $item.GetAccessControl([Security.AccessControl.AccessControlSections]::Access) }
+    } else { $acl = & $read $item }
     $wanted = @()
     foreach ($g in $Grant) {
         $parts = $g.Split(':')
@@ -60,8 +66,8 @@ function Grant-GasSidAccess {
         $acl.AddAccessRule($rule)
         $wanted += $rule
     }
-    $item.SetAccessControl($acl)
-    $now = (Get-Item -LiteralPath $Path -Force).GetAccessControl([Security.AccessControl.AccessControlSections]::Access)
+    & $write $item $acl
+    $now = & $read (Get-Item -LiteralPath $Path -Force)
     $rules = @($now.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]))
     foreach ($w in $wanted) {
         $hit = $rules | Where-Object { $_.IdentityReference.Value -eq $w.IdentityReference.Value -and $_.AccessControlType -eq 'Allow' -and
