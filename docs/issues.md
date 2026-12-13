@@ -1234,3 +1234,13 @@ limits" and D4-43-IR-02 text; they are not separate findings.
 
 The D4-45 corrective work targets the five engineering findings: D4-43-IR-01, -02 and -03, and D4-44-IR-01 and -02. Its
 builder status is recorded at the end of this section once complete. The builder closes nothing.
+
+### GAS-P4-034 — MAJOR — `08-StartGuest.ps1` can never be admitted for `record` or `resume` (builder, found 2026-12-13 in the D4-45 CP-00 review)
+- **Cause.** `08-StartGuest.ps1` calls the host guard with schedule `-` for `-Operation record|resume`. In
+  `PersistentGuard.evaluate`, a host request without a schedule is admitted only for media, provision, setup, authority,
+  checkpoint, export and cleanup (`scheduleFree`), so `record` and `resume` are always refused. Every recorder start
+  depends on this path. It is the same class of stage/scope composition defect as D4-44-IR-01. It is source-derived;
+  no persistent operation was attempted.
+- **Fix.** D4-45 CP-02/CP-04: one host operation rule (a host step never records; recorders name their schedule through the
+  admitted recording), plus the durable `LAUNCHED` registration in `08`. Status: open until the D4-45 executable commit
+  (recorded below).
