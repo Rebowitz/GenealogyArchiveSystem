@@ -34,6 +34,43 @@ function Invoke-Icacls {
     & icacls $Path @Arguments | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "icacls failed for $Path ($LASTEXITCODE): $($Arguments -join ' ')" }
 }
+function Grant-GasSidAccess {
+    # D4-45 CP-01: grants by SID through the native descriptor API (DACL section only), never by account-name lookup.
+    # icacls resolves every trustee and fails ("No mapping between account names and security IDs") for an ADR-0010
+    # virtual-account SID whose service is not registered; the grants must precede any wrapper execution, so they are
+    # applied here before the services exist. Each grant is "<SID>:<R|RX|M|F>[:OICI]". -Replace sets a protected DACL of
+    # exactly the given grants (the icacls "/inheritance:r /grant:r" form); otherwise the grants are added to the
+    # existing DACL (the "/grant" form). The result is read back and verified.
+    param([Parameter(Mandatory = $true)][string]$Path, [Parameter(Mandatory = $true)][string[]]$Grant, [switch]$Replace)
+    $rightsOf = @{ 'R' = [Security.AccessControl.FileSystemRights]::Read; 'RX' = [Security.AccessControl.FileSystemRights]::ReadAndExecute
+        'M' = [Security.AccessControl.FileSystemRights]::Modify; 'F' = [Security.AccessControl.FileSystemRights]::FullControl }
+    $item = Get-Item -LiteralPath $Path -Force
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Refused: $Path is a reparse point" }
+    if ($Replace) {
+        $acl = if ($item.PSIsContainer) { New-Object Security.AccessControl.DirectorySecurity } else { New-Object Security.AccessControl.FileSecurity }
+        $acl.SetAccessRuleProtection($true, $false)
+    } else { $acl = $item.GetAccessControl([Security.AccessControl.AccessControlSections]::Access) }
+    $wanted = @()
+    foreach ($g in $Grant) {
+        $parts = $g.Split(':')
+        if ($parts.Count -lt 2 -or $parts.Count -gt 3 -or -not $rightsOf.ContainsKey($parts[1]) -or ($parts.Count -eq 3 -and $parts[2] -ne 'OICI')) { throw "Internal error: malformed grant '$g'" }
+        $sid = New-Object Security.Principal.SecurityIdentifier($parts[0])
+        $inherit = if ($parts.Count -eq 3) { [Security.AccessControl.InheritanceFlags]'ContainerInherit, ObjectInherit' } else { [Security.AccessControl.InheritanceFlags]::None }
+        $rule = New-Object Security.AccessControl.FileSystemAccessRule($sid, $rightsOf[$parts[1]], $inherit, [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow)
+        $acl.AddAccessRule($rule)
+        $wanted += $rule
+    }
+    $item.SetAccessControl($acl)
+    $now = (Get-Item -LiteralPath $Path -Force).GetAccessControl([Security.AccessControl.AccessControlSections]::Access)
+    $rules = @($now.GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]))
+    foreach ($w in $wanted) {
+        $hit = $rules | Where-Object { $_.IdentityReference.Value -eq $w.IdentityReference.Value -and $_.AccessControlType -eq 'Allow' -and
+            ($_.FileSystemRights -band $w.FileSystemRights) -eq $w.FileSystemRights -and $_.InheritanceFlags -eq $w.InheritanceFlags }
+        if (-not $hit) { throw "The grant of $($w.FileSystemRights) to $($w.IdentityReference.Value) on $Path was not applied" }
+    }
+    if ($Replace -and $rules.Count -ne $wanted.Count) { throw "The replaced DACL of $Path holds $($rules.Count) explicit entries, expected $($wanted.Count)" }
+    if ($Replace -and -not $now.AreAccessRulesProtected) { throw "The replaced DACL of $Path is not protected" }
+}
 function Set-VirtualServiceAccount {
     # ADR-0010: each service runs as its own virtual account with an unrestricted service SID,
     # so file permissions can be granted to exactly one service.

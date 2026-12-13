@@ -174,21 +174,22 @@ if (-not (Test-Path "$DataDir\installation.yml")) {
 # D4-45 CP-01 (D4-43-IR-01): every grant is applied BEFORE any wrapper runs, by the deterministic ADR-0010 virtual-account
 # SIDs (a service SID is derived from the service name; it does not need the service to exist). The final trust check
 # below then sees the application tree exactly as the services will, and only after it holds is a wrapper executed.
+# The grants go through the SID-based native API (Grant-GasSidAccess): icacls cannot resolve a virtual-account SID
+# whose service is not registered yet.
 $web = $webSid
 $worker = $workerSid
-Invoke-Icacls $AppDir /grant "*${web}:(OI)(CI)RX" "*${worker}:(OI)(CI)RX"
-Invoke-Icacls $DataDir /grant "*${web}:RX" "*${worker}:RX"
-Invoke-Icacls "$DataDir\installation.yml" /grant "*${web}:R" "*${worker}:R"
-Invoke-Icacls "$DataDir\logs" /grant "*${web}:(OI)(CI)M" "*${worker}:(OI)(CI)M"
+Grant-GasSidAccess -Path $AppDir -Grant "${web}:RX:OICI", "${worker}:RX:OICI"
+Grant-GasSidAccess -Path $DataDir -Grant "${web}:RX", "${worker}:RX"
+Grant-GasSidAccess -Path "$DataDir\installation.yml" -Grant "${web}:R", "${worker}:R"
+Grant-GasSidAccess -Path "$DataDir\logs" -Grant "${web}:M:OICI", "${worker}:M:OICI"
 # D4-43 CP-01: logs\service is created with its own protected descriptor, so it no longer inherits the grant above; the
 # WinSW wrappers run as the virtual accounts and write their logs here (the rights it had before CP-01, now explicit).
-Invoke-Icacls "$DataDir\logs\service" /grant "*${web}:(OI)(CI)M" "*${worker}:(OI)(CI)M"
-Invoke-Icacls "$DataDir\secrets" /grant "*${web}:(OI)(CI)R" "*${worker}:(OI)(CI)R"
-Invoke-Icacls "$DataDir\staging" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" `
-    "*${web}:(OI)(CI)M" "*${worker}:(OI)(CI)M"
-Invoke-Icacls "$DataDir\cache" /grant "*${worker}:(OI)(CI)M" "*${web}:(OI)(CI)RX"
-Invoke-Icacls "$DataDir\tmp\web" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*${web}:(OI)(CI)M"
-Invoke-Icacls "$DataDir\tmp\worker" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*${worker}:(OI)(CI)M"
+Grant-GasSidAccess -Path "$DataDir\logs\service" -Grant "${web}:M:OICI", "${worker}:M:OICI"
+Grant-GasSidAccess -Path "$DataDir\secrets" -Grant "${web}:R:OICI", "${worker}:R:OICI"
+Grant-GasSidAccess -Path "$DataDir\staging" -Replace -Grant 'S-1-5-18:F:OICI', 'S-1-5-32-544:F:OICI', "${web}:M:OICI", "${worker}:M:OICI"
+Grant-GasSidAccess -Path "$DataDir\cache" -Grant "${worker}:M:OICI", "${web}:RX:OICI"
+Grant-GasSidAccess -Path "$DataDir\tmp\web" -Replace -Grant 'S-1-5-18:F:OICI', 'S-1-5-32-544:F:OICI', "${web}:M:OICI"
+Grant-GasSidAccess -Path "$DataDir\tmp\worker" -Replace -Grant 'S-1-5-18:F:OICI', 'S-1-5-32-544:F:OICI', "${worker}:M:OICI"
 
 # D4-43 CP-01: admission of the completed tree under the services' principal model, before any service starts. This is
 # the same native rule the services apply to their staging directory at run time.

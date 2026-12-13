@@ -236,7 +236,7 @@ try {
     try {
         $pre = Invoke-GasChainCheck -JavaExe $Java -JarPath $Jar -Path $ov -Mode application
         Write-Output "CONTROL final application trust: the tree before the data grant is admitted: $(($pre -split "`n")[0])"
-        Invoke-Icacls "$ov\staging" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*${webSidC}:(OI)(CI)M" "*${workerSidC}:(OI)(CI)M"
+        Grant-GasSidAccess -Path "$ov\staging" -Replace -Grant 'S-1-5-18:F:OICI', 'S-1-5-32-544:F:OICI', "${webSidC}:M:OICI", "${workerSidC}:M:OICI"
         $msg = $null
         try { Invoke-GasChainCheck -JavaExe $Java -JarPath $Jar -Path $ov -Mode application | Out-Null; $msg = 'ADMITTED' }
         catch { $msg = $_.Exception.Message }
@@ -250,7 +250,7 @@ try {
     }
     $inst = Get-Content -Raw -LiteralPath .\deploy\windows\install-services.ps1
     $iSep = $inst.IndexOf('Invoke-GasSeparationCheck -JavaExe'); $iFirstMut = $inst.IndexOf('New-GasInstallationDirectory -Path $q')
-    $iLastGrant = $inst.LastIndexOf('Invoke-Icacls "$DataDir\tmp\worker"'); $iFinal = $inst.LastIndexOf('-Path $AppDir -Mode application'); $iExec = $inst.IndexOf('& $exe install')
+    $iLastGrant = $inst.LastIndexOf('Grant-GasSidAccess -Path "$DataDir\tmp\worker"'); $iFinal = $inst.LastIndexOf('-Path $AppDir -Mode application'); $iExec = $inst.IndexOf('& $exe install')
     if (-not ($iSep -ge 0 -and $iSep -lt $iFirstMut -and $iLastGrant -lt $iFinal -and $iFinal -lt $iExec)) { Fail "installer order: separation $iSep < first mutation $iFirstMut; last grant $iLastGrant < final application check $iFinal < first wrapper execution $iExec" }
     Write-Output 'CONTROL installer order (D4-45 CP-01): separation check before the first mutation; all grants, then the final application trust check, then the first wrapper execution'
 } finally {
