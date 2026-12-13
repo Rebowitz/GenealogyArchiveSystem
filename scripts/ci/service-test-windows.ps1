@@ -227,12 +227,27 @@ try {
     # (7) the final application trust rule after all grants: had an overlapping layout been installed, the data grants
     # (here the installer's own staging grant, services Modify) leave the application tree service-writable, and the
     # native application rule refuses it. In the D4-44 installer that final check ran only after `& $exe install`.
-    $ov = Join-Path $sRoot 'Overlap'
+    # Under Program Files (as the D4-44 AppDir controls), so the ancestor chain itself is admissible and only the
+    # service write grant can cause the refusal; the control first shows the same tree admitted before that grant.
+    $ovRoot = & $cRoot 'overlap'
+    $ov = Join-Path $ovRoot 'App'
     [void](New-GasInstallationDirectory -Path $ov -Sddl $appDirSddlC)
-    [void](New-GasInstallationDirectory -Path "$ov\staging" -Sddl $protectedC)
-    Invoke-Icacls "$ov\staging" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*${webSidC}:(OI)(CI)M" "*${workerSidC}:(OI)(CI)M"
-    try { Invoke-GasChainCheck -JavaExe $Java -JarPath $Jar -Path $ov -Mode application | Out-Null; Fail 'an application tree made service-writable by the data grants was admitted' }
-    catch { if ($_.Exception.Message -notmatch 'Unsupported AppDir') { throw }; Write-Output "CONTROL final application trust after the data grants: an overlapped tree is refused natively: $((($_.Exception.Message -split "`n") | Where-Object { $_ -match 'holds' } | Select-Object -First 1).Trim())" }
+    [void](New-GasInstallationDirectory -Path "$ov\staging" -Sddl $appDirSddlC)
+    try {
+        $pre = Invoke-GasChainCheck -JavaExe $Java -JarPath $Jar -Path $ov -Mode application
+        Write-Output "CONTROL final application trust: the tree before the data grant is admitted: $(($pre -split "`n")[0])"
+        Invoke-Icacls "$ov\staging" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*${webSidC}:(OI)(CI)M" "*${workerSidC}:(OI)(CI)M"
+        $msg = $null
+        try { Invoke-GasChainCheck -JavaExe $Java -JarPath $Jar -Path $ov -Mode application | Out-Null; $msg = 'ADMITTED' }
+        catch { $msg = $_.Exception.Message }
+        if ($msg -notmatch 'Unsupported AppDir' -or ($msg -notmatch [regex]::Escape($webSidC) -and $msg -notmatch [regex]::Escape($workerSidC))) {
+            Fail "an application tree made service-writable by the data grants was not refused for the service grant: $msg"
+        }
+        $why = @(($msg -split "`n") | Where-Object { $_ -match [regex]::Escape($webSidC) -or $_ -match [regex]::Escape($workerSidC) })[0]
+        Write-Output "CONTROL final application trust after the data grants: the same tree, once service-writable, is refused natively: $("$why".Trim())"
+    } finally {
+        Remove-Item -LiteralPath $ovRoot -Recurse -Force
+    }
     $inst = Get-Content -Raw -LiteralPath .\deploy\windows\install-services.ps1
     $iSep = $inst.IndexOf('Invoke-GasSeparationCheck -JavaExe'); $iFirstMut = $inst.IndexOf('New-GasInstallationDirectory -Path $q')
     $iLastGrant = $inst.LastIndexOf('Invoke-Icacls "$DataDir\tmp\worker"'); $iFinal = $inst.LastIndexOf('-Path $AppDir -Mode application'); $iExec = $inst.IndexOf('& $exe install')

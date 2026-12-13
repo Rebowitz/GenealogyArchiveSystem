@@ -58,7 +58,8 @@ class CliTest {
         assertThat(stderr()).contains("--path=<directory>");
         assertThat(cli(Map.of()).run(new String[]{"check-installation-chain", "--path=x", "--mode=lenient"}).exitCode())
                 .isEqualTo(Cli.EXIT_USAGE);
-        assertThat(stderr()).contains("--mode must be runtime, existing or application");
+        // D4-45 CP-01: the read-only separation mode (AppDir/DataDir native disjointness) joins the admitted modes.
+        assertThat(stderr()).contains("--mode must be runtime, existing, application or separation");
     }
 
     @Test
