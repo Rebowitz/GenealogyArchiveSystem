@@ -169,7 +169,7 @@ These figures are **planning estimates**, not a measured host admission. The mea
 | L2 | enrol Linux, then record offline (record) | as L1 | 60.0 | as L1 | 110.5 |
 | L2c | optional: ONE Linux checkpoint (record, `checkpoint`) | L1 + 42 | 102.0 | 109,521,666,048 | 68.5 |
 | L3 | export Linux evidence (`export`) | L1 + 4 | 64.0 (106.0 with L2c) | 68,719,476,736 | 106.5 (64.5) |
-| L4 | external copy verified, remove Linux only (`cleanup -OnlyVm`) | ISOs 9 + Linux export 4 + 0.02 | 18.0 | 19,327,352,832 | 152.5 |
+| L4 | external copy verified, remove Linux only (`cleanup -Mode scoped`) | ISOs 9 + Linux export 4 + 0.02 | 18.0 | 19,327,352,832 | 152.5 |
 | W1 | provision Windows + authority medium (provision) | 18 + 80 + 2 + 6 (saved state) + 0.02 | 106.0 | 113,816,633,344 (+16 MiB) | 64.5 |
 | W2 | enrol Windows, then record offline (record) | as W1 | 106.0 | as W1 | 64.5 |
 | W3 | *(future, separately authorized)* calibration scratch + ETW | W1 + 8 + 0.5 | 114.5 | 122,943,438,848 | 56.0 |
@@ -360,16 +360,22 @@ is a refusal.
    - manifest, then COMPLETE (otherwise INCOMPLETE is kept);
    - a separate sanitized `published` copy.
    Copy the export to owner-held external storage. The owner verifies it there.
-5. **Remove Linux only** (`09-Cleanup.ps1 -OnlyVm GAS-GateB-Linux -RequiredExports … -ExternalCopyRoot …`). It refuses
-   on any of these:
-   - an empty required list;
-   - an unlisted or INCOMPLETE export;
-   - a local or external manifest mismatch;
-   - an external copy inside the workspace;
-   - an unrecorded disk or an unapproved medium.
+5. **Remove Linux only** (D4-45 CP-05: `09-Cleanup.ps1 -Mode scoped -VmName GAS-GateB-Linux`; the D4-42 form
+   `-OnlyVm … -RequiredExports … -ExternalCopyRoot …` no longer exists). It refuses on any of these:
+   - no owner-approved scoped retention receipt (`RETENTION-RECEIPT-scoped-Linux.txt`), or a full receipt;
+   - an INCOMPLETE export or another export of the same guest that the receipt does not cover;
+   - any retained member missing, altered or extra at the non-redirected destination;
+   - an unattributable file in the guest folder (not a recorded disk or the VM's own file);
+   - an interrupted or conflicting earlier cleanup.
+   It removes only the planned VM, files and (when empty) directories; media, Authority and Evidence stay.
 6. **Windows**: repeat steps 1–5 with `GAS-GateB-Windows` (W1–W4). Checkpoints stay disabled throughout.
-7. **Final cleanup** (`09-Cleanup.ps1` without `-OnlyVm`) only after owner acceptance and verified external copies of
-   every required export.
+7. **Final cleanup** (`09-Cleanup.ps1 -Mode full`) only after owner acceptance and the owner's approval of the full
+   retention receipt.
+   **D4-45 limitation (recorded, not resolved here).** Provisioning the Windows guest after the Linux record stage needs
+   a new generation, so its evidence runs under a new, independent schedule (successor continuation is DEFERRED). A
+   full cleanup is verified per schedule and refuses while an export of another schedule (the Linux export) remains in
+   `Evidence`: that evidence is preserved, never deleted. How the final cleanup of a two-schedule lifecycle is
+   authorized is an owner decision.
 
 Resume after an interruption is a separate `resume` operation under a current record. An expired record ends
 authority. It authorizes neither cleanup nor export.

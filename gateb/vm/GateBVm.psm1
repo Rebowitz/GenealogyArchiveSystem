@@ -22,12 +22,21 @@ function Get-GateBRoot { $script:Root }
 #    every virtual disk including hidden ones, at its remaining dynamic growth (capacity - allocation), with complete
 #    parent chains; every registered Gate B guest with its saved-state reserve; the active-guest count. Discovery never
 #    suppresses an error: an enumeration or capacity failure, an unsupported disk type, an incomplete parent chain, a
-#    reparse point, a disk outside the workspace or an unrecorded or unexpectedly absent guest is a refusal reason. Only
-#    an absence the calling transition names (-ExpectedAbsent) or the recorded state establishes is absence.
+#    reparse point, a disk outside the workspace or an unrecorded or unexpectedly absent guest is a refusal reason.
 #  * exact byte arithmetic in [decimal] (no overflow); invalid, negative or non-integer values refuse.
+# D4-45 CP-03 (D4-43-IR-03, D4-45E): storage identity and adjacency.
+#  * Every Gate B guest's VM location, configuration location, checkpoint (snapshot) location and smart-paging location
+#    must be established and inside the workspace, so its configuration, checkpoint, paging and saved-state bytes are in
+#    the inventoried bytes; a Saved guest's state file must be an inventoried workspace file named by its GUID.
+#  * vm-ids.txt is parsed strictly: a malformed or unknown line refuses (it is never skipped).
+#  * Absence is attributable only: a recorded guest is absent only when retired in vm-ids.txt or named with its exact
+#    recorded GUID by -AttributedAbsence name=guid (from the exact prior cleanup ledger). The D4-44 -ExpectedAbsent (any
+#    name the caller lists) is removed.
+#  * The admission is bound to the admitted operation AND guest (-Guest must equal the authority's admitted guest).
+#  * Each gateb/vm transition calls the admission immediately before its first mutation and after any confirmation.
 # Refusal changes nothing and deletes nothing: resource pressure is never cleanup authority.
 # -PlanningOnly (00-Preflight, 04-Status) evaluates the governing limits and admits nothing. -Seam exists only for the
-# synthetic controls (gateb/vm-controls/CP03-SyntheticControls.ps1); no gateb/vm script passes it.
+# synthetic and production-composition controls (gateb/vm-controls); no gateb/vm script passes it.
 
 $script:VhdExtensions = @('.vhdx', '.avhdx', '.vhd', '.avhd', '.vhds')
 
@@ -78,7 +87,7 @@ function Get-GateBEffectiveLimits([hashtable]$Approved, [string]$Operation, [dat
 function Get-GateBInventory {
     param([string]$Root = $script:Root, [scriptblock]$VmQuery = { @(Get-VM -ErrorAction Stop) },
           [scriptblock]$FileQuery = { param($r) @(Get-ChildItem -LiteralPath $r -Recurse -Force -ErrorAction Stop) },
-          [scriptblock]$VhdQuery = { param($p) Get-VHD -Path $p -ErrorAction Stop }, [object]$VmIdLines = $null, [string[]]$ExpectedAbsent = @())
+          [scriptblock]$VhdQuery = { param($p) Get-VHD -Path $p -ErrorAction Stop }, [object]$VmIdLines = $null, [string[]]$AttributedAbsence = @())
     $problems = New-Object System.Collections.Generic.List[string]
     $inv = @{ Used = [decimal]0; Growth = [decimal]0; Reserve = [decimal]0; Active = 0; Disks = @(); Vms = @(); Problems = $problems }
     $files = @()
@@ -121,16 +130,23 @@ function Get-GateBInventory {
         $gate = @($all | Where-Object { $script:VmNames -contains $_.Name })
         $inv.Vms = $gate
         $current = @{}
+        foreach ($p in @(Test-GateBVmIdLines @($VmIdLines))) { $problems.Add($p) }
         foreach ($l in @($VmIdLines)) {
             $t = ([string]$l) -split ' '
             if ($t.Count -lt 2) { continue }
             if ($script:VmNames -contains $t[0]) { $current[$t[0]] = $t[1] }
             elseif ($t[0] -like '*-Retired') { $base = ($t[0] -replace '-Retired$', ''); if ($current[$base] -eq $t[1]) { $current.Remove($base) } }
         }
-        foreach ($n in $current.Keys) {
-            if (-not ($gate | Where-Object { $_.Name -eq $n }) -and $ExpectedAbsent -notcontains $n) {
-                $problems.Add("recorded guest $n ($($current[$n])) is not registered (unexpected absence; its reserves cannot be attributed)")
+        foreach ($n in @($current.Keys)) {
+            if (-not ($gate | Where-Object { $_.Name -eq $n }) -and $AttributedAbsence -cnotcontains "$n=$($current[$n])") {
+                $problems.Add("recorded guest $n ($($current[$n])) is not registered (unattributed absence: neither retired nor named with its recorded GUID by the prior cleanup ledger; its reserves cannot be attributed)")
             }
+        }
+        foreach ($x in @($AttributedAbsence)) {
+            $nm = ($x -split '=', 2)[0]
+            if ($x -cnotmatch '^GAS-GateB-(Linux|Windows)=[0-9a-fA-F-]{36}$' -or $current[$nm] -ne ($x -split '=', 2)[1]) {
+                $problems.Add("attributed absence '$x' does not name a recorded current guest with its exact GUID (refused)")
+            } elseif ($gate | Where-Object { $_.Name -eq $nm }) { $problems.Add("attributed absence '$x' names a guest that is registered (not absent)") }
         }
         foreach ($vm in $gate) {
             if ($current.ContainsKey($vm.Name) -and [string]$vm.Id -ne $current[$vm.Name]) { $problems.Add("$($vm.Name) is registered as $($vm.Id), not the recorded $($current[$vm.Name])") }
@@ -141,6 +157,19 @@ function Get-GateBInventory {
             # state file is already in the workspace bytes (not counted twice).
             elseif ([string]$vm.State -ne 'Saved') { $inv.Reserve += $mem }
             if ([string]$vm.State -ne 'Off') { $inv.Active++ }
+            # D4-45 CP-03: configuration, checkpoint, paging and VM locations established and inside the workspace.
+            foreach ($loc in 'Path', 'ConfigurationLocation', 'SnapshotFileLocation', 'SmartPagingFilePath') {
+                $lv = if ($vm.PSObject.Properties[$loc]) { [string]$vm.$loc } else { '' }
+                if (-not $lv) { $problems.Add("$($vm.Name) $loc is not established (its bytes cannot be attributed)") }
+                elseif (-not ($lv.TrimEnd('\') + '\').StartsWith($Root + '\', [StringComparison]::OrdinalIgnoreCase)) {
+                    $problems.Add("$($vm.Name) $loc $lv is outside the workspace (unattributed external storage)")
+                }
+            }
+            if ([string]$vm.State -eq 'Saved') {
+                $g = [string]$vm.Id
+                $state = @($files | Where-Object { -not $_.PSIsContainer -and $_.Extension -in '.vmrs', '.vsv', '.bin' -and $g -and $_.Name.IndexOf($g, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+                if (-not $state.Count) { $problems.Add("$($vm.Name) is Saved but its saved-state file is not an inventoried workspace file named by its GUID (unattributed saved state)") }
+            }
             foreach ($hd in @($vm.HardDrives)) {
                 $p = [string]$hd.Path
                 if (-not $p.StartsWith($Root + '\', [StringComparison]::OrdinalIgnoreCase)) { $problems.Add("$($vm.Name) uses disk $p outside the workspace (unattributed external storage)") }
@@ -149,6 +178,22 @@ function Get-GateBInventory {
         }
     }
     $inv
+}
+
+# D4-45 CP-03: strict vm-ids.txt lines. Each is "<guest> <VM GUID>", "<guest>-System|-Evidence|-Checkpoint <disk id>",
+# "<guest>-Retired <VM GUID>" or "<guest>-Authority <iso sha256> <record sha256>". Problems for every other line.
+function Test-GateBVmIdLines([string[]]$Lines) {
+    $problems = New-Object System.Collections.Generic.List[string]
+    $id = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
+    $i = 0
+    foreach ($l in @($Lines)) {
+        $i++
+        $s = [string]$l
+        if ($s -cmatch "^GAS-GateB-(Linux|Windows)(-(System|Evidence|Checkpoint|Retired))? $id$") { continue }
+        if ($s -cmatch '^GAS-GateB-(Linux|Windows)-Authority [0-9a-f]{64} [0-9a-f]{64}$') { continue }
+        $problems.Add("malformed or unknown vm-ids.txt line $i ('$s'): resource identity ambiguous (refused, never skipped)")
+    }
+    $problems
 }
 
 function Get-FFreeBytes {
@@ -167,13 +212,17 @@ function Get-GateBPossibleGrowthBytes { $i = Get-GateBInventory; if ($i.Problems
 # admission (record digest, operation, step, bytes) for the caller's record.
 function Assert-GateBStorage {
     param([Parameter(Mandatory)][object]$AdditionalBytes, [Parameter(Mandatory)][string]$Step, [hashtable]$Approved, [string]$Operation,
-          [switch]$PlanningOnly, [switch]$StartsGuest, [string[]]$ExpectedAbsent = @(), [hashtable]$Seam)
+          [string]$Guest, [switch]$PlanningOnly, [switch]$StartsGuest, [string[]]$AttributedAbsence = @(), [hashtable]$Seam)
     if ($PlanningOnly) {
         $limits = @{ Ceiling = [decimal]$script:BudgetBytes; Floor = [decimal]$script:FloorBytes; RecordSha = 'none (planning only; admits nothing)'; Operation = 'planning'; Problems = @() }
     } else {
-        $limits = Get-GateBEffectiveLimits $Approved $Operation $(if ($Seam -and $Seam.Now) { $Seam.Now } else { [datetime]::UtcNow })
+        $limits = Get-GateBEffectiveLimits $Approved $Operation $(if ($Seam -and $Seam.ContainsKey('Now')) { $Seam.Now } else { [datetime]::UtcNow })
+        # D4-45 CP-03: the admission is bound to the guest the authority was admitted for ('-' for a guest-independent step).
+        if (-not $Guest -or -not $Approved -or [string]$Approved['admitted_guest'] -cne $Guest) {
+            $limits.Problems.Add("the authority was admitted for guest '$(if ($Approved) { $Approved['admitted_guest'] })', not '$Guest' (guest binding; stale or mismatched authority)")
+        }
     }
-    $ia = @{ ExpectedAbsent = $ExpectedAbsent }
+    $ia = @{ AttributedAbsence = $AttributedAbsence }
     if ($Seam) { foreach ($k in 'Root', 'VmQuery', 'FileQuery', 'VhdQuery', 'VmIdLines') { if ($Seam.ContainsKey($k)) { $ia[$k] = $Seam[$k] } } }
     $inv = Get-GateBInventory @ia
     $problems = New-Object System.Collections.Generic.List[string]
@@ -347,7 +396,7 @@ function Assert-GateBAuthority {
     $a
 }
 
-# D4-44 CP-02: runs gateb.identity.EvidenceMain (export-verify, cleanup-verify, receipt) from the checkout's verified
+# D4-44 CP-02 / D4-45: runs gateb.identity.EvidenceMain (register, export-verify, receipt, cleanup-plan, cleanup-start) from the checkout's verified
 # class tree; the verifier admits its own authority. Returns @{ Exit; Lines }.
 function Invoke-GateBEvidenceMain([string[]]$Arguments) {
     $java = Join-Path $env:JAVA_HOME 'bin\java.exe'
@@ -672,6 +721,315 @@ function Test-GateBAuthorityScope([string]$Folder, [string[]]$VmIdLines) {
     $problems
 }
 
+# ---- D4-45 production transitions (thin gateb/vm scripts call these) ---------------------------------------------------
+# The decisions, ordering and scope handling of 03, 07, 08 and 09 live here, unchanged between production and the
+# production-composition controls (gateb/vm-controls/CP45-ProductionControls.ps1). -Effects replaces ONLY external
+# effects: the owner-channel admission (Authority), the Java verifier process (Java), the workspace volume check, the
+# Hyper-V verbs, the F: free-space reading, operator input (Confirm) and the inventory queries (StorageSeam). No gateb/vm
+# script passes -Effects.
+
+function Get-GateBEffects([hashtable]$Effects) {
+    $fx = @{
+        Authority     = { param($Repo, $Operation, $Guest) Assert-GateBAuthority -Repo $Repo -Operation $Operation -Guest $Guest }
+        Java          = { param([string[]]$Arguments) Invoke-GateBEvidenceMain $Arguments }
+        Workspace     = { Assert-GateBWorkspace }
+        Vm            = { param($Name) if (Get-GateBVmOrNull $Name) { Assert-GateBVm $Name } else { $null } }
+        OneActive     = { param($Name) Assert-OneActiveGuest $Name }
+        Posture       = { param($Name, $Posture) Set-GateBNetworkPosture $Name $Posture | Out-Null }
+        Configuration = { param($Approved, $Name, $Posture) Assert-GateBVmConfiguration $Approved $Name $Posture | Out-Null }
+        StartVm       = { param($Name) Start-VM -Name $Name }
+        RestartVm     = { param($Name) Restart-VM -Name $Name -Force }
+        StopVm        = { param($Name) Stop-VM -Name $Name -TurnOff -Force }
+        RemoveVm      = { param($Name) Get-VMSnapshot -VMName $Name | Remove-VMSnapshot; while ((Get-VM -Name $Name).Status -match 'Merging') { Start-Sleep -Seconds 5 }; Remove-VM -Name $Name -Force }
+        VhdId         = { param($Path) [string](Get-VHD -Path $Path -ErrorAction Stop).DiskIdentifier }
+        CreateGuest   = { param($Spec, $Approved, $IdsFile) New-GateBGuest $Spec $Approved $IdsFile }
+        Confirm       = { param($Prompt) Read-Host $Prompt }
+        Free          = { Get-FFreeBytes }
+        StorageSeam   = $null
+    }
+    if ($Effects) { foreach ($k in @($Effects.Keys)) { if (-not $fx.ContainsKey($k)) { throw "unknown effect $k" }; $fx[$k] = $Effects[$k] } }
+    $fx
+}
+
+# The resource admission of a transition, bound to its operation and guest, issued immediately before its mutation.
+function Invoke-GateBAdmission([hashtable]$Fx, [hashtable]$Approved, [string]$Operation, [string]$Guest, [object]$Add, [string]$Step, [switch]$StartsGuest) {
+    $a = @{ AdditionalBytes = $Add; Step = $Step; Approved = $Approved; Operation = $Operation; Guest = $Guest; StartsGuest = $StartsGuest }
+    if ($Fx.StorageSeam) { $a.Seam = $Fx.StorageSeam }
+    Assert-GateBStorage @a
+}
+
+function Get-GateBProblemText($Result) {
+    $p = @(@($Result.Lines) | Where-Object { $_ -like 'PROBLEM *' })
+    if ($p.Count) { $p -join '; ' } else { "verifier exit $($Result.Exit): $(@($Result.Lines) -join ' | ')" }
+}
+
+# 03: creates ONE named guest under 'provision' (D4-45 CP-04: a provision-stage record with the empty evidence
+# contract). Order: authority -> workspace -> approved configuration -> absence and rebuild lineage -> admission
+# (bound, immediately before) -> creation. -ExpectedAbsent is gone: a new name is simply not yet recorded.
+function Invoke-GateBCreateVm {
+    param([Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][ValidateSet('GAS-GateB-Linux', 'GAS-GateB-Windows')][string]$VmName,
+          [Parameter(Mandatory)][string]$Iso, [hashtable]$Effects)
+    $fx = Get-GateBEffects $Effects
+    $approved = & $fx.Authority $Repo 'provision' $VmName
+    & $fx.Workspace
+    $Iso = Assert-UnderRoot $Iso
+    $g = Get-GateBApprovedGuest $approved $VmName
+    $root = Get-GateBRoot
+    $specs = @(
+        @{ Name = 'GAS-GateB-Linux';   Dir = "$root\Linux";   Cpu = 2; Ram = 4GB; Disk = 40GB; Iso = $Iso; Template = 'MicrosoftUEFICertificateAuthority' },
+        @{ Name = 'GAS-GateB-Windows'; Dir = "$root\Windows"; Cpu = 2; Ram = 6GB; Disk = 80GB; Iso = $Iso; Template = 'MicrosoftWindows' }
+    )
+    $s = @($specs | Where-Object { $_.Name -eq $VmName })[0]
+    if ($s.Cpu -ne $g.Cpu -or $s.Ram -ne ($g.MemoryMB * 1MB) -or $s.Disk -ne ($g.DiskGB * 1GB)) { throw "The approved configuration of $VmName differs from this script's. Nothing created." }
+    if (& $fx.Vm $VmName) { throw "$VmName already exists. Stop and report." }
+    $idsFile = Join-Path $root 'vm-ids.txt'
+    $prior = @(Test-GateBRebuildLineage @(if (Test-Path -LiteralPath $idsFile) { Get-Content -LiteralPath $idsFile }) $VmName -ForNewProvision)
+    if ($prior.Count) { throw "Rebuild refused, nothing created: $($prior -join '; ')" }
+    Invoke-GateBAdmission $fx $approved 'provision' $VmName ($s.Disk + 2GB + $s.Ram) "Create $VmName (fully grown, with saved-state allowance)" | Out-Null
+    & $fx.CreateGuest $s $approved $idsFile
+    'Start ONE VM at a time (Assert-OneActiveGuest); the other guest is provisioned only after this one is exported and removed.'
+}
+
+# The 03 mutation itself (Hyper-V): Generation 2, dynamic VHDX, checkpoints disabled, 2 GiB evidence VHDX, adapter
+# disconnected; identities recorded in vm-ids.txt as they are created.
+function New-GateBGuest([hashtable]$s, [hashtable]$Approved, [string]$IdsFile) {
+    $vhd = Join-Path $s.Dir "$($s.Name).vhdx"
+    New-VM -Name $s.Name -Generation 2 -Path $s.Dir -MemoryStartupBytes $s.Ram -NewVHDPath $vhd -NewVHDSizeBytes $s.Disk -SwitchName 'Default Switch' | Out-Null
+    $vm = Get-VM -Name $s.Name
+    "$($s.Name) $($vm.Id.Guid)" | Add-Content -Encoding ASCII -LiteralPath $IdsFile
+    "$($s.Name)-System $((Get-VHD -Path $vhd).DiskIdentifier)" | Add-Content -Encoding ASCII -LiteralPath $IdsFile
+    Set-VM -Name $s.Name -ProcessorCount $s.Cpu -StaticMemory -CheckpointType Disabled -AutomaticCheckpointsEnabled $false `
+        -SnapshotFileLocation (Join-Path $s.Dir 'Checkpoints') -SmartPagingFilePath $s.Dir -AutomaticStartAction Nothing -AutomaticStopAction ShutDown
+    Set-VMFirmware -VMName $s.Name -EnableSecureBoot On -SecureBootTemplate $s.Template
+    Assert-GateBApprovedMedium $Approved $s.Iso | Out-Null   # SHA-256 computed now, immediately before attachment
+    Add-VMDvdDrive -VMName $s.Name -Path $s.Iso
+    Set-VMFirmware -VMName $s.Name -FirstBootDevice (Get-VMDvdDrive -VMName $s.Name)
+    $ev = Join-Path $s.Dir "$($s.Name)-Evidence.vhdx"
+    New-VHD -Path $ev -SizeBytes 2GB -Dynamic | Out-Null
+    "$($s.Name)-Evidence $((Get-VHD -Path $ev).DiskIdentifier)" | Add-Content -Encoding ASCII -LiteralPath $IdsFile
+    Add-VMHardDiskDrive -VMName $s.Name -Path $ev
+    Disable-VMIntegrationService -VMName $s.Name -Name 'Guest Service Interface'   # no host file copy, no shared folders
+    Set-GateBNetworkPosture $s.Name Offline | Out-Null
+    Assert-GateBVmConfiguration $Approved $s.Name Offline | Out-Null
+    "created $($s.Name) ($($vm.Id.Guid)): $($s.Cpu) vCPU, $([int]($s.Ram/1GB)) GiB, $([int]($s.Disk/1GB)) GiB dynamic VHDX, 2 GiB evidence VHDX, adapter disconnected"
+}
+
+# 07 (D4-45 CP-03 adjacency): the admission precedes the first mutation; nothing (not even the Authority folder or a
+# ledger line) is created before it. Order: authority -> workspace -> guest state -> descriptor -> no prior attempt ->
+# admission (16 MiB, guest bound) -> folder, BUILD-STARTED, staging, image, attachment.
+function Invoke-GateBAuthorityMedium {
+    param([Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][ValidateSet('GAS-GateB-Linux', 'GAS-GateB-Windows')][string]$VmName, [hashtable]$Effects)
+    $fx = Get-GateBEffects $Effects
+    $approved = & $fx.Authority $Repo 'authority' $VmName
+    & $fx.Workspace
+    $vm = & $fx.Vm $VmName
+    if (-not $vm) { throw "$VmName is not registered. Nothing built." }
+    if ([string]$vm.State -ne 'Off') { throw "$VmName must be Off before its authority medium is attached." }
+    $bytes = [byte[]]$approved['admitted_bytes']          # the exact admitted bytes (never re-read from the record file)
+    $digest = $approved['admitted_sha256']
+    $descriptor = [byte[]]$approved['medium_descriptor']
+    $dp = @(Test-GateBMediumDescriptor $descriptor $approved $VmName)
+    if ($dp.Count) { throw "Medium descriptor refused, nothing built: $($dp -join '; ')" }
+    $dir = Assert-UnderRoot (Join-Path (Get-GateBRoot) 'Authority')
+    $iso = Join-Path $dir ("{0}-{1}-g{2}-{3}.iso" -f $VmName, $approved['record'], $approved['generation'], $digest.Substring(0, 16))
+    $partial = "$iso.partial"
+    if ((Test-Path -LiteralPath $iso) -or (Test-Path -LiteralPath $partial)) { throw "$iso (or an incomplete attempt of it) already exists; an authority medium is never rewritten." }
+    Invoke-GateBAdmission $fx $approved 'authority' $VmName 16MB "Authority medium for $VmName" | Out-Null
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $ledger = Join-Path $dir 'attachments.txt'
+    $descSha = Get-GateBSha256 $descriptor
+    $who = "vm=$([string]$vm.Id) guest=$VmName generation=$($approved['generation']) record=$($approved['record']) record_sha256=$digest descriptor_sha256=$descSha"
+    Add-GateBLedgerLine $ledger "BUILD-STARTED $who"
+    $pvLine = [Text.Encoding]::ASCII.GetBytes("$digest`n")
+    $stage = Assert-UnderRoot (Join-Path $dir ("stage-" + [Guid]::NewGuid()))
+    New-Item -ItemType Directory -Path (Join-Path $stage 'GASPV') | Out-Null
+    try {
+        [IO.File]::WriteAllBytes((Join-Path $stage 'GASPV\PV.sha256'), $pvLine)
+        [IO.File]::WriteAllBytes((Join-Path $stage 'GASPV\PERSISTENT-PREPARATION.authorization'), $bytes)
+        [IO.File]::WriteAllBytes((Join-Path $stage 'GASPV\MEDIUM.txt'), $descriptor)
+        $fsi = New-Object -ComObject IMAPI2FS.MsftFileSystemImage
+        $fsi.FileSystemsToCreate = 3   # ISO 9660 + Joliet
+        $fsi.VolumeName = 'GASPV'
+        $fsi.Root.AddTree($stage + '\GASPV', $true)
+        $stream = $fsi.CreateResultImage().ImageStream
+        if (-not ('GateB.IsoWriter' -as [type])) {
+            Add-Type -TypeDefinition @'
+namespace GateB {
+    using System; using System.IO; using System.Runtime.InteropServices.ComTypes;
+    public static class IsoWriter {
+        public static void Write(object comStream, string path) {
+            IStream s = (IStream)comStream; byte[] buf = new byte[65536]; IntPtr pRead = System.Runtime.InteropServices.Marshal.AllocHGlobal(4);
+            try { using (FileStream f = new FileStream(path, FileMode.CreateNew, FileAccess.Write)) {
+                while (true) { s.Read(buf, buf.Length, pRead); int n = System.Runtime.InteropServices.Marshal.ReadInt32(pRead); if (n <= 0) break; f.Write(buf, 0, n); } } }
+            finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(pRead); }
+        }
+    }
+}
+'@
+        }
+        [GateB.IsoWriter]::Write($stream, $partial)
+        $carry = @(Test-GateBIsoCarries $partial @{ 'admitted record' = $bytes; 'medium descriptor' = $descriptor; 'digest line' = $pvLine })
+        if ($carry.Count) { throw "the built image is not the admitted medium: $($carry -join '; ')" }
+    } catch {
+        Add-GateBLedgerLine $ledger "BUILD-FAILED $who reason=$($_.Exception.Message -replace '\s+', '_')"
+        throw "Authority medium construction failed; $partial (if any) is kept as an incomplete attempt and never attached: $($_.Exception.Message)"
+    } finally {
+        Remove-Item -LiteralPath $stage -Recurse -Force
+    }
+    Move-Item -LiteralPath $partial -Destination $iso
+    Set-ItemProperty -LiteralPath $iso -Name IsReadOnly -Value $true
+    $isoSha = (Get-FileHash -Algorithm SHA256 -LiteralPath $iso).Hash.ToLowerInvariant()
+    "$VmName-Authority $isoSha $digest" | Add-Content -Encoding ASCII -LiteralPath (Join-Path (Get-GateBRoot) 'vm-ids.txt')
+    try {
+        Get-VMDvdDrive -VMName $VmName | Where-Object { $_.Path -and (Split-Path (Split-Path $_.Path) -Leaf) -eq 'Authority' } | Remove-VMDvdDrive
+        Add-VMDvdDrive -VMName $VmName -Path $iso
+        $att = @(Get-VMDvdDrive -VMName $VmName | Where-Object { $_.Path -and (Split-Path (Split-Path $_.Path) -Leaf) -eq 'Authority' })
+        if ($att.Count -ne 1 -or $att[0].Path -ne $iso) { throw "$($att.Count) authority media attached (exactly $iso required)" }
+        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $att[0].Path).Hash.ToLowerInvariant() -ne $isoSha) { throw 'the attached image changed after construction' }
+        & $fx.Configuration $approved $VmName 'Offline'
+    } catch {
+        Add-GateBLedgerLine $ledger "ATTACH-FAILED $who medium_sha256=$isoSha reason=$($_.Exception.Message -replace '\s+', '_')"
+        throw "Authority medium attachment failed (recorded; no recorder may rely on it): $($_.Exception.Message)"
+    }
+    Add-GateBLedgerLine $ledger "ATTACHED $who medium_sha256=$isoSha"
+    "authority medium $iso (sha256 $isoSha) carrying record $($approved['record']) generation $($approved['generation']) digest $digest attached to $VmName"
+}
+
+# 08 (D4-45 CP-02 / CP-03): authority (a schedule-free host step) -> workspace -> guest -> one active -> state (Saved is
+# refused explicitly: Saved-state resume is DEFERRED) -> admission (guest bound, immediately before) -> for record and
+# resume, the durable LAUNCHED registration of exactly the scheduled attempts this start may run (EvidenceMain register:
+# validated against the schedule, appended with DSYNC to Authority\attachments.txt) -> posture -> configuration -> start.
+# A -Restart continues the attempt already registered (it registers nothing).
+function Invoke-GateBStartGuest {
+    param([Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][ValidateSet('GAS-GateB-Linux', 'GAS-GateB-Windows')][string]$VmName,
+          [Parameter(Mandatory)][ValidateSet('setup', 'record', 'resume')][string]$Operation, [string[]]$Attempt = @(), [switch]$Restart,
+          [Parameter(Mandatory)][string]$Script, [hashtable]$Effects)
+    $fx = Get-GateBEffects $Effects
+    $Attempt = @($Attempt | Where-Object { $_ })
+    if ($Operation -eq 'setup' -or $Restart) {
+        if ($Attempt.Count) { throw '-Attempt registers new scheduled attempts; it applies only to a record or resume start (a restart continues the registered attempt). Nothing changed.' }
+    } elseif (-not $Attempt.Count) { throw "A '$Operation' start must name the scheduled attempts it launches (-Attempt <case>/a<N>); they are registered durably before Start-VM. Nothing changed." }
+    $approved = & $fx.Authority $Repo $Operation $VmName
+    & $fx.Workspace
+    $vm = & $fx.Vm $VmName
+    if (-not $vm) { throw "$VmName is not registered. Nothing changed." }
+    & $fx.OneActive $VmName
+    $state = [string]$vm.State
+    if ($state -eq 'Saved') { throw "$VmName is Saved. Saved-state resume is DEFERRED and UNSUPPORTED (D4-45 CP-03): a Saved guest is refused explicitly. Nothing changed; report to the owner." }
+    if ($Restart -and $state -ne 'Running') { throw "$VmName is $state; -Restart applies only to a running guest. Nothing changed." }
+    if (-not $Restart -and $state -ne 'Off') { throw "$VmName is $state, not Off. Nothing changed." }
+    $posture = if ($Operation -eq 'setup') { 'Setup' } else { 'Offline' }
+    $admission = Invoke-GateBAdmission $fx $approved $Operation $VmName 0 "Start $VmName ($Operation)" -StartsGuest:(-not $Restart)
+    if ($Operation -ne 'setup' -and -not $Restart) {
+        $r = & $fx.Java (@('register', $Repo, $VmName, [string]$vm.Id, (Join-Path (Get-GateBRoot) 'Authority\attachments.txt'), $Operation, $Script) + $Attempt)
+        $reg = @(@($r.Lines) | Where-Object { $_ -like 'REGISTERED *' })
+        if ($r.Exit -ne 0 -or $reg.Count -ne 1) { throw "Launch registration refused; the guest is not started: $(Get-GateBProblemText $r)" }
+        $reg[0]
+    }
+    & $fx.Posture $VmName $posture
+    & $fx.Configuration $approved $VmName $posture
+    if ($Restart) { & $fx.RestartVm $VmName } else { & $fx.StartVm $VmName }
+    "$VmName started for '$Operation' ($posture) under $($approved['record']) generation $($approved['generation']); resource admission: $($admission.Used + $admission.Additional + $admission.Growth) bytes before headroom against the effective ceiling $($admission.Ceiling) bytes"
+}
+
+# 09 (D4-45 CP-05): the deletion population is the immutable plan Java derives from the verified, owner-approved
+# retention population; PowerShell has no scope logic of its own and no recursive delete. Order: workspace -> explicit
+# mode and scope -> authority per guest -> cleanup-plan (verify, print) -> operator confirmation of the plan digest ->
+# admission (now, after the confirmation) -> cleanup-start (Java re-derives the plan, refuses unless its digest is the
+# confirmed one, preserves it create-new and writes CLEANUP-STARTED) -> each plan line in order, each target's identity
+# re-checked immediately before its removal, each outcome appended (plan digest and line) -> CLEANUP-COMPLETED. Any
+# deviation stops with the ledger open: the next cleanup is refused with the exact prior plan and outcomes (no retry).
+function Invoke-GateBCleanup {
+    param([Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][ValidateSet('full', 'scoped')][string]$Mode, [string[]]$VmName = @(),
+          [Parameter(Mandatory)][string]$Script, [hashtable]$Effects)
+    $fx = Get-GateBEffects $Effects
+    $root = Get-GateBRoot
+    & $fx.Workspace
+    $idFile = Join-Path $root 'vm-ids.txt'
+    $vmIdLines = @(if (Test-Path -LiteralPath $idFile) { Get-Content -LiteralPath $idFile })
+    $bad = @(Test-GateBVmIdLines $vmIdLines)
+    if ($bad.Count) { throw "Cleanup refused, nothing removed: $($bad -join '; ')" }
+    $VmName = @($VmName | Where-Object { $_ })
+    if ($Mode -eq 'scoped') {
+        if ($VmName.Count -ne 1 -or $script:VmNames -cnotcontains $VmName[0]) { throw 'A scoped cleanup names exactly one Gate B guest (-VmName). Nothing removed.' }
+        $targets = $VmName
+    } else {
+        if ($VmName.Count) { throw 'A full cleanup takes no -VmName: its scope is every recorded guest (the mode is never inferred from the guests named). Nothing removed.' }
+        $targets = @($script:VmNames | Where-Object { Get-GateBCurrentId $vmIdLines $_ })
+    }
+    if (-not $targets.Count) { throw 'No recorded guest in the cleanup scope. Nothing removed.' }
+    $approved = @{}
+    foreach ($t in $targets) { $approved[$t] = & $fx.Authority $Repo 'cleanup' $t }
+    $pairs = @(foreach ($t in $targets) { "$t=$(Get-GateBCurrentId $vmIdLines $t)" })
+    $p = & $fx.Java (@('cleanup-plan', $Repo, $root, $Script, $Mode) + $pairs)
+    if ($p.Exit -ne 0) { throw "Cleanup refused, nothing removed: $(Get-GateBProblemText $p)" }
+    $shaLine = @(@($p.Lines) | Where-Object { $_ -cmatch '^PLAN-SHA256 [0-9a-f]{64}$' })
+    if ($shaLine.Count -ne 1) { throw 'The verifier returned no plan digest. Nothing removed.' }
+    $sha = $shaLine[0].Substring(12)
+    @($p.Lines) | Where-Object { $_ -like 'PLAN *' }
+    $word = "DELETE $($sha.Substring(0, 12))"
+    $answer = & $fx.Confirm "Type $word to remove exactly the plan above ($Mode cleanup of $($targets -join ', '))"
+    if ($answer -cne $word) { return 'Cancelled. Nothing removed; no cleanup started.' }
+    foreach ($t in $targets) { Invoke-GateBAdmission $fx $approved[$t] 'cleanup' $t 0 "Cleanup ($Mode) of $t" | Out-Null }
+    $before = & $fx.Free
+    $st = & $fx.Java (@('cleanup-start', $Repo, $root, $Script, $sha, $Mode) + $pairs)
+    if ($st.Exit -ne 0) { throw "Cleanup not started, nothing removed: $(Get-GateBProblemText $st)" }
+    $planFile = (@(@($st.Lines) | Where-Object { $_ -like 'PLAN-FILE *' })[0]).Substring(10)
+    $ledger = (@(@($st.Lines) | Where-Object { $_ -like 'LEDGER *' })[0]).Substring(7)
+    $bytes = [IO.File]::ReadAllBytes($planFile)
+    if ((Get-GateBSha256 $bytes) -cne $sha) { throw "The preserved plan $planFile is not the confirmed plan $sha. Stopped; the ledger stays open." }
+    $lines = ([Text.Encoding]::UTF8.GetString($bytes)) -split "`n"
+    $removed = @{}
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        $l = $lines[$i]; $n = $i + 1
+        if ($l -cmatch '^vm=(GAS-GateB-(Linux|Windows))\|([0-9a-fA-F-]{36})$') {
+            $name = $Matches[1]; $guid = $Matches[3]
+            $vm = & $fx.Vm $name
+            if (-not $vm -or [string]$vm.Id -ne $guid) { throw "Plan line ${n}: $name is not the planned VM $guid (absent or another VM). Stopped; the ledger stays open for owner reconciliation." }
+            if ([string]$vm.State -ne 'Off') { & $fx.StopVm $name }
+            & $fx.RemoveVm $name
+            Add-GateBLedgerLine $ledger "REMOVED-VM plan=$sha line=$n vm=$guid guest=$name"
+            $removed[$name] = $guid
+            if ($Mode -eq 'scoped') { "$name-Retired $guid" | Add-Content -Encoding ASCII -LiteralPath $idFile }   # rebuild lineage
+            "removed VM $name ($guid)"
+        } elseif ($l -cmatch '^file=([^|]+)\|([0-9]+)\|(\S+)$') {
+            $rel = $Matches[1]; $size = [decimal]$Matches[2]; $ident = $Matches[3]
+            $path = Assert-UnderRoot (Join-Path $root ($rel -replace '/', '\'))
+            if (-not (Test-Path -LiteralPath $path)) {
+                if ($ident -like 'vmfile:*' -and @($removed.Values) -contains $ident.Substring(7)) { Add-GateBLedgerLine $ledger "REMOVED-WITH-VM plan=$sha line=$n"; continue }
+                throw "Plan line ${n}: the planned file $rel is missing (unattributed absence). Stopped; the ledger stays open."
+            }
+            $item = Get-Item -LiteralPath $path -Force
+            if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "Plan line ${n}: $rel is not a plain file. Stopped." }
+            $ok = $false
+            if ([decimal]$item.Length -ne $size) { $ok = $false }
+            elseif ($ident -cmatch '^disk:(.+)$') { $ok = (& $fx.VhdId $path) -eq $Matches[1] }
+            elseif ($ident -cmatch '^disk-in:(.+)$') { $ok = @($Matches[1] -split '\+') -contains (& $fx.VhdId $path) }
+            elseif ($ident -cmatch '^vmfile:(.+)$') { $ok = $rel.IndexOf($Matches[1], [StringComparison]::OrdinalIgnoreCase) -ge 0 }
+            elseif ($ident -cmatch '^sha256:([0-9a-f]{64})$') { $ok = (Get-FileHash -Algorithm SHA256 -LiteralPath $path).Hash.ToLowerInvariant() -ceq $Matches[1] }
+            if (-not $ok) { throw "Plan line ${n}: $rel no longer has its planned size and identity ($ident). Stopped; the ledger stays open." }
+            Remove-Item -LiteralPath $path -Force
+            Add-GateBLedgerLine $ledger "DELETED plan=$sha line=$n"
+        } elseif ($l -cmatch '^dir=(.+)$') {
+            $rel = $Matches[1]
+            $path = Assert-UnderRoot (Join-Path $root ($rel -replace '/', '\'))
+            if (-not (Test-Path -LiteralPath $path)) {
+                $folders = @($removed.Keys | ForEach-Object { $_ -replace '^GAS-GateB-', '' })
+                if ($folders | Where-Object { $rel.StartsWith("$_/", [StringComparison]::Ordinal) }) { Add-GateBLedgerLine $ledger "REMOVED-WITH-VM plan=$sha line=$n"; continue }
+                throw "Plan line ${n}: the planned directory $rel is missing (unattributed absence). Stopped; the ledger stays open."
+            }
+            if (@(Get-ChildItem -LiteralPath $path -Force).Count) { throw "Plan line ${n}: $rel is not empty after its planned files were removed (an unplanned entry). Stopped; the ledger stays open." }
+            Remove-Item -LiteralPath $path -Force
+            Add-GateBLedgerLine $ledger "REMOVED-DIR plan=$sha line=$n"
+        } elseif ($n -gt 1 -and $l -and $l -cnotmatch '^(schedule|authority|receipt_sha256|mode|scope|destination|ledger_sha256)=') {
+            throw "Plan line ${n} is not a plan entry ('$l'). Stopped; the ledger stays open."
+        }
+    }
+    Add-GateBLedgerLine $ledger "CLEANUP-COMPLETED plan=$sha"
+    $after = & $fx.Free
+    "Recovered {0:N2} GiB ({1:N0} bytes) on F: ({2} cleanup of {3}; plan {4} consumed; owner-approved retention verified)" -f (($after - $before)/1GB), ($after - $before), $Mode, ($targets -join ', '), $sha
+}
+
 Export-ModuleMember -Function Get-GateBRoot, Get-GateBUsageBytes, Get-FFreeBytes, Get-GateBPossibleGrowthBytes, Assert-GateBStorage,
     Assert-Elevated, Assert-UnderRoot, Assert-GateBWorkspace, Assert-GateBVm, Assert-OneActiveGuest, Set-GateBNetworkPosture,
     Assert-GateBNetworkPosture, Assert-GateBAuthority, Get-GateBApprovedGuest, Assert-GateBApprovedMedium, Assert-GateBVmConfiguration,
@@ -679,4 +1037,5 @@ Export-ModuleMember -Function Get-GateBRoot, Get-GateBUsageBytes, Get-FFreeBytes
     Test-GateBMediumDescriptor, Test-GateBIsoCarries, Add-GateBLedgerLine, Test-GateBExportDestination, Test-GateBEvidenceVolume,
     Test-GateBExpectedMembers, Test-GateBAttachmentProvenance, Complete-GateBExport, Test-GateBCleanupScope, Test-GateBAuthorityScope,
     Get-GateBCurrentId, Test-GateBRebuildLineage, Test-GateBAdmission, Invoke-GateBEvidenceMain, ConvertTo-GateBBytes,
-    Get-GateBEffectiveLimits, Get-GateBInventory, Get-GateBVmOrNull -Variable VmNames
+    Get-GateBEffectiveLimits, Get-GateBInventory, Get-GateBVmOrNull, Test-GateBVmIdLines, Get-GateBEffects, Invoke-GateBAdmission,
+    Invoke-GateBCreateVm, New-GateBGuest, Invoke-GateBAuthorityMedium, Invoke-GateBStartGuest, Invoke-GateBCleanup -Variable VmNames

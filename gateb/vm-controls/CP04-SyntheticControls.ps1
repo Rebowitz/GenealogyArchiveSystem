@@ -16,6 +16,8 @@ function Refused([object[]]$problems, [string]$what, [string]$expect) {
     $p = @($problems)
     Check ($p.Count -gt 0 -and ($p -join '; ') -match $expect) "$what refused ($($p -join '; '))"
 }
+# D4-45: the bodies of 03, 07, 08 and 09 are GateBVm.psm1 functions (the gateb/vm scripts are thin wrappers).
+function Fn([string]$name) { $t = Get-Content -Raw -LiteralPath (Join-Path $vmDir 'GateBVm.psm1'); $m = [regex]::Match($t, "(?ms)^function $name\b.*?(?=^function |^Export-ModuleMember)"); if (-not $m.Success) { throw "no function $name in GateBVm.psm1" }; $m.Value }
 function Throws([scriptblock]$Block, [string]$what, [string]$expect) {
     try { & $Block | Out-Null; Check $false "$what refused (no refusal)" } catch { Check ($_.Exception.Message -match $expect) "$what refused ($($_.Exception.Message))" }
 }
@@ -53,7 +55,7 @@ try {
     Throws { ConvertFrom-GateBGuardOutput (GuardOutput $recA -B64Override '***not base64***') } 'malformed handed-over bytes' 'not valid base64'
     Throws { ConvertFrom-GateBGuardOutput (GuardOutput $recA | Where-Object { $_ -notlike 'ADMITTED*' }) } 'guard output without the admitted bytes (pre-CP-04 guard)' 'did not hand over'
     Throws { ConvertFrom-GateBGuardOutput (@(GuardOutput $recA) + 'APPROVED record=PV-09') } 'guard output repeating a value' 'repeats record'
-    $seven = Get-Content -Raw -LiteralPath (Join-Path $vmDir '07-AuthorityMedium.ps1')
+    $seven = (Get-Content -Raw -LiteralPath (Join-Path $vmDir '07-AuthorityMedium.ps1')) + (Fn 'Invoke-GateBAuthorityMedium')
     Check ($seven -notmatch 'ReadAllBytes|Get-Content|ReadAllText|\$recordPath' -and $seven -match "\`$approved\['admitted_bytes'\]") '07 transfers the admitted bytes and never reads the record file'
     Check ($seven -match '\.partial' -and $seven -match 'Test-GateBIsoCarries' -and $seven -match 'ATTACH-FAILED' -and $seven -match 'Test-GateBMediumDescriptor') '07 verifies the image before use, records failed construction and attachment'
     # ---- medium descriptor
@@ -142,9 +144,10 @@ try {
     Refused (Test-GateBAuthorityScope $au @()) 'wrong cleanup resource (unrecorded authority medium)' 'not a recorded authority medium'
     'partial' | Set-Content "$au\GAS-GateB-Linux-PV-03-g4-def.iso.partial"
     Refused (Test-GateBAuthorityScope $au @("GAS-GateB-Linux-Authority $isoSha x")) 'incomplete medium attempt preserved' 'preserved; cleanup stops'
-    $nine = Get-Content -Raw -LiteralPath (Join-Path $vmDir '09-Cleanup.ps1')
-    $iAuth = $nine.IndexOf('Assert-GateBAuthority -Repo $Repo -Operation cleanup -Guest $t'); $iEv = $nine.IndexOf("@('cleanup-verify'"); $iRm = $nine.IndexOf('Remove-VM')
-    Check ($iAuth -ge 0 -and $iEv -gt $iAuth -and $iRm -gt $iEv -and $nine -match 'Test-GateBCleanupScope' -and $nine -match 'Test-GateBAuthorityScope') '09: per-guest cleanup authority, then evidence, then identity scope, before any removal (-OnlyVm included)'
+    $nine = (Get-Content -Raw -LiteralPath (Join-Path $vmDir '09-Cleanup.ps1')) + (Fn 'Invoke-GateBCleanup')
+    # D4-45 CP-05: the identity scope is the plan's per-target identity (disk id, VM GUID, SHA-256), re-checked before each removal.
+    $iAuth = $nine.IndexOf("& `$fx.Authority `$Repo 'cleanup' `$t"); $iEv = $nine.IndexOf("@('cleanup-plan'"); $iRm = $nine.IndexOf('& $fx.RemoveVm')
+    Check ($iAuth -ge 0 -and $iEv -gt $iAuth -and $iRm -gt $iEv -and $nine -match "'\^disk:" -and $nine -match "'\^sha256:") '09: per-guest cleanup authority, then evidence, then identity scope, before any removal (scoped included)'
     Check ($nine -notmatch 'Remove-Item[^\r\n]*Evidence[^\r\n]*headroom') '09 never removes evidence for headroom'
 } finally {
     Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue

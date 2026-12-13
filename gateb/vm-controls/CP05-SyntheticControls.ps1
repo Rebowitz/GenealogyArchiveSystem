@@ -15,6 +15,9 @@ function Refused([object[]]$problems, [string]$what, [string]$expect) {
     Check ($p.Count -gt 0 -and ($p -join '; ') -match $expect) "$what refused ($($p -join '; '))"
 }
 function Src([string]$name) { Get-Content -Raw -LiteralPath (Join-Path $vmDir $name) }
+# D4-45: the bodies of 03, 07, 08 and 09 are GateBVm.psm1 functions (the gateb/vm scripts are thin wrappers).
+function Fn([string]$name) { $t = Get-Content -Raw -LiteralPath (Join-Path $vmDir 'GateBVm.psm1'); $m = [regex]::Match($t, "(?ms)^function $name\b.*?(?=^function |^Export-ModuleMember)"); if (-not $m.Success) { throw "no function $name in GateBVm.psm1" }; $m.Value }
+
 $GiB = [int64]1073741824
 
 # --- units: the limits are exact GiB ---------------------------------------------------------------------------------
@@ -59,8 +62,8 @@ Refused (Test-GateBRebuildLineage $forged $L) 'second GUID without retirement of
 Check (@(Test-GateBRebuildLineage $rebuilt 'GAS-GateB-Windows' -ForNewProvision).Count -eq 0) 'lineage is per guest name'
 
 # --- structure of the operational scripts -----------------------------------------------------------------------------
-$three = Src '03-CreateVms.ps1'
-$iLin = $three.IndexOf('Test-GateBRebuildLineage'); $iNew = $three.IndexOf('New-VM ')
+$three = (Fn 'Invoke-GateBCreateVm') + (Fn 'New-GateBGuest')
+$iLin = $three.IndexOf('Test-GateBRebuildLineage'); $iNew = $three.IndexOf('& $fx.CreateGuest')
 Check ($iLin -ge 0 -and $iNew -gt $iLin -and $three -match '-ForNewProvision') '03: rebuild lineage checked before New-VM'
 Check ($three -match '-CheckpointType Disabled' -and $three -match '-AutomaticCheckpointsEnabled \$false') '03: checkpoints disabled at creation'
 $five = Src '05-Checkpoint.ps1'
@@ -68,17 +71,17 @@ $iWin = $five.IndexOf("if (`$VmName -ne 'GAS-GateB-Linux') { throw"); $iCk = $fi
 Check ($iWin -ge 0 -and $iCk -gt $iWin) '05: any Windows checkpoint refused before Checkpoint-VM'
 $six = Src '06-ExportEvidence.ps1'
 Check ($six -match 'Get-GateBCurrentId [^\r\n]*-Evidence' -and $six -notmatch "Where-Object \{ \`$_ -like `"\`$VmName-Evidence \*`" \}") '06: the evidence disk is the current recorded one'
-$nine = Src '09-Cleanup.ps1'
-$iRm = $nine.IndexOf('Remove-VM -Name'); $iRet = $nine.IndexOf('-Retired ')
+$nine = Fn 'Invoke-GateBCleanup'
+$iRm = $nine.IndexOf('& $fx.RemoveVm'); $iRet = $nine.IndexOf('-Retired ')
 Check ($iRm -ge 0 -and $iRet -gt $iRm) '09: <Name>-Retired recorded only after Remove-VM'
-Check ($nine -match 'Get-GateBCurrentId \$vmIdLines \$n') '09: cleanup scope uses the current guest GUID'
+Check ($nine -match 'Get-GateBCurrentId \$vmIdLines \$t') '09: cleanup scope uses the current guest GUID'
 $four = Src '04-Status.ps1'
 Check ($four -match 'STOP CONDITION' -and $four -match 'exit 1' -and $four -notmatch 'Stop-VM|Remove-|Export-VM') '04: growth check reports a STOP condition and changes nothing'
 $psm = Get-Content -Raw -LiteralPath (Join-Path $vmDir 'GateBVm.psm1')
 Check ($psm -match 'Test-GateBAdmission \$used \$AdditionalBytes \$growth \$free') 'Assert-GateBStorage applies the tested admission rule'
 Check ($psm -match 'MemoryStartup' -and $psm -match "elseif \(\[string\]\`$vm.State -ne 'Saved'\) \{ \`$inv.Reserve \+= \`$mem \}" -and $psm -match '\$growth = \$inv.Growth \+ \$inv.Reserve') 'possible growth includes the saved-state allowance of every registered guest at every transition (D4-44 CP-03 inventory)'
-$three2 = Src '03-CreateVms.ps1'
-Check ($three2 -match 'AdditionalBytes \(\$specs\[0\]\.Disk \+ 2GB \+ \$specs\[0\]\.Ram\)' -and $three2 -match 'AutomaticStopAction ShutDown') '03: new disk, evidence disk and saved state counted at maximum; host shutdown never saves state'
+$three2 = (Fn 'Invoke-GateBCreateVm') + (Fn 'New-GateBGuest')
+Check ($three2 -match "Invoke-GateBAdmission \`$fx \`$approved 'provision' \`$VmName \(\`$s\.Disk \+ 2GB \+ \`$s\.Ram\)" -and $three2 -match 'AutomaticStopAction ShutDown') '03: new disk, evidence disk and saved state counted at maximum; host shutdown never saves state'
 foreach ($f in Get-ChildItem -LiteralPath $vmDir -Filter *.ps1) {
     $s = Get-Content -Raw -LiteralPath $f.FullName
     Check ($s -notmatch '(?m)^[^#]*\b(Export-VM|Import-VM|Copy-VMFile|sysprep)\b') "$($f.Name): no clone, export/import or sysprep operation (planning only)"

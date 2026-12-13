@@ -18,13 +18,19 @@ function New-Approved([string]$Resources = 'workspace_gb=140,free_floor_gb=30,ac
                       [string]$Until = '2099-01-01T00:00:00Z', [string]$Extra = '') {
     $text = "record=PV-01`ngeneration=3`nresources=$Resources`nvalid_until=$Until`n$Extra"
     $b = [Text.Encoding]::UTF8.GetBytes($text)
-    @{ record = 'PV-01'; generation = '3'; resources = $Resources; admitted_bytes = $b; admitted_sha256 = (Get-GateBSha256 $b); admitted_operation = $Operation }
-}
-function Vm([string]$Name = 'GAS-GateB-Linux', [string]$State = 'Off', [int64]$Mem = 4 * $GiB, [string[]]$Disks = @()) {
-    [pscustomobject]@{ Name = $Name; Id = $guid; State = $State; MemoryStartup = $Mem; DynamicMemoryEnabled = $false; MemoryMaximum = $Mem
-                       HardDrives = @($Disks | ForEach-Object { [pscustomobject]@{ Path = $_ } }) }
+    @{ record = 'PV-01'; generation = '3'; resources = $Resources; admitted_bytes = $b; admitted_sha256 = (Get-GateBSha256 $b); admitted_operation = $Operation
+       admitted_guest = 'GAS-GateB-Linux' }
 }
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("gateb-cp03-" + [Guid]::NewGuid())
+# D4-45 CP-03: a guest's VM, configuration, checkpoint and smart-paging locations (inside the workspace unless overridden).
+function Vm([string]$Name = 'GAS-GateB-Linux', [string]$State = 'Off', [int64]$Mem = 4 * $GiB, [string[]]$Disks = @(), [hashtable]$Loc = @{}) {
+    $d = Join-Path $tmp 'Linux'
+    $o = [pscustomobject]@{ Name = $Name; Id = $guid; State = $State; MemoryStartup = $Mem; DynamicMemoryEnabled = $false; MemoryMaximum = $Mem
+                       HardDrives = @($Disks | ForEach-Object { [pscustomobject]@{ Path = $_ } }); Path = $d; ConfigurationLocation = $d
+                       SnapshotFileLocation = (Join-Path $d 'Checkpoints'); SmartPagingFilePath = $d }
+    foreach ($k in @($Loc.Keys)) { $o.$k = $Loc[$k] }
+    $o
+}
 New-Item -ItemType Directory -Path $tmp | Out-Null
 $script:vhd = @{}
 function New-Disk([string]$Rel, [int64]$Size, [int64]$Alloc, [string]$Type = 'Dynamic', [string]$Parent = '', [switch]$Hidden) {
@@ -45,9 +51,10 @@ function Adm([hashtable]$o) {
     if ($o.ContainsKey('PlanningOnly')) { $a.PlanningOnly = $true } else {
         $a.Approved = $(if ($o.ContainsKey('Approved')) { $o.Approved } else { New-Approved })
         $a.Operation = $(if ($o.ContainsKey('Operation')) { $o.Operation } else { 'record' })
+        $a.Guest = $(if ($o.ContainsKey('Guest')) { $o.Guest } else { 'GAS-GateB-Linux' })
     }
     if ($o.ContainsKey('StartsGuest')) { $a.StartsGuest = $true }
-    if ($o.ContainsKey('ExpectedAbsent')) { $a.ExpectedAbsent = $o.ExpectedAbsent }
+    if ($o.ContainsKey('AttributedAbsence')) { $a.AttributedAbsence = $o.AttributedAbsence }
     try { $script:last = Assert-GateBStorage @a 6> $null; $null } catch { $_.Exception.Message }
 }
 function Admitted([hashtable]$o, [string]$what) { $r = Adm $o; Check ($null -eq $r) "$what admitted$(if ($r) { ": $r" })" }
@@ -106,8 +113,12 @@ try {
     # 12, 13: complete empty inventory; expected absence
     Admitted @{} '12 complete empty inventory (no file, no guest; enumeration succeeded)'
     Check ($script:last.Used -eq 0 -and $script:last.Growth -eq 0) '12 the empty inventory is attributable zero'
-    Refused @{ VmIdLines = @("GAS-GateB-Linux $guid") } '13 recorded guest absent without an expected absence' 'unexpected absence'
-    Admitted @{ VmIdLines = @("GAS-GateB-Linux $guid"); ExpectedAbsent = @('GAS-GateB-Linux') } '13 explicitly expected absence of the recorded guest'
+    Refused @{ VmIdLines = @("GAS-GateB-Linux $guid") } '13 recorded guest absent without an attributable absence' 'unattributed absence'
+    Admitted @{ VmIdLines = @("GAS-GateB-Linux $guid"); AttributedAbsence = @("GAS-GateB-Linux=$guid") } '13 D4-45 absence attributed with the exact recorded GUID (prior cleanup ledger)'
+    Refused @{ VmIdLines = @("GAS-GateB-Linux $guid"); AttributedAbsence = @('GAS-GateB-Linux') } '13 D4-45 a caller-named absence without its GUID (the D4-44 -ExpectedAbsent shape)' 'attributed absence'
+    Refused @{ VmIdLines = @("GAS-GateB-Linux $guid"); AttributedAbsence = @('GAS-GateB-Linux=99999999-2222-3333-4444-555555555555') } '13 D4-45 an absence attributed with another GUID' 'attributed absence'
+    Refused @{ VmIdLines = @("GAS-GateB-Linux $guid", 'GAS-GateB-Linux-System') } '13 D4-45 a malformed vm-ids line is refused, never skipped' 'malformed or unknown vm-ids'
+    Refused @{ VmIdLines = @("GAS-GateB-Linux $guid", "GAS-GateB-Clone $guid") } '13 D4-45 an unknown vm-ids line is refused' 'malformed or unknown vm-ids'
     Admitted @{ VmIdLines = @("GAS-GateB-Linux $guid", "GAS-GateB-Linux-Retired $guid") } '13 retired guest absent (recorded retirement)'
     # 14, 15: enumeration failures
     Refused @{ VmQuery = { throw 'synthetic: Hyper-V service unavailable' } } '14 VM enumeration failure' 'VM enumeration failed'
@@ -139,8 +150,20 @@ try {
     Admitted @{ VmQuery = $off; VmIdLines = @("GAS-GateB-Linux $guid") } '19 registered guest'
     Check ($script:last.Growth -eq 6 * $GiB) '19 registered saved-state reserve 6 GiB counted'
     Refused @{ VmQuery = $off; VmIdLines = @("GAS-GateB-Linux $guid"); Add = (140 * $GiB - $h - 6 * $GiB + 1) } '19 a step that fits only without the saved-state reserve' '140 GiB ceiling'
-    Admitted @{ VmQuery = { @(Vm 'GAS-GateB-Linux' 'Saved' (6 * $GiB)) }; VmIdLines = @("GAS-GateB-Linux $guid") } '19 a Saved guest'
-    Check ($script:last.Growth -eq 0) '19 a Saved guest''s state is already in the workspace bytes (not counted twice)'
+    Refused @{ VmQuery = { @(Vm 'GAS-GateB-Linux' 'Saved' (6 * $GiB)) }; VmIdLines = @("GAS-GateB-Linux $guid") } '19 D4-45 a Saved guest without an attributable saved-state file' 'unattributed saved state'
+    $state = Join-Path $tmp "Linux\Virtual Machines\$guid.vmrs"
+    New-Item -ItemType Directory -Force -Path (Split-Path $state) | Out-Null
+    [IO.File]::WriteAllBytes($state, [byte[]]::new(4096))
+    Admitted @{ VmQuery = { @(Vm 'GAS-GateB-Linux' 'Saved' (6 * $GiB)) }; VmIdLines = @("GAS-GateB-Linux $guid") } '19 a Saved guest with its saved-state file in the workspace inventory'
+    Check ($script:last.Growth -eq 0 -and $script:last.Used -eq 4096) '19 a Saved guest''s state is in the workspace bytes (counted once, not twice)'
+    Remove-Item -LiteralPath (Split-Path $state) -Recurse -Force
+    foreach ($loc in 'ConfigurationLocation', 'SnapshotFileLocation', 'SmartPagingFilePath', 'Path') {
+        Refused @{ VmQuery = [scriptblock]::Create("@(Vm 'GAS-GateB-Linux' 'Off' (6 * `$GiB) @() @{ $loc = 'D:\external\gas' })"); VmIdLines = @("GAS-GateB-Linux $guid") } "19 D4-45 $loc outside the workspace" 'outside the workspace'
+        Refused @{ VmQuery = [scriptblock]::Create("@(Vm 'GAS-GateB-Linux' 'Off' (6 * `$GiB) @() @{ $loc = '' })"); VmIdLines = @("GAS-GateB-Linux $guid") } "19 D4-45 $loc not established" 'not established'
+    }
+    Refused @{ Guest = 'GAS-GateB-Windows' } '19 D4-45 admission for another guest than the authority was admitted for (guest binding)' 'guest binding'
+    $unbound = New-Approved; $unbound.Remove('admitted_guest')
+    Refused @{ Approved = $unbound } '19 D4-45 an authority without its admitted guest' 'guest binding'
     Refused @{ VmQuery = { @(Vm 'GAS-GateB-Linux' 'Off' (6 * $GiB) @('D:\outside\x.vhdx')) }; VmIdLines = @("GAS-GateB-Linux $guid") } '19 a guest disk outside the workspace' 'outside the workspace'
     Refused @{ VmQuery = $off } '19 a registered but unrecorded guest' 'not recorded'
     # 20: export / import duplication
@@ -165,6 +188,16 @@ try {
         if ($first -lt 0) { continue }
         $adm = [regex]::Match($s, '(?m)^[^#\r\n]*Assert-GateBStorage [^\r\n]*-Approved \$approved -Operation')
         Check ($adm.Success -and $adm.Index -lt $first) "24 $($f.Name): admitted under its own authority before its first storage-changing operation"
+    }
+    # D4-45: the transitions moved into GateBVm.psm1 functions; each admits (bound) before its first mutation.
+    $psmText = Get-Content -Raw -LiteralPath (Join-Path $vmDir 'GateBVm.psm1')
+    $mut = 'New-Item', 'Add-GateBLedgerLine', '\$fx\.CreateGuest', '\$fx\.StartVm', '\$fx\.RestartVm', '\$fx\.RemoveVm', '\$fx\.StopVm', '\$fx\.Posture', 'Remove-Item', "'register'", "'cleanup-start'"
+    foreach ($fn in 'Invoke-GateBCreateVm', 'Invoke-GateBAuthorityMedium', 'Invoke-GateBStartGuest', 'Invoke-GateBCleanup') {
+        $mm = [regex]::Match($psmText, "(?ms)^function $fn\b.*?(?=^function |^Export-ModuleMember)"); $i0 = $(if ($mm.Success) { 0 } else { -1 }); $body = $mm.Value
+        $first = -1
+        foreach ($op in $mut) { $m = [regex]::Match($body, "(?m)^[^#\r\n]*$op"); if ($m.Success -and ($first -lt 0 -or $m.Index -lt $first)) { $first = $m.Index } }
+        $adm = [regex]::Match($body, '(?m)^[^#\r\n]*Invoke-GateBAdmission \$fx \$approved')
+        Check ($i0 -ge 0 -and $first -ge 0 -and $adm.Success -and $adm.Index -lt $first) "24 D4-45 $fn admits under its own authority, bound to its guest, before its first mutation"
     }
     $seamUse = @(Get-ChildItem -LiteralPath $vmDir -Filter *.ps1 | Where-Object { (Get-Content -Raw -LiteralPath $_.FullName) -match '-Seam\b' })
     $planning = @(Get-ChildItem -LiteralPath $vmDir -Filter *.ps1 | Where-Object { (Get-Content -Raw -LiteralPath $_.FullName) -match '-PlanningOnly' } | ForEach-Object Name)

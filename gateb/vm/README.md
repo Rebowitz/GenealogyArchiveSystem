@@ -177,6 +177,11 @@ guest=<name>|<VM GUID>|<enrolled machine sha256>
 case=<case id>|<schedule>|<guest>|<recorder class>|<max attempts>|<phase>:<record|resume>[+...]|<member>[+...]|<raw | raw+sanitized>
 deferral=<case id>|<from attempt>|<owner decision D4-nn>
 ```
+**D4-45 (D4-45D, CP-02/CP-05): supported values.** `supersedes` must be `none`, `retention_receipt` must be
+`owner-channel` and `reconciled_cleanup_ledger` must be `none`. Cross-generation successor continuation, Git-backed
+remote retention durability and interrupted-cleanup reconciliation are **DEFERRED and UNSUPPORTED**; a schedule naming
+any of them is refused at binding, so nothing records, exports or deletes under it, and earlier evidence stays
+preserved. The keys stay in the format so that a later, separately reviewed procedure can use them.
 A recorder runs only for a scheduled recording: `GAS_GATEB_RECORDING=<case>/a<N>/<phase>[+resumes=a<N-1>]`. The common
 admission (`PersistentRequests.admit`) checks the case, schedule, guest, enrolled machine, recorder class (the calling
 class, not an argument), operation, phase order and attempt state, writes `ADMISSION-<phase>.txt` (create-new, durable)
@@ -194,8 +199,9 @@ record (`GASPV/PV.sha256` on an ISO 9660 optical image; Linux reads it from a re
 read-only CDFS/UDF volume). **Executable binding:** the guard compares `build_sha256` with the class tree it was loaded
 from, `scripts_sha256` with the checkout's `gateb/vm` tree and `jdk` with the running JDK; a host operation must be
 invoked by a script inside that `gateb/vm` tree (no script copy is made or accepted). **Two stages:** `stage=provision`
-admits only `media,provision,setup,authority,export,cleanup` for guests that are all `unprovisioned`, with
-`schedules=none`, and no guest-side recorder. `stage=record` admits recorders only on a guest enrolled by its own
+admits only `media,provision,setup` (D4-45 CP-04; earlier `authority,export,cleanup` are no longer admissible) for guests
+that are all `unprovisioned`, with `schedules=none` and the **empty evidence contract** `schedule_sha256=none` (no
+schedule file may be present), and no guest-side recorder. `stage=record` admits recorders only on a guest enrolled by its own
 machine digest. A clone or rebuild is a different guest entry, enrolled separately; it admits no media or provisioning.
 At use, `Assert-GateBApprovedMedium` re-hashes a medium immediately before attachment, and `Assert-GateBVmConfiguration`
 checks the actual vCPU, static memory, system-disk maximum, Generation 2 Secure Boot, the checkpoint-free state, the
@@ -251,9 +257,10 @@ with the ownership above; and the owner's own creation of the variable after rev
 
 **Host operations and their checks.** `01-CreateFolders.ps1 -Repo` (setup; records the F: volume identity),
 `02-VerifyMedia.ps1 -Repo` (media), `03-CreateVms.ps1 -Repo -VmName -Iso` (provision; ONE named VM; records its
-GUID), `05-Checkpoint.ps1 -Repo` (checkpoint), `06-ExportEvidence.ps1 -Repo` (export), `09-Cleanup.ps1 -Repo`
-(cleanup; `-OnlyVm` removes one guest for the sequential lifecycle), `07-AuthorityMedium.ps1 -Repo -VmName`
-(authority). Each calls `Assert-GateBAuthority` (the Java guard), `Assert-GateBWorkspace`, and for a VM
+GUID), `05-Checkpoint.ps1 -Repo` (checkpoint), `06-ExportEvidence.ps1 -Repo` (export), `09-Cleanup.ps1 -Repo -Mode
+full|scoped [-VmName]` (cleanup; `-Mode scoped -VmName <guest>` removes one guest for the sequential lifecycle),
+`07-AuthorityMedium.ps1 -Repo -VmName` (authority), `08-StartGuest.ps1 -Repo -VmName -Operation [-Attempt] [-Restart]`
+(setup, record or resume). Each calls `Assert-GateBAuthority` (the Java guard), `Assert-GateBWorkspace`, and for a VM
 `Assert-GateBVm` (name AND recorded GUID; files under the workspace).
 
 **Hard resource admission (no warnings).** `Assert-GateBStorage` admits a step only if used bytes + the step's
@@ -266,7 +273,7 @@ makes the procedure **checkpoint-free**: both guests are created with checkpoint
 the Windows guest, and only one Linux checkpoint is possible, under an explicit `checkpoint` operation. Saved-state
 space (the static memory) is now counted at creation. The guests are provisioned and run **sequentially**: the second
 guest is created only after the first has been exported, copied externally, verified and removed (`09-Cleanup.ps1
--OnlyVm`). Exact phase budgets (D4-44 CP-03 qualified conditional peak 124.5 GiB = 133,680,857,088 bytes with the Windows saved-state reserve counted once, margin 15.5 GiB; originally 118.5 GiB, including the proposed stalled-copy scratch: 8 GiB VHDX + 512 MiB trace) and
+-Mode scoped -VmName <guest>`). Exact phase budgets (D4-44 CP-03 qualified conditional peak 124.5 GiB = 133,680,857,088 bytes with the Windows saved-state reserve counted once, margin 15.5 GiB; originally 118.5 GiB, including the proposed stalled-copy scratch: 8 GiB VHDX + 512 MiB trace) and
 the Windows clone shortfall needing an owner decision are in
 `docs/PHASE-4-WP1-GATE-B-CHECKPOINT-FREE-WINDOWS-PROCEDURE.md`.
 
@@ -339,6 +346,33 @@ or by the VM's GUID, the Authority folder only when every image is recorded and 
 is appended to `<retention_destination>\<schedule id>\cleanup-ledger.txt`; a repeated cleanup re-runs every check. Synthetic controls (no Hyper-V, nothing outside a temporary directory):
 `powershell -File gateb/vm-controls/FC06-SyntheticControls.ps1` and `gateb/vm-controls/CP04-SyntheticControls.ps1`;
 the Java controls run in `gateb/build.sh|ps1` (lines `ok: CP-04 ...`).
+
+**D4-45 (supersedes the D4-44 cleanup paragraph above where they differ).**
+- **Launch registration (CP-02).** A `record` or `resume` start names its scheduled attempts:
+  `08-StartGuest.ps1 -Repo <repo> -VmName <guest> -Operation record -Attempt <case>/a<N> [...]`. After the resource
+  admission and before `Start-VM`, `EvidenceMain register` validates them against the schedule and appends a durable
+  `LAUNCHED` line to `Authority\attachments.txt`. A `-Restart` within a registered attempt registers nothing. Export
+  requires a registration for every attempt with evidence; a registered attempt that left no evidence is preserved as
+  `UNRESOLVED-NO-GUEST-EVIDENCE` (never erased, never success). Export also compares `BUILD_SHA256`, `SCRIPTS_SHA256`
+  and `JDK` in every admission with the record, refuses admission-shaped members other than the admissions, and reads
+  `VOLUME-ROOT.txt` (written by 06): another schedule's directory on the evidence volume refuses.
+- **Saved state (CP-03).** `08-StartGuest.ps1` refuses a Saved guest explicitly. Saved-state resume is DEFERRED and
+  UNSUPPORTED; resume always starts from Off.
+- **Storage identity (CP-03).** The inventory requires each guest's VM, configuration, checkpoint and smart-paging
+  locations inside the workspace and a Saved guest's state file in the inventory; a malformed `vm-ids.txt` line refuses;
+  absence is attributable only (retired, or `-AttributedAbsence name=guid`); every admission is bound to its operation
+  and guest. 07 admits before creating anything; 09 admits after the confirmation.
+- **Deletion plan (CP-05).** `09-Cleanup.ps1 -Mode full|scoped` (explicit; a one-guest full cleanup is never scoped).
+  `EvidenceMain receipt` writes `RETENTION-RECEIPT-<full|scoped-<Linux|Windows>>.txt` over every retained member
+  (`Evidence/<label>/...`: exact, published, manifests, `POPULATION.txt`, `COMPLETE`, `VOLUME-ROOT.txt`; and
+  `HOST-<scope>/attachments.txt`, `HOST-<scope>/vm-ids.txt`) with the destination volume serial. `cleanup-plan`
+  verifies every member at the non-redirected destination and derives the immutable plan (`vm=`, `file=<path>|<size>|
+  <identity>`, `dir=`); the operator confirms its digest; the admission runs; `cleanup-start` re-derives the plan,
+  refuses unless identical, preserves `cleanup-plan-<sha256>.txt` and writes `CLEANUP-STARTED`; 09 consumes the plan
+  line by line (identity re-checked before each removal, one ledger line per target, directories only when empty). An
+  interrupted cleanup is refused with its exact plan and outcomes; there is no automatic retry and no reconciliation.
+- **Controls.** `gateb/vm-controls/CP45-ProductionControls.ps1` (compositions B, D and E through the module functions)
+  and the Java `Cp45Controls` (compositions B, C and D) in the self-check.
 
 **Valid, incomplete and invalid runs.** A run is **valid** when the authority covered it, the guest was Offline, the
 records are complete and the recorder printed a `VERDICT=`; **incomplete** when a recorder ended without a verdict or a
@@ -433,6 +467,7 @@ record, any run. The Windows stalled-copy calibration is a separate proposed pro
 
 ## Final cleanup (only after results review, owner acceptance and "no further runs")
 
-`09-Cleanup.ps1 -Repo <repo> [-RetentionCommit <40-hex>] [-OnlyVm <guest>]` under the record's `cleanup` operation:
-verifies the retention contract (above), checks each VM's recorded GUID, then (after typing the confirmation)
-removes only the Gate B VMs and the workspace folders. Nothing is deleted automatically.
+`09-Cleanup.ps1 -Repo <repo> -Mode full` (or `-Mode scoped -VmName <guest>`) under the record's `cleanup` operation:
+verifies the retention contract and derives the deletion plan (D4-45 CP-05, above), shows it, asks for the plan
+digest confirmation (`DELETE <first 12 hex of the plan digest>`), admits the resources, starts the plan and removes
+exactly its targets. Nothing is deleted automatically.

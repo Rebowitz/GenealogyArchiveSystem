@@ -22,6 +22,11 @@
 # numbering without gaps, every adverse attempt preserved, scheduled recorder, operation, phase, generation, record and
 # schedule digest in every admission and member, host attachment provenance for exactly this VM, generation and record,
 # deferrals only from the schedule, required raw and sanitized members, and raw/sanitized separation.
+# D4-45 CP-02 (D4-43-IR-02): export-verify also requires a durable host LAUNCHED registration (written by 08) for every
+# attempt with evidence (a registered attempt without guest evidence is UNRESOLVED-NO-GUEST-EVIDENCE, never erased),
+# compares BUILD/SCRIPTS/JDK and every other admission field with the admitted record, refuses admission-shaped
+# members outside the admission names, and reads VOLUME-ROOT.txt (the evidence volume root listing written here):
+# another schedule's directory on the volume refuses (successor continuation is DEFERRED).
 param([Parameter(Mandatory)][string]$Repo,
       [Parameter(Mandatory)][ValidateSet('GAS-GateB-Linux', 'GAS-GateB-Windows')][string]$VmName)
 Import-Module (Join-Path $PSScriptRoot 'GateBVm.psm1') -Force
@@ -42,7 +47,7 @@ if ($dp.Count) { throw "Export refused, nothing changed: $($dp -join '; ')" }
 $dest = Assert-UnderRoot (Join-Path (Get-GateBRoot) "Evidence\$RunLabel")
 if (Test-Path -LiteralPath $dest) { throw "$dest already exists; evidence is never overwritten." }
 $recordedEv = Get-GateBCurrentId @(Get-Content -LiteralPath (Join-Path (Get-GateBRoot) 'vm-ids.txt')) "$VmName-Evidence"
-Assert-GateBStorage -AdditionalBytes (2 * (Get-VHD -Path $ev -ErrorAction Stop).Size) -Step "Export evidence of $VmName" -Approved $approved -Operation export | Out-Null
+Assert-GateBStorage -AdditionalBytes (2 * (Get-VHD -Path $ev -ErrorAction Stop).Size) -Step "Export evidence of $VmName" -Approved $approved -Operation export -Guest $VmName | Out-Null
 New-Item -ItemType Directory -Path $dest | Out-Null
 "export of $VmName ($($vm.Id.Guid)) evidence disk $((Get-VHD -Path $ev).DiskIdentifier) run $RunLabel started $((Get-Date).ToUniversalTime().ToString('o'))" |
     Set-Content -Encoding ASCII -LiteralPath (Join-Path $dest 'INCOMPLETE')
@@ -54,6 +59,8 @@ try {
     $vols = @($parts | Get-Volume)
     $vp = @(Test-GateBEvidenceVolume $recordedEv $img.DiskIdentifier $parts.Count $vols.Count $(if ($vols.Count) { $vols[0].FileSystem }) $fsWanted $(if ($vols.Count) { $vols[0].DriveLetter }))
     if ($vp.Count) { throw "Evidence volume refused: $($vp -join '; ')" }
+    # D4-45 CP-02: the volume root listing (unsupported continuation is visible: another schedule's directory refuses).
+    @(Get-ChildItem -LiteralPath "$($vols[0].DriveLetter):\" -Force | ForEach-Object Name | Sort-Object) | Set-Content -Encoding ASCII -LiteralPath (Join-Path $dest 'VOLUME-ROOT.txt')
     $src = "$($vols[0].DriveLetter):\$sched"
     if (-not (Test-Path -LiteralPath $src -PathType Container)) { throw "The evidence volume has no schedule directory $sched (scope)." }
     if ((Get-Item -LiteralPath $src -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$src is a reparse point." }

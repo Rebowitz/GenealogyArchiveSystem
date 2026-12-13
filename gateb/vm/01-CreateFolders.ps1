@@ -5,7 +5,7 @@ Import-Module (Join-Path $PSScriptRoot 'GateBVm.psm1') -Force
 Assert-Elevated
 $ErrorActionPreference = 'Stop'
 $approved = Assert-GateBAuthority -Repo $Repo -Operation setup
-Assert-GateBStorage -AdditionalBytes 0 -Step 'Create folders' -Approved $approved -Operation setup | Out-Null
+Assert-GateBStorage -AdditionalBytes 0 -Step 'Create folders' -Approved $approved -Operation setup -Guest '-' | Out-Null
 foreach ($d in 'ISO', 'Linux', 'Windows', 'Evidence', 'Authority') {
     $p = Join-Path (Get-GateBRoot) $d
     New-Item -ItemType Directory -Force -Path $p | Out-Null
