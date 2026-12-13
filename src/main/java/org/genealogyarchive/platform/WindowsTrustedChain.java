@@ -663,6 +663,179 @@ public final class WindowsTrustedChain {
         }
     }
 
+    // ---- D4-45 CP-01 (D4-43-IR-01): application/data directory separation -------------------------------------------
+
+    /**
+     * D4-45 CP-01: the application directory and the data directory are disjoint, decided on their native identity
+     * before the installer changes anything. Each path must be a plain absolute drive-letter path (no UNC, device or
+     * extended-length prefix, no component ending in a dot or space, no stream syntax, no '/' separator); its deepest
+     * existing component is resolved to its real path both following and not following links, and the two must agree
+     * (a link, junction or substituted drive refuses); case and 8.3 short-name spellings are normalised by that
+     * resolution. The canonical paths are compared case-insensitively and separator-aware: equal, AppDir inside DataDir
+     * (including a writable data child such as logs) and DataDir inside AppDir are refused. Existing components are
+     * also compared by file identity ({@link Files#isSameFile}). Read-only.
+     */
+    public static Check checkSeparation(String appDir, String dataDir) {
+        List<String> syntax = new ArrayList<>();
+        for (String[] x : new String[][] {{"AppDir", appDir}, {"DataDir", dataDir}}) {
+            String why = pathSyntaxProblem(x[0], x[1]);
+            if (why != null) {
+                syntax.add(why);
+            }
+        }
+        if (!syntax.isEmpty()) {
+            return new Check(syntax, Map.of());
+        }
+        try {
+            return checkSeparation(Path.of(appDir), Path.of(dataDir));
+        } catch (java.nio.file.InvalidPathException e) {
+            return new Check(List.of("AppDir/DataDir: unsupported path (" + e.getMessage() + ")"), Map.of());
+        }
+    }
+
+    /** D4-45 CP-01: {@link #checkSeparation(String, String)} for parsed paths. */
+    public static Check checkSeparation(Path appDir, Path dataDir) {
+        List<String> problems = new ArrayList<>();
+        Map<Path, String> ids = new java.util.LinkedHashMap<>();
+        String a = canonicalDirectory(appDir, "AppDir", problems, ids);
+        String d = canonicalDirectory(dataDir, "DataDir", problems, ids);
+        if (a != null && d != null) {
+            problems.addAll(separationProblems(a, d));
+            if (problems.isEmpty()) {
+                problems.addAll(identityOverlap(appDir.toAbsolutePath().normalize(), dataDir.toAbsolutePath().normalize()));
+            }
+        }
+        return new Check(problems, ids);
+    }
+
+    /** D4-45 CP-01, pure: the overlap problems of two canonical absolute paths (case-insensitive, separator-aware). */
+    public static List<String> separationProblems(String app, String data) {
+        String x = separationKey(app);
+        String y = separationKey(data);
+        if (x.equals(y)) {
+            return List.of("AppDir and DataDir are the same directory (" + app + "): the data grants would reach application code");
+        }
+        if (x.startsWith(y + "\\")) {
+            return List.of("AppDir " + app + " lies inside DataDir " + data + ": the data grants (including writable children such as logs) would"
+                    + " reach application code");
+        }
+        if (y.startsWith(x + "\\")) {
+            return List.of("DataDir " + data + " lies inside AppDir " + app + ": application code and service-writable data would share a tree");
+        }
+        return List.of();
+    }
+
+    private static String separationKey(String p) {
+        String s = p.toLowerCase(Locale.ROOT);
+        while (s.endsWith("\\") && s.length() > 3) {
+            s = s.substring(0, s.length() - 1);
+        }
+        return s.endsWith("\\") ? s.substring(0, s.length() - 1) : s;
+    }
+
+    /** D4-45 CP-01, pure: null when {@code raw} is a supported plain absolute local path, otherwise the refusal. */
+    public static String pathSyntaxProblem(String label, String raw) {
+        if (raw == null || raw.isEmpty()) {
+            return label + ": no path";
+        }
+        if (raw.startsWith("\\\\") || raw.startsWith("//")) {
+            return label + " " + raw + ": UNC, device or extended-length paths are unsupported";
+        }
+        if (raw.indexOf('/') >= 0) {
+            return label + " " + raw + ": '/' separators are unsupported (ambiguous spelling)";
+        }
+        if (!raw.matches("[A-Za-z]:\\\\.*")) {
+            return label + " " + raw + ": not an absolute drive-letter path";
+        }
+        String rest = raw.substring(3);
+        if (rest.isEmpty()) {
+            return label + " " + raw + ": a volume root is not a supported directory";
+        }
+        for (String c : rest.split("\\\\", -1)) {
+            if (c.isEmpty() && !rest.endsWith("\\")) {
+                return label + " " + raw + ": empty path component";
+            }
+            if (c.equals(".") || c.equals("..")) {
+                return label + " " + raw + ": relative component '" + c + "'";
+            }
+            if (!c.isEmpty() && (c.endsWith(".") || c.endsWith(" "))) {
+                return label + " " + raw + ": component '" + c + "' ends with a dot or space (Windows aliases it)";
+            }
+            if (c.indexOf(':') >= 0 || c.indexOf('*') >= 0 || c.indexOf('?') >= 0) {
+                return label + " " + raw + ": stream, device or wildcard syntax in '" + c + "'";
+            }
+        }
+        return null;
+    }
+
+    private static String canonicalDirectory(Path p, String label, List<String> problems, Map<Path, String> ids) {
+        String syntax = pathSyntaxProblem(label, p.toString());
+        if (syntax != null) {
+            problems.add(syntax);
+            return null;
+        }
+        Path abs = p.toAbsolutePath().normalize();
+        Path deepest = abs;
+        List<String> missing = new ArrayList<>();
+        while (deepest != null && !Files.exists(deepest, LinkOption.NOFOLLOW_LINKS)) {
+            if (deepest.getFileName() != null) {
+                missing.add(0, deepest.getFileName().toString());
+            }
+            deepest = deepest.getParent();
+        }
+        if (deepest == null) {
+            problems.add(label + " " + abs + ": no component of the path exists (no volume root)");
+            return null;
+        }
+        Path followed;
+        Path direct;
+        try {
+            followed = deepest.toRealPath();
+            direct = deepest.toRealPath(LinkOption.NOFOLLOW_LINKS);
+        } catch (IOException | RuntimeException e) {
+            problems.add(label + " " + deepest + ": native path identity not established (" + e.getMessage() + ")");
+            return null;
+        }
+        if (!followed.toString().equalsIgnoreCase(direct.toString())) {
+            problems.add(label + " " + abs + ": reached through a link, junction or substituted drive (resolves to " + followed + "): refused");
+            return null;
+        }
+        if (followed.getRoot() == null || abs.getRoot() == null || !followed.getRoot().toString().equalsIgnoreCase(abs.getRoot().toString())) {
+            problems.add(label + " " + abs + ": the volume is reached through an aliased drive (resolves to " + followed + "): refused");
+            return null;
+        }
+        Path full = followed;
+        for (String m : missing) {
+            full = full.resolve(m);
+        }
+        ids.put(full, label + " (canonical; existing component " + followed + ")");
+        return full.toString();
+    }
+
+    private static List<String> identityOverlap(Path app, Path data) {
+        List<String> problems = new ArrayList<>();
+        try {
+            if (Files.exists(data, LinkOption.NOFOLLOW_LINKS)) {
+                for (Path q = app; q != null; q = q.getParent()) {
+                    if (Files.exists(q, LinkOption.NOFOLLOW_LINKS) && Files.isSameFile(q, data)) {
+                        problems.add(q.equals(app) ? "AppDir " + app + " is the same directory as DataDir " + data + " (file identity)"
+                                : "AppDir " + app + " lies inside DataDir " + data + " (file identity of " + q + ")");
+                    }
+                }
+            }
+            if (Files.exists(app, LinkOption.NOFOLLOW_LINKS)) {
+                for (Path q = data.getParent(); q != null; q = q.getParent()) {
+                    if (Files.exists(q, LinkOption.NOFOLLOW_LINKS) && Files.isSameFile(q, app)) {
+                        problems.add("DataDir " + data + " lies inside AppDir " + app + " (file identity of " + q + ")");
+                    }
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            problems.add("the file identity of AppDir " + app + " and DataDir " + data + " cannot be compared (" + e.getMessage() + ")");
+        }
+        return problems;
+    }
+
     /** For evidence. */
     public static String model() {
         return "trusted SIDs " + List.of(SYSTEM, ADMINISTRATORS, TRUSTED_INSTALLER) + " + ADR-0010 services + own "

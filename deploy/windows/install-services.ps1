@@ -52,6 +52,11 @@ Assert-WinSWIntegrity -Path $WinSWPath
 # example a volume root owned by NETWORK SERVICE) is an unsupported placement: refused, nothing changed.
 $trustedOwners = @('S-1-5-18', 'S-1-5-32-544', 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
 $full = [IO.Path]::GetFullPath($DataDir)
+$fullApp = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($AppDir)   # relative to this session's location
+# D4-45 CP-01 (D4-43-IR-01): AppDir and DataDir are disjoint (native identity) before anything is admitted, created,
+# stopped, removed, copied, granted or run. An overlapping layout would otherwise pass the application admission and
+# later receive service modification rights through the data-directory grants.
+Write-Output (Invoke-GasSeparationCheck -JavaExe $JavaExe -JarPath $JarPath -AppDir $fullApp -DataDir $full)
 $vol = Get-Volume -FilePath ([IO.Path]::GetPathRoot($full)) -ErrorAction Stop
 if ($vol.FileSystem -ne 'NTFS' -or $vol.DriveType -ne 'Fixed') { throw "Unsupported DataDir: $full is not on a local fixed NTFS volume." }
 $probe = $full
@@ -93,7 +98,6 @@ if (Test-Path -LiteralPath $full) {
 # wrapper is run. Application code is trusted to SYSTEM, Administrators and TrustedInstaller only; the rule covers the
 # existing chain from the drive root, AppDir itself and every existing entry below it (an existing wrapper included).
 # An existing AppDir the rule refuses is refused here: it is neither re-owned nor repaired, and nothing is changed.
-$fullApp = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($AppDir)   # relative to this session's location
 $appMissing = @()
 for ($q = $fullApp; $q -and -not (Test-Path -LiteralPath $q); $q = [IO.Path]::GetDirectoryName($q)) { $appMissing = @($q) + $appMissing }
 Write-Output (Invoke-GasChainCheck -JavaExe $JavaExe -JarPath $JarPath -Path $fullApp -Mode application)
@@ -167,19 +171,11 @@ if (-not (Test-Path "$DataDir\installation.yml")) {
     Write-Output "Created $DataDir\installation.yml from the example - edit it before starting services."
 }
 
-foreach ($name in 'GenealogyArchive-Web', 'GenealogyArchive-Worker') {
-    $exe = Join-Path $AppDir "$name.exe"
-    [void](Assert-GasApplicationFile -Path $exe -ExpectedSddl $appFileSddl -Sha256 $winswPin)   # the wrapper written above
-    & $exe install
-    if ($LASTEXITCODE -ne 0) { throw "WinSW install failed for $name ($LASTEXITCODE)" }
-    $serviceId = Get-ServiceId -Name $name
-    Set-VirtualServiceAccount -ServiceId $serviceId
-}
-
-# Grant the installation-local directories to the virtual accounts, by SID.
-$web = Get-ServiceSid -ServiceId 'GenealogyArchiveWeb'
-$worker = Get-ServiceSid -ServiceId 'GenealogyArchiveWorker'
-if ($web -ne $webSid -or $worker -ne $workerSid) { throw "Service SIDs differ from the ADR-0010 derivation ($web, $worker)" }
+# D4-45 CP-01 (D4-43-IR-01): every grant is applied BEFORE any wrapper runs, by the deterministic ADR-0010 virtual-account
+# SIDs (a service SID is derived from the service name; it does not need the service to exist). The final trust check
+# below then sees the application tree exactly as the services will, and only after it holds is a wrapper executed.
+$web = $webSid
+$worker = $workerSid
 Invoke-Icacls $AppDir /grant "*${web}:(OI)(CI)RX" "*${worker}:(OI)(CI)RX"
 Invoke-Icacls $DataDir /grant "*${web}:RX" "*${worker}:RX"
 Invoke-Icacls "$DataDir\installation.yml" /grant "*${web}:R" "*${worker}:R"
@@ -198,7 +194,23 @@ Invoke-Icacls "$DataDir\tmp\worker" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F
 # the same native rule the services apply to their staging directory at run time.
 Write-Output (Invoke-GasChainCheck -JavaExe $JavaExe -JarPath "$AppDir\genealogy-archive.jar" -Path "$DataDir\staging" -Mode runtime)
 # D4-44 CP-01: and the application tree as the services will use it (both services read and execute only).
+# D4-45 CP-01: this is the FINAL application trust check: after all grants and installation changes, before any wrapper
+# is executed (the application directory, its ancestors from the drive root and every executable and configuration file).
 Write-Output (Invoke-GasChainCheck -JavaExe $JavaExe -JarPath "$AppDir\genealogy-archive.jar" -Path $AppDir -Mode application)
+
+# Only now: each wrapper (written and verified in this run, re-verified here) registers its service; then the service
+# SIDs are confirmed against the ADR-0010 derivation the grants used.
+foreach ($name in 'GenealogyArchive-Web', 'GenealogyArchive-Worker') {
+    $exe = Join-Path $AppDir "$name.exe"
+    [void](Assert-GasApplicationFile -Path $exe -ExpectedSddl $appFileSddl -Sha256 $winswPin)   # the wrapper written above
+    & $exe install
+    if ($LASTEXITCODE -ne 0) { throw "WinSW install failed for $name ($LASTEXITCODE)" }
+    $serviceId = Get-ServiceId -Name $name
+    Set-VirtualServiceAccount -ServiceId $serviceId
+}
+$webObserved = Get-ServiceSid -ServiceId 'GenealogyArchiveWeb'
+$workerObserved = Get-ServiceSid -ServiceId 'GenealogyArchiveWorker'
+if ($webObserved -ne $webSid -or $workerObserved -ne $workerSid) { throw "Service SIDs differ from the ADR-0010 derivation ($webObserved, $workerObserved)" }
 
 Write-Output @"
 

@@ -182,13 +182,30 @@ public final class Cli {
             return Outcome.exit(EXIT_USAGE);
         }
         String mode = parsed.option("mode") == null ? "runtime" : parsed.option("mode");
-        if (!mode.equals("runtime") && !mode.equals("existing") && !mode.equals("application")) {
-            err.println("check-installation-chain --mode must be runtime, existing or application");
+        if (!mode.equals("runtime") && !mode.equals("existing") && !mode.equals("application") && !mode.equals("separation")) {
+            err.println("check-installation-chain --mode must be runtime, existing, application or separation");
             return Outcome.exit(EXIT_USAGE);
         }
         if (org.genealogyarchive.platform.HostPlatform.current() != org.genealogyarchive.platform.HostPlatform.WINDOWS) {
             err.println("REFUSED: check-installation-chain applies to Windows installations only");
             return Outcome.exit(EXIT_REFUSED);
+        }
+        if (mode.equals("separation")) {
+            // D4-45 CP-01 (D4-43-IR-01): --path is AppDir, --data-path is DataDir; decided before the installer changes anything.
+            String data = parsed.option("data-path");
+            if (data == null || data.isBlank()) {
+                err.println("check-installation-chain --mode=separation requires --data-path=<DataDir>");
+                return Outcome.exit(EXIT_USAGE);
+            }
+            var sep = org.genealogyarchive.platform.WindowsTrustedChain.checkSeparation(path, data);
+            if (!sep.ok()) {
+                err.println("REFUSED: the application and data directories are not separate:");
+                sep.problems().forEach(p -> err.println("  " + p));
+                return Outcome.exit(EXIT_REFUSED);
+            }
+            out.println("Application and data directories are disjoint (native identity): " + path + " | " + data);
+            sep.identities().forEach((k, v) -> out.println("  " + k + "  " + v));
+            return Outcome.exit(EXIT_OK);
         }
         var check = switch (mode) {
             case "existing" -> org.genealogyarchive.platform.WindowsTrustedChain.checkExistingForServices(Path.of(path));

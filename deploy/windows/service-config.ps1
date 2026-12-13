@@ -118,6 +118,20 @@ function Invoke-GasChainCheck {
     return $text
 }
 
+function Invoke-GasSeparationCheck {
+    # D4-45 CP-01 (D4-43-IR-01): AppDir and DataDir are disjoint on their native identity (equal, AppDir inside DataDir
+    # including a writable data child such as logs, and DataDir inside AppDir are refused; aliases, links, junctions,
+    # substituted drives and unsupported path syntax refuse). Evaluated by the product being installed. Read-only.
+    param([Parameter(Mandatory = $true)][string]$JavaExe, [Parameter(Mandatory = $true)][string]$JarPath,
+        [Parameter(Mandatory = $true)][string]$AppDir, [Parameter(Mandatory = $true)][string]$DataDir)
+    $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try { $out = & $JavaExe -jar $JarPath check-installation-chain "--path=$AppDir" "--data-path=$DataDir" '--mode=separation' 2>&1; $code = $LASTEXITCODE }
+    finally { $ErrorActionPreference = $eap }
+    $text = ($out | ForEach-Object { "$_" }) -join "`n"
+    if ($code -ne 0) { throw "Unsupported AppDir/DataDir layout: the application and data directories are not separate (exit ${code}):`n$text" }
+    return $text
+}
+
 # ---- D4-44 CP-01 (D4-43-IR-01): the application directory ------------------------------------------------------------
 # Application code (the JAR, the WinSW wrappers and their XML) is trusted to SYSTEM, Administrators and TrustedInstaller
 # only. The installer admits AppDir with `check-installation-chain --mode=application` (native observation, before any

@@ -177,6 +177,72 @@ foreach ($d in $r5, $r6, $r6b, $r7, $r8, $r9, $r9b) {
     Remove-Item -LiteralPath $d -Recurse -Force
 }
 
+# ---- D4-45 CP-01 (D4-43-IR-01): application/data directory separation (still under the individual token) ----------
+# Each refusal runs the FULL installer: the layout is refused before anything is admitted, created, stopped, removed,
+# copied, granted or run; nothing under the control root changes, no service is registered and no wrapper runs.
+function Assert-LayoutRefused([string]$Label, [string]$Root, [string]$App, [string]$Data, [string]$Expect) {
+    $before = Get-Snapshot $Root
+    $r = $null
+    try { & .\deploy\windows\install-services.ps1 -JarPath $Jar -WinSWPath $WinSW -AppDir $App -DataDir $Data -JavaExe $Java | Out-Null; $r = 'NOT REFUSED' }
+    catch { $r = $_.Exception.Message }
+    if ($r -notmatch 'Unsupported AppDir/DataDir layout' -or $r -notmatch $Expect) { Fail "separation control $Label not refused as required: $r" }
+    $null = & sc.exe query GenealogyArchiveWeb
+    if ($LASTEXITCODE -ne 1060) { Fail "separation control ${Label}: a service was registered" }
+    if ((Get-Snapshot $Root) -ne $before) { Fail "separation control ${Label}: bytes, owner or descriptor under $Root changed" }
+    if (Get-ChildItem -LiteralPath $Root -Recurse -Force -Filter '*.ran') { Fail "separation control ${Label}: a wrapper was executed" }
+    Write-Output "CONTROL separation $Label REFUSED before any mutation or privileged execution (full installer; no change, no service, no wrapper run): $(($r -split "`n" | Where-Object { $_ -match $Expect } | Select-Object -First 1).Trim())"
+}
+$protectedC = 'O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
+$sRoot = Join-Path $env:ProgramData "GasCp45Sep-$Tag"
+[void](New-GasInstallationDirectory -Path $sRoot -Sddl $protectedC)
+$sData = Join-Path $sRoot 'Data'
+foreach ($p in $sData, "$sData\logs") { [void](New-GasInstallationDirectory -Path $p -Sddl $protectedC) }
+# An existing, otherwise admissible application directory inside the data tree's logs child, holding the witness as
+# its wrapper: had any installer executed it, "<wrapper>.ran" would exist.
+[void](New-GasInstallationDirectory -Path "$sData\logs\App" -Sddl $appDirSddlC)
+[void](Install-GasApplicationFile -Path "$sData\logs\App\GenealogyArchive-Web.exe" -Bytes $witnessBytes -Sddl $appFileSddlC)
+$substLetter = $null
+try {
+    # (1) equal; (2) AppDir inside DataDir; (3) DataDir inside AppDir; (4) AppDir inside a writable data child (logs)
+    Assert-LayoutRefused 'equal' $sRoot $sData $sData 'same directory'
+    Assert-LayoutRefused 'appdir-inside-datadir' $sRoot "$sData\App" $sData 'lies inside DataDir'
+    Assert-LayoutRefused 'datadir-inside-appdir' $sRoot $sData "$sData\Inner" 'lies inside AppDir'
+    Assert-LayoutRefused 'appdir-inside-logs' $sRoot "$sData\logs\App" $sData 'lies inside DataDir'
+    # (5) equivalent spellings and aliases: case; a trailing dot (Windows strips it); the 8.3 short name; a substituted drive
+    Assert-LayoutRefused 'alias-case' $sRoot ("$sData\logs\App".ToUpperInvariant()) $sData 'lies inside DataDir'
+    Assert-LayoutRefused 'alias-trailing-dot' $sRoot "$sData.\logs\App" $sData 'dot or space|lies inside DataDir'
+    $short = (New-Object -ComObject Scripting.FileSystemObject).GetFolder($sData).ShortPath
+    if ($short -and $short -ne $sData) { Assert-LayoutRefused 'alias-8dot3' $sRoot "$short\logs\App" $sData 'lies inside DataDir' }
+    else { Write-Output "CONTROL separation alias-8dot3 NOT PRODUCIBLE: 8.3 short names are disabled on this volume ($sData has no distinct short name)" }
+    foreach ($l in 'Q', 'R', 'S', 'T', 'U', 'V') { if (-not (Test-Path -LiteralPath "${l}:\")) { $substLetter = $l; break } }
+    if (-not $substLetter) { Fail 'no free drive letter for the substituted-drive alias control' }
+    & subst.exe "${substLetter}:" $sRoot
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath "${substLetter}:\Data\logs")) { Fail "subst ${substLetter}: could not be established" }
+    Assert-LayoutRefused 'alias-subst' $sRoot "${substLetter}:\Data\logs\App" $sData 'substituted drive|aliased drive|lies inside DataDir'
+    & subst.exe "${substLetter}:" /D | Out-Null; $substLetter = $null
+    # The supported disjoint layout is admitted by the same check (read-only).
+    $ok = Invoke-GasSeparationCheck -JavaExe $Java -JarPath $Jar -AppDir $AppDir -DataDir $DataDir
+    if ($ok -notmatch 'disjoint') { Fail "the supported disjoint layout was not admitted: $ok" }
+    Write-Output "CONTROL separation disjoint layout admitted: $(($ok -split "`n")[0])"
+    # (7) the final application trust rule after all grants: had an overlapping layout been installed, the data grants
+    # (here the installer's own staging grant, services Modify) leave the application tree service-writable, and the
+    # native application rule refuses it. In the D4-44 installer that final check ran only after `& $exe install`.
+    $ov = Join-Path $sRoot 'Overlap'
+    [void](New-GasInstallationDirectory -Path $ov -Sddl $appDirSddlC)
+    [void](New-GasInstallationDirectory -Path "$ov\staging" -Sddl $protectedC)
+    Invoke-Icacls "$ov\staging" /inheritance:r /grant:r "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-544:(OI)(CI)F" "*${webSidC}:(OI)(CI)M" "*${workerSidC}:(OI)(CI)M"
+    try { Invoke-GasChainCheck -JavaExe $Java -JarPath $Jar -Path $ov -Mode application | Out-Null; Fail 'an application tree made service-writable by the data grants was admitted' }
+    catch { if ($_.Exception.Message -notmatch 'Unsupported AppDir') { throw }; Write-Output "CONTROL final application trust after the data grants: an overlapped tree is refused natively: $((($_.Exception.Message -split "`n") | Where-Object { $_ -match 'holds' } | Select-Object -First 1).Trim())" }
+    $inst = Get-Content -Raw -LiteralPath .\deploy\windows\install-services.ps1
+    $iSep = $inst.IndexOf('Invoke-GasSeparationCheck -JavaExe'); $iFirstMut = $inst.IndexOf('New-GasInstallationDirectory -Path $q')
+    $iLastGrant = $inst.LastIndexOf('Invoke-Icacls "$DataDir\tmp\worker"'); $iFinal = $inst.LastIndexOf('-Path $AppDir -Mode application'); $iExec = $inst.IndexOf('& $exe install')
+    if (-not ($iSep -ge 0 -and $iSep -lt $iFirstMut -and $iLastGrant -lt $iFinal -and $iFinal -lt $iExec)) { Fail "installer order: separation $iSep < first mutation $iFirstMut; last grant $iLastGrant < final application check $iFinal < first wrapper execution $iExec" }
+    Write-Output 'CONTROL installer order (D4-45 CP-01): separation check before the first mutation; all grants, then the final application trust check, then the first wrapper execution'
+} finally {
+    if ($substLetter) { & subst.exe "${substLetter}:" /D | Out-Null }
+    Remove-Item -LiteralPath $sRoot -Recurse -Force
+}
+
 # (2)-(5), (8) Fresh installation under that token, then a supported reinstall over the same tree.
 $shared = @{}
 foreach ($a in [IO.Path]::GetPathRoot($DataDir), $env:ProgramData, $env:ProgramFiles) { $shared[$a] = "$(Get-Sddl $a)" }
@@ -219,6 +285,7 @@ foreach ($svc in 'GenealogyArchiveWeb', 'GenealogyArchiveWorker') {
 Write-Output "CONTROL fresh application directory by an individual administrator: $($willCreateApp.Count) created directories and $($appFiles.Count) files owned by Administrators with protected DACLs; services read and execute only; both services registered on wrappers in the admitted AppDir"
 & .\deploy\windows\install-services.ps1 -JarPath $Jar -WinSWPath $WinSW -AppDir $AppDir -DataDir $DataDir -JavaExe $Java | Tee-Object -Variable reinstall | Out-Null
 if (($reinstall -join "`n") -match 'Created \(installation-controlled\)') { Fail "reinstall re-created installation objects" }
+if (($reinstall -join "`n") -notmatch 'Application and data directories are disjoint') { Fail "reinstall did not admit the disjoint layout through the separation check (D4-45 CP-01)" }
 foreach ($c in $created) { if ((Get-OwnerSid $c) -ne $GasAdministratorsSid) { Fail "reinstall changed the owner of $c" } }
 foreach ($c in $willCreateApp) { Assert-ApplicationObject $c }
 foreach ($f in $appFiles) { Assert-ApplicationObject (Join-Path $AppDir $f) }
