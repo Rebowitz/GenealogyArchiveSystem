@@ -1214,3 +1214,23 @@ No new implementation defect was found in an accepted mechanism. The following a
 
 Infrastructure in D4-44: none observed. There was no HTTP 429, no retry, no cancellation, no dependency cache and no
 paid expenditure.
+
+## D4-45 (2026-12-13; independent D4-44 dispositions govern; builder status below)
+
+**Baseline preserved (D4-44 independent review §"All 54 preexisting findings" and §7; D4-45A).** 56 findings:
+- **38 CLOSED.** These are unchanged; none reopened.
+- **16 PARTIALLY CLOSED:**
+  - GB-IR-01, GB-IR-03, GB-IR-06;
+  - PREP-001, PREP-006, PREP-007, PREP-009, PREP-011;
+  - GAS-P4-007, GAS-P4-008, GAS-P4-012, GAS-P4-017;
+  - FP-IR-01;
+  - D4-43-IR-01, D4-43-IR-02, D4-43-IR-03 (each MAJOR).
+- **2 OPEN:** D4-44-IR-01 and D4-44-IR-02, both BLOCKING. The auditor's text is in
+  `docs/PHASE-4-WP1-GATE-B-D4-44-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md` and is not restated or altered here.
+
+The D4-44 independent review records the auditor's own findings. The builder notes of the D4-44 section above (enrolment
+transcription, guest-operator deletion residual) are cross-referenced by the review's "Enrollment and synthetic control
+limits" and D4-43-IR-02 text; they are not separate findings.
+
+The D4-45 corrective work targets the five engineering findings: D4-43-IR-01, -02 and -03, and D4-44-IR-01 and -02. Its
+builder status is recorded at the end of this section once complete. The builder closes nothing.

@@ -776,6 +776,84 @@ Retained report identities:
 
 ---
 
+## Approved decision (owner, 2026-12-13): D4-45 WP1 Gate B preparation-control simplification and corrective work (D4-43-IR-01…03, D4-44-IR-01…02)
+
+**Status: APPROVED by the owner.** All eleven D4-45 decisions were approved in the owner assignment "D4-45 Consolidated
+Preparation-Control Simplification and Corrective Work Assignment" (§1 and §5). They are owner-approved decisions, not
+builder recommendations.
+- **Identifier:** D4-45 was confirmed unused before recording; it appeared nowhere in the repository.
+- **Where recorded:** by the builder (Claude Code), on branch `phase-4-gate-b-feasibility`.
+- **Governing branch:** the only governing-branch action authorized is the separate documentation-only Revision 5
+  incorporation of D4-45I (CP-07).
+
+**Starting state verified (2026-12-13).**
+- Feasibility branch `c92786e41b3620961a20f8166cd04ede51022e43`: local equals published, the tree is clean and it
+  tracks `origin/phase-4-gate-b-feasibility`.
+- D4-44 final executable commit `d8be3418ed6397f044fb5c916ddfc85d010a7022`.
+- `phase-4` `59a1bb4b6494bd41f91f6b387803e4f7b3c72cc1` (unchanged).
+- The local `main` divergence is left in place.
+
+**Basis.** The independent (Codex) D4-44 corrective work review of 2026-12-13 of `c92786e`, preserved unaltered as
+[`PHASE-4-WP1-GATE-B-D4-44-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md`](PHASE-4-WP1-GATE-B-D4-44-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md).
+- **Identity:** SHA-256 `475712c5b53251023f6771a4eb48735bb5c57c3232ee1f6299b01bdcc911c0d3`, 43,615 bytes, LF line
+  endings. Git text conversion is unset (`-text`).
+- **Source:** the reviewer wrote it to its writable outputs directory,
+  `C:\Users\Robert B. Andrews\Documents\Codex\2026-12-07\files-pasted-by-the-user-genealogy\outputs\Gate-B-D4-44-Independent-Corrective-Work-Review.md`,
+  because F: was outside its writable roots. It was preserved byte-identically from there.
+- **Verdict:** **REVISIONS REQUIRED**. Architecture C: **RETAIN WITH SPECIFIED CONDITIONS**. Engineering continuation:
+  **SIMPLIFY** the affected preparation boundaries and continue bounded correction.
+- **Findings:** 56 in total:
+  - 38 CLOSED;
+  - 16 PARTIALLY CLOSED, now including D4-43-IR-01, -02 and -03;
+  - 2 OPEN: D4-44-IR-01 and D4-44-IR-02, both BLOCKING.
+
+  No previous closure reopened.
+
+Retained report identity: the D4-44 consolidated builder report
+(`F:\Claude\GenealogyArchiveSystem\Gate-B-D4-44-Consolidated-Corrective-Work-Report.md`) is 36,311 bytes, SHA-256
+`78d591c71590294016da5644d2d6adcb71f67f8c48f2fc06f00c4f50e4fbfae6`, re-verified 2026-12-13.
+
+| Part | Decision (owner-approved text, summarised from the assignment §5) |
+|---|---|
+| **D4-45A** | Accept the D4-44 independent REVISIONS REQUIRED verdict; retain Architecture C with the specified conditions; accept the finding register (56 total: 38 CLOSED, 16 PARTIALLY CLOSED, 2 OPEN; none reopened); accept the recommendation to simplify the affected preparation controls and continue bounded correction. |
+| **D4-45B** | Accept CP-04 ordinary regression and guarded preparation verification, and the CP-06 archive and records reconciliation. Preserve all historical classifications, including incomplete artifacts and unsuccessful preservation attempts. No dedicated repetition of already sufficient observations. |
+| **D4-45C** | Authorize correction of D4-43-IR-01's remaining overlapping-directory and final-permission defect. |
+| **D4-45D** | Authorize correction of D4-43-IR-02's remaining evidence continuity, attempt completeness and provenance defects. Prefer a small immutable authoritative attempt record. Explicitly defer unnecessary cross-generation continuation complexity where a conservative refusal preserves evidence and does not weaken the governing requirements. |
+| **D4-45E** | Authorize correction of D4-43-IR-03's remaining storage inventory, attributable absence, operation binding and transition-adjacency defects. |
+| **D4-45F** | Authorize correction of D4-44-IR-01: an authenticated provision-stage representation that permits unprovisioned guests and grants zero recorder privileges. |
+| **D4-45G** | Authorize correction of D4-44-IR-02: exact equivalence between the independently verified preservation population and the authorized deletion population. |
+| **D4-45H** | Authorize a concentrated preparation-control complexity review before substantive implementation. Require discriminating tests of complete production compositions; do not respond to composition defects merely by adding isolated validators and Boolean checks. If the next independent review identifies continuing fundamental stage or scope inconsistencies, escalate to a concentrated preparation-control subsystem design review before another routine corrective cycle. |
+| **D4-45I** | Authorize formal incorporation of the independently verified Revision 5 amendments into the applicable governing documents, as a separate documentation-only action. Preserve B-7 deferral, D-8 outstanding requirements and all operational authorization holds. No additional substantive amendment. |
+| **D4-45J** | Authorize refinement of the read-only owner trust-boundary verification procedure and preparation of the noncircular enrolment evidence procedure. Actual owner trust verification, credential creation or change, permission changes and operative enrolment remain separately authorized. |
+| **D4-45K** | Preserve all existing operational holds, resource limits, expenditure restrictions and deferred obligations. No persistent operation is authorized. |
+
+**Archive reconciliation accepted (D4-45B; verified read-only 2026-12-13).**
+- The cumulative archive `F:\Claude\GenealogyArchiveSystem\Gate-B-Shakedown-Archive` holds 184 original ZIPs,
+  2,404,000,446 bytes.
+- The D4-44 cohort is 15 originals, 182,056,508 bytes: 3 guarded preparation helpers and 12 ordinary CI report ZIPs,
+  with 6 internal checksum entries, 2,088 ordinary report members and 1,008 testsuite XML files. All 15 were verified
+  by the reviewer.
+
+Preservation CSVs (all retained):
+
+| CSV | Bytes | SHA-256 | Result |
+|---|---|---|---|
+| `preservation-D4-44-20261212-154329-879.csv` | 920 | `96b240e7f7e22dbb158ea51467a083be2c0503e832ba0c8a20d8fd74474ed0bc` | unsuccessful: 1 ERROR, 5 METADATA_ERROR |
+| `preservation-D4-44-20261213-055501-624.csv` | 920 | `716277cf316ba9f344a682ae637e79ecedbb11d332543a93a21ebedc56a5061a` | unsuccessful: same classification |
+| `preservation-D4-44-20261213-060107-241.csv` | 5,860 | `cf4e4c191228eeaa178c36716974e1ba53aca63ac6bd56734abe61be2f881703` | successful: 15 rows |
+
+The two retained partial downloads of artifact 16600154921 (20,447,232 and 53,641,216 bytes) are not originals.
+
+**Holds:**
+- Gate A ACCEPTED; Architecture C RETAINED WITH SPECIFIED CONDITIONS.
+- AU-9 NOT AUTHORIZED; Gate B UNACCEPTED; Gate C NOT AUTHORIZED; WP2 HOLD.
+- Implementation transfer DEFERRED; persistent operations NOT AUTHORIZED.
+- Actual owner trust verification separately authorized; credential and permission changes, actual enrolment,
+  retention and destructive cleanup NOT AUTHORIZED.
+- Windows clone and real stalled-copy calibration DEFERRED; additional paid expenditure NOT AUTHORIZED.
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 
