@@ -797,7 +797,7 @@ public final class WindowsTrustedChain {
             return null;
         }
         if (!followed.toString().equalsIgnoreCase(direct.toString())) {
-            problems.add(label + " " + abs + ": reached through a link, junction or substituted drive (resolves to " + followed + "): refused");
+            problems.add(label + " " + abs + ": reached through a reparse point (link or junction) or a substituted drive (resolves to " + followed + "): refused");
             return null;
         }
         if (followed.getRoot() == null || abs.getRoot() == null || !followed.getRoot().toString().equalsIgnoreCase(abs.getRoot().toString())) {

@@ -60,6 +60,11 @@ class CliTest {
                 .isEqualTo(Cli.EXIT_USAGE);
         // D4-45 CP-01: the read-only separation mode (AppDir/DataDir native disjointness) joins the admitted modes.
         assertThat(stderr()).contains("--mode must be runtime, existing, application or separation");
+        // GAS-P4-035: --data-path is a registered option. A relative pair is refused (not a usage error) on every host:
+        // off Windows the command applies to Windows only, and on Windows a relative path is unsupported syntax.
+        assertThat(cli(Map.of()).run(new String[]{"check-installation-chain", "--path=x", "--data-path=y", "--mode=separation"}).exitCode())
+                .isEqualTo(Cli.EXIT_REFUSED);
+        assertThat(stderr()).doesNotContain("Unknown option");
     }
 
     @Test

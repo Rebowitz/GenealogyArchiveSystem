@@ -450,7 +450,7 @@ public final class Cli {
     /** Parsed command line: one command, an optional --config and command options. */
     record ParsedArgs(String command, String configPath, Map<String, String> options) {
 
-        private static final Set<String> OPTIONS = Set.of("name", "username", "display-name", "volume-id", "purpose", "required", "path", "mode");
+        private static final Set<String> OPTIONS = Set.of("name", "username", "display-name", "volume-id", "purpose", "required", "path", "mode", "data-path");
 
         String option(String name) {
             return options.get(name);
