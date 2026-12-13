@@ -28,21 +28,38 @@ public final class PersistentGuardMain {
         String guest = args[3].equals("-") ? null : args[3];
         PersistentGuard.Verdict v = PersistentRequests.admit(repo, args[1].equals("-") ? null : args[1], args[2], guest,
                 args[4].equals("host"), args.length == 6 ? args[5] : null);
-        v.record().forEach((k, val) -> System.out.println("APPROVED " + k + "=" + val));
+        output(v, args[2], guest).forEach(System.out::println);
+        System.exit(0);
+    }
+
+    /**
+     * D4-45 CP-04: the lines handed to the gateb/vm scripts for an authorizing verdict (one formatter for production and
+     * the selfcheck). A provision-stage verdict carries the empty evidence contract: {@code schedule_id=none}.
+     */
+    public static java.util.List<String> output(PersistentGuard.Verdict v, String operation, String guest) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        v.record().entrySet().stream().sorted(java.util.Map.Entry.comparingByKey()).forEach(e -> out.add("APPROVED " + e.getKey() + "=" + e.getValue()));
         // D4-43 CP-04: the exact admitted bytes and their digest, so that no script re-reads the record; and, for the
         // authority operation, the medium descriptor (one source of its format).
-        System.out.println("ADMITTED record_sha256=" + v.recordSha256());
-        System.out.println("ADMITTED record_base64=" + java.util.Base64.getEncoder().encodeToString(v.recordBytes()));
+        out.add("ADMITTED record_sha256=" + v.recordSha256());
+        out.add("ADMITTED record_base64=" + java.util.Base64.getEncoder().encodeToString(v.recordBytes()));
+        out.add("ADMITTED stage=" + v.record().get("stage"));
         // D4-44 CP-02: the admitted schedule (bound by the record's schedule_sha256) and its sanitized-publication cases.
-        System.out.println("ADMITTED schedule_id=" + v.schedule().id());
-        System.out.println("ADMITTED schedule_sha256=" + v.schedule().sha256());
-        String sanitized = String.join(",", v.schedule().cases().values().stream().filter(gateb.guard.EvidenceSchedule.Case::sanitized)
-                .map(gateb.guard.EvidenceSchedule.Case::id).toList());
-        System.out.println("ADMITTED sanitized_cases=" + (sanitized.isEmpty() ? "-" : sanitized));
-        if (args[2].equals("authority") && guest != null) {
-            System.out.println("ADMITTED medium_descriptor_base64=" + java.util.Base64.getEncoder().encodeToString(
+        if (v.schedule() == null) {
+            out.add("ADMITTED schedule_id=none");
+            out.add("ADMITTED schedule_sha256=none");
+            out.add("ADMITTED sanitized_cases=-");
+        } else {
+            out.add("ADMITTED schedule_id=" + v.schedule().id());
+            out.add("ADMITTED schedule_sha256=" + v.schedule().sha256());
+            String sanitized = String.join(",", v.schedule().cases().values().stream().filter(gateb.guard.EvidenceSchedule.Case::sanitized)
+                    .map(gateb.guard.EvidenceSchedule.Case::id).toList());
+            out.add("ADMITTED sanitized_cases=" + (sanitized.isEmpty() ? "-" : sanitized));
+        }
+        if (operation.equals("authority") && guest != null && v.schedule() != null) {
+            out.add("ADMITTED medium_descriptor_base64=" + java.util.Base64.getEncoder().encodeToString(
                     gateb.guard.OwnerDigestChannel.descriptor(v.record(), guest, v.recordSha256()).getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
         }
-        System.exit(0);
+        return out;
     }
 }

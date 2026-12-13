@@ -276,12 +276,16 @@ public final class PersistentRequests {
 
     /** Ends the admitted attempt with a status (COMPLETE, FAILED, INVALID or INCONCLUSIVE); create-new and durable. */
     public static void closeAttempt(PersistentGuard.Verdict v, String status) {
+        closeAttempt(attemptDirectory(v), (EvidenceSchedule.Recording) EvidenceSchedule.parseRecording(System.getenv(RECORDING_ENV)), status);
+    }
+
+    /** D4-45: the same, for an attempt directory and recording identity (the selfcheck's manufactured mount). */
+    public static void closeAttempt(Path dir, EvidenceSchedule.Recording x, String status) {
         if (!EvidenceSchedule.STATUSES.contains(status)) {
             throw new IllegalArgumentException(status);
         }
-        EvidenceSchedule.Recording x = (EvidenceSchedule.Recording) EvidenceSchedule.parseRecording(System.getenv(RECORDING_ENV));
         try {
-            Files.writeString(attemptDirectory(v).resolve("STATUS"), "STATUS=" + status + " CASE=" + x.caseId() + " ATTEMPT=" + x.attempt() + " AT="
+            Files.writeString(dir.resolve("STATUS"), "STATUS=" + status + " CASE=" + x.caseId() + " ATTEMPT=" + x.attempt() + " AT="
                     + Instant.now() + "\n", StandardCharsets.US_ASCII, java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE,
                     java.nio.file.StandardOpenOption.DSYNC);
         } catch (IOException e) {

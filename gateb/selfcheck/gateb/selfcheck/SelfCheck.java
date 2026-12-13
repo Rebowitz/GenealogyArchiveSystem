@@ -51,6 +51,7 @@ public final class SelfCheck {
         persistentGuard();
         cp04Authority();
         Cp02Controls.run();
+        Cp45Controls.run();
         serviceFreeze();
         vhEvaluator();
         foAnalyzer();
@@ -314,6 +315,33 @@ public final class SelfCheck {
         }
     }
 
+    /** D4-45: failures so far (the fixture entry point reports its world construction). */
+    static int failures() {
+        return failures;
+    }
+
+    /**
+     * D4-45: a directory link {@code link} -> {@code target} (a symbolic link; on Windows without the privilege, a
+     * junction through the built-in {@code mklink /J}). True when created.
+     */
+    static boolean directoryLink(Path link, Path target) {
+        try {
+            Files.createSymbolicLink(link, target);
+            return true;
+        } catch (java.io.IOException | UnsupportedOperationException | SecurityException e) {
+            if (!System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT).startsWith("windows")) {
+                return false;
+            }
+            try {
+                Process p = new ProcessBuilder("cmd.exe", "/c", "mklink", "/J", link.toString(), target.toString()).redirectErrorStream(true).start();
+                p.getInputStream().readAllBytes();
+                return p.waitFor() == 0 && Files.isDirectory(link);
+            } catch (java.io.IOException | InterruptedException x) {
+                return false;
+            }
+        }
+    }
+
     static void check(boolean ok, String what) {
         checks++;
         if (!ok) {
@@ -448,15 +476,15 @@ public final class SelfCheck {
                 false, false, rq.apply(new String[] {null, "export", "GAS-GateB-Linux", "true", host, build, scripts, jdk,
                 "F:/GAS-GateB/Scripts/06-ExportEvidence.ps1"})).authorized());
         String prov = rec.replace("stage=record", "stage=provision").replace("schedules=D-8-identity,D-8-linux-exclusion", "schedules=none")
-                .replace("operations=record,resume", "operations=media,provision,setup,authority,export")
-                .replace(":2:4096:40:" + guestSha, ":2:4096:40:unprovisioned");
+                .replace("operations=record,resume", "operations=media,provision,setup")
+                .replace(":2:4096:40:" + guestSha, ":2:4096:40:unprovisioned").replace("schedule_sha256=" + "5".repeat(64), "schedule_sha256=none");
         String provDigest = gateb.guard.PersistentGuard.sha256(prov.getBytes(java.nio.charset.StandardCharsets.UTF_8));
         check(pv(prov, provDigest, ch, false, false, rq.apply(new String[] {
                 null, "provision", "GAS-GateB-Linux", "true", host, build, scripts, jdk, "gateb/vm/03-CreateVms.ps1"})).authorized(),
                 "FC-05 stage=provision authorizes host provisioning of an unprovisioned guest");
         refused.accept("FC-05 stage=provision with a guest-side recorder", pv(prov, provDigest, ch, false, false,
                 rq.apply(new String[] {"D-8-identity", "record", "GAS-GateB-Linux", "false", guestSha, build, scripts, jdk, null})).authorized());
-        String provRecord = prov.replace("operations=media,provision,setup,authority,export", "operations=media,provision,record");
+        String provRecord = prov.replace("operations=media,provision,setup", "operations=media,provision,record");
         refused.accept("FC-05 stage=provision listing a record operation", pv(provRecord,
                 gateb.guard.PersistentGuard.sha256(provRecord.getBytes(java.nio.charset.StandardCharsets.UTF_8)), ch, false, false,
                 rq.apply(new String[] {null, "provision", "GAS-GateB-Linux", "true", host, build, scripts, jdk, "gateb/vm/03-CreateVms.ps1"})).authorized());
@@ -464,6 +492,17 @@ public final class SelfCheck {
         refused.accept("FC-05 stage=provision with an already enrolled guest", pv(provEnrolled,
                 gateb.guard.PersistentGuard.sha256(provEnrolled.getBytes(java.nio.charset.StandardCharsets.UTF_8)), ch, false, false,
                 rq.apply(new String[] {null, "provision", "GAS-GateB-Linux", "true", host, build, scripts, jdk, "gateb/vm/03-CreateVms.ps1"})).authorized());
+        String provSchedule = prov.replace("schedule_sha256=none", "schedule_sha256=" + "5".repeat(64));
+        refused.accept("FC-05 D4-45 stage=provision naming an evidence schedule (the empty evidence contract is schedule_sha256=none)", pv(provSchedule,
+                gateb.guard.PersistentGuard.sha256(provSchedule.getBytes(java.nio.charset.StandardCharsets.UTF_8)), ch, false, false,
+                rq.apply(new String[] {null, "provision", "GAS-GateB-Linux", "true", host, build, scripts, jdk, "gateb/vm/03-CreateVms.ps1"})).authorized());
+        String provExport = prov.replace("operations=media,provision,setup", "operations=media,provision,setup,authority,export");
+        refused.accept("FC-05 D4-45 stage=provision listing authority or export", pv(provExport,
+                gateb.guard.PersistentGuard.sha256(provExport.getBytes(java.nio.charset.StandardCharsets.UTF_8)), ch, false, false,
+                rq.apply(new String[] {null, "provision", "GAS-GateB-Linux", "true", host, build, scripts, jdk, "gateb/vm/03-CreateVms.ps1"})).authorized());
+        String recNone = rec.replace("schedule_sha256=" + "5".repeat(64), "schedule_sha256=none");
+        refused.accept("FC-05 D4-45 stage=record with the empty evidence contract", pv(recNone,
+                gateb.guard.PersistentGuard.sha256(recNone.getBytes(java.nio.charset.StandardCharsets.UTF_8)), ch, false, false, ok).authorized());
         String recProvision = rec.replace("operations=record,resume", "operations=record,provision");
         refused.accept("FC-05 stage=record listing provisioning", pv(recProvision,
                 gateb.guard.PersistentGuard.sha256(recProvision.getBytes(java.nio.charset.StandardCharsets.UTF_8)), ch, false, false, ok).authorized());

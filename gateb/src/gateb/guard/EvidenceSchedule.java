@@ -42,22 +42,44 @@ import java.util.regex.Pattern;
  * a COMPLETE one is refused. A retry is the next attempt; a resume is the next attempt that names the interrupted one it
  * resumes ({@code RESUMES=a<N-1>}). A deferral exists only as a {@code deferral=<case>|<from attempt>|<owner decision>}
  * line of the schedule (so an amendment needs a successor record and schedule); it is classified {@value #DEFERRED}.
- * A recorder never records a deferral. A successor schedule names {@code supersedes=<id>:<sha256>}; the superseded
- * schedule's bytes are kept in the checkout and every one of its cases and deferrals is carried forward unchanged.
+ * A recorder never records a deferral. A successor schedule ({@code supersedes=<id>:<sha256>}) is refused: successor
+ * continuation is deferred (D4-45D).
  * <p>
  * <b>Retention.</b> The schedule names the approved {@code retention_destination} (outside the workspace) and the
  * receipt model: {@code owner-channel} (a receipt whose SHA-256 the owner sets in {@value #RETENTION_VARIABLE} after
  * verifying the retained bytes) or {@code git:<owner>/<repository>} (the same, and the receipt is also present
  * byte-identically in a named commit of that repository). A receipt the builder writes is not independent: without the
  * owner's digest it is refused whatever digests it contains.
+ * <p>
+ * <b>D4-45 CP-02/CP-05 simplification.</b>
+ * <ul>
+ *   <li><b>Single generation.</b> Cross-generation successor continuation is DEFERRED (D4-45D): a schedule naming
+ *       {@code supersedes} other than {@code none}, or {@code reconciled_cleanup_ledger} other than {@code none}, is
+ *       refused at binding, so nothing records, exports or deletes under it. Earlier evidence is therefore never
+ *       concealed by a new authorization (export also refuses another schedule's directory on the volume and host
+ *       registrations under another schedule or record).</li>
+ *   <li><b>Durable launch registration.</b> Before a guest is started for {@code record} or {@code resume}, the host
+ *       appends a {@code LAUNCHED} line to its authority ledger naming exactly the scheduled attempts that may run
+ *       ({@link #registrationProblem}, {@link #launchLine}). Export requires every evidence attempt to be registered and
+ *       classifies a registered attempt without guest evidence as {@value #UNRESOLVED} (never erased).</li>
+ *   <li><b>Export provenance.</b> Every admission field is compared with the admitted record, schedule and host
+ *       ledger, including {@code BUILD_SHA256}, {@code SCRIPTS_SHA256} and {@code JDK}; any admission-shaped member that
+ *       is not a phase of the case is refused.</li>
+ *   <li><b>Retention and deletion.</b> The receipt ({@value #RECEIPT_SCHEMA}) names the explicit mode, the guests and
+ *       VM GUIDs, the destination volume and EVERY retained member with its digest; the deletion plan
+ *       ({@value #PLAN_SCHEMA}) is derived from it and is the only deletion scope. The git-backed receipt model is
+ *       refused (remote durability is not verifiable by this verifier; deferred).</li>
+ * </ul>
  */
 public final class EvidenceSchedule {
 
     public static final String FILE = "gateb/PERSISTENT-SCHEDULE.authorization";
-    /** Superseded schedules are kept here as {@code <sha256>.schedule}. */
-    public static final String HISTORY = "gateb/schedule-history";
     public static final String SCHEMA = "gateb-evidence-schedule/1";
-    public static final String RECEIPT_SCHEMA = "gateb-retention-receipt/1";
+    public static final String RECEIPT_SCHEMA = "gateb-retention-receipt/2";
+    /** D4-45 CP-05: the immutable deletion plan. */
+    public static final String PLAN_SCHEMA = "gateb-cleanup-plan/1";
+    /** D4-45 CP-02: a registered launch without guest evidence. */
+    public static final String UNRESOLVED = "UNRESOLVED-NO-GUEST-EVIDENCE";
     /** The owner-set repository variable holding the approved retention-receipt digest. */
     public static final String RETENTION_VARIABLE = "GAS_GATEB_RETENTION_APPROVED";
     public static final String DEFERRED = "DEFERRED — NOT EXECUTION CREDIT";
@@ -319,10 +341,10 @@ public final class EvidenceSchedule {
     /**
      * The schedule's binding to the admitted record (null when bound): its digest is the record's schedule_sha256; it
      * names the record, generation and implementation commit; every guest is the record's enrolled guest; every case's
-     * schedule and phase operations are within the record's scope. {@code superseded}: the bytes of the schedule named by
-     * {@code supersedes} (null when absent).
+     * schedule and phase operations are within the record's scope; and no deferred mechanism (supersession,
+     * cleanup reconciliation, git-backed retention) is named.
      */
-    public static String bindingProblem(byte[] bytes, Map<String, String> record, byte[] superseded) {
+    public static String bindingProblem(byte[] bytes, Map<String, String> record) {
         Object p = parse(bytes);
         if (p instanceof String why) {
             return why;
@@ -361,46 +383,17 @@ public final class EvidenceSchedule {
                 }
             }
         }
-        return supersessionProblem(s, superseded);
-    }
-
-    /** An amendment carries every superseded case and deferral forward unchanged; the superseded bytes must be kept. */
-    static String supersessionProblem(Schedule s, byte[] superseded) {
-        String sup = s.header().get("supersedes");
-        if (sup.equals("none")) {
-            return null;
+        // D4-45 CP-02 (D4-45D): successor continuation and cleanup reconciliation are deferred; refused, never implied.
+        if (!s.header().get("supersedes").equals("none")) {
+            return "unsupported successor continuation: schedule " + s.id() + " supersedes " + s.header().get("supersedes")
+                    + "; cross-generation continuation is DEFERRED (D4-45D) and nothing records, exports or deletes under it";
         }
-        if (superseded == null) {
-            return "unauthorized schedule amendment: the superseded schedule " + sup + " is not preserved in " + HISTORY;
+        if (!s.header().get("reconciled_cleanup_ledger").equals("none")) {
+            return "unsupported cleanup reconciliation: reconciled_cleanup_ledger must be none (interrupted-cleanup reconciliation is DEFERRED)";
         }
-        Object p = parse(superseded);
-        if (p instanceof String why) {
-            return "the superseded schedule is invalid: " + why;
-        }
-        Schedule old = (Schedule) p;
-        if (!sup.equals(old.id() + ":" + old.sha256())) {
-            return "unauthorized schedule amendment: the preserved schedule is not " + sup;
-        }
-        if (Integer.parseInt(old.generation()) >= Integer.parseInt(s.generation())) {
-            return "unauthorized schedule amendment: a successor needs a higher authority generation";
-        }
-        for (Case c : old.cases().values()) {
-            Case n = s.cases().get(c.id());
-            if (n == null || !n.schedule().equals(c.schedule()) || !n.guest().equals(c.guest()) || !n.recorder().equals(c.recorder())
-                    || !n.phases().equals(c.phases()) || !n.members().equals(c.members()) || n.sanitized() != c.sanitized()
-                    || n.maxAttempts() < c.maxAttempts()) {
-                return "unauthorized schedule amendment: superseded case " + c.id() + " is dropped or weakened";
-            }
-        }
-        for (Deferral d : old.deferrals().values()) {
-            if (!d.equals(s.deferrals().get(d.caseId()))) {
-                return "unauthorized schedule amendment: superseded deferral of " + d.caseId() + " changed";
-            }
-        }
-        for (Guest g : old.guests().values()) {
-            if (!g.equals(s.guests().get(g.name()))) {
-                return "unauthorized schedule amendment: superseded guest identity " + g.name() + " changed";
-            }
+        if (s.header().get("retention_receipt").startsWith("git:")) {
+            return "unsupported retention model " + s.header().get("retention_receipt") + ": remote Git durability is not verifiable by this verifier"
+                    + " (DEFERRED); only owner-channel with byte verification at the destination is supported";
         }
         return null;
     }
@@ -519,6 +512,22 @@ public final class EvidenceSchedule {
 
     // ---- export population ------------------------------------------------------------------------------------------
 
+    /** Parsed {@code key=value} tokens of a host ledger line ({@code <timestamp> <TYPE> k=v ...}); first value wins. */
+    static Map<String, String> tokens(String line) {
+        Map<String, String> kv = new LinkedHashMap<>();
+        String[] t = line.split(" ");
+        if (t.length > 1) {
+            kv.put("#type", t[1]);
+        }
+        for (String x : t) {
+            int eq = x.indexOf('=');
+            if (eq > 0) {
+                kv.putIfAbsent(x.substring(0, eq), x.substring(eq + 1));
+            }
+        }
+        return kv;
+    }
+
     /**
      * Host ledger lines (Authority\attachments.txt) -> descriptor digests of media ATTACHED to {@code vmGuid} for exactly
      * this generation and record digest (a historical attachment of another generation or record is not applicable).
@@ -526,23 +535,105 @@ public final class EvidenceSchedule {
     public static Set<String> applicableAttachments(List<String> ledger, String vmGuid, String generation, String recordSha) {
         Set<String> out = new TreeSet<>();
         for (String l : ledger) {
-            String[] t = l.split(" ");
-            if (t.length < 2 || !t[1].equals("ATTACHED")) {
-                continue;
-            }
-            Map<String, String> kv = new LinkedHashMap<>();
-            for (String x : t) {
-                int eq = x.indexOf('=');
-                if (eq > 0) {
-                    kv.putIfAbsent(x.substring(0, eq), x.substring(eq + 1));
-                }
-            }
-            if (vmGuid.equals(kv.get("vm")) && generation.equals(kv.get("generation")) && recordSha.equals(kv.get("record_sha256"))
-                    && kv.get("descriptor_sha256") != null && SHA.matcher(kv.get("descriptor_sha256")).matches()) {
+            Map<String, String> kv = tokens(l);
+            if ("ATTACHED".equals(kv.get("#type")) && vmGuid.equals(kv.get("vm")) && generation.equals(kv.get("generation"))
+                    && recordSha.equals(kv.get("record_sha256")) && kv.get("descriptor_sha256") != null && SHA.matcher(kv.get("descriptor_sha256")).matches()) {
                 out.add(kv.get("descriptor_sha256"));
             }
         }
         return out;
+    }
+
+    private static final Pattern ATTEMPT_ID = Pattern.compile("([a-z0-9][a-z0-9-]{1,40})/a([1-9][0-9]?)");
+
+    /** D4-45 CP-02: the LAUNCHED line the host appends, durably, before it starts a guest for record or resume. */
+    public static String launchLine(Schedule s, Map<String, String> record, String recordSha, String guest, String vmGuid, String operation,
+                                    List<String> attempts, String at) {
+        return at + " LAUNCHED vm=" + vmGuid + " guest=" + guest + " generation=" + record.get("generation") + " record=" + record.get("record")
+                + " record_sha256=" + recordSha + " schedule=" + s.id() + " schedule_sha256=" + s.sha256() + " operation=" + operation + " attempts="
+                + String.join(",", attempts);
+    }
+
+    /**
+     * The attempts registered by LAUNCHED lines for {@code vmGuid} under exactly this schedule and record, in ledger
+     * order; problems receives every LAUNCHED line of this VM under another schedule or record (cross-generation
+     * continuation is deferred, so such history blocks rather than disappears) and every malformed one.
+     */
+    public static List<String> registered(Schedule s, String recordSha, String vmGuid, List<String> ledger, List<String> problems) {
+        List<String> out = new ArrayList<>();
+        for (String l : ledger) {
+            Map<String, String> kv = tokens(l);
+            if (!"LAUNCHED".equals(kv.get("#type")) || !vmGuid.equals(kv.get("vm"))) {
+                continue;
+            }
+            if (!s.sha256().equals(kv.get("schedule_sha256")) || !recordSha.equals(kv.get("record_sha256"))) {
+                problems.add("host registration under another schedule or authority (" + kv.get("schedule") + " " + kv.get("schedule_sha256") + ", record "
+                        + kv.get("record_sha256") + ") for VM " + vmGuid + ": cross-generation continuation is DEFERRED; that history is preserved and blocks");
+                continue;
+            }
+            String list = kv.get("attempts");
+            if (list == null || list.isEmpty()) {
+                problems.add("malformed host registration: " + l);
+                continue;
+            }
+            for (String a : list.split(",", -1)) {
+                if (!ATTEMPT_ID.matcher(a).matches()) {
+                    problems.add("malformed registered attempt " + a);
+                } else if (out.contains(a)) {
+                    problems.add("attempt " + a + " registered twice (an attempt identity is never reused)");
+                } else {
+                    out.add(a);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** D4-45 CP-02: validity of a launch registration before it is written (null when valid). */
+    public static String registrationProblem(Schedule s, String recordSha, String guest, String vmGuid, String operation, List<String> attempts,
+                                             List<String> ledger) {
+        if (!operation.equals("record") && !operation.equals("resume")) {
+            return "only a record or resume start registers attempts";
+        }
+        Guest g = s.guests().get(guest);
+        if (g == null || !g.vmGuid().equals(vmGuid)) {
+            return "VM " + vmGuid + " is not the schedule's identified guest " + guest;
+        }
+        if (attempts.isEmpty()) {
+            return "a record or resume start registers at least one scheduled attempt";
+        }
+        List<String> problems = new ArrayList<>();
+        List<String> before = registered(s, recordSha, vmGuid, ledger, problems);
+        if (!problems.isEmpty()) {
+            return String.join("; ", problems);
+        }
+        List<String> seen = new ArrayList<>(before);
+        for (String a : attempts) {
+            Matcher m = ATTEMPT_ID.matcher(a);
+            if (!m.matches()) {
+                return "attempt identity malformed: " + a + " (<case>/a<N>)";
+            }
+            Case c = s.cases().get(m.group(1));
+            int n = Integer.parseInt(m.group(2));
+            if (c == null || !c.guest().equals(guest)) {
+                return "case " + m.group(1) + " is not scheduled for " + guest;
+            }
+            if (n > c.maxAttempts()) {
+                return a + " exceeds the " + c.maxAttempts() + " attempts the schedule permits";
+            }
+            Deferral d = s.deferrals().get(c.id());
+            if (d != null && n >= d.fromAttempt()) {
+                return c.id() + " is deferred by " + d.decision() + " from attempt " + d.fromAttempt();
+            }
+            if (seen.contains(a)) {
+                return "attempt " + a + " is already registered (an attempt identity is never reused)";
+            }
+            if (n > 1 && !seen.contains(c.id() + "/a" + (n - 1))) {
+                return "attempt " + a + " requires the registration of " + c.id() + "/a" + (n - 1) + " first";
+            }
+            seen.add(a);
+        }
+        return null;
     }
 
     static boolean text(String path) {
@@ -554,22 +645,29 @@ public final class EvidenceSchedule {
     private static final Pattern RAW_ID = Pattern.compile("VALID (?!sha256:)\\S+");
 
     /**
-     * D4-44 CP-02 export completeness for one guest. {@code exact}: every file of the exported run directory (relative
-     * path with '/', its bytes); {@code published}: the sanitized copy (null when verifying only the raw population,
-     * e.g. before publication). The population is the schedule's: every case scheduled for {@code guest}. Pure.
+     * D4-44 CP-02 / D4-45 CP-02 export completeness for one guest. {@code exact}: every file of the exported run
+     * directory (relative path with '/', its bytes); {@code published}: the sanitized copy (null before publication);
+     * {@code hostLedger}: the host authority ledger (attachments and LAUNCHED registrations). The population is the
+     * schedule's: every case scheduled for {@code guest}, and every attempt registered for {@code vmGuid}. Pure.
      */
-    public static Population population(Schedule s, Map<String, String> record, String recordSha, String guest, Set<String> attached,
-                                        Map<String, byte[]> exact, Map<String, byte[]> published) {
+    public static Population population(Schedule s, Map<String, String> record, String recordSha, String guest, String vmGuid,
+                                        List<String> hostLedger, Map<String, byte[]> exact, Map<String, byte[]> published) {
         List<String> problems = new ArrayList<>();
         Map<String, String> cases = new TreeMap<>();
         Map<String, String> attempts = new TreeMap<>();
         Map<String, Case> scope = new TreeMap<>();
         s.cases().values().stream().filter(c -> c.guest().equals(guest)).forEach(c -> scope.put(c.id(), c));
-        if (scope.isEmpty()) {
+        Guest g = s.guests().get(guest);
+        if (scope.isEmpty() || g == null) {
             problems.add("empty evidence population: schedule " + s.id() + " names no case for " + guest);
             return new Population(problems, cases, attempts);
         }
-        Guest g = s.guests().get(guest);
+        if (!g.vmGuid().equals(vmGuid)) {
+            problems.add("VM " + vmGuid + " is not the schedule's identified guest " + guest + " (" + g.vmGuid() + ")");
+            return new Population(problems, cases, attempts);
+        }
+        Set<String> attached = applicableAttachments(hostLedger, vmGuid, record.get("generation"), recordSha);
+        List<String> reg = registered(s, recordSha, vmGuid, hostLedger, problems);
         // case -> attempt -> files
         Map<String, Map<Integer, Map<String, byte[]>>> tree = new TreeMap<>();
         for (var e : exact.entrySet()) {
@@ -579,36 +677,55 @@ public final class EvidenceSchedule {
                 continue;
             }
             String rest = p[2];
-            if (!rest.startsWith("diag/") && (rest.contains("/") || !(MEMBER.matcher(rest).matches() || rest.equals("STATUS")
-                    || rest.matches("ADMISSION-[a-z][a-z0-9-]{0,30}\\.txt")))) {
+            if (!(rest.startsWith("diag/") && rest.substring(5).matches("[A-Za-z0-9._-]{1,80}"))
+                    && (rest.contains("/") || !(MEMBER.matcher(rest).matches() || rest.equals("STATUS")))) {
                 problems.add("unsafe or unexpected member name " + e.getKey());
                 continue;
             }
             tree.computeIfAbsent(p[0], k -> new TreeMap<>()).computeIfAbsent(Integer.parseInt(p[1].substring(1)), k -> new TreeMap<>())
                     .put(rest, e.getValue());
         }
+        for (String r : reg) {
+            if (!scope.containsKey(r.split("/")[0])) {
+                problems.add("registered attempt " + r + " is not a scheduled case of " + guest);
+            }
+        }
         for (Case c : scope.values()) {
             Map<Integer, Map<String, byte[]>> at = tree.getOrDefault(c.id(), Map.of());
             Deferral d = s.deferrals().get(c.id());
-            int k = at.isEmpty() ? 0 : java.util.Collections.max(at.keySet());
-            for (int n = 1; n <= k; n++) {
-                if (!at.containsKey(n)) {
-                    problems.add("missing required attempt: " + c.id() + "/a" + n + " is absent while a" + k + " exists (an adverse attempt is never omitted)");
+            int kEvidence = at.isEmpty() ? 0 : java.util.Collections.max(at.keySet());
+            int k = kEvidence;
+            for (String r : reg) {
+                if (r.startsWith(c.id() + "/a")) {
+                    k = Math.max(k, Integer.parseInt(r.substring(c.id().length() + 2)));
                 }
             }
             if (k > c.maxAttempts()) {
                 problems.add(c.id() + " has " + k + " attempts; the schedule permits " + c.maxAttempts());
             }
             if (d != null && k >= d.fromAttempt()) {
-                problems.add(c.id() + "/a" + k + " was recorded although the case is deferred from attempt " + d.fromAttempt());
+                problems.add(c.id() + "/a" + k + " was recorded or registered although the case is deferred from attempt " + d.fromAttempt());
             }
             String last = null;
-            for (var ae : at.entrySet()) {
-                int n = ae.getKey();
-                String st = attempt(s, c, n, ae.getValue(), record, recordSha, g, attached, published, problems);
-                attempts.put(c.id() + "/a" + n, st);
+            for (int n = 1; n <= k; n++) {
+                String id = c.id() + "/a" + n;
+                boolean isReg = reg.contains(id);
+                String st;
+                if (at.containsKey(n)) {
+                    if (!isReg) {
+                        problems.add("unregistered attempt " + id + ": no durable host launch registration precedes its evidence");
+                    }
+                    st = attempt(s, c, n, at.get(n), record, recordSha, g, attached, published, problems);
+                } else if (isReg && n > kEvidence) {
+                    st = UNRESOLVED;   // registered launch, no guest evidence: preserved as an unresolved attempt, never erased
+                } else {
+                    problems.add("missing required attempt: " + id + " is absent while a" + k + (isReg ? " is registered" : " exists")
+                            + " (an adverse attempt is never omitted)");
+                    st = isReg ? UNRESOLVED : "MISSING";
+                }
+                attempts.put(id, st);
                 if (n < k && st.equals("COMPLETE")) {
-                    problems.add("duplicate recording: " + c.id() + "/a" + n + " is COMPLETE and a further attempt a" + (n + 1) + " exists");
+                    problems.add("duplicate recording: " + id + " is COMPLETE and a further attempt a" + (n + 1) + " exists");
                 }
                 last = st;
             }
@@ -654,6 +771,14 @@ public final class EvidenceSchedule {
         if (files.containsKey("DEFERRED")) {
             problems.add("unauthorized deferral: " + where + " carries a DEFERRED marker (a deferral exists only in the authenticated schedule)");
         }
+        // D4-45 CP-02: every admission-shaped member must be the admission of a phase of this case.
+        Set<String> phaseFiles = new TreeSet<>();
+        c.phases().forEach(ph -> phaseFiles.add("ADMISSION-" + ph.name() + ".txt"));
+        for (String name : files.keySet()) {
+            if (name.toUpperCase(java.util.Locale.ROOT).startsWith("ADMISSION") && !phaseFiles.contains(name)) {
+                problems.add("unexpected admission-shaped member " + where + "/" + name + " (not an admission of a phase of " + c.id() + ")");
+            }
+        }
         int admitted = 0;
         for (Phase ph : c.phases()) {
             byte[] b = files.get("ADMISSION-" + ph.name() + ".txt");
@@ -680,11 +805,20 @@ public final class EvidenceSchedule {
             want.put("GENERATION", record.get("generation"));
             want.put("RECORD_SHA256", recordSha);
             want.put("BASELINE", s.header().get("execution_baseline"));
+            // D4-45 CP-02 (D4-43-IR-02): the execution identity the guest guard admitted must be the record's.
+            want.put("BUILD_SHA256", record.get("build_sha256"));
+            want.put("SCRIPTS_SHA256", record.get("scripts_sha256"));
+            want.put("JDK", record.get("jdk"));
             for (var w : want.entrySet()) {
-                if (!w.getValue().equals(a.get(w.getKey()))) {
+                if (w.getValue() == null || !w.getValue().equals(a.get(w.getKey()))) {
                     problems.add(where + " admission " + ph.name() + ": " + w.getKey() + "=" + a.get(w.getKey()) + ", required " + w.getValue()
                             + (w.getKey().equals("GENERATION") || w.getKey().equals("RECORD_SHA256") ? " (mixed-generation provenance)" : ""));
                 }
+            }
+            try {
+                java.time.Instant.parse(a.get("AT"));
+            } catch (java.time.format.DateTimeParseException e) {
+                problems.add(where + " admission " + ph.name() + " has no valid admission time");
             }
             String resumes = a.get("RESUMES");
             if (!resumes.equals("none") && !(admitted == 1 && resumes.equals("a" + (n - 1)))) {
@@ -705,7 +839,8 @@ public final class EvidenceSchedule {
         }
         for (var f : files.entrySet()) {
             String name = f.getKey();
-            if (name.equals("DEFERRED") || name.startsWith("ADMISSION-") || name.startsWith("diag/") || name.equals("STATUS")) {
+            if (name.equals("DEFERRED") || name.toUpperCase(java.util.Locale.ROOT).startsWith("ADMISSION") || name.startsWith("diag/")
+                    || name.equals("STATUS")) {
                 continue;
             }
             if (!c.members().contains(name)) {
@@ -766,106 +901,122 @@ public final class EvidenceSchedule {
         return status;
     }
 
-    // ---- retention --------------------------------------------------------------------------------------------------
+    // ---- retention and deletion (D4-45 CP-05) --------------------------------------------------------------------------
 
-    /** The canonical receipt over verified exports (built by the operator; it is approved only through the owner's digest). */
-    public static String receiptText(Schedule s, String scope, Map<String, String> exportManifests, Map<String, String> attempts) {
-        StringBuilder b = new StringBuilder("receipt=" + RECEIPT_SCHEMA + "\nschedule=" + s.id() + "\nschedule_sha256=" + s.sha256()
-                + "\ndestination=" + s.header().get("retention_destination") + "\nscope=" + scope + "\n");
-        new TreeMap<>(exportManifests).forEach((k, v) -> b.append("export=").append(k).append('|').append(v).append('\n'));
+    /** A retained member: relative path (with '/'), SHA-256 and byte length. */
+    public record Member(String path, String sha256, long size) {
+    }
+
+    /** Cleanup mode: explicit, never inferred from the number of guests. */
+    public static String scopeName(String mode, Map<String, String> guests) {
+        return mode.equals("full") ? "full" : "scoped-" + String.join("+", guests.keySet()).replace("GAS-GateB-", "");
+    }
+
+    /** The receipt's file name at {@code <destination>\<schedule id>\}. */
+    public static String receiptName(String mode, Map<String, String> guests) {
+        return "RETENTION-RECEIPT-" + scopeName(mode, guests) + ".txt";
+    }
+
+    /**
+     * The canonical receipt (built by the operator, approved only by the owner's digest): mode, guests with VM GUIDs,
+     * authority, destination and its volume identity, EVERY retained member with digest and length, every attempt.
+     */
+    public static String receiptText(Schedule s, Map<String, String> record, String recordSha, String mode, Map<String, String> guests,
+                                     String volume, List<Member> members, Map<String, String> attempts) {
+        StringBuilder b = new StringBuilder("receipt=" + RECEIPT_SCHEMA + "\nschedule=" + s.id() + "\nschedule_sha256=" + s.sha256() + "\nrecord="
+                + record.get("record") + "\ngeneration=" + record.get("generation") + "\nrecord_sha256=" + recordSha + "\nmode=" + mode + "\n");
+        new TreeMap<>(guests).forEach((k, v) -> b.append("guest=").append(k).append('|').append(v).append('\n'));
+        b.append("destination=").append(s.header().get("retention_destination")).append('|').append(volume).append('\n');
+        members.stream().sorted(java.util.Comparator.comparing(Member::path))
+                .forEach(m -> b.append("member=").append(m.path()).append('|').append(m.sha256()).append('|').append(m.size()).append('\n'));
         new TreeMap<>(attempts).forEach((k, v) -> b.append("attempt=").append(k).append('|').append(v).append('\n'));
         return b.toString();
     }
 
-    /** The receipt's file name at the destination ({@code git}: its path in the retention repository). */
-    public static String receiptName(Schedule s, String scope, boolean git) {
-        return git ? GIT_RECEIPT_DIR + "/" + s.id() + "-" + scope + ".receipt" : "RETENTION-RECEIPT-" + scope + ".txt";
+    /** A deletion target: {@code vm=<name>|<guid>}, {@code file=<rel>|<size>|<identity>} or {@code dir=<rel>}. */
+    public record Plan(List<String> header, List<String> vms, List<String> files, List<String> dirs) {
     }
 
-    /** A Git observation of a retention commit: null fields when not observable. */
-    public record GitObservation(String objectType, String repositoryUrl, byte[] receiptAtCommit) {
-    }
-
-    /**
-     * D4-44 CP-02 cleanup eligibility against the retention contract (empty when eligible). {@code receipt}: the receipt
-     * bytes at the approved destination; {@code approvedDigest}: the owner's digest from {@value #RETENTION_VARIABLE}
-     * (null when unavailable); {@code exportManifests}: export label -> SHA-256 of its verified local manifest (only
-     * exports whose local and retained manifests both re-verified byte-exactly); {@code retainedManifests}: the same for
-     * the copies at the destination; {@code attempts}: the attempt classifications re-derived from the local exports;
-     * {@code labels}: the export label required for each guest in the cleanup scope; {@code commit}/{@code git}: the
-     * git-backed receipt (receipt model git:...).
-     */
-    public static List<String> retentionProblems(Schedule s, String scope, byte[] receipt, String approvedDigest, Map<String, String> labels,
-                                                 Map<String, String> exportManifests, Map<String, String> retainedManifests,
-                                                 Map<String, String> attempts, List<String> unresolved, String commit, GitObservation git) {
-        List<String> problems = new ArrayList<>(unresolved);
-        if (receipt == null) {
-            problems.add("no retention receipt at the approved destination " + s.header().get("retention_destination"));
-            return problems;
-        }
-        if (approvedDigest == null || !approvedDigest.equals(PersistentGuard.sha256(receipt))) {
-            problems.add("unverified or fabricated retention receipt: its SHA-256 " + PersistentGuard.sha256(receipt)
-                    + " is not the owner-approved digest (" + approvedDigest + ")");
-        }
-        Map<String, String> want = new TreeMap<>();
-        labels.values().forEach(l -> {
-            if (exportManifests.containsKey(l)) {
-                want.put(l, exportManifests.get(l));
-            }
-        });
-        for (var e : labels.entrySet()) {
-            String l = e.getValue();
-            if (!exportManifests.containsKey(l)) {
-                problems.add("omitted required export " + l + " of " + e.getKey() + " (absent, incomplete or not re-verified locally)");
-            } else if (!exportManifests.get(l).equals(retainedManifests.get(l))) {
-                problems.add("incorrect retained bytes: the retained copy of " + l + " at the approved destination does not re-verify to manifest "
-                        + exportManifests.get(l));
-            }
-        }
-        String expected = receiptText(s, scope, want, attempts);
-        String got = decode(receipt);
-        if (got == null || !got.equals(expected)) {
-            problems.add("the retention receipt does not cover exactly the required exports and attempts (including adverse and deferred ones) "
-                    + "of the cleanup scope");
-        }
-        String model = s.header().get("retention_receipt");
-        if (model.startsWith("git:")) {
-            String repo = model.substring(4);
-            if (commit == null || !COMMIT.matcher(commit).matches()) {
-                problems.add("the git-backed retention model needs the 40-hex retention commit");
-            } else if (git == null || !"commit".equals(git.objectType())) {
-                problems.add("retention commit " + commit + " does not exist as a commit object in the retention repository");
-            } else {
-                String url = git.repositoryUrl() == null ? "" : git.repositoryUrl().replaceAll("\\.git$", "");
-                if (!(url.endsWith("github.com/" + repo) || url.endsWith("github.com:" + repo))) {
-                    problems.add("the retention repository " + git.repositoryUrl() + " is not " + repo);
-                }
-                if (git.receiptAtCommit() == null || !java.util.Arrays.equals(git.receiptAtCommit(), receipt)) {
-                    problems.add("retention commit " + commit + " does not contain the receipt " + receiptName(s, scope, true));
-                }
-            }
-        }
-        return problems;
+    /** The canonical, digest-identified plan text (vms in name order, files by path, directories deepest first). */
+    public static String planText(Plan p) {
+        StringBuilder b = new StringBuilder("plan=" + PLAN_SCHEMA + "\n");
+        p.header().forEach(h -> b.append(h).append('\n'));
+        p.vms().stream().sorted().forEach(v -> b.append("vm=").append(v).append('\n'));
+        p.files().stream().sorted().forEach(f -> b.append("file=").append(f).append('\n'));
+        p.dirs().stream().sorted(java.util.Comparator.comparingInt((String d) -> -d.split("/").length).thenComparing(java.util.Comparator.naturalOrder()))
+                .forEach(d -> b.append("dir=").append(d).append('\n'));
+        return b.toString();
     }
 
     /**
-     * An earlier cleanup that started and never completed is ambiguous: refused until a successor schedule names the
-     * ledger's digest as reconciled. Null when no destructive action is pending reconciliation.
+     * D4-45 CP-05 interruption: null when every started cleanup completed. Otherwise the refusal, naming the exact prior
+     * plan and its recorded per-target outcomes; a ledger whose deletions are not targets of its own plan, or whose plan
+     * bytes are absent or altered, is CONFLICTING. No automatic retry; reconciliation is an owner procedure (deferred).
+     * {@code planBytes}: the preserved plan file for a digest, or null.
      */
-    public static String ledgerProblem(Schedule s, List<String> ledger, String ledgerSha) {
-        int open = 0;
+    public static String cleanupLedgerProblem(List<String> ledger, java.util.function.Function<String, byte[]> planBytes) {
+        String open = null;
+        List<String> deleted = new ArrayList<>();
+        List<String> conflicts = new ArrayList<>();
         for (String l : ledger) {
-            String[] t = l.split(" ");
-            if (t.length > 1 && t[1].equals("CLEANUP-STARTED")) {
-                open++;
-            } else if (t.length > 1 && t[1].equals("CLEANUP-COMPLETED")) {
-                open = Math.max(0, open - 1);
+            Map<String, String> kv = tokens(l);
+            String type = kv.getOrDefault("#type", "");
+            switch (type) {
+                case "CLEANUP-STARTED" -> {
+                    if (open != null) {
+                        conflicts.add("a second cleanup started while plan " + open + " was open");
+                    }
+                    open = kv.get("plan");
+                    deleted.clear();
+                    if (open == null || !SHA.matcher(open).matches()) {
+                        conflicts.add("CLEANUP-STARTED without a plan digest: " + l);
+                    }
+                }
+                case "DELETED", "REMOVED-WITH-VM", "REMOVED-VM", "REMOVED-DIR" -> {
+                    if (open == null || !open.equals(kv.get("plan"))) {
+                        conflicts.add(type + " outside its started plan: " + l);
+                    } else {
+                        deleted.add(kv.getOrDefault("line", "?"));
+                    }
+                }
+                case "CLEANUP-COMPLETED" -> {
+                    if (open == null || !open.equals(kv.get("plan"))) {
+                        conflicts.add("CLEANUP-COMPLETED without its started plan: " + l);
+                    }
+                    open = null;
+                }
+                case "CLEANUP-REFUSED" -> {
+                }
+                default -> conflicts.add("unknown cleanup ledger entry: " + l);
             }
         }
-        if (open == 0 || ledgerSha.equals(s.header().get("reconciled_cleanup_ledger"))) {
-            return null;
+        if (open != null) {
+            byte[] pb = planBytes.apply(open);
+            if (pb == null || !PersistentGuard.sha256(pb).equals(open)) {
+                conflicts.add("the started plan " + open + " is not preserved byte-identically at the destination");
+            } else {
+                String text = decode(pb);
+                List<String> pl = text == null ? List.of() : List.of(text.split("\n", -1));
+                List<String> outcomes = new ArrayList<>();
+                for (String t : deleted) {
+                    int n = t.matches("[1-9][0-9]{0,5}") ? Integer.parseInt(t) : -1;
+                    if (n < 1 || n > pl.size() || !(pl.get(n - 1).startsWith("vm=") || pl.get(n - 1).startsWith("file=") || pl.get(n - 1).startsWith("dir="))) {
+                        conflicts.add("recorded deletion line " + t + " is not a target of plan " + open);
+                    } else {
+                        outcomes.add(pl.get(n - 1));
+                    }
+                }
+                deleted.clear();
+                deleted.addAll(outcomes);
+            }
         }
-        return "an earlier cleanup started and did not complete (ambiguous result); no destructive action until the owner reconciles the "
-                + "actual state and a successor schedule names reconciled_cleanup_ledger=" + ledgerSha;
+        if (!conflicts.isEmpty()) {
+            return "CONFLICTING cleanup ledger (refused; nothing inferred): " + String.join("; ", conflicts);
+        }
+        if (open != null) {
+            return "an earlier cleanup (plan " + open + ") started and did not complete; recorded outcomes: " + (deleted.isEmpty() ? "none" : deleted)
+                    + ". Absent targets are not inferred deleted; no automatic retry; owner reconciliation is DEFERRED";
+        }
+        return null;
     }
 }

@@ -75,6 +75,22 @@ import java.util.regex.Pattern;
  * the checkout's schedule once, requires {@link EvidenceSchedule#bindingProblem} to hold (digest, record, generation,
  * baseline, enrolled guests, schedules and operations, and any supersession) and carries the admitted schedule bytes in
  * the verdict, so recorders, export and cleanup all consume the same approved schedule.
+ * <p>
+ * <b>D4-45 CP-04 (D4-44-IR-01) — compatible stage representations.</b>
+ * <ul>
+ *   <li><b>stage=provision</b> carries the explicit EMPTY evidence contract {@code schedule_sha256=none}, with
+ *       {@code schedules=none}, every guest {@code unprovisioned} and operations within {@link #PROVISION_OPERATIONS}
+ *       (media, provision, setup). The verdict carries no schedule; no schedule file may be present (an inserted
+ *       evidence contract is refused); no guest-side recorder, authority medium, export, retention or cleanup exists in
+ *       this stage. No dummy machine digest or case is ever needed.</li>
+ *   <li><b>stage=record</b> is unchanged: an enrolled, digest-bound, non-empty schedule.</li>
+ *   <li><b>One host-operation rule.</b> A host step never records, so every host operation may be requested without a
+ *       schedule (a named schedule must still be the record's); a guest-side recorder always names its schedule. This
+ *       removes the separate schedule-free list under which starting a guest for record/resume was never admissible
+ *       (GAS-P4-034).</li>
+ * </ul>
+ * The real-path evaluation reads the owner channel once ({@link #evaluate(Path, Request)}) and passes the reading to
+ * {@link #evaluate(Path, Request, OwnerDigestChannel.Reading)}, the single composition every control exercises.
  */
 public final class PersistentGuard {
 
@@ -90,8 +106,10 @@ public final class PersistentGuard {
     public static final Set<String> SCHEDULES = Set.of("V-H-5", "V-H-6", "D-8-identity", "D-8-linux-exclusion");
     public static final Set<String> OPERATIONS = Set.of("media", "provision", "setup", "authority", "record", "resume", "checkpoint",
             "export", "cleanup");
-    /** D4-42 FC-05 stage 1 (provisioning and guest enrolment): host operations only. */
-    public static final Set<String> PROVISION_OPERATIONS = Set.of("media", "provision", "setup", "authority", "export", "cleanup");
+    /** D4-45 CP-04: stage 1 (provisioning; enrolment is a separately witnessed read-only capture): host operations only. */
+    public static final Set<String> PROVISION_OPERATIONS = Set.of("media", "provision", "setup");
+    /** D4-45 CP-04: the explicit empty evidence contract of a provision-stage record. */
+    public static final String EMPTY_EVIDENCE_CONTRACT = "none";
     /** D4-42 FC-05 stage 2 (recording on enrolled guests). */
     public static final Set<String> RECORD_OPERATIONS = Set.of("setup", "authority", "record", "resume", "checkpoint", "export", "cleanup");
 
@@ -123,11 +141,11 @@ public final class PersistentGuard {
         }
 
         /** D4-44 CP-02: this verdict with its admitted schedule (bound by {@link EvidenceSchedule#bindingProblem}). */
-        public Verdict withSchedule(byte[] bytes, byte[] superseded) {
+        public Verdict withSchedule(byte[] bytes) {
             if (!authorized) {
                 return this;
             }
-            String why = EvidenceSchedule.bindingProblem(bytes, record, superseded);
+            String why = EvidenceSchedule.bindingProblem(bytes, record);
             if (why != null) {
                 return refuse(why);
             }
@@ -302,12 +320,18 @@ public final class PersistentGuard {
         if (!COMMIT.matcher(r.get("implementation_commit")).matches() || !SHA.matcher(r.get("procedure_sha256")).matches()
                 || !SHA.matcher(r.get("host_machine_sha256")).matches() || !SHA.matcher(r.get("build_sha256")).matches()
                 || !SHA.matcher(r.get("scripts_sha256")).matches() || !r.get("jdk").matches("[0-9][0-9.+a-zA-Z-]{0,40}")
-                || !SHA.matcher(r.get("schedule_sha256")).matches()) {
+                || !(SHA.matcher(r.get("schedule_sha256")).matches() || r.get("schedule_sha256").equals(EMPTY_EVIDENCE_CONTRACT))) {
             return Verdict.refuse("implementation commit, procedure, build, scripts, schedule or host digest, or JDK version malformed");
         }
         String stage = r.get("stage");
         if (!stage.equals("provision") && !stage.equals("record")) {
             return Verdict.refuse("stage must be provision or record");
+        }
+        // D4-45 CP-04: the provision stage carries exactly the empty evidence contract; the record stage never does.
+        if (stage.equals("provision") != r.get("schedule_sha256").equals(EMPTY_EVIDENCE_CONTRACT)) {
+            return Verdict.refuse(stage.equals("provision")
+                    ? "stage=provision carries the empty evidence contract schedule_sha256=" + EMPTY_EVIDENCE_CONTRACT + " (an evidence schedule grants recording)"
+                    : "stage=record requires an authenticated evidence schedule (schedule_sha256=" + EMPTY_EVIDENCE_CONTRACT + " is the provision contract)");
         }
         Map<String, String[]> guests = new LinkedHashMap<>();
         for (String g : r.get("guests").split(",")) {
@@ -361,10 +385,9 @@ public final class PersistentGuard {
         if (!until.isAfter(from) || rq.now().isBefore(from) || !rq.now().isBefore(until)) {
             return Verdict.refuse("outside the validity window " + from + " .. " + until);
         }
-        // Host-side preparation operations (media, provision, setup, checkpoint, export, cleanup) may be requested without
-        // a schedule; recording and resuming always name one.
-        boolean scheduleFree = rq.schedule() == null && rq.hostSide()
-                && Set.of("media", "provision", "setup", "authority", "checkpoint", "export", "cleanup").contains(rq.operation());
+        // D4-45 CP-04 (GAS-P4-034): one rule. A host step never records, so it may be requested without a schedule (a
+        // named one must be the record's); a guest-side recorder always names its schedule.
+        boolean scheduleFree = rq.schedule() == null && rq.hostSide();
         if ((!scheduleFree && !schedules.contains(rq.schedule())) || !operations.contains(rq.operation())) {
             return Verdict.refuse("schedule " + rq.schedule() + " / operation " + rq.operation() + " not in the record's scope");
         }
@@ -423,6 +446,19 @@ public final class PersistentGuard {
 
     /** Reads the real record, variable and context; {@code rq} carries the requested scope and observed identities. */
     public static Verdict evaluate(Path repositoryRoot, Request rq) {
+        if (System.getenv(ENV) != null) {
+            return Verdict.refuse(ENV + " is set: the approved digest is never taken from the caller's environment (D4-42 FC-05)");
+        }
+        return evaluate(repositoryRoot, rq, rq.hostSide() ? OwnerDigestChannel.host() : OwnerDigestChannel.guest());
+    }
+
+    /**
+     * D4-45 CP-04/CP-06: the real-path composition after the owner channel was read once: the record bytes, the AU-9 and
+     * shakedown context, the pure evaluation, then the stage's evidence contract (provision: none and no schedule file;
+     * record: the digest-bound schedule). Production passes the real reading; the selfcheck passes a manufactured one
+     * (the only replaced external effect).
+     */
+    public static Verdict evaluate(Path repositoryRoot, Request rq, OwnerDigestChannel.Reading reading) {
         Path record = repositoryRoot.resolve(RECORD);
         byte[] bytes;
         try {
@@ -433,28 +469,24 @@ public final class PersistentGuard {
         }
         boolean au9 = System.getenv(Au9Guard.ENV) != null || Files.exists(repositoryRoot.resolve(Au9Guard.RECORD));
         boolean shakedown = System.getenv(ShakedownGuard.ENV) != null;
-        if (System.getenv(ENV) != null) {
-            return Verdict.refuse(ENV + " is set: the approved digest is never taken from the caller's environment (D4-42 FC-05)");
-        }
-        OwnerDigestChannel.Reading reading = rq.hostSide() ? OwnerDigestChannel.host() : OwnerDigestChannel.guest();
-        if (reading.digest() == null) {
-            return Verdict.refuse("owner digest channel " + reading.channel() + " unavailable: " + reading.detail());
+        if (reading == null || reading.digest() == null) {
+            return Verdict.refuse("owner digest channel " + (reading == null ? "none" : reading.channel() + " unavailable: " + reading.detail()));
         }
         Verdict v = evaluate(bytes, reading.digest(), reading.channel(), au9, shakedown, rq, reading.medium());
         if (!v.authorized()) {
             return v;
         }
-        // D4-44 CP-02: the approved schedule, read once, and (for an amendment) the preserved superseded schedule.
+        // D4-44 CP-02: the approved schedule, read once. D4-45 CP-04: a provision-stage record has the empty evidence
+        // contract and no schedule may be present (an inserted contract would add recording authority).
         Path schedule = repositoryRoot.resolve(EvidenceSchedule.FILE);
         try {
-            byte[] sb = Files.isRegularFile(schedule, LinkOption.NOFOLLOW_LINKS) ? Files.readAllBytes(schedule) : null;
-            byte[] sup = null;
-            Object parsed = EvidenceSchedule.parse(sb);
-            if (parsed instanceof EvidenceSchedule.Schedule s && !s.header().get("supersedes").equals("none")) {
-                Path old = repositoryRoot.resolve(EvidenceSchedule.HISTORY).resolve(s.header().get("supersedes").split(":")[1] + ".schedule");
-                sup = Files.isRegularFile(old, LinkOption.NOFOLLOW_LINKS) ? Files.readAllBytes(old) : null;
+            if (v.record().get("stage").equals("provision")) {
+                return Files.exists(schedule, LinkOption.NOFOLLOW_LINKS)
+                        ? Verdict.refuse("stage=provision admits no evidence schedule, but " + EvidenceSchedule.FILE + " is present (inserted recording authority)")
+                        : v;
             }
-            return v.withSchedule(sb, sup);
+            byte[] sb = Files.isRegularFile(schedule, LinkOption.NOFOLLOW_LINKS) ? Files.readAllBytes(schedule) : null;
+            return v.withSchedule(sb);
         } catch (IOException e) {
             return Verdict.refuse("schedule unreadable: " + e.getClass().getSimpleName());
         }

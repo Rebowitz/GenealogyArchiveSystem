@@ -54,7 +54,24 @@ final class Cp02Controls {
         r.put("schedules", "D-8-identity,V-H-5");
         r.put("operations", "record,resume,export,cleanup");
         r.put("schedule_sha256", PersistentGuard.sha256(schedule));
+        r.put("build_sha256", "1".repeat(64));
+        r.put("scripts_sha256", "2".repeat(64));
+        r.put("jdk", "21.0.9+10-LTS");
         return r;
+    }
+
+    /** D4-45: the host authority ledger: the medium ATTACHED for generation 3 and the durable launch registrations. */
+    static List<String> ledger(EvidenceSchedule.Schedule s, String rsha, String generation, String attempts) {
+        return List.of("2026-12-09T00:00:00Z ATTACHED vm=" + GUID + " guest=" + GUEST + " generation=" + generation + " record=PV-01 record_sha256=" + rsha
+                        + " descriptor_sha256=" + MEDIUM + " medium_sha256=" + "6".repeat(64),
+                "2026-12-09T00:00:01Z LAUNCHED vm=" + GUID + " guest=" + GUEST + " generation=3 record=PV-01 record_sha256=" + rsha + " schedule=" + s.id()
+                        + " schedule_sha256=" + s.sha256() + " operation=record attempts=" + attempts);
+    }
+
+    static final String ALL = "d8-reboot/a1,vh5-initial/a1,vh5-initial/a2";
+
+    static EvidenceSchedule.Population pop(EvidenceSchedule.Schedule s, Map<String, String> rec, String rsha, Map<String, byte[]> t, Map<String, byte[]> p) {
+        return EvidenceSchedule.population(s, rec, rsha, GUEST, GUID, ledger(s, rsha, "3", ALL), t, p);
     }
 
     static byte[] b(String t) {
@@ -118,7 +135,7 @@ final class Cp02Controls {
         byte[] sb = b(schedule("3", "none", ""));
         Map<String, String> rec = record(sb, "3");
         Object parsed = EvidenceSchedule.parse(sb);
-        check(parsed instanceof EvidenceSchedule.Schedule && EvidenceSchedule.bindingProblem(sb, rec, null) == null,
+        check(parsed instanceof EvidenceSchedule.Schedule && EvidenceSchedule.bindingProblem(sb, rec) == null,
                 "CP-02 positive: an exact complete schedule parses canonically and binds to the admitted record (" + parsed + ")");
         if (!(parsed instanceof EvidenceSchedule.Schedule s)) {
             return;
@@ -126,7 +143,7 @@ final class Cp02Controls {
         BiConsumer<String, Object> refused = (label, why) -> check(why != null && !(why instanceof List<?> l && l.isEmpty()),
                 "CP-02 " + label + " -> refused (" + why + ")");
         Set<String> attached = Set.of(MEDIUM);
-        var good = EvidenceSchedule.population(s, rec, rsha, GUEST, attached, tree(s, rsha), published());
+        var good = pop(s, rec, rsha, tree(s, rsha), published());
         check(good.problems().isEmpty() && good.cases().get("d8-reboot").startsWith("COMPLETE at a1")
                         && good.cases().get("vh5-initial").startsWith("COMPLETE at a2 (adverse attempts a1..a1 preserved)")
                         && "FAILED".equals(good.attempts().get("vh5-initial/a1")),
@@ -134,14 +151,14 @@ final class Cp02Controls {
         Function<Consumer<Map<String, byte[]>>, List<String>> mutate = m -> {
             Map<String, byte[]> t = tree(s, rsha);
             m.accept(t);
-            return EvidenceSchedule.population(s, rec, rsha, GUEST, attached, t, published()).problems();
+            return pop(s, rec, rsha, t, published()).problems();
         };
         Path root = Path.of("..").toAbsolutePath().normalize();
 
         // 1, 2: the schedule itself
-        refused.accept("1 missing authenticated schedule", EvidenceSchedule.bindingProblem(null, rec, null));
-        refused.accept("2 schedule digest mismatch", EvidenceSchedule.bindingProblem(b(schedule("3", "none", "").replace("vh.txt", "vh-other.txt")), rec, null));
-        refused.accept("2b pre-D4-44 record without schedule_sha256", EvidenceSchedule.bindingProblem(sb, Map.of("record", "PV-01", "generation", "3"), null));
+        refused.accept("1 missing authenticated schedule", EvidenceSchedule.bindingProblem(null, rec));
+        refused.accept("2 schedule digest mismatch", EvidenceSchedule.bindingProblem(b(schedule("3", "none", "").replace("vh.txt", "vh-other.txt")), rec));
+        refused.accept("2b pre-D4-44 record without schedule_sha256", EvidenceSchedule.bindingProblem(sb, Map.of("record", "PV-01", "generation", "3")));
         refused.accept("2c non-canonical serialization (CRLF)", EvidenceSchedule.parse(b(schedule("3", "none", "").replace("\n", "\r\n"))));
         refused.accept("2d non-canonical line order", EvidenceSchedule.parse(b(schedule("3", "none", "").replace(
                 "case=d8-reboot", "case=zz-tmp").replace("case=vh5-initial", "case=d8-reboot").replace("case=zz-tmp", "case=vh5-initial"))));
@@ -182,7 +199,7 @@ final class Cp02Controls {
         EvidenceSchedule.Schedule ds = parse(db);
         Map<String, byte[]> dt = tree(ds, rsha);
         dt.keySet().removeIf(k -> k.startsWith("d8-reboot/"));
-        var dp = EvidenceSchedule.population(ds, record(db, "3"), rsha, GUEST, attached, dt, Map.of());
+        var dp = EvidenceSchedule.population(ds, record(db, "3"), rsha, GUEST, GUID, ledger(ds, rsha, "3", "vh5-initial/a1,vh5-initial/a2"), dt, Map.of());
         check(dp.problems().isEmpty() && dp.cases().get("d8-reboot").startsWith(EvidenceSchedule.DEFERRED)
                         && dp.cases().get("d8-reboot").contains("NOT EXECUTION CREDIT"),
                 "CP-02 9 authorized deferral accepted only from the authenticated schedule and classified non-success: " + dp.cases());
@@ -203,15 +220,14 @@ final class Cp02Controls {
         refused.accept("12 wrong recorder", adm.apply(new String[] {"d8-reboot/a1/before-reboot", "D-8-identity", "record", GUEST, MACHINE, VH, null, null, null}));
         refused.accept("12b wrong recorder in the exported admission", mutate.apply(t -> t.put("vh5-initial/a2/ADMISSION-initial.txt",
                 admission(s, rsha, "vh5-initial", 2, "initial", "gateb.run.VhProbe", "3", "none"))));
-        refused.accept("13 wrong authority generation (record generation 4, schedule 3)", EvidenceSchedule.bindingProblem(sb, record(sb, "4"), null));
+        refused.accept("13 wrong authority generation (record generation 4, schedule 3)", EvidenceSchedule.bindingProblem(sb, record(sb, "4")));
         refused.accept("13b admission of another generation", mutate.apply(t -> t.put("vh5-initial/a2/ADMISSION-initial.txt",
                 admission(s, rsha, "vh5-initial", 2, "initial", VH, "2", "none"))));
         refused.accept("14 mixed-generation evidence (a member records generation 2)", mutate.apply(t -> t.put("vh5-initial/a2/vh.txt",
                 b("EVENT=initial-authority AUTHORITY=PV-01 GENERATION=2 RECORD_SHA256=" + rsha + "\n"))));
-        List<String> ledger = List.of("2026-12-09T00:00:00Z ATTACHED vm=" + GUID + " guest=" + GUEST + " generation=2 record=PV-01 record_sha256=" + rsha
-                + " descriptor_sha256=" + MEDIUM + " medium_sha256=" + "6".repeat(64));
-        refused.accept("15 historical attachment not applicable (ATTACHED for generation 2 only)", EvidenceSchedule.population(s, rec, rsha, GUEST,
-                EvidenceSchedule.applicableAttachments(ledger, GUID, "3", rsha), tree(s, rsha), published()).problems());
+        List<String> ledger = ledger(s, rsha, "2", ALL);
+        refused.accept("15 historical attachment not applicable (ATTACHED for generation 2 only)", EvidenceSchedule.population(s, rec, rsha, GUEST, GUID,
+                ledger, tree(s, rsha), published()).problems());
         check(EvidenceSchedule.applicableAttachments(List.of(ledger.get(0).replace("generation=2", "generation=3")), GUID, "3", rsha).equals(attached),
                 "CP-02 positive: an ATTACHED entry for this VM, generation and record digest is applicable");
         refused.accept("16 incorrect resume identity (a3 resumes a1)", adm.apply(new String[] {"vh5-initial/a3/initial+resumes=a1", "V-H-5", "record",
@@ -221,33 +237,27 @@ final class Cp02Controls {
         refused.accept("16c exported resume naming the wrong attempt", mutate.apply(t -> t.put("vh5-initial/a2/ADMISSION-initial.txt",
                 admission(s, rsha, "vh5-initial", 2, "initial", VH, "3", "a5"))));
 
-        // 17: amendments
+        // 17: amendments. D4-45 CP-02 (D4-45D): successor continuation is DEFERRED; every successor is refused at binding.
         String oldSha = PersistentGuard.sha256(sb);
-        String amendedText = schedule("4", "SC-01:" + oldSha, "").replace("schedule=SC-01", "schedule=SC-02")
-                + "";
-        amendedText = amendedText.replace("vh.txt|raw\n", "vh.txt|raw\ncase=vh5-repeat|V-H-5|" + GUEST + "|" + VH + "|1|initial:record|vh.txt|raw\n");
-        byte[] amended = b(amendedText);
-        check(EvidenceSchedule.bindingProblem(amended, record(amended, "4"), sb) == null,
-                "CP-02 positive: a successor schedule under a new generation carrying every superseded case forward is admitted ("
-                        + EvidenceSchedule.bindingProblem(amended, record(amended, "4"), sb) + ")");
-        refused.accept("17 unauthorized schedule amendment (superseded schedule not preserved)", EvidenceSchedule.bindingProblem(amended, record(amended, "4"), null));
-        byte[] dropped = b(amendedText.replaceAll("case=d8-reboot[^\n]*\n", ""));
-        refused.accept("17b unauthorized schedule amendment (a superseded case dropped)", EvidenceSchedule.bindingProblem(dropped, record(dropped, "4"), sb));
-        byte[] same = b(amendedText.replace("generation=4", "generation=3"));
-        refused.accept("17c unauthorized schedule amendment (same generation)", EvidenceSchedule.bindingProblem(same, record(same, "3"), sb));
+        byte[] amended = b(schedule("4", "SC-01:" + oldSha, "").replace("schedule=SC-01", "schedule=SC-02"));
+        refused.accept("17 successor schedule (supersedes, higher generation) -> unsupported continuation, DEFERRED", EvidenceSchedule.bindingProblem(
+                amended, record(amended, "4")));
+        check(String.valueOf(EvidenceSchedule.bindingProblem(amended, record(amended, "4"))).contains("DEFERRED"),
+                "CP-02 17b the successor refusal names the deferral (D4-45D), never an implied continuation");
+        byte[] reconciled = b(schedule("3", "none", "").replace("reconciled_cleanup_ledger=none", "reconciled_cleanup_ledger=" + "3".repeat(64)));
+        refused.accept("17c cleanup reconciliation named by a schedule -> DEFERRED", EvidenceSchedule.bindingProblem(reconciled, record(reconciled, "3")));
+        byte[] git = b(schedule("3", "none", "").replace("retention_receipt=owner-channel", "retention_receipt=git:Owner/Retention"));
+        refused.accept("22 git-backed retention model -> remote durability unverifiable, DEFERRED", EvidenceSchedule.bindingProblem(git, record(git, "3")));
 
         // 18: members
         refused.accept("18 missing required raw member of a COMPLETE attempt", mutate.apply(t -> t.remove("d8-reboot/a1/d8-identity.txt")));
-        refused.accept("18b missing required sanitized member", EvidenceSchedule.population(s, rec, rsha, GUEST, attached, tree(s, rsha), Map.of()).problems());
+        refused.accept("18b missing required sanitized member", pop(s, rec, rsha, tree(s, rsha), Map.of()).problems());
         Map<String, byte[]> rawPublished = new TreeMap<>(published());
         rawPublished.put("vh5-initial/a2/vh.txt", b("x\n"));
-        refused.accept("18c raw-only case published", EvidenceSchedule.population(s, rec, rsha, GUEST, attached, tree(s, rsha), rawPublished).problems());
-        refused.accept("18d unsanitized raw identifier published", EvidenceSchedule.population(s, rec, rsha, GUEST, attached, tree(s, rsha),
+        refused.accept("18c raw-only case published", pop(s, rec, rsha, tree(s, rsha), rawPublished).problems());
+        refused.accept("18d unsanitized raw identifier published", pop(s, rec, rsha, tree(s, rsha),
                 Map.of("d8-reboot/a1/d8-identity.txt", b("MACHINE VALID raw-id-1\n"))).problems());
 
-        Map<String, String> labels = Map.of(GUEST, "SC-01-Linux");
-        Map<String, String> man = Map.of("SC-01-Linux", "4".repeat(64));
-        Map<String, String> atts = new TreeMap<>(good.attempts());
         Path tmp = Files.createTempDirectory("gateb-cp02-");
         try {
             // 19: an export whose manifest re-verifies but that omits a required recording
@@ -263,42 +273,11 @@ final class Cp02Controls {
             }
             Files.writeString(exp.resolve("SHA256SUMS-exact.txt"), sums);
             List<String> tp = new ArrayList<>();
-            var hashed = EvidenceSchedule.population(s, rec, rsha, GUEST, attached, EvidenceMain.readTree(exp.resolve("exact"), tp), published());
+            var hashed = EvidenceSchedule.population(s, rec, rsha, GUEST, GUID, ledger(s, rsha, "3", "d8-reboot/a1"), EvidenceMain.readTree(exp.resolve("exact"), tp), published());
             check(EvidenceMain.manifestProblems(exp).isEmpty() && tp.isEmpty() && !hashed.problems().isEmpty(),
                     "CP-02 19 correctly hashed but incomplete export -> the manifest re-verifies yet the population is refused (" + hashed.problems() + ")");
             Files.writeString(exp.resolve("exact").resolve("d8-reboot").resolve("a1").resolve("STATUS"), "STATUS=FAILED CASE=d8-reboot ATTEMPT=1 AT=x\n");
             refused.accept("19b the manifest detects changed bytes", EvidenceMain.manifestProblems(exp));
-
-            // 22, 23: a git-backed receipt against a real, local, synthetic repository
-            Path repo = tmp.resolve("retention-repo");
-            Files.createDirectories(repo.resolve("gateb").resolve("retention"));
-            String init = EvidenceMain.git(repo, "init", "-q");
-            EvidenceMain.git(repo, "config", "user.email", "selfcheck@invalid");
-            EvidenceMain.git(repo, "config", "user.name", "selfcheck");
-            EvidenceMain.git(repo, "config", "core.autocrlf", "false");
-            EvidenceMain.git(repo, "config", "commit.gpgsign", "false");
-            EvidenceMain.git(repo, "config", "remote.origin.url", "https://github.com/Owner/Retention.git");
-            Files.writeString(repo.resolve("README.txt"), "synthetic\n");
-            EvidenceMain.git(repo, "add", "README.txt");
-            EvidenceMain.git(repo, "commit", "-q", "-m", "no receipt");
-            String bare = EvidenceMain.git(repo, "rev-parse", "HEAD");
-            EvidenceSchedule.Schedule gs = parse(b(schedule("3", "none", "").replace("retention_receipt=owner-channel", "retention_receipt=git:Owner/Retention")));
-            byte[] grec = b(EvidenceSchedule.receiptText(gs, "Linux", man, atts));
-            Files.write(repo.resolve(EvidenceSchedule.receiptName(gs, "Linux", true)), grec);
-            EvidenceMain.git(repo, "add", "-A");
-            EvidenceMain.git(repo, "commit", "-q", "-m", "receipt");
-            String withReceipt = EvidenceMain.git(repo, "rev-parse", "HEAD");
-            check(init != null && bare != null && withReceipt != null && !bare.equals(withReceipt), "CP-02 synthetic git repository created");
-            String gsha = PersistentGuard.sha256(grec);
-            Function<String, List<String>> gitCase = c -> EvidenceSchedule.retentionProblems(gs, "Linux", grec, gsha, labels, man, man, atts, List.of(), c,
-                    EvidenceMain.observeGit(repo, c, EvidenceSchedule.receiptName(gs, "Linux", true)));
-            check(withReceipt != null && gitCase.apply(withReceipt).isEmpty(), "CP-02 positive: a git-backed receipt verified in its commit object"
-                    + (withReceipt == null ? "" : " " + gitCase.apply(withReceipt)));
-            refused.accept("22 syntactically valid but nonexistent commit", gitCase.apply("0123456789abcdef0123456789abcdef01234567"));
-            refused.accept("22b commit shape only (malformed)", gitCase.apply("not-a-commit"));
-            refused.accept("23 existing commit lacking the retained receipt", bare == null ? null : gitCase.apply(bare));
-            refused.accept("23b commit of another repository", EvidenceSchedule.retentionProblems(gs, "Linux", grec, gsha, labels, man, man, atts,
-                    List.of(), withReceipt, new EvidenceSchedule.GitObservation("commit", "https://github.com/Other/Repo.git", grec)));
         } finally {
             try (var w = Files.walk(tmp)) {
                 for (Path q : w.sorted(java.util.Comparator.reverseOrder()).toList()) {
@@ -308,47 +287,17 @@ final class Cp02Controls {
             }
         }
 
-        // 20, 21, 24-29: retention and cleanup (owner-channel model)
+        // 20, 27: the retention destination and the population. D4-45 CP-05: receipt, retained bytes, scope, ledger and the
+        // deletion plan (former 21, 23-26, 28, 29) are exercised end to end by Cp45Controls composition D.
         refused.accept("20 unapproved retention destination (inside the workspace)", EvidenceSchedule.parse(b(schedule("3", "none", "")
                 .replace("G:\\GasRetention", "F:\\GAS-GateB\\Retained"))));
         refused.accept("20b relative retention destination", EvidenceSchedule.parse(b(schedule("3", "none", "").replace("G:\\GasRetention", "Retained"))));
-        String cleanup = Files.readString(root.resolve("gateb/vm/09-Cleanup.ps1"));
-        check(!cleanup.contains("$ExternalCopyRoot") && !cleanup.contains("$RequiredExports") && !cleanup.contains("$ConfirmEvidencePreservedAtCommit")
-                        && cleanup.contains("Invoke-GateBEvidenceMain (@('cleanup-verify'"),
-                "CP-02 20c cleanup takes no caller destination or export list; it verifies through EvidenceMain cleanup-verify");
-        byte[] receipt = b(EvidenceSchedule.receiptText(s, "Linux", man, atts));
-        String approved = PersistentGuard.sha256(receipt);
-        check(EvidenceSchedule.retentionProblems(s, "Linux", receipt, approved, labels, man, man, atts, List.of(), null, null).isEmpty(),
-                "CP-02 positive: an owner-approved receipt over the verified export, its retained bytes and every attempt -> eligible");
-        refused.accept("21 fabricated retention receipt (no owner digest)", EvidenceSchedule.retentionProblems(s, "Linux", receipt, null, labels, man, man,
-                atts, List.of(), null, null));
-        byte[] selfMade = b(new String(receipt, StandardCharsets.UTF_8) + "attempt=extra|COMPLETE\n");
-        refused.accept("21b self-generated receipt with digests but without the owner's approval", EvidenceSchedule.retentionProblems(s, "Linux", selfMade,
-                approved, labels, man, man, atts, List.of(), null, null));
-        refused.accept("24 incorrect retained-byte digest", EvidenceSchedule.retentionProblems(s, "Linux", receipt, approved, labels, man,
-                Map.of("SC-01-Linux", "5".repeat(64)), atts, List.of(), null, null));
-        refused.accept("25 cleanup with an omitted required export", EvidenceSchedule.retentionProblems(s, "Linux", receipt, approved, labels, Map.of(),
-                Map.of(), atts, List.of(), null, null));
-        Map<String, String> noAdverse = new TreeMap<>(atts);
-        noAdverse.remove("vh5-initial/a1");
-        byte[] omits = b(EvidenceSchedule.receiptText(s, "Linux", man, noAdverse));
-        refused.accept("26 cleanup with an omitted adverse attempt (an owner-approved receipt lacking vh5-initial/a1)", EvidenceSchedule.retentionProblems(
-                s, "Linux", omits, PersistentGuard.sha256(omits), labels, man, man, atts, List.of(), null, null));
         refused.accept("27 empty evidence population (a schedule without a case)", EvidenceSchedule.parse(b(String.join("\n",
                 List.of(schedule("3", "none", "").split("\n")).subList(0, 10)) + "\n")));
-        refused.accept("27b empty evidence population for a guest", EvidenceSchedule.population(s, rec, rsha, "GAS-GateB-Windows", attached,
-                Map.of(), Map.of()).problems());
-        refused.accept("28 -OnlyVm attempted bypass (scope receipt, unresolved population of that guest)", EvidenceSchedule.retentionProblems(s, "Linux",
-                receipt, approved, labels, man, man, atts, List.of("missing planned recording: case d8-reboot"), null, null));
-        check(cleanup.contains("$scope = if ($OnlyVm)") && cleanup.contains("cleanup-verify"),
-                "CP-02 28b -OnlyVm only narrows the scope passed to the same retention verification (it never skips it)");
-        List<String> interrupted = List.of("t CLEANUP-STARTED targets=GAS-GateB-Linux", "t REMOVED-VM GAS-GateB-Linux vm=" + GUID);
-        refused.accept("29 interrupted earlier cleanup", EvidenceSchedule.ledgerProblem(s, interrupted, "3".repeat(64)));
-        check(EvidenceSchedule.ledgerProblem(s, List.of(interrupted.get(0), "t CLEANUP-COMPLETED targets=GAS-GateB-Linux"), "3".repeat(64)) == null,
-                "CP-02 29b a repeated cleanup after a completed one is admitted (it removes only what is still present and accounted for)");
-        EvidenceSchedule.Schedule rs = parse(b(schedule("3", "none", "").replace("reconciled_cleanup_ledger=none", "reconciled_cleanup_ledger=" + "3".repeat(64))));
-        check(EvidenceSchedule.ledgerProblem(rs, interrupted, "3".repeat(64)) == null,
-                "CP-02 29c an interrupted cleanup is admitted again only when a successor schedule names the reconciled ledger");
+        refused.accept("27b empty evidence population for a guest", EvidenceSchedule.population(s, rec, rsha, "GAS-GateB-Windows", GUID,
+                ledger(s, rsha, "3", ALL), Map.of(), Map.of()).problems());
+        check(EvidenceSchedule.cleanupLedgerProblem(List.of("t CLEANUP-STARTED plan=" + "3".repeat(64), "t CLEANUP-COMPLETED plan=" + "3".repeat(64)),
+                x -> null) == null, "CP-02 29b a completed earlier cleanup leaves no pending reconciliation");
 
         // 30: direct recorder or alternate entry point
         refused.accept("30 alternate entry point as recorder (PersistentGuardMain)", adm.apply(new String[] {"d8-reboot/a1/before-reboot", "D-8-identity",
