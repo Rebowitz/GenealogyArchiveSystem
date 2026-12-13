@@ -1289,6 +1289,11 @@ builder status is recorded at the end of this section once complete. The builder
   protected staging `D:PAI(...)`) for the unregistered web service SID, where `icacls` failed. The commit is recorded in
   the D4-45 report.
 - **Also in that run.** "AU-6 legacy artifacts" failed again with HTTP 429 from Maven Central (infrastructure).
+- **Follow-up (CI 49088542029 on `43aaae9`).** The hosted installer controls run under PowerShell 7, where
+  `DirectoryInfo.SetAccessControl` exists only as the `FileSystemAclExtensions` static. The first version of the
+  helper had been tested only under Windows PowerShell 5.1 and stopped (closed) at its first call. The helper now
+  bridges both runtimes, in the same way as `New-GasInstallationDirectory`. In that run every other control up to that
+  point passed again; Linux cells and guarded preparation (both OSes, AU-6) passed.
 
 ### D4-45 builder notes (no new defect findings)
 - **Two-schedule cleanup limitation (deferred, recorded).**

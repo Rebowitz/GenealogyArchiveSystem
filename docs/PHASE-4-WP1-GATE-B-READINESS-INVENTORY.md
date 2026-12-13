@@ -293,3 +293,98 @@ authorized.
 - whether enrolment output becomes a scheduled case (issues.md, D4-44 builder notes).
 
 Holds unchanged.
+
+## 7. D4-45 corrective work (2026-12-13; builder statuses, pending independent review)
+
+D4-45 (owner-approved D4-45A–K) corrects the five engineering findings of the D4-44 independent review. The
+independent D4-44 dispositions govern; the builder closes nothing. Each correction below is **BUILDER-CORRECTED,
+PENDING INDEPENDENT REVIEW**.
+
+### 7.1 Findings → D4-45 work → builder status
+
+| Finding (independent status) | Work | Commits | Builder status |
+|---|---|---|---|
+| D4-43-IR-01 (PARTIALLY CLOSED, MAJOR) | CP-01: native AppDir/DataDir separation before any mutation; all grants by deterministic SIDs, then the final application trust check, then the first wrapper execution | `b07ad80`, `66ed40c`, `a0d4577`, `2408533` | builder-corrected, pending independent review (hosted Windows controls, §7.3) |
+| D4-43-IR-02 (PARTIALLY CLOSED, MAJOR) | CP-02: durable host `LAUNCHED` registration; export provenance against the record, schedule and ledger; registered-without-evidence is UNRESOLVED; successor continuation refused (deferred) | `c740017`, `dce5060` | builder-corrected, pending independent review (composition C) |
+| D4-43-IR-03 (PARTIALLY CLOSED, MAJOR) | CP-03: complete inventory including VM configuration, checkpoint and paging locations and Saved-state files; attributed absence only from the prior cleanup ledger; admission bound to operation and guest, immediately before each mutation | `dce5060` | builder-corrected, pending independent review (composition E) |
+| D4-44-IR-01 (OPEN, BLOCKING) | CP-04: `stage=provision` with the explicit empty evidence contract (`schedule_sha256=none`), operations media, provision and setup only, zero recorder privilege | `c740017`, `dce5060` | builder-corrected, pending independent review (composition B) |
+| D4-44-IR-02 (OPEN, BLOCKING) | CP-05: an immutable, digest-identified deletion plan derived from the verified receipt, consumed line by line; mode explicit; identity re-check per target | `c740017`, `dce5060` | builder-corrected, pending independent review (composition D) |
+| GAS-P4-034 (builder, MAJOR) | `08-StartGuest.ps1` record/resume admission | `c740017`, `dce5060` | builder-corrected, pending independent review |
+| GAS-P4-035 (builder, MAJOR) | `--data-path` parse failure and stale assertion in the first CP-01 commit (fail-closed) | `66ed40c`, `a0d4577` | builder-corrected; hosted result in §7.3 |
+| GAS-P4-036 (builder, MAJOR) | `icacls` cannot grant to unregistered service SIDs once grants precede registration (fail-closed) | `2408533` | builder-corrected; hosted result in §7.3 |
+
+The thirteen broader partial findings are unchanged and keep their outstanding operational obligations:
+- GB-IR-01, GB-IR-03, GB-IR-06;
+- PREP-001, PREP-006, PREP-007, PREP-009, PREP-011;
+- GAS-P4-007 (the nonblocking historical residual), GAS-P4-008, GAS-P4-012, GAS-P4-017;
+- FP-IR-01.
+
+The 38 closed findings remain protected by the unchanged regression suites (§7.3).
+
+### 7.2 Persistent readiness: six classes (D4-45 §47)
+
+Admission-only readiness does not imply evidence-bearing readiness. **No stage is authorized.**
+
+| Class | Established condition | Supporting evidence | Remaining condition | Responsible | Required authorization | Blocked or affected stage |
+|---|---|---|---|---|---|---|
+| 1. Corrected mechanisms | Five engineering corrections and GAS-P4-034/035, implemented on one authoritative representation per concern (design note §3) | Commits above; design note | Independent review of the corrections; deferred mechanisms (§7.4) stay unsupported | builder; independent reviewer | none to review | admission-only stage |
+| 2. Synthetic and hosted controls | Compositions A–E executed through the production functions with only external effects seamed; ordinary CI and guarded preparation (§7.3) | Self-checks 760 per OS (`Cp45Controls` included); PowerShell CP-45 35, CP-03 90, CP-05 44, CP-04 53, FC-06 23; hosted installer controls | Manufactured and hosted observations are not actual host, Hyper-V, guest, medium, export, retention or cleanup behavior. Seams replace the owner channel, Hyper-V cmdlets, volume and operator input. | builder; independent reviewer | none | admission-only stage (independent acceptance) |
+| 3. Owner trust boundary | Procedure refined for all 14 independent observations; credential decision note (A, B, C); enrolment procedure | `docs/PHASE-4-WP1-GATE-B-OWNER-TRUST-BOUNDARY-PROCEDURE.md`, `…-CREDENTIAL-SEPARATION-DECISION-NOTE.md`, `…-ENROLMENT-EVIDENCE-PROCEDURE.md` | Perform items 1–14; decide option A, B or C; establish writer and operator populations (UNRESOLVED otherwise); verify credential custody | **owner** | none to observe; any credential or permission change is separate | admission-only stage; independent retention approval |
+| 4. Actual host and guest admission | none (synthetic chain only) | — | Host capacity and identity; resource inventory; VM GUID; guest identity; boot; witnessed enrolment receipt; approved media; attached authority medium; execution inputs at point of use | owner, then operator | separately authorized admission-only stage | evidence-bearing recording |
+| 5. Persistent behavior | none executed | — | Every obligation of §7.4 | owner-authorized operator | separate persistent schedules | formal Gate B |
+| 6. Named authorization | none granted | — | Each by name: admission-only (provisioning, media, enrolment, medium admission); recording; resume; export; retention approval; cleanup (full or scoped); any clone (resource decision); calibration; legacy reconciliation (if ever); formal proofs (AU-9) | **owner** | each named operation | each named stage |
+
+### 7.3 D4-45 hosted verification (ordinary CI and guarded preparation; NOT GATE B EVIDENCE)
+
+Recorded in the D4-45 consolidated report and in
+`test-evidence/gate-b-shakedown/RETRIEVAL-INVENTORY-D4-45.csv` (classification: CI AND GUARDED PREPARATION — NOT GATE
+B EVIDENCE). Adverse runs are retained:
+- CI 49082207132 on `b07ad80`: a stale assertion. The guarded AU-6 job hit HTTP 429.
+- CI 49083520694 on `1a42467`: the unregistered `--data-path` option.
+- CI 49085881681 on `cb2bbdb`: `icacls` cannot grant to the unregistered service SIDs. The guarded AU-6 job on that head hit HTTP 429 again.
+
+No shakedown was dispatched (none authorized). There was no W16 repeat and no GAS-P4-033 run.
+
+### 7.4 Deferred mechanisms and preserved obligations (D4-45 §48)
+
+**Deferred by D4-45.** Each is unsupported and refused conservatively, with no readiness credit:
+- cross-generation successor continuation (a `supersedes` other than `none` is refused);
+- Saved-state VM resume (`08` refuses a Saved guest);
+- interrupted-cleanup reconciliation (refused, reporting the exact prior plan and outcomes; `reconciled_cleanup_ledger` must be `none`);
+- Git-backed remote retention durability (refused);
+- cleanup under provision authority (none exists);
+- the final cleanup of a two-schedule Linux→Windows lifecycle (owner decision);
+- binding of the enrolment receipt digest inside the record or schedule format (procedural index only).
+
+**Preserved obligations** (all outstanding):
+- V-H(5) and V-H(6);
+- D-8 host and boot identity;
+- old-token classification;
+- affirmative process termination;
+- PID reuse;
+- persistent Linux mask and exact unit-layout restoration;
+- interrupted entry and rollback;
+- manual and dependency-start refusal;
+- positive restart;
+- B-7;
+- actual authority-medium admission;
+- actual execution-input binding;
+- persistent recording and resume;
+- evidence completeness;
+- export;
+- durable retention;
+- scoped cleanup;
+- Windows native rename;
+- Windows real stalled-copy calibration (the real-kernel requirements of §6.4 unchanged);
+- formal Gate B proof execution;
+- the deferred AU-7 NFS obligations.
+
+**Revision 5 incorporation (CP-07): not performed.** It stopped before publication; see
+`docs/PHASE-4-WP1-GATE-B-D4-45-CP07-INCORPORATION-STATUS.md`.
+
+Holds unchanged:
+- AU-9 NOT AUTHORIZED;
+- Gate B UNACCEPTED;
+- Gate C NOT AUTHORIZED;
+- WP2 HOLD;
+- persistent operations NOT AUTHORIZED.
