@@ -1311,3 +1311,16 @@ builder status is recorded at the end of this section once complete. The builder
 - **CP-07 stopped.** Revision 5 was not incorporated into `phase-4`: several provisions lack an exact governing target,
   and the readiness inventory does not exist on `phase-4` (`docs/PHASE-4-WP1-GATE-B-D4-45-CP07-INCORPORATION-STATUS.md`).
   This is an owner decision, not a defect.
+
+### D4-45 builder status at the final executable commit `f87ff5f` (published head `ff6196f`; nothing closed by the builder)
+- **Builder-corrected, pending independent review.**
+  - D4-43-IR-01, D4-43-IR-02 and D4-43-IR-03: independent status PARTIALLY CLOSED.
+  - D4-44-IR-01 and D4-44-IR-02: independent status OPEN.
+  - Builder findings GAS-P4-034, GAS-P4-035 and GAS-P4-036.
+- **Hosted results.**
+  - CI 49091443956: 3,548 tests, 0 failures, errors or skips; the W16 and W18 installer controls (29 lines each) pass.
+  - Gate B 49091443915: 760 self-checks per OS; CP-03 90, CP-45 35, CP-05 44, CP-04 53, FC-06 23.
+- **Unchanged.**
+  - The 38 closed findings: no regression observed.
+  - The 13 broader partial findings and GAS-P4-007's nonblocking historical residual.
+  - The conditional independent target (43 CLOSED, 13 PARTIALLY CLOSED, 0 OPEN) is not a builder verdict.

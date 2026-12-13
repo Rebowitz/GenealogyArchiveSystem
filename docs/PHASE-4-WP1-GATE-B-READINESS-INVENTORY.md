@@ -345,6 +345,19 @@ B EVIDENCE). Adverse runs are retained:
 
 No shakedown was dispatched (none authorized). There was no W16 repeat and no GAS-P4-033 run.
 
+**Final results (head `ff6196f`; executable content identical to `f87ff5f`, the final executable commit).**
+
+| Run | Outcome |
+|---|---|
+| CI 49091443956 | All four cells PASS with 0 failures, errors or skips: Linux 882 per cell (471 product + 411), Windows 892 per cell (481 + 411), **3,548** in total. The +20 over D4-44's 3,528 is `WindowsInstallerSeparationTest` (5 per cell). W16 (job 151008662601) and W18 (job 151008662623) each show 29 CONTROL lines (D4-44: 17). The 12 new lines cover: separation (equal; AppDir in DataDir; DataDir in AppDir; AppDir in logs; case, trailing-dot, 8.3 and subst aliases), all refused before any mutation, with no service and no wrapper run; disjoint admission; the overlapped tree admitted before the service grant and refused natively after it (naming the service SID); installer order. Fresh install and reinstall are unchanged. |
+| Gate B 49091443915 | Prepare windows (job 151008662313) and ubuntu (job 151008662291) PASS: **760** self-checks each (D4-44: 674). Windows also: FC-06 23, CP-04 53, CP-05 44, **CP-03 90** (75), **CP-45 35** (new). AU-6 legacy complete (artifact 16667011018). AU-9 and shakedown guards PASS; proofs and shakedown skipped. |
+
+Count changes from D4-44:
+- **Self-checks +86 (674 → 760).** `Cp45Controls` (compositions B, C and D), plus FC-05 provision negatives, less the retention tests moved from `Cp02Controls`.
+- **CP-03 +15 (75 → 90).** VM locations, attributed absence, malformed lines, Saved files, external locations, guest binding and the module-function admission checks.
+- **CP-45 35 (new).**
+- **Ordinary CI +20 (3,528 → 3,548).**
+
 ### 7.4 Deferred mechanisms and preserved obligations (D4-45 §48)
 
 **Deferred by D4-45.** Each is unsupported and refused conservatively, with no readiness credit:
