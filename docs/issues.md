@@ -1244,3 +1244,48 @@ builder status is recorded at the end of this section once complete. The builder
 - **Fix.** D4-45 CP-02/CP-04: one host operation rule (a host step never records; recorders name their schedule through the
   admitted recording), plus the durable `LAUNCHED` registration in `08`. Status: open until the D4-45 executable commit
   (recorded below).
+- **Builder status (D4-45).** BUILDER-CORRECTED, pending independent review: `c740017` (Java: the host operation rule,
+  durable `LAUNCHED` registration) and `dce5060` (`Invoke-GateBStartGuest`: admission → registration → posture →
+  `Start-VM`). Verified by the composition C controls (`Cp45Controls`, `CP45-ProductionControls.ps1`). No VM was started.
+
+### GAS-P4-035 — MAJOR — the D4-45 CP-01 separation check could not parse its own `--data-path` option, and a stale CLI assertion (builder; found by ordinary CI 2026-12-13)
+- **Cause.** `b07ad80` added the read-only `--mode=separation` to `check-installation-chain`. The usage message changed,
+  but `CliTest.checkInstallationChainRequiresPathAndKnownMode` still asserted the old text. CI 49082207132 failed in all
+  four cells on this single test (Linux 471 product tests with 1 failure; the Windows cells stopped at the same test),
+  so the Windows installer controls did not run on `b07ad80`. The local check could not run Maven: the workstation's
+  Maven 3.5.2 is older than the enforcer's minimum 3.6.3. Only the pure rules ran locally, through a direct `javac`
+  harness.
+- **Fix.** `66ed40c`: the expected message lists the new mode. The unknown-mode refusal assertion is unchanged, so the
+  test is not weakened. The same commit moves the final-trust overlap control under Program Files. Under ProgramData,
+  that ancestor's own create right would have refused the tree, which is a pass for the wrong reason. The control now
+  requires the refusal to name a service SID, after first showing the same tree admitted.
+- **Second defect (found by CI 49083520694 on `1a42467`, W18 job 150983646535).** The parser registers options
+  explicitly, and `--data-path` was not registered. The separation check therefore answered "Unknown option"
+  (exit 64), and the installer refused every layout as "not separate". It failed closed, refusing even supported
+  layouts; it did not admit an overlap. The first DataDir negative control caught it because it expects the
+  DataDir admission's own message. The builder had wrongly assumed the CLI accepts arbitrary options. Product tests
+  passed in all four cells of that run; the two Linux cells passed overall.
+- **Fix.** `a0d4577`: `--data-path` registered; `CliTest` proves the option parses on every host (a refusal, not a
+  usage error). The junction/link refusal now names the "reparse point". The separation check runs before the
+  application and DataDir admissions, so the existing reparse-point controls are now refused by it first, with that
+  text; their refusal-before-change assertions are unchanged.
+- **Also in that run.** Guarded run 49082207135 failed only in "AU-6 legacy artifacts": Maven Central returned HTTP 429
+  (`spring-boot-starter-parent:4.1.1`). This is infrastructure (as D4-42-IR-01 records for 429), not a code defect.
+  The Prepare jobs on both OSes passed.
+
+### D4-45 builder notes (no new defect findings)
+- **Two-schedule cleanup limitation (deferred, recorded).**
+  - A sequential Linux→Windows lifecycle needs a new generation, so the Windows guest runs under an independent new
+    schedule.
+  - Cross-generation succession is deferred (D4-45D), so a full cleanup under the second schedule refuses while the
+    first schedule's export is in `Evidence`.
+  - The final cleanup of a two-schedule lifecycle is an owner decision (`docs/PHASE-4-WP1-GATE-B-CHECKPOINT-FREE-WINDOWS-PROCEDURE.md`).
+  - This is conservative: nothing is deleted outside a verified population.
+- **Enrolment receipt binding (deferred obligation).**
+  - The enrolment receipt (`docs/PHASE-4-WP1-GATE-B-ENROLMENT-EVIDENCE-PROCEDURE.md`) is bound to later schedules
+    through the owner's preserved-inputs index.
+  - No record or schedule field carries its digest, and the guard does not check one.
+  - It is to be decided before evidence-bearing recording.
+- **CP-07 stopped.** Revision 5 was not incorporated into `phase-4`: several provisions lack an exact governing target,
+  and the readiness inventory does not exist on `phase-4` (`docs/PHASE-4-WP1-GATE-B-D4-45-CP07-INCORPORATION-STATUS.md`).
+  This is an owner decision, not a defect.
