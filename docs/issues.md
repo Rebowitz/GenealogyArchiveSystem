@@ -1273,6 +1273,23 @@ builder status is recorded at the end of this section once complete. The builder
   (`spring-boot-starter-parent:4.1.1`). This is infrastructure (as D4-42-IR-01 records for 429), not a code defect.
   The Prepare jobs on both OSes passed.
 
+### GAS-P4-036 — MAJOR — the D4-45 CP-01 reordering moved `icacls` grants ahead of service registration, where `icacls` cannot resolve the service SIDs (builder; found by ordinary CI 2026-12-13)
+- **Cause.** `b07ad80` applies every grant before the first wrapper execution, using the deterministic ADR-0010 SIDs.
+  But `icacls` resolves each trustee, and for a virtual-account SID whose service is not registered it fails with
+  "No mapping between account names and security IDs was done". CI 49085881681 on `cb2bbdb` (W18 job 150991084748)
+  showed this first in the new final-trust overlap control, the only grant reached before the run stopped. The
+  installer's own grants (after the SCM removal, before registration) would fail in the same way, closed: the
+  installation stops before any wrapper runs. Separation controls 1-5, the disjoint admission and every D4-42/D4-44
+  DataDir and AppDir control passed in that run, as did all four cells' product tests (Windows 892 per cell).
+  Reproduced locally on a temporary directory.
+- **Fix.** `Grant-GasSidAccess` (`deploy/windows/service-config.ps1`) grants by `SecurityIdentifier` through the native
+  descriptor API (DACL section only), with a read-back verification. It covers the `-Replace` form (protected DACL of
+  exactly the grants, the former `/inheritance:r /grant:r`) and the additive form. All installer service grants and the
+  overlap control use it. Locally it produced the same masks the existing checks expect (RX `0x1200a9`, M `0x1301bf`,
+  protected staging `D:PAI(...)`) for the unregistered web service SID, where `icacls` failed. The commit is recorded in
+  the D4-45 report.
+- **Also in that run.** "AU-6 legacy artifacts" failed again with HTTP 429 from Maven Central (infrastructure).
+
 ### D4-45 builder notes (no new defect findings)
 - **Two-schedule cleanup limitation (deferred, recorded).**
   - A sequential Linux→Windows lifecycle needs a new generation, so the Windows guest runs under an independent new
