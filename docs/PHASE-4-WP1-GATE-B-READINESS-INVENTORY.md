@@ -401,3 +401,49 @@ Holds unchanged:
 - Gate C NOT AUTHORIZED;
 - WP2 HOLD;
 - persistent operations NOT AUTHORIZED.
+
+## 8. D4-45 independent dispositions (D4-46, 2026-12-13; independent review governs)
+
+The independent D4-45 review ([`PHASE-4-WP1-GATE-B-D4-45-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md`](PHASE-4-WP1-GATE-B-D4-45-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md); 44,352 bytes, SHA-256 `db38538c…5471f`) and the owner's D4-46 decisions
+(`PHASE-4-DECISIONS.md`) supersede the builder statuses of §7.1 and §7.2, which are retained as history.
+
+### 8.1 Package and finding dispositions
+
+| Package | Independent disposition | Finding | Independent status |
+|---|---|---|---|
+| CP-00 | ACCEPT WITH NONBLOCKING FINDINGS; realized composition requires D4-45H escalation | — | — |
+| CP-01 | ACCEPT | D4-43-IR-01 | CLOSED |
+| CP-02 | REVISIONS REQUIRED | D4-43-IR-02 | PARTIALLY CLOSED |
+| CP-03 | REVISIONS REQUIRED | D4-43-IR-03 | PARTIALLY CLOSED |
+| CP-04 | ACCEPT (stage incompatibility correction and manufactured provision boundary) | D4-44-IR-01 | CLOSED |
+| CP-05 | REVISIONS REQUIRED (overall lifecycle composition) | D4-44-IR-02 | PARTIALLY CLOSED |
+| CP-06 | ACCEPT WITH NONBLOCKING FINDINGS | — | — |
+| CP-07 | ACCEPT the stop | — | — |
+| CP-08 | ACCEPT WITH NONBLOCKING FINDINGS (prepared procedures) | — | — |
+| CP-09 | ACCEPT (records and independently verified original archive) | — | — |
+
+Builder findings GAS-P4-034, -035 and -036: CLOSED. Register: **59 total — 43 CLOSED, 16 PARTIALLY CLOSED, 0 OPEN**
+(`docs/issues.md`, D4-46 section).
+
+### 8.2 Hosted and archive results accepted (D4-46B)
+- Ordinary CI: 3,548 (L16 882, L18 882, W16 892, W18 892), zero failures, errors or skips, at executable-equivalent
+  run 49091443956 and published-head run 49094502403.
+- Guarded preparation: run 49091443915 (executable-equivalent) fully passes. Published-head run 49094502309 is **not
+  entirely green**: Linux preparation completed 760 Java checks, then failed Maven dependency resolution on Maven Central
+  HTTP 429; Windows, AU-6 and the AU-9 guard passed. Its classification is preserved.
+- Archive: 214 original ZIPs, 2,650,646,912 bytes; D4-45 addition 30 originals, 246,646,466 bytes
+  (`F:\Claude\GenealogyArchiveSystem\RETRIEVAL-INVENTORY-D4-45-COMPLETE.csv`). Adverse classifications preserved.
+
+### 8.3 Readiness (independent six-class assessment)
+
+| Class | Status |
+|---|---|
+| 1 Mechanisms | Installer and stage representation corrected. Attempt admission, immediate-effect authority and lifecycle closure require the D4-46C subsystem design. |
+| 2 Controls | Hosted installer and Java/PowerShell composition fixtures; no live credit. |
+| 3 Owner boundary | Procedures prepared; credential models A and B adopted as direction (D4-46F); no actual verification. |
+| 4 Actual admission | **Blocked**: requires a safe interrupted/abandoned-provision retirement path, adjacent resource design and approved host, capacity, media and trust prerequisites. |
+| 5 Persistent behavior | **Blocked** for evidence-bearing work; nothing exercised. Obligations of §7.4 unchanged. |
+| 6 Authorization | All holds preserved (D4-46H). |
+
+No admission-only or evidence-bearing readiness is claimed. Corrective implementation is not authorized until the
+D4-46C design is independently reviewed and accepted (D4-46C, D4-46G).

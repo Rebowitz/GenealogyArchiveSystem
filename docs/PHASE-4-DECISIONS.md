@@ -854,6 +854,86 @@ The two retained partial downloads of artifact 16600154921 (20,447,232 and 53,64
 
 ---
 
+## Approved decision (owner, 2026-12-13): D4-46 WP1 Gate B independent record preservation, Revision 5 governing placement and concentrated design-review escalation
+
+**Status: APPROVED by the owner.** All eight D4-46 decisions (A–H) were approved in the owner assignment "D4-46
+Assignment 1 — Independent Record Preservation and Revision 5 Governing Incorporation" (§1 and §4). They are
+owner-approved decisions, not builder recommendations.
+- **Identifier:** D4-46 was confirmed unused before recording; it appeared nowhere on either published branch.
+- **Where recorded:** by the builder (Claude Code), on branch `phase-4-gate-b-feasibility`.
+- **Governing branch:** a separate documentation-only incorporation commit on `phase-4` (D4-46D–E), kept apart from
+  this feasibility record.
+- **Assignment 3** (the concentrated subsystem design review) is on HOLD and will be released separately.
+
+**Starting state verified (2026-12-13).**
+- Feasibility `c2c916c336df5220f420e352ebe33c8e6842268d`: local equals published, the tree is clean.
+- D4-45 final executable commit `f87ff5fb1a0120754fdb4fb3139d911aa8dec5ed`.
+- `phase-4` `59a1bb4b6494bd41f91f6b387803e4f7b3c72cc1` (the required governing starting commit; unchanged).
+- Accepted Phase 3 `20d68c13bc2f23cb5f0d258aef3ba6bce224a4b4`; Phase 2 `76adf06d53ca4d1af8faa76b61bdbd535c971cac`.
+- Local `main` (36 ahead) and local `phase-4` (1 behind) are left in place.
+
+**Basis.** Two independent (Codex) records, preserved byte-identically (Git text conversion unset, `-text`) from the
+owner-supplied copies in `F:\Claude\GenealogyArchiveSystem`:
+
+| Preserved as | Bytes | SHA-256 |
+|---|---:|---|
+| [`PHASE-4-WP1-GATE-B-D4-45-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md`](PHASE-4-WP1-GATE-B-D4-45-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md) | 44,352 | `db38538ca856c7fb499086232ca147f73946d018130c3c29eaf0db816e25471f` |
+| [`PHASE-4-WP1-GATE-B-D4-45-REVISION-5-GOVERNING-INCORPORATION-PROPOSAL.md`](PHASE-4-WP1-GATE-B-D4-45-REVISION-5-GOVERNING-INCORPORATION-PROPOSAL.md) | 31,987 | `0612a1471fe91eb0979a87ab1e8265a397e77e6a059784d884268af57ef952b9` |
+
+- **Verdict:** **REVISIONS REQUIRED**. Architecture C: **RETAIN WITH SPECIFIED CONDITIONS**. Engineering continuation
+  (D4-45H): **CONCENTRATED PREPARATION-CONTROL SUBSYSTEM DESIGN REVIEW REQUIRED**.
+- **Findings:** 59 in total: 43 CLOSED, 16 PARTIALLY CLOSED, 0 OPEN. No new independent finding; none reopened.
+  Zero OPEN does not remove outstanding blocking conditions.
+- **Independent package dispositions:**
+
+  | Package | Disposition (from the preserved review) |
+  |---|---|
+  | CP-00 | ACCEPT WITH NONBLOCKING FINDINGS (realized composition requires D4-45H escalation) |
+  | CP-01 | ACCEPT |
+  | CP-02 | REVISIONS REQUIRED |
+  | CP-03 | REVISIONS REQUIRED |
+  | CP-04 | ACCEPT (stage incompatibility correction and manufactured provision boundary) |
+  | CP-05 | REVISIONS REQUIRED (overall lifecycle composition) |
+  | CP-06 | ACCEPT WITH NONBLOCKING FINDINGS |
+  | CP-07 | ACCEPT the stop |
+  | CP-08 | ACCEPT WITH NONBLOCKING FINDINGS (prepared procedures) |
+  | CP-09 | ACCEPT (records and independently verified original archive) |
+
+| Part | Decision (owner-approved text, summarised from the assignment §4) |
+|---|---|
+| **D4-46A** | Accept the D4-45 independent verdict REVISIONS REQUIRED; retain Architecture C with specified conditions; accept the complete 59-finding reconciliation (43 CLOSED, 16 PARTIALLY CLOSED, 0 OPEN; no new, none reopened). Zero OPEN findings does not remove outstanding blocking conditions. |
+| **D4-46B** | Accept the independently verified ordinary regression (L16 882, L18 882, W16 892, W18 892; 3,548; zero failures, errors or skips) and guarded preparation within its verified scope. Preserve the distinction between fully passing executable-equivalent guarded run 49091443915 and published-head guarded run 49094502309, whose Linux preparation completed 760 Java checks before a subsequent Maven Central HTTP 429 failure; the published-head run is not entirely green. Accept the archive: 214 original ZIPs, 2,650,646,912 bytes; D4-45 addition 30 originals, 246,646,466 bytes. Preserve all adverse classifications. No additional workflow runs are authorized. |
+| **D4-46C** | Invoke the D4-45H escalation: CONCENTRATED PREPARATION-CONTROL SUBSYSTEM DESIGN REVIEW REQUIRED. No routine corrective cycle; no corrective implementation until the subsystem design is independently reviewed and separately accepted. Assignment 3 is released separately. |
+| **D4-46D** | Approve the complete independent Revision 5 governing incorporation proposal: mixed incorporation into the Architecture C boundary contract and Gate B plan; the dedicated execution-prerequisites supplement; exact substantive wording and consequential consistency edits; the canonical field name `effect_owner_process_id`; attribution-only `effect_owner_started_at`; the associated legacy-token, field-consistency and exact compare-and-set wording; all cross-references and placements. Governing documentation approval only — not schema change or implementation. |
+| **D4-46E** | Authorize incorporation on the exact published governing baseline and ordinary publication of the approved documentation, subject to the publication controls. No transfer of feasibility implementation, scripts, tests, migrations or tooling; no merge into main; no acceptance tag. Independent documentation verification and owner acceptance remain required. |
+| **D4-46F** | Accept the owner trust procedure within its preparation scope. Adopt credential model A for future narrowly authorized admission-only observations with demonstrated exclusive owner custody, and model B for future evidence-bearing recording and independently approved retention, subject to verification of actual compatibility and separation; defer model C. Accept the witnessed noncircular enrolment procedure as a design foundation; require immutable, independently verifiable receipt binding before enrolled recording authority is issued and consumed. No actual trust observation, credential creation or testing, permission change or enrolment is authorized. |
+| **D4-46G** | Require the future concentrated subsystem design to establish: safe interrupted or abandoned provisioning; durable attempt authorization before evidence-producing effects; immutable enrolment binding; exact authority and resource admission at commitment points; cross-scope evidence custody; independently approved durable preservation; accountable resource retirement; explicit handling of direct and indirect destructive effects; safe interruption and recovery or separately authorized closeout. Not implemented or designed under Assignment 1. |
+| **D4-46H** | Preserve all existing operational, capacity, expenditure and implementation-transfer holds. |
+
+**Continuation decisions (owner-approved, 2026-12-13; D4-46 Assignment 1 completion instructions).** All fourteen
+D4-46 decisions (A–N) are approved; I–M resolve the stop conditions of the first Assignment 1 report
+(`Gate-B-D4-46-Assignment-1-Governing-Incorporation-Report.md`, 22,188 bytes, SHA-256 `a5f8447d…f100f`).
+
+| Part | Decision (owner-approved text, summarised) |
+|---|---|
+| **D4-46I** | Option B. Replace `<five fields>` with `<token fields>` in contract T-1, T-4 and T-6. The placeholder denotes the complete token field population; all six defined fields participate in the atomic operations and exact comparisons, never a subset. Preserve canonical identity in `effect_owner_process_id`, attribution-only `effect_owner_started_at`, legacy compatibility and atomic set/clear. No schema, migration or implementation. |
+| **D4-46J** | Option A. Replace the obsolete process-identity portion of contract §12 Proof 2 (f) Setup with the exact approved wording; preserve every unrelated (f) requirement. Inspect Proof 2 (q) for obsolete process-start assumptions and record the disposition; do not silently rewrite it. |
+| **D4-46K** | Option B. Advance the contract to **Draft 8** and the Gate B plan to **Revision 7**. Draft 7 (`5cfb0b4df6cf244950d6dca52715ffd5c30504b5`) remains the historical Gate A baseline (D4-33); Gate A remains in effect; Architecture C remains retained with its specified conditions; independent verification and owner acceptance of the amended documentation are pending; no Gate B acceptance or operational authority is granted. Correct the "unchanged since `5cfb0b4`" statements. |
+| **D4-46L** | Option A. Approve the plan §5.6 placement "Cases (a) and (k): Applicable legacy artifact launches require the AU-6 checks in §10." after the Proof 1 case table and before **Invalid.**; no further wording. |
+| **D4-46M** | Option C. One-time ordinary publication of the two D4-46 Assignment 1 documentation commits with the `[skip ci]` commit-message marker, after verification that it applies and bypasses no protection or required check. No general skip policy; no dispatch, workflow, setting or permission change. |
+| **D4-46N** | Option A (owner-approved 2026-12-14). Resolves blocker B-1 of the final Assignment 1 report (§24). Contract §9.1: "**New columns:** five." becomes "**New columns:** six.", agreeing with the six §5.4 token fields (`effect_owner_instance`, `effect_owner_host`, `effect_owner_pid`, `effect_owner_started_at`, `effect_owner_process_id`, `effect_interval_id`). Count only; no new field, schema, migration, test or implementation. |
+
+**Holds:**
+- Gate A ACCEPTED; Architecture C RETAINED WITH SPECIFIED CONDITIONS; D4-45 engineering REVISIONS REQUIRED;
+  D4-45H escalation REQUIRED.
+- AU-9 NOT AUTHORIZED; Gate B UNACCEPTED; Gate C NOT AUTHORIZED; WP2 HOLD.
+- Implementation transfer DEFERRED; persistent operations NOT AUTHORIZED; corrective implementation NOT AUTHORIZED.
+- Actual trust verification, credentials, enrolment, retention and cleanup NOT AUTHORIZED.
+- Windows clone and real stalled-copy calibration DEFERRED; additional paid expenditure NOT AUTHORIZED.
+- Revision 5 documentation incorporation authorized (D4-46D–E); independent verification and owner acceptance pending.
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 

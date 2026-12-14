@@ -1324,3 +1324,43 @@ builder status is recorded at the end of this section once complete. The builder
   - The 38 closed findings: no regression observed.
   - The 13 broader partial findings and GAS-P4-007's nonblocking historical residual.
   - The conditional independent target (43 CLOSED, 13 PARTIALLY CLOSED, 0 OPEN) is not a builder verdict.
+
+## D4-46 (2026-12-13; independent D4-45 dispositions recorded; accepted by the owner under D4-46A)
+
+The independent (Codex) D4-45 corrective-work review is preserved byte-identically as
+[`PHASE-4-WP1-GATE-B-D4-45-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md`](PHASE-4-WP1-GATE-B-D4-45-INDEPENDENT-CORRECTIVE-WORK-REVIEW.md) (44,352 bytes, SHA-256 `db38538c…5471f`). Its finding text and evidence belong to the reviewer and are not
+copied here; see its "New builder findings and accounting" section. Verdict: **REVISIONS REQUIRED**; Architecture C
+retained with specified conditions; D4-45H concentrated preparation-control subsystem design review required (D4-46C).
+
+### D4-46 finding register reconciliation (independent dispositions; 59 total: 43 CLOSED, 16 PARTIALLY CLOSED, 0 OPEN)
+- **Targeted D4-45 findings:**
+  - D4-43-IR-01: **CLOSED** (CP-01).
+  - D4-43-IR-02: **PARTIALLY CLOSED** (CP-02): durable provenance verified at export; guest recorder admission does not
+    consume the durable registration, and exact attempt/lifecycle continuity is incomplete. Blocks evidence-bearing
+    recording.
+  - D4-43-IR-03: **PARTIALLY CLOSED** (CP-03): exact inventory and limits corrected; the immediate effect boundary is
+    not yet bound under one authority.
+  - D4-44-IR-01: **CLOSED** (CP-04). Actual admission is separately blocked by the absence of a safe retirement path
+    for interrupted or abandoned provisioning.
+  - D4-44-IR-02: **PARTIALLY CLOSED** (CP-05): the exact direct delete plan is fixed; indirect VM effects and
+    sequential (multi-schedule) retirement still block scope acceptance.
+- **Builder findings:** GAS-P4-034 **CLOSED**; GAS-P4-035 **CLOSED**; GAS-P4-036 **CLOSED**.
+- **CLOSED (43):** GB-IR-02, GB-IR-04, GB-IR-05, GB-IR-07, GB-IR-08, GB-IR-09, GB-IR-10, PREP-002, PREP-003, PREP-004, PREP-005, PREP-008, PREP-010, GAS-P4-006, GAS-P4-009, GAS-P4-010, GAS-P4-011, GAS-P4-013, GAS-P4-014, GAS-P4-015, GAS-P4-016, GAS-P4-018, GAS-P4-019, GAS-P4-020, GAS-P4-021, GAS-P4-022, GAS-P4-023, GAS-P4-024, GAS-P4-025, GAS-P4-026, GAS-P4-027, D4-42-IR-01, GAS-P4-028, GAS-P4-029, GAS-P4-030, GAS-P4-031, GAS-P4-032, GAS-P4-033, D4-43-IR-01, D4-44-IR-01, GAS-P4-034, GAS-P4-035, GAS-P4-036.
+- **PARTIALLY CLOSED (16):** GB-IR-01, GB-IR-03, GB-IR-06, PREP-001, PREP-006, PREP-007, PREP-009, PREP-011, GAS-P4-007, GAS-P4-008, GAS-P4-012, GAS-P4-017, FP-IR-01, D4-43-IR-02, D4-43-IR-03, D4-44-IR-02.
+- **OPEN:** none. No new independent finding; none reopened.
+- The three remaining targeted partial findings (D4-43-IR-02, D4-43-IR-03, D4-44-IR-02) are **not** accepted
+  engineering; they are inputs to the D4-46C subsystem design review. The thirteen broader partial findings keep their
+  remaining obligations (readiness inventory §7.4 and §8).
+- Zero OPEN findings does not establish admission-only or evidence-bearing readiness (D4-46A).
+
+### D4-46 builder note — governing documentation stop: contract §9.1 still counts five new columns after the six-field token (found 2026-12-13 in the D4-46I consistency inspection; not an engineering finding, register unchanged at 59)
+- **Location:** governing contract §9.1 Inventory, closing line "**New tables:** one (`installation_state`), or two
+  with a dedicated receipt table (OD-5). **New columns:** five." (unchanged from `59a1bb4`).
+- **Cause:** the approved B-1 incorporation (D4-46D) keeps `effect_owner_started_at` and adds
+  `effect_owner_process_id`, so §5.4 now defines six token columns. D4-46I corrected the T-1/T-4/T-6 placeholders
+  only; the §9.1 count was outside the authorized replacements.
+- **Disposition:** not corrected at first (D4-46 Assignment 1 completion §6 and §17 require a stop and report for any
+  further inconsistency); governing publication stopped as blocker B-1. Owner decision **D4-46N** (option A, 2026-12-14)
+  approved "**New columns:** six."; applied in the D4-46 governing incorporation commit.
+- **Status:** B-1 corrected under D4-46N, subject to independent documentation verification. No implementation impact;
+  no change to the 59-finding register.
