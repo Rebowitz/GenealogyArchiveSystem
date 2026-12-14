@@ -467,3 +467,18 @@ D4-46C design is independently reviewed and accepted (D4-46C, D4-46G).
 - Assignment 3 (concentrated preparation-control subsystem design review) **released, design only** (D4-46V).
 - Readiness classes (§8.3) are unchanged. No readiness credit is taken. The engineering register is unchanged at
   43 / 16 / 0 (59).
+
+## 11. D4-46 Assignment 3 design completion (2026-12-14)
+
+- The proposed concentrated preparation-control subsystem design is complete:
+  [`PHASE-4-WP1-GATE-B-PREPARATION-CONTROL-SUBSYSTEM-DESIGN.md`](PHASE-4-WP1-GATE-B-PREPARATION-CONTROL-SUBSYSTEM-DESIGN.md)
+  (blob `1c8b8ab3bdde3abe3c59c45997da580603e5b86d`, 183,205 bytes, SHA-256
+  `ceddc264e3f0c21a2e43011392233d5a7b83f17713d1024c9b2b6e08167ed1e7`).
+- Status: **PROPOSED — NOT APPROVED FOR IMPLEMENTATION**; not independently reviewed. Assignment 4 (independent
+  design review) PENDING, not yet commissioned. Owner design approval PENDING. Corrective implementation NOT
+  AUTHORIZED.
+- Recommendation: Alternative B (closed-scope succession), with three proposed packages (WP-A, WP-B, WP-C) and
+  fourteen provisional owner decisions (SD-DEC-01 to SD-DEC-14). No governing amendment is proposed.
+- Readiness classes (§8.3) are unchanged. Design completion grants no readiness credit. Operational authority statuses
+  are unchanged. The engineering register is unchanged at 43 / 16 / 0 (59); D4-43-IR-02, D4-43-IR-03 and D4-44-IR-02
+  remain PARTIALLY CLOSED.

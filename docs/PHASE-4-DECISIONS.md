@@ -964,6 +964,16 @@ are approved. The final focused independent re-verification, verdict **ACCEPT**,
 - Superseded on 2026-12-14 by D4-46T–U: corrected governing commit `b2cbd58` OWNER ACCEPTED; Assignment 2 complete;
   Assignment 3 AUTHORIZED, DESIGN ONLY (D4-46V).
 
+**Assignment 3 design completion (2026-12-14; status record, not an owner decision).** The proposed concentrated
+preparation-control subsystem design (D4-45H, D4-46V) is complete at
+[`PHASE-4-WP1-GATE-B-PREPARATION-CONTROL-SUBSYSTEM-DESIGN.md`](PHASE-4-WP1-GATE-B-PREPARATION-CONTROL-SUBSYSTEM-DESIGN.md).
+Its exact identity is recorded in the readiness inventory §11 and in the Assignment 3 report.
+
+- **Content.** The design recommends Alternative B, closed-scope succession. It defines 14 provisional owner decisions, SD-DEC-01 to SD-DEC-14. These are **not** D4 decisions and none is approved. It proposes **no** governing amendment.
+- **Status.** The design is **PROPOSED — NOT APPROVED FOR IMPLEMENTATION**, and it has not been independently reviewed.
+- **Pending.** Assignment 4 (independent design review) is PENDING and not yet commissioned. Owner design approval is PENDING.
+- **Unchanged.** Corrective implementation remains NOT AUTHORIZED. Engineering dispositions are unchanged: 43 CLOSED, 16 PARTIALLY CLOSED, 0 OPEN. No readiness credit and no operational authority change follow from the design.
+
 ---
 
 ## Decision trail (preserved; superseded where the approved record differs)

@@ -1399,3 +1399,17 @@ verdict ACCEPT) supersedes the "builder correction completed" statuses above. Th
 
 There are zero open documentation findings. The original Assignment 2 verdict, REVISIONS REQUIRED for `4aae551`,
 remains the historical record. The engineering register is unchanged at 43 CLOSED, 16 PARTIALLY CLOSED, 0 OPEN (59).
+
+### D4-46 Assignment 3 — proposed subsystem design status (2026-12-14)
+
+The proposed design
+[`PHASE-4-WP1-GATE-B-PREPARATION-CONTROL-SUBSYSTEM-DESIGN.md`](PHASE-4-WP1-GATE-B-PREPARATION-CONTROL-SUBSYSTEM-DESIGN.md)
+addresses D4-43-IR-02, D4-43-IR-03 and D4-44-IR-02. It is **PROPOSED — NOT APPROVED FOR IMPLEMENTATION**, it has not
+been independently reviewed (Assignment 4 pending), and it closes nothing. All three findings stay PARTIALLY CLOSED;
+the register is unchanged at 43 CLOSED, 16 PARTIALLY CLOSED, 0 OPEN (59).
+
+Builder observation, no finding identifier: the D4-42 class comment in `gateb/src/gateb/guard/PersistentGuard.java`
+(lines 50–54) still lists authority, export and cleanup as provision-stage operations. The D4-45 text (lines 79–91) and
+the code (`PROVISION_OPERATIONS`, line 110; check at lines 355–359) admit only media, provision and setup. This is a
+stale source comment, not a behavioural defect. No source change is authorized; see the design's §4.4 G-15 and
+Appendix A.
