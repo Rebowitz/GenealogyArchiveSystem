@@ -457,3 +457,13 @@ D4-46C design is independently reviewed and accepted (D4-46C, D4-46G).
 - Documentation findings (DOC-01 to DOC-05) are tracked separately in `issues.md` and are not engineering findings.
   The engineering register is unchanged: 43 CLOSED, 16 PARTIALLY CLOSED, 0 OPEN (59).
 - The §8.3 readiness classes are unchanged. No admission-only or evidence-bearing readiness is claimed.
+
+## 10. D4-46 Assignment 2 conclusion and Assignment 3 release (2026-12-14)
+
+- Focused independent re-verification: **ACCEPT** (preserved, blob `10a7686d`). DOC-01 to DOC-03 independently closed.
+- Owner-accepted: governing `b2cbd5836e9a761e9a971c76abb035cea06a5740`; feasibility administrative
+  `d36e32485e6d6a46ff6fad11598bda9b73cc21a7` (D4-46U). See
+  [`PHASE-4-WP1-GATE-B-D4-46-GOVERNING-ACCEPTANCE-RECORD.md`](PHASE-4-WP1-GATE-B-D4-46-GOVERNING-ACCEPTANCE-RECORD.md).
+- Assignment 3 (concentrated preparation-control subsystem design review) **released, design only** (D4-46V).
+- Readiness classes (§8.3) are unchanged. No readiness credit is taken. The engineering register is unchanged at
+  43 / 16 / 0 (59).

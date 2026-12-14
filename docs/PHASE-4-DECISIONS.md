@@ -940,6 +940,19 @@ byte-identically at
 Builder corrections are in governing commit `b2cbd5836e9a761e9a971c76abb035cea06a5740` (parent `4aae551`); the documentation findings register is in
 [`issues.md`](issues.md) ("D4-46 Assignment 2 documentation findings").
 
+**Assignment 2 conclusion and Assignment 3 release (owner-approved, 2026-12-14).** All twenty-two D4-46 decisions (A–V)
+are approved. The final focused independent re-verification, verdict **ACCEPT**, is preserved byte-identically at
+[`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-2-FOCUSED-INDEPENDENT-REVERIFICATION-REPORT.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-2-FOCUSED-INDEPENDENT-REVERIFICATION-REPORT.md)
+(blob `10a7686d2b1cbfbfc80eddd747160008ba14c28c`, 14,476 bytes, SHA-256
+`2612232417c589bb43f6c140616743279885f8f725c049122ada39abd7f19116`). The durable acceptance record is
+[`PHASE-4-WP1-GATE-B-D4-46-GOVERNING-ACCEPTANCE-RECORD.md`](PHASE-4-WP1-GATE-B-D4-46-GOVERNING-ACCEPTANCE-RECORD.md).
+
+| Part | Decision (owner-approved text, summarised) |
+|---|---|
+| **D4-46T** | Accept the final focused independent verdict of ACCEPT and independent closure of DOC-01, DOC-02 and DOC-03; preserve the report; conclude Assignment 2. |
+| **D4-46U** | Formally accept governing commit `b2cbd5836e9a761e9a971c76abb035cea06a5740` and feasibility administrative commit `d36e32485e6d6a46ff6fad11598bda9b73cc21a7`. The corrected Draft 8 contract, Revision 7 plan and exact execution-prerequisites supplement are the governing baseline for Assignment 3. No Gate B, engineering or operational acceptance. |
+| **D4-46V** | Explicitly authorize Assignment 3, the concentrated preparation-control subsystem design review (D4-45H, D4-46C), with documentation-only records and proposed design deliverables. No corrective implementation. Assignment 4 (independent design review) not yet commissioned. |
+
 **Holds:**
 - Gate A ACCEPTED; Architecture C RETAINED WITH SPECIFIED CONDITIONS; D4-45 engineering REVISIONS REQUIRED;
   D4-45H escalation REQUIRED.
@@ -948,6 +961,8 @@ Builder corrections are in governing commit `b2cbd5836e9a761e9a971c76abb035cea06
 - Actual trust verification, credentials, enrolment, retention and cleanup NOT AUTHORIZED.
 - Windows clone and real stalled-copy calibration DEFERRED; additional paid expenditure NOT AUTHORIZED.
 - Revision 5 documentation incorporation authorized (D4-46D–E); independent verification and owner acceptance pending.
+- Superseded on 2026-12-14 by D4-46T–U: corrected governing commit `b2cbd58` OWNER ACCEPTED; Assignment 2 complete;
+  Assignment 3 AUTHORIZED, DESIGN ONLY (D4-46V).
 
 ---
 

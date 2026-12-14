@@ -1382,3 +1382,20 @@ in governing commit `b2cbd5836e9a761e9a971c76abb035cea06a5740` (parent `4aae551`
 
 The engineering register is unchanged: 43 CLOSED, 16 PARTIALLY CLOSED, 0 OPEN (59). The D4-45 verdict REVISIONS
 REQUIRED and the D4-45H concentrated subsystem design-review requirement remain.
+
+### D4-46 Assignment 2 documentation findings — final dispositions (2026-12-14; D4-46T)
+
+The focused independent re-verification
+([`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-2-FOCUSED-INDEPENDENT-REVERIFICATION-REPORT.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-2-FOCUSED-INDEPENDENT-REVERIFICATION-REPORT.md),
+verdict ACCEPT) supersedes the "builder correction completed" statuses above. The table above is kept as history.
+
+| ID | Original classification | Final disposition |
+|---|---|---|
+| D4-46-DOC-01 | BLOCKING | Independently CLOSED |
+| D4-46-DOC-02 | MINOR | Independently CLOSED |
+| D4-46-DOC-03 | MINOR | Independently CLOSED |
+| D4-46-DOC-04 | OBSERVATION | Owner-accepted; no correction required |
+| D4-46-DOC-05 | OBSERVATION | Owner-accepted; no correction required |
+
+There are zero open documentation findings. The original Assignment 2 verdict, REVISIONS REQUIRED for `4aae551`,
+remains the historical record. The engineering register is unchanged at 43 CLOSED, 16 PARTIALLY CLOSED, 0 OPEN (59).
