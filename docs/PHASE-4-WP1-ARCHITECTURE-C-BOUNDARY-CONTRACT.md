@@ -5,8 +5,8 @@
 | | |
 |---|---|
 | Repository | `Rebowitz/GenealogyArchiveSystem`, branch `phase-4` |
-| Draft | **Draft 7 (Draft 6 verification correction D6-N1)**. Draft 6 was `b04c6e2` (verified at `68c91b3`). Draft 1 was `55041be`; Draft 2 `095ba3f` (verified at `ef5859e`); Draft 3 `a9ba91d` (verified at `63c86e4`); Draft 4 `f2a06fb` (verified at `7b289c8`); Draft 5 `519ce68` (verified at `2dd6250`). |
-| Baseline for this draft | `68c91b38b616a79706d01607d3d6081b6f1dea5b` |
+| Draft | **Draft 8 (D4-46 governing incorporation).** Incorporates the owner-approved Revision 5 amendments (D4-46D) and the D4-46I–L consistency and placement decisions. Historical **Draft 7** (Draft 6 verification correction D6-N1), at `5cfb0b4df6cf244950d6dca52715ffd5c30504b5`, remains the Gate A acceptance baseline (D4-33). Gate A acceptance remains in effect and Architecture C remains retained with its specified conditions. Independent incorporation verification and owner acceptance of Draft 8 are pending; Draft 8 grants no Gate B acceptance and no operational authority. Draft 6 was `b04c6e2` (verified at `68c91b3`). Draft 1 was `55041be`; Draft 2 `095ba3f` (verified at `ef5859e`); Draft 3 `a9ba91d` (verified at `63c86e4`); Draft 4 `f2a06fb` (verified at `7b289c8`); Draft 5 `519ce68` (verified at `2dd6250`). |
+| Baseline for this draft | `phase-4` `59a1bb4b6494bd41f91f6b387803e4f7b3c72cc1` (Draft 7 baseline: `68c91b38b616a79706d01607d3d6081b6f1dea5b`) |
 | Governing decisions | **D4-31**, Architecture C, Rules C-01…C-12. **D4-32**, OD-7 global-first historical admission refusal. Both are in [`PHASE-4-DECISIONS.md`](PHASE-4-DECISIONS.md). |
 | Review addressed | [`PHASE-4-WP1-ARCHITECTURE-C-INDEPENDENT-REVIEW.md`](PHASE-4-WP1-ARCHITECTURE-C-INDEPENDENT-REVIEW.md) (Gate 2, ACCEPT WITH SPECIFIED CORRECTIONS), checklist C1–C8, response in [`PHASE-4-WP1-ARCHITECTURE-C-GATE2-CORRECTIONS.md`](PHASE-4-WP1-ARCHITECTURE-C-GATE2-CORRECTIONS.md). Gate 2 verification [`PHASE-4-WP1-ARCHITECTURE-C-GATE2-VERIFICATION.md`](PHASE-4-WP1-ARCHITECTURE-C-GATE2-VERIFICATION.md) (V1–V4), response in [`PHASE-4-WP1-ARCHITECTURE-C-V1-V4-CORRECTIONS.md`](PHASE-4-WP1-ARCHITECTURE-C-V1-V4-CORRECTIONS.md). Draft 3 verification [`PHASE-4-WP1-ARCHITECTURE-C-DRAFT3-VERIFICATION.md`](PHASE-4-WP1-ARCHITECTURE-C-DRAFT3-VERIFICATION.md), response in [`PHASE-4-WP1-ARCHITECTURE-C-DRAFT4-CORRECTIONS.md`](PHASE-4-WP1-ARCHITECTURE-C-DRAFT4-CORRECTIONS.md). Draft 4 verification [`PHASE-4-WP1-ARCHITECTURE-C-DRAFT4-VERIFICATION.md`](PHASE-4-WP1-ARCHITECTURE-C-DRAFT4-VERIFICATION.md), response in [`PHASE-4-WP1-ARCHITECTURE-C-DRAFT5-CORRECTIONS.md`](PHASE-4-WP1-ARCHITECTURE-C-DRAFT5-CORRECTIONS.md). Draft 5 verification [`PHASE-4-WP1-ARCHITECTURE-C-DRAFT5-VERIFICATION.md`](PHASE-4-WP1-ARCHITECTURE-C-DRAFT5-VERIFICATION.md), response in [`PHASE-4-WP1-ARCHITECTURE-C-DRAFT6-CORRECTIONS.md`](PHASE-4-WP1-ARCHITECTURE-C-DRAFT6-CORRECTIONS.md). Draft 6 verification [`PHASE-4-WP1-ARCHITECTURE-C-DRAFT6-VERIFICATION.md`](PHASE-4-WP1-ARCHITECTURE-C-DRAFT6-VERIFICATION.md), response in [`PHASE-4-WP1-ARCHITECTURE-C-DRAFT7-CORRECTIONS.md`](PHASE-4-WP1-ARCHITECTURE-C-DRAFT7-CORRECTIONS.md). |
 | Technical basis | [`PHASE-4-WP1-ARCHITECTURAL-SIMPLIFICATION-ASSESSMENT.md`](PHASE-4-WP1-ARCHITECTURAL-SIMPLIFICATION-ASSESSMENT.md) |
@@ -18,7 +18,9 @@ Changes from Draft 1 are tagged **[G2-C1]**…**[G2-C8]**, after the review's ch
 are tagged **[G3-V1]**…**[G3-V4]**, after the verification finding. Changes from Draft 3 are tagged **[G4-V1]** and
 **[G4-V4]**, after the Draft 3 verification. Changes from Draft 4 are tagged **[G5-D4V1]**, **[G5-D4N1]**
 and **[G5-S8]** (the verification's §8 completion criteria); **[G5]** marks combined changes. Changes from Draft 5
-are tagged **[G6-D5N1]** and **[G6-D5N2]**. Changes from Draft 6 are tagged **[G7-D6N1]**.
+are tagged **[G6-D5N1]** and **[G6-D5N2]**. Changes from Draft 6 are tagged **[G7-D6N1]**. Draft 8 changes are not tagged
+inline; they are summarised in §15 ("Draft 8 net change") and recorded in the D4-46 administrative entry of
+[`PHASE-4-DECISIONS.md`](PHASE-4-DECISIONS.md).
 
 ---
 
@@ -205,8 +207,7 @@ Ordinary paths do not read, wait for or write maintenance state, with two except
 
 ### 5.1 Definitions
 
-- **Writer:** a process instance on the designated host, identified by a random `process_instance_id`, the host ID,
-  the OS PID and the OS process start time. A thread is not a writer; its process is.
+- **Writer:** a process instance on the designated host, attributed by a random `process_instance_id` and bound to that host by its canonical versioned OS-native process identity (§5.3). A thread is not a writer; its process is.
 - **Subject:** a `file_operation` row, together with every path it names: staging, target, quarantine paths, and the
   source of a move it plans.
 - **Conflicting filesystem effect:** creating, writing, renaming, moving, deleting or changing permissions of a path
@@ -275,30 +276,77 @@ interval on O may still be open.**
 | Evidence | Sufficient? | Why |
 |---|---|---|
 | W1's own token release committed and observed | **Yes** | The release is the interval's last step (§5.1 (d)) |
-| W1's process is gone on the designated host: the recorded PID is absent at a reliable observation, or the PID is present with a reliably read **different** start time. The check is made by a reclaimer on that host. | **Yes, hypothesis P1** [UNPROVED: Proof 2] | A terminated process issues no further calls. A process blocked in kernel I/O remains present. An absent PID observed reliably proves the recorded process ended, and a later reuse does not resurrect it. |
+| The same-host native process observation establishes ABSENT or DIFFERENT under §5.3. | **Process-identity part of E-1 only** [UNPROVED: Proof 2] | All other E-1, E-2, fence, host, transaction and target-I/O conditions still apply. |
 | An administrator's recorded verification that W1's host is powered off or isolated from storage and database | **Yes, manual only** | C-07 host or access exclusion. Used for restore, rebind and tokens naming another host. |
 | Lost PostgreSQL connection; a free advisory lock; `pg_terminate_backend` returned true | **No** | The JVM and its I/O can outlive the session. A signal is not confirmed exit. |
 | Job lease expired, stale presence, missing heartbeat | **No** | These are time-based (C-09) |
 | Service manager reports "stopped"; `WorkerProcess.stop` returned after its 10 s join [SRC] | **No** | Neither proves exit |
-| The process start time cannot be read; an access or query error; a permissions error (distinct from "no such process") | **No** | The identity is not established. This means refuse. |
+| The required native identity or observation context is not established, including access or query errors and ambiguous absence. | **No** | The identity is not established. This means refuse. |
 | The token names another host | **No** (automatic) | A local check cannot observe another host |
 | The random instance UUID | **No** (attribution only) | An unrelated OS process cannot be asked for it |
 | Contention on the O row (a lock wait, or 55P03) | **No** (never attribution) | Another legitimate same-role writer can hold O (§5.4.1). 55P03 also arises from `lock_timeout`. |
 
-**P1 hypothesis** **[G2-C7]:** under the actual service accounts on both platforms, Java 21 `ProcessHandle` can
-distinguish these cases, or fail closed when it cannot:
-- an absent recorded process;
-- the same process;
-- a different process reusing the PID.
+**Process identity (E-1).** The token records a **versioned OS-native identity** of the writer process, never a
+calendar reading of the process start:
+- Linux: `gas-pid/1;linux;boot=<boot id>;pid=<pid>;ticks=<starttime>` — `/proc/sys/kernel/random/boot_id`, the PID in
+  the initial PID namespace, and field 22 of `/proc/<pid>/stat` (clock ticks since boot);
+- Windows: `gas-pid/1;windows;pid=<pid>;created=<FILETIME>` — `GetProcessTimes` on a handle to the opened process.
 
-The proof must establish:
-- `ProcessHandle.Info.startInstant` availability and permissions;
-- the difference between an empty result and a query error;
-- start-time precision after a `timestamptz` round trip. A canonicalisation that could make a live writer look like a
-  different process is a failure.
+The canonical text is the only form; parsing is strict. A token without a versioned identity (written before the
+representation), an unsupported version or platform tag, or a malformed identity is never usable for reclamation
+(refuse; availability only). `effect_owner_started_at` is attribution only. The identity is bound to the token's
+modeled host (`effect_owner_host`, V-H); the Linux boot id adds the boot binding.
 
-If the hypothesis fails, the reclaim rule refuses, or a separately reviewed equivalent is used. Takeover is never
-automatic.
+**Classification.** SAME (the recorded process is observed) and REFUSE (anything not established) refuse. DIFFERENT
+(the PID is observed with another identity) or ABSENT (authoritative absence, or on Linux an ended boot) satisfy
+only the process-identity part of E-1; every other E-1, E-2, fence, transaction, host-binding and target-I/O
+condition still applies.
+
+**Windows process observation (E-1, Windows).** On Windows, a reclaimer establishes the state of the recorded
+process only through an observation that meets all of the following. An observation that does not meet one of them
+establishes nothing, and the reclaim refuses (availability only; never absence).
+
+1. **Protected pre-launch executable trust.** Before any native observation helper is started, the reclaimer admits
+   the exact executable it will launch:
+   - a 64-bit, non-WOW64 execution context;
+   - `SystemRoot` and `windir` consistent with the operating system's own Windows directory;
+   - an absolute, link-free path of ordinary components, with no reparse point and no look-alike root;
+   - every directory from the volume root to the executable, and the executable itself, owned and protected by
+     SYSTEM, Administrators or TrustedInstaller, with no replacement right for any other principal.
+
+   The helper starts with an allow-listed environment. The image actually started is re-verified after launch. That
+   check corroborates the pre-launch decision; it cannot undo an execution, so the supported safety model requires
+   the Windows directory and executable chain to remain under independently protected operating-system
+   administration from validation through launch. A non-absolute or unadmitted candidate is refused on every
+   platform.
+2. **Same-handle observation.** The recorded identity (`gas-pid/1;windows;pid=<pid>;created=<FILETIME>`) is compared
+   with the creation time read through `GetProcessTimes` on a handle opened to that PID. Liveness is read on the
+   **same** handle (`WaitForSingleObject(handle, 0)`). An observation that combines values from different handles
+   or different opens is not an observation.
+3. **Complete enumeration scope.** A negative observation (ABSENT) requires both:
+   - two complete system process enumerations with established system scope (the enumeration completed, its size
+     is consistent, and it includes the observer and system processes) that both omit the PID;
+   - corroboration by `ERROR_INVALID_PARAMETER` on two `OpenProcess` attempts.
+
+   A partial, failed or inconsistent enumeration, an access error or any other error code is REFUSE, never ABSENT.
+4. **Observation deadline versus retirement.** An observation must return within its deadline. Lock wait, request
+   write and response are inside that deadline. Native helper startup and retirement are asynchronous and are not
+   extended into it. A timed-out or failed helper is retired:
+   - its output is never delivered to a later request;
+   - its identity is not reused while retirement is pending;
+   - a channel whose retirement has not completed is unavailable (REFUSE), not reused.
+
+   An observer launched under a service identity is confirmed gone by the operating system (exit confirmed, or its
+   registration retired and its absence confirmed) **before** that service identity is used again.
+5. **Affirmative termination.** Where the protocol requires termination of the recorded process, termination is
+   requested and confirmed on the validated process object (the same admitted handle) after its pending I/O has
+   completed or been cancelled. Service-manager status, a returned stop call or a lost session is not confirmation.
+6. **Conservative refusal.** Any disagreement between observations, any unestablished observation context (an
+   unadmitted executable, an inconsistent system root, an incomplete enumeration, a deadline or retirement failure,
+   a malformed or unsupported identity) is REFUSE. No debug privilege is used or required. E-2 and every target-I/O
+   condition still apply after a usable ABSENT or DIFFERENT.
+
+**Linux process observation (E-1, Linux).** Establish a trusted initial-namespace procfs view, including the actual resolved mounts of process, self and boot identity observations. Refuse stacked, hidden, substituted or ambiguous views unless their effective identity is established. Verify the same context before and after every observation permitting reclaim. Within a boot, only independently established ENOENT of the PID entry proves absence. A different boot is usable only after both trusted boot and unchanged designated host are established.
 
 ### 5.4 Mechanism 1: durable effect-owner token on `file_operation` [NEW] [UNPROVED] **[G2-C1]**
 
@@ -306,8 +354,13 @@ automatic.
 - `effect_owner_instance` (uuid);
 - `effect_owner_host`;
 - `effect_owner_pid` (bigint);
-- `effect_owner_started_at` (OS start, in a representation that round-trips exactly per P1);
+- `effect_owner_started_at` (process-start attribution only);
+- `effect_owner_process_id` (canonical versioned OS-native process identity per §5.3);
 - `effect_interval_id` (uuid, unique per interval).
+
+For a newly written token the host, PID, process identity and interval are set and cleared together with its other fields. The identity's PID and platform must agree with the token and its admitted host context. An existing token without the versioned field remains legacy. Preserve its attribution and refuse automatic reclamation under §5.3 and §5.4. The complete attributable token and interval remain the exact compare-and-set subject.
+
+No automatic reclamation of legacy, ambiguous or malformed tokens and no mixed writer versions. An exceptional legacy operation may enter separately authorised offline reconciliation only after persistent producer exclusion, exclusive fence and independently established ended identity and target-I/O quiescence. Resume the existing recovery protocol using exact old-token/interval compare-and-set and durable before/after evidence. Refuse any ambiguity.
 
 The runtime role may change only these columns, and the accepted lifecycle columns, through accepted writers.
 Granting the token CAS does not permit changing immutable archival fields (INV-6).
@@ -332,7 +385,7 @@ Granting the token CAS does not permit changing immutable archival fields (INV-6
 - It consists of one compare-and-set:
 
   ```sql
-  UPDATE file_operation SET <five fields> = <mine>
+  UPDATE file_operation SET <token fields> = <mine>
    WHERE operation_id = :op AND effect_interval_id IS NULL
      AND EXISTS (SELECT 1 FROM installation_state s WHERE s.mode = 'READY'
                  AND s.installation_id = :installation AND s.host_id = :host)
@@ -412,7 +465,7 @@ durability.
 
 **Rule T-4: release.**
 - When §5.1 (a)–(c) hold, the owner commits, as an outermost transaction,
-  `UPDATE … SET <five fields> = NULL WHERE operation_id = :op AND effect_interval_id = :interval`.
+  `UPDATE … SET <token fields> = NULL WHERE operation_id = :op AND effect_interval_id = :interval`.
 - **Unknown release outcome:** the former owner issues no further effects (the interval has ended locally) and
   resolves the outcome by T-2.
 - A clean release is the ordinary handoff. It needs no reclaim, no census and no maintenance.
@@ -437,7 +490,7 @@ SET LOCAL lock_timeout = '<short bound>';            -- bounds the ROW SHARE tab
 SELECT 1 FROM file_operation
  WHERE operation_id = :op AND effect_interval_id = :old_interval
    FOR NO KEY UPDATE NOWAIT;                          -- 0 rows: token changed; roll back and re-read
-UPDATE file_operation SET <five fields> = <mine>
+UPDATE file_operation SET <token fields> = <mine>
  WHERE operation_id = :op AND effect_interval_id = :old_interval;   -- this row is already locked by us
 INSERT INTO file_operation_event (… EFFECT_OWNER_RECLAIMED, old and new instance and interval …);
 COMMIT;
@@ -447,7 +500,7 @@ There is no label census in the reclaim. If the implementation runs a diagnostic
 cause a refusal, and a negative result is ignored.
 
 **Outcomes** (never a termination by the runtime; nothing inferred):
-- **E-1 not established** (process present, start time unreadable, another host, own JVM active) ⇒ refuse.
+- **E-1 not established** (recorded process observed SAME, native observation REFUSE, another host, own JVM active) ⇒ refuse.
 - **55P03**, from NOWAIT or `lock_timeout` ⇒ roll back and report "operation row busy". 55P03 identifies no
   backend: the holder may be a legitimate same-role writer (§5.4.1) or a surviving backend of the former process.
   Recovery retries later.
@@ -599,7 +652,7 @@ do today, is **outside** theorem (A).
 | T-a **[G5-D4N1]** | W1: T-1 COMMIT ok → copy and force → EDT (token-owned **O → Ct → Q**) COMMIT → T-4 release COMMIT | Normal |
 | T-b | W1: T-1 statement executed, then the transaction rolled back (or the backend died before COMMIT) | No effect. If the outcome is unknown, T-2 finds the token null and W1 does nothing. |
 | T-c | W1: T-1 COMMIT unknown; its own backend is still present | W1 issues nothing. It closes the connection and waits a bounded time for its exact `(pid, backend_start)` to disappear. Absent ⇒ read: its own interval ⇒ proceed; null ⇒ not acquired. Still present ⇒ report; the administrative path resolves it. |
-| T-d | W1 is copying; its advisory session drops; W2 takes the advisory lock and sees the token. W1's PID is present with the same start time. | W2 refuses (W2 may only add a terminal note). W1 continues, and its EDTs commit through T-3 on new pool connections. |
+| T-d | W1 is copying; its advisory session drops; W2 takes the advisory lock and sees the token. W1's recorded native process identity is observed SAME on the designated host. | W2 refuses (W2 may only add a terminal note). W1 continues, and its EDTs commit through T-3 on new pool connections. |
 | T-e **[G4-V1]** | W1's JVM dies while its backend B1 is still connected **and holds O** (an EDT in progress, or idle in transaction after its first lock): its socket close was not delivered, for example after a network partition | E-1 holds, but the reclaim's NOWAIT gets 55P03 ⇒ "busy"; refuse and retry later. Nothing is terminated by the runtime. When PostgreSQL ends B1 (socket close or TCP keepalive), B1 rolls back and a later reclaim commits. To resolve sooner, the administrator uses the offline drain (M-2 to M-5), not a label. |
 | T-f **[G4-V1, G5-D4N1]** | W1's JVM dies; B1 holds no conflicting lock on O. It ended; or it had not obtained qualifying authority on O, holding at most a lower-UUID prefix of a multi-operation EDT, or compatible key locks. | E-1 and E-2 hold, so the reclaim commits. B1's in-flight statement obtains no qualifying row (theorem A). It takes no later business lock or mutation, and rolls back or ends. Any lock it physically holds is harmless and lasts until its session ends. Labels play no part: B1's label may be missing, changed or truncated without effect. |
 | T-k **[G4-V1]** | W1's JVM dies; B1 survives holding Ct(X) from W1's EDT on **another** subject O2 | O1's reclaim commits (E-2 holds for O1). O1's new owner waits for Ct(X), or hits `lock_timeout` and retries, reporting "busy". O2's reclaim refuses (55P03) until B1 ends. No deadlock (B1 waits only on resources ordered after Ct), and no termination by the runtime. |
@@ -652,6 +705,8 @@ This is trace T-d, together with T-3 for W1's later EDTs.
 - If W1 cannot reach the database, it stops at its next checkpoint and keeps its token.
 - Recovery waits for W1 to exit or reconnect.
 - If W1 dies, the reclaim follows T-e or T-f.
+
+For migrating-session loss and verified hand-off of the process-held fence, see §7.4.
 
 ### 5.7 When exclusion cannot be established
 
@@ -747,6 +802,8 @@ Java documents release on `release`, on channel close and on JVM exit, and platf
 - **If P2 fails:** JNA with lock and identity on the same handle is the alternative, needing a dependency decision.
 - **Supervisor or process-scan equivalents** need their own proof.
 
+For migrating-session loss and verified hand-off of the process-held fence, see §7.4.
+
 ### 6.4 Entry sequence
 
 The maintenance tool is the **target** build, run by an administrator with administrative OS rights and the
@@ -805,6 +862,8 @@ accepted Flyway configuration [SRC].
 | E-4 | A coherent pre-upgrade checkpoint is recorded in the receipt. For the first Architecture C migration, it is recorded in the seed receipt. |
 | E-5 **[G3-V2]** | **Native Flyway evidence is authoritative for migration steps.** Each committed step is proved only by its Flyway history row, the validated checksums of the whole history, and the schema validation, all read under exclusion after the attempting backend is confirmed absent. No migration writes a maintenance receipt (except the control migration's SEED, §7.5), and no receipt proves a migration. A **MIGRATED** receipt is an aggregate checkpoint record written **after** a run of migrations, in its own admin transaction. It records the start and final history versions observed at that moment. It is never atomic with the migrations it summarises. |
 
+Execute only authenticated approved corpus bytes and effective inputs under an immutable or enforceably protected execution source. Verify identity of the resources consumed by the parser and executor.
+
 ### 7.2 Validation before reopening
 
 - Schema CURRENT for the tool's build (`PostMigrationValidator` [SRC]).
@@ -829,6 +888,8 @@ accepted Flyway configuration [SRC].
 | Exclusion cannot be proved | Ordinary: §5.7. Maintenance: entry refuses at M-4 or M-5, and the state is as found. |
 
 ### 7.4 Unknown COMMIT (administrative transactions)
+
+Before migration, admit the exact approved real resource roots and versioned SQL corpus, with authenticated effective statement bytes and approved typed substitutions. Enforce managed PostgreSQL transactions, supported lexical settings, approved callbacks only and Flyway parser transactionality. Reject out-of-policy inputs and modifications before use. Demonstrate migration effect, history and SEED transaction membership independently.
 
 1. Before COMMIT, the tool records its own backend `(pid, backend_start)` and the exact transition: attempt ID, kind,
    and expected old and new values (§9.2).
@@ -855,6 +916,14 @@ accepted Flyway configuration [SRC].
 **Success is never identified from the new binding or mode alone.**
 
 Ordinary transactions follow T-2 and T-4.
+
+Loss of the migrating database session releases its session advisory lock but **not** the process-held
+installation fence. While the original maintenance process lives it keeps the fence, and a legitimate competing
+maintainer stays excluded. The original process stops, or re-enters through recovery, before any further migration
+or readiness action; the hand-off happens only after the fence's release is verified. A session that holds only the
+database lock (for example a diagnostic Flyway session) never substitutes for the fence. Both a loss before COMMIT
+and a lost acknowledgment after the server COMMIT are classified from history only after the attempting backend is
+confirmed absent (existing rule).
 
 ### 7.5 Fresh-archive bootstrap and the one-time transition **[G2-C2]**
 
@@ -941,6 +1010,10 @@ Accepted Phase 0–3 builds and pre-Architecture C Phase 4 builds hold no fence,
 
 GAS-P4-005 stays OPEN. An already-running legacy web process keeps writing until M-4 and M-5. Every legacy entry point
 is tested in Proof 1 [UNPROVED].
+
+Legacy executable identity and verification are specified by Gate B plan §10 (AU-6).
+
+Legacy-token eligibility and exceptional offline reconciliation are governed by §5.4. This contract supplies no operation-specific authority.
 
 ---
 
@@ -1131,7 +1204,7 @@ Each gap resolves to refusal or to an administrator question.
 | **Installation fence** (local file) [NEW] | INV-7 | No database object can prove that a process without a session is gone | Installer creates it; producers hold it shared; the tool holds it exclusive | The OS releases it at exit | M-4; missing or replaced ⇒ refuse, then reprovision offline |
 | **Configuration keys** `installation.id`, host-ID source, `archive.expectedId`, admin secret source [NEW] | Binding and authority (§10) | The configuration has none today [SRC] | Installer or administrator (B-5 for `archive.expectedId`) | File | `check-config`, M-1, startup |
 
-**New tables:** one (`installation_state`), or two with a dedicated receipt table (OD-5). **New columns:** five.
+**New tables:** one (`installation_state`), or two with a dedicated receipt table (OD-5). **New columns:** six.
 There are no other tables, gates, declarations or journals.
 
 ### 9.2 Receipt data contract **[G2-C5]**
@@ -1161,7 +1234,7 @@ literally only to the state transitions.
 | Kind | Atomic with | Authoritative evidence after an unknown COMMIT |
 |---|---|---|
 | Native Flyway migration step | its own schema changes and Flyway history row (accepted, one transaction per migration). **No receipt.** | History row, validated checksums, schema (§7.4) |
-| **SEED** | the first Architecture C control migration: schema, history row, `installation_state` insert and SEED receipt, in one transaction | All present, or none |
+| **SEED** | the first Architecture C control migration: schema, history row, `installation_state` insert and SEED receipt, in one transaction. The approved-input and transaction admission requirements of §7.1 and §7.4 apply to SEED. | All present, or none |
 | **ARCHIVE_INITIALIZED** | the accepted initialization transaction: table lock, `archive_instance` insert, change-history entry, plus the receipt | All present, or none |
 | **ENTER_OFFLINE, REBIND, READY** | one admin transaction: compare the expected singleton state (CAS predicate), insert the exact receipt, change the singleton. A zero-row CAS or a failed insert rolls everything back. | The exact receipt, plus the singleton showing the new value |
 | **MIGRATED** (aggregate checkpoint) | nothing else: its own admin transaction, written **after** the migrations it summarises; `reconciled = true` when written by recovery | Informational. The history decides. |
@@ -1209,7 +1282,7 @@ and migrates "as the service account" [SRC]. That is a later deployment change.
 | Archive ID | `archive_instance` (V0002); volume markers | Never changed. The configured expected value is compared at M-1 and at startup. Bootstrap and transition per §7.5. |
 | Installation ID | configuration | Bound in `installation_state` |
 | Host ID | OS machine identifier, or a provisioned protected file [OD-8] | Bound. A clone can match; that residual is covered operationally by C-05. |
-| Process identity | instance UUID, PID, OS start time | Token (§5.4), under P1 |
+| Process identity | Attribution instance UUID and canonical versioned OS-native process identity bound to the designated host | Token (§5.4), under P1 |
 | Executable and schema | the compiled Flyway chain and checksums | Startup CURRENT check; maintenance validation |
 
 ### 10.3 Runtime identity checks [OD-4]
@@ -1298,6 +1371,8 @@ terminated, and only after M-2 to M-4 have excluded all producers.
 
 ## 12. Focused feasibility proofs (separately authorized; not executed)
 
+Gate B feasibility execution prerequisites are specified by Gate B plan §10 and its execution-prerequisites supplement.
+
 **Common rules:**
 - Non-production. Linux and Windows. PostgreSQL 16 and 18. Authentic accepted artifacts, and the installed service
   accounts.
@@ -1325,7 +1400,7 @@ OFFLINE. The same applies to diagnostic status output.
 | | |
 |---|---|
 | **Prerequisites** | Prototype token (T-1 to T-7) wired into one INGEST promotion, one quarantine move with settlement (a Q EDT), one U release (an EDT), receiving and `cleanStaging`. A test seam that blocks inside a filesystem call. A stalled storage target (Linux FUSE or a paused NFS export; Windows SMB with the server paused). |
-| **Setup** | (a) W1 acquires and starts promotion; its advisory backend is terminated while its JVM writes; W2 attempts the same operation. (b) W1 is blocked in a real kernel or NAS call. (c) W1 is killed (SIGKILL / TerminateProcess) mid-write, and W2 or recovery follows. **[G2-C7 additions]** (d) **B1 durability:** failure before the acquisition commits; unknown acquire and release COMMITs; W1's JVM killed while its backend holds the O row lock in an open EDT (T-e); and while its backend has not yet reached the check (T-f); Q and U EDT validation, not only the operation state transition. (e) **Receiving (M1):** renewal loss with a live receiver; timeout ABANDONED; attempted external cleanup; then the actual receiver closes or exits, followed by safe cleanup. (f) **Process identity across accounts:** the Windows web and worker virtual accounts; Linux service and admin visibility; same and different start; unavailable start; permission error; PID reuse; start time after a `timestamptz` round trip. (g) **Storage completion:** a stalled copy **and** a stalled rename; client/server reconnection after termination; observation of late write-back and namespace changes (a pre-exit size and hash sample is not enough). (h) **Same JVM and several JVMs:** the in-memory interval set never clears a still-running asynchronous effect. (i) Tokens naming another host; an unreadable identity. **[G3-V1 and G3-V3 additions]** (j) **Executable reclaim:** `FOR NO KEY UPDATE NOWAIT` against a row held by a legitimate same-role writer (renewal, a terminal note), giving 55P03, a rollback and no termination; a `lock_timeout` 55P03 on the table lock (a concurrent `LOCK TABLE`), giving the same outcome; **[G4-V1 replaces the former label-census variant]** a surviving former backend holding O, giving 55P03 and a refusal, then resolution only by PostgreSQL ending it or by the offline drain; no runtime termination and no label-based termination. (k) **Own-backend resolution (T-2):** an unknown acquire COMMIT with the own backend still present beyond the bound, giving a report and no signal by the runtime. (l) **O-row lock classes:** concurrent renewal, stale abandonment CAS, notes and token transactions against token-owned EDTs; zero 40P01. (m) **Cancellation finalization:** `performCancel` against a live lost-advisory owner, for each branch (UNVERIFIED with the claim recorded unresolved; ABSENT release-only; CANCELLED_COPY move; staging delete). Each is refused with no Q, U, claim or staging change until the interval is held; then finalized with every step an EDT. **[G4-V1 required negative cases; future, not executed]** (n) **A former EDT backend before its O check, whose label is missing, changed (`SET application_name`) or truncated:** expected, the decision is independent of the label. The reclaim commits only if E-1 holds and the row is free. The backend's in-flight statement obtains no qualifying authority on O (theorem A). It takes no later business lock or mutation and rolls back or ends. No stale EDT commits, and nothing is terminated. There is no 40P01: the backend holds at most an ordered lower-UUID O prefix, compatible key locks or a harmless stale row lock, and waits on nothing after the mismatch (§5.4.1). A variant where an implementation defect takes Ct before O must be **detected by the inventory and the lock tests**, not tolerated. (o) **A live, unrelated backend carrying the former process's label:** expected, no termination and no effect on reclaim authority (a diagnostic census may refuse, never authorize). (p) **Unavailable or incomplete backend census** (`pg_stat_activity` not readable, or rows hidden): expected, no effect on reclaim authority, because the census is not an input; nothing is inferred or terminated. (q) **Ambiguous former-writer exclusion** (P1 inconclusive or an access error; another host; a persistent 55P03; an unproven storage topology): expected, refusal, a visible "cleanup/recovery pending" state, no runtime termination; resolution only through §10.4 (a) or the offline procedure. |
+| **Setup** | (a) W1 acquires and starts promotion; its advisory backend is terminated while its JVM writes; W2 attempts the same operation. (b) W1 is blocked in a real kernel or NAS call. (c) W1 is killed (SIGKILL / TerminateProcess) mid-write, and W2 or recovery follows. **[G2-C7 additions]** (d) **B1 durability:** failure before the acquisition commits; unknown acquire and release COMMITs; W1's JVM killed while its backend holds the O row lock in an open EDT (T-e); and while its backend has not yet reached the check (T-f); Q and U EDT validation, not only the operation state transition. (e) **Receiving (M1):** renewal loss with a live receiver; timeout ABANDONED; attempted external cleanup; then the actual receiver closes or exits, followed by safe cleanup. (f) **Process identity across accounts:** the Windows web and worker virtual accounts; Linux service and admin visibility; permission error. Exercise SAME, DIFFERENT, ABSENT and REFUSE outcomes under the canonical versioned process identity and applicable platform observation requirements of §5.3. Include PID reuse, unavailable or indeterminate identity or observation context, and exact persistence and readback of the canonical identity without loss or reinterpretation. Verify that SAME and indeterminate observations prevent takeover, and that DIFFERENT or ABSENT alone do not authorize takeover without satisfaction of all other applicable requirements. (g) **Storage completion:** a stalled copy **and** a stalled rename; client/server reconnection after termination; observation of late write-back and namespace changes (a pre-exit size and hash sample is not enough). (h) **Same JVM and several JVMs:** the in-memory interval set never clears a still-running asynchronous effect. (i) Tokens naming another host; an unreadable identity. **[G3-V1 and G3-V3 additions]** (j) **Executable reclaim:** `FOR NO KEY UPDATE NOWAIT` against a row held by a legitimate same-role writer (renewal, a terminal note), giving 55P03, a rollback and no termination; a `lock_timeout` 55P03 on the table lock (a concurrent `LOCK TABLE`), giving the same outcome; **[G4-V1 replaces the former label-census variant]** a surviving former backend holding O, giving 55P03 and a refusal, then resolution only by PostgreSQL ending it or by the offline drain; no runtime termination and no label-based termination. (k) **Own-backend resolution (T-2):** an unknown acquire COMMIT with the own backend still present beyond the bound, giving a report and no signal by the runtime. (l) **O-row lock classes:** concurrent renewal, stale abandonment CAS, notes and token transactions against token-owned EDTs; zero 40P01. (m) **Cancellation finalization:** `performCancel` against a live lost-advisory owner, for each branch (UNVERIFIED with the claim recorded unresolved; ABSENT release-only; CANCELLED_COPY move; staging delete). Each is refused with no Q, U, claim or staging change until the interval is held; then finalized with every step an EDT. **[G4-V1 required negative cases; future, not executed]** (n) **A former EDT backend before its O check, whose label is missing, changed (`SET application_name`) or truncated:** expected, the decision is independent of the label. The reclaim commits only if E-1 holds and the row is free. The backend's in-flight statement obtains no qualifying authority on O (theorem A). It takes no later business lock or mutation and rolls back or ends. No stale EDT commits, and nothing is terminated. There is no 40P01: the backend holds at most an ordered lower-UUID O prefix, compatible key locks or a harmless stale row lock, and waits on nothing after the mismatch (§5.4.1). A variant where an implementation defect takes Ct before O must be **detected by the inventory and the lock tests**, not tolerated. (o) **A live, unrelated backend carrying the former process's label:** expected, no termination and no effect on reclaim authority (a diagnostic census may refuse, never authorize). (p) **Unavailable or incomplete backend census** (`pg_stat_activity` not readable, or rows hidden): expected, no effect on reclaim authority, because the census is not an input; nothing is inferred or terminated. (q) **Ambiguous former-writer exclusion** (P1 inconclusive or an access error; another host; a persistent 55P03; an unproven storage topology): expected, refusal, a visible "cleanup/recovery pending" state, no runtime termination; resolution only through §10.4 (a) or the offline procedure. |
 | **Observable results** | No W2 effect or EDT while W1's process exists. W1's EDTs succeed through the predicate. After confirmed exit: a reclaim with an `EFFECT_OWNER_RECLAIMED` event, then byte verification and one accepted result. T-e refuses until the backend is terminated; T-f rolls back fully. (e) produces no STAGED and no File after cancellation, no cleanup while the receiver may write, and an unchanged result for an actively renewing slow upload. (i) refuses. |
 | **Failure criteria** | Any W2 effect while W1 exists. A reclaim by elapsed time. A committed stale EDT. A reclaim of another host's token. A duplicate File or content. An adopted unverified byte. A late write or namespace change altering what W2 relied on. |
 | **Coverage** | Linux and Windows; PostgreSQL 16 and 18; local and NAS volumes. Java-seam blocking is labelled separately from kernel or NAS stall characterisation. |
@@ -1468,7 +1543,7 @@ The Architecture C operating model is not reopened.
 | Draft 3 verification V1 (label authority, terminal-lock scope) and V4 (exactly-one scope) | Responded in Draft 4; verified at `7b289c8`: V4 CLOSED, V1 PARTIAL (D4-V1, D4-N1) | [`PHASE-4-WP1-ARCHITECTURE-C-DRAFT4-CORRECTIONS.md`](PHASE-4-WP1-ARCHITECTURE-C-DRAFT4-CORRECTIONS.md) |
 | Draft 4 verification D4-V1 (renewal and multi-O cycle), D4-N1 (trace and proof wording) and the §8 criteria | Responded in Draft 5; verified at `2dd6250`: D4-N1 CLOSED; D4-V1 architecture satisfactory, test specification PARTIAL (D5-N1); D5-N2 | [`PHASE-4-WP1-ARCHITECTURE-C-DRAFT5-CORRECTIONS.md`](PHASE-4-WP1-ARCHITECTURE-C-DRAFT5-CORRECTIONS.md) |
 | Draft 5 verification D5-N1 (§12.1 reachability) and D5-N2 (T-m timeout wording) | Responded in Draft 6; verified at `68c91b3`: D5-N2 CLOSED; D5-N1 PARTIAL (D6-N1) | [`PHASE-4-WP1-ARCHITECTURE-C-DRAFT6-CORRECTIONS.md`](PHASE-4-WP1-ARCHITECTURE-C-DRAFT6-CORRECTIONS.md) |
-| Draft 6 verification D6-N1 (§12.1 observation evidence) | Responded in this draft; verification is Codex's | [`PHASE-4-WP1-ARCHITECTURE-C-DRAFT7-CORRECTIONS.md`](PHASE-4-WP1-ARCHITECTURE-C-DRAFT7-CORRECTIONS.md) |
+| Draft 6 verification D6-N1 (§12.1 observation evidence) | Responded in Draft 7; verification is Codex's | [`PHASE-4-WP1-ARCHITECTURE-C-DRAFT7-CORRECTIONS.md`](PHASE-4-WP1-ARCHITECTURE-C-DRAFT7-CORRECTIONS.md) |
 | B-9 grouping current-run check | Source lacks it [SRC]; required | §4.3; U |
 
 ### 14.3 Accepted Phase 0–3 invariants
@@ -1557,6 +1632,12 @@ is added.
 
 **Draft 7 net change [G7]:** test-specification wording only (§12.1 observation evidence). No protocol, table, state or
 mechanism change.
+
+**Draft 8 net change (D4-46):** governing incorporation of the owner-approved Revision 5 amendments (D4-46D) and the
+D4-46I–L consistency and placement decisions: versioned OS-native process identity, Windows and Linux observation
+requirements, the `effect_owner_process_id` token field with attribution-only `effect_owner_started_at`, legacy-token
+and mixed-version restrictions, authenticated migration inputs, session loss and the installation fence, and the
+Proof 2 (f) identity wording. No new table, state, controller, journal or framework. Nothing is implemented.
 ---
 
 ## 16. Consistency updates for later (reported, not made)

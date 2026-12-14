@@ -568,6 +568,41 @@ executable digests; transfer of feasibility corrections to governing branches; a
 
 ---
 
+## Administrative entry (D4-46D–E and D4-46I–N, 2026-12-13): Revision 5 governing incorporation
+
+**Administrative only.** The owner approved D4-46D (the complete independent Revision 5 governing incorporation
+proposal: placement, exact wording, consequential consistency edits, the canonical field name
+`effect_owner_process_id` and attribution-only `effect_owner_started_at`) and D4-46E (documentation-only
+incorporation on this baseline). D4-46A–H are recorded in full on branch `phase-4-gate-b-feasibility`.
+- **Baseline:** `phase-4` `59a1bb4b6494bd41f91f6b387803e4f7b3c72cc1`.
+- **Approved payload:** Revision 5, `docs/PHASE-4-WP1-GATE-B-PROPOSED-GOVERNING-AMENDMENTS.md` at
+  `86b77f91cc8b471fe7d26560073a40b81357e0db` (43,197 bytes, SHA-256
+  `024fcafc5fefe0dce65184e382f55a41206466a4e38702a9fc94be77524591a6`).
+- **Placement and wording instruction:** the independent incorporation proposal, preserved on the feasibility branch
+  as `docs/PHASE-4-WP1-GATE-B-D4-45-REVISION-5-GOVERNING-INCORPORATION-PROPOSAL.md` (31,987 bytes, SHA-256
+  `0612a1471fe91eb0979a87ab1e8265a397e77e6a059784d884268af57ef952b9`).
+- **Documents changed:** [`PHASE-4-WP1-ARCHITECTURE-C-BOUNDARY-CONTRACT.md`](PHASE-4-WP1-ARCHITECTURE-C-BOUNDARY-CONTRACT.md),
+  [`PHASE-4-WP1-GATE-B-PLAN.md`](PHASE-4-WP1-GATE-B-PLAN.md), and the new supplement
+  [`PHASE-4-WP1-GATE-B-EXECUTION-PREREQUISITES.md`](PHASE-4-WP1-GATE-B-EXECUTION-PREREQUISITES.md).
+- **Not incorporated:** A (already executed at this baseline); B-7 (deferred). D-8 remains outstanding.
+- **Consistency, revision and placement decisions (owner-approved):**
+  - D4-46I: the token placeholder in T-1, T-4 and T-6 is `<token fields>`, the complete token field population of §5.4.
+  - D4-46J: contract §12 Proof 2 (f) identity wording replaced with the approved text; Proof 2 (q) inspected.
+  - D4-46K: the contract advances to **Draft 8** and the plan to **Revision 7**. Draft 7 (`5cfb0b4`) remains the
+    historical Gate A baseline (D4-33); Plan Revision 6 (`709da2c`) remains the D4-36 baseline.
+  - D4-46L: plan §5.6 Proof 1 cases (a) and (k) AU-6 cross-reference placed after the case table (owner-approved).
+  - D4-46M: one-time documentation-only publication with a `[skip ci]` commit marker; no general CI policy.
+  - D4-46N: contract §9.1 inventory count corrected to "**New columns:** six.", agreeing with the six §5.4 token
+    fields; documentation only, no new field, schema, migration or implementation.
+
+This entry authorizes no schema change, migration, implementation, transfer or execution. Independent documentation
+verification and owner acceptance remain required.
+
+**Holds (unchanged):** Gate A ACCEPTED; Architecture C RETAINED WITH SPECIFIED CONDITIONS; AU-9 NOT AUTHORIZED; Gate B
+UNACCEPTED; Gate C NOT AUTHORIZED; WP2 HOLD; implementation transfer DEFERRED; persistent operations NOT AUTHORIZED.
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 

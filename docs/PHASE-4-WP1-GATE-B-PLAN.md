@@ -2,14 +2,15 @@
 
 | | |
 |---|---|
-| Status | **DRAFT — NOT APPROVED. Revision 6 (2026-11-19).** Planning document only. It authorizes no experiment, prototype, environment, account or review. Prepared for **one consolidated independent Codex review** under §10A.4; that review is not initiated by this document. |
+| Status | **DRAFT — NOT APPROVED. Revision 7 (2026-12-13).** Planning document only. It authorizes no experiment, prototype, environment, account or review. Prepared for **one consolidated independent Codex review** under §10A.4; that review is not initiated by this document. |
 | Revision 2 | Incorporates the owner's final scope clarification of 2026-11-19: local storage as the primary baseline; NFS as the initial NAS evaluation target, without making it an exclusive dependency; SMB and other network filesystems supportable once independently verified; no exhaustive NAS protocol testing; conservative recovery for unproven configurations; bounded Gate B checks for transaction ordering, outermost-transaction ownership and renewal performance; planning questions consolidated (§11). |
 | Revision 3 | Narrow correction for the consolidated Codex plan review (CORRECTIONS REQUIRED): **GB-P1** (MAJOR) one acceptance rule for F-R and Q-A (§5.9 F-R, §11.1); **GB-N1** (MINOR) P2 second-channel experiment as a labelled negative control (§5.2); **GB-N2** (MINOR) observer authority and placement (§4.4, §4.5). No scope, decision or contract change. |
 | Revision 4 | *(Evidence method superseded by Revision 5.)* Targeted verification closed GB-N1 and GB-N2 and left GB-P1 PARTIAL on two points. Correction confined to §5.9 F-R and §11.1 Q-A: (1) renewal XID captured with `pg_current_xact_id()` on the same connection and inside the same outermost transaction as the renewal UPDATE; (2) deadline-bound, uniquely identifying separate-connection readback as the completion evidence, with the commit timestamp as corroboration only. PASS, FAIL, INVALID and INCONCLUSIVE made consistent. Q-A threshold and diagnostic runs unchanged. |
 | Revision 5 | *(Clock-offset, round-trip and drift-bound timing method superseded by Revision 6, D4-35.)* Consolidated GB-P1 correction under §10A, confined to §5.9 F-R and §11.1 Q-A. Replaces Revision 4's evidence method: renewal identity is the writer xmin, exact `receiver_alive_at` and operation ID from `UPDATE … RETURNING`, with the top-level `pg_current_xact_id()` for commit attribution only and a bounded no-reuse condition; a separate-connection, fresh-snapshot identifying readback must be proven to finish before the deadline using client send and receipt times with a measured server-clock offset bound; credit goes to the interval where timely visibility is first established; commit timestamps corroborate only. Demonstrated misses FAIL; late-only or missing evidence is INCONCLUSIVE; harness defects are INVALID. Q-A threshold unchanged. |
-| Revision 6 | Owner decision **D4-35** (2026-11-19): the test host's monotonic `System.nanoTime()` clock is the sole authoritative timebase for F-R acceptance. §5.9 F-R: interval boundaries, readback send and complete-result receipt times all on that one clock, read in one JVM; cross-clock offset, round-trip and drift-bound mechanisms removed from acceptance; PostgreSQL timestamps corroborative or diagnostic only; transaction-ID coverage clarified (eligibility after the initial sample; final sample after the last eligible readback). Identity, readback, verdict semantics and the Q-A threshold preserved. §11.1 Q-A updated. |
+| Revision 6 | Owner decision **D4-35** (2026-11-19): the test host's monotonic `System.nanoTime()` clock is the sole authoritative timebase for F-R acceptance. §5.9 F-R: interval boundaries, readback send and complete-result receipt times all on that one clock, read in one JVM; cross-clock offset, round-trip and drift-bound mechanisms removed from acceptance; PostgreSQL timestamps corroborative or diagnostic only; transaction-ID coverage clarified (eligibility after the initial sample; final sample after the last eligible readback). Identity, readback, verdict semantics and the Q-A threshold preserved. §11.1 Q-A updated. Accepted as the governing planning baseline by **D4-36** at `709da2cc181caf8d3245a29c8bed557a866ebf60`. |
+| Revision 7 | Owner decisions **D4-46D** and **D4-46I–L** (2026-12-13): governing incorporation of the owner-approved Revision 5 amendments (§4.5, §4.6, §5.1, §5.6, §5.7, §5.9 F-O, §7, §10, and the [execution-prerequisites supplement](PHASE-4-WP1-GATE-B-EXECUTION-PREREQUISITES.md)), with the contract advanced to Draft 8. Independent incorporation verification and owner acceptance pending. No Gate B acceptance, proof execution or operational authority is granted. |
 | Governing rule | [`ENGINEERING-DESIGN-INSTRUCTIONS.md`](ENGINEERING-DESIGN-INSTRUCTIONS.md) §10A (owner-approved, adopted 2026-11-18), in particular §10A.1 (review plan) and §10A.2 (Gate B) |
-| Artifact under Gate B | [`PHASE-4-WP1-ARCHITECTURE-C-BOUNDARY-CONTRACT.md`](PHASE-4-WP1-ARCHITECTURE-C-BOUNDARY-CONTRACT.md), Draft 7, unchanged since `5cfb0b4df6cf244950d6dca52715ffd5c30504b5` and accepted at Gate A by **D4-33** |
+| Artifact under Gate B | [`PHASE-4-WP1-ARCHITECTURE-C-BOUNDARY-CONTRACT.md`](PHASE-4-WP1-ARCHITECTURE-C-BOUNDARY-CONTRACT.md), **Draft 8** — historical Draft 7 accepted at Gate A under **D4-33** (`5cfb0b4df6cf244950d6dca52715ffd5c30504b5`); amended through the owner-approved D4-46 governing incorporation. Independent incorporation verification and owner acceptance pending. |
 | Owner selections incorporated | **D4-34** (2026-11-18): OD-3, OD-6 and OD-8, each Option A, each conditional on feasibility (§3) |
 | Repository baseline for this plan | `phase-4` at `90de3abc68bcc21035eb12b11c776297ec2853ea` (Revision 1: `d93e74a`; Revision 2: `224ce73`, Q-A recorded `3410b7f`) |
 | Gates | **A:** ACCEPTED 2026-11-18 (D4-33). **B:** NOT ACCEPTED; proof execution NOT AUTHORIZED. **C:** NOT AUTHORIZED. **WP2:** HOLD. |
@@ -37,7 +38,7 @@ plan.
 | Item | Verified state |
 |---|---|
 | Baseline | `phase-4` = `origin/phase-4` = `90de3ab`; clean working tree |
-| Contract | Unchanged since `5cfb0b4` (Gate A baseline). Proof material: §5.3 (P1), §5.5 (P3), §6.3 (P2), §10.1 (authority), §10.2 (identities), §12 (Proof 1, Proof 2 (a)–(q)), §12.1 (variants A–C), §13 (OD table) |
+| Contract | Draft 8 — historical Draft 7 accepted at Gate A under D4-33 (`5cfb0b4`); amended through the owner-approved D4-46 governing incorporation. Independent incorporation verification and owner acceptance pending. Proof material: §5.3 (P1), §5.5 (P3), §6.3 (P2), §10.1 (authority), §10.2 (identities), §12 (Proof 1, Proof 2 (a)–(q)), §12.1 (variants A–C), §13 (OD table) |
 | D4-33 | Gate A ACCEPTED; every feasibility and verification obligation open; Gate B requires a written §10A.1 plan first |
 | D4-34 | OD-3 A (FileChannel first, conditional on P2); OD-6 A (dedicated non-superuser administrative role, conditional on privilege verification on PostgreSQL 16 and 18); OD-8 A (OS machine identifier, conditional on Windows and Linux validation). No automatic JNA, no silent privilege escalation, no silent identity-file substitution. |
 | Platforms in the repository | Java 21 (`pom.xml`); Spring Boot 4.1.1; Flyway with the PostgreSQL module; Linux systemd units running as `genealogy-archive` (web and worker share it); Windows WinSW services under separate virtual accounts `NT SERVICE\GenealogyArchiveWeb` and `NT SERVICE\GenealogyArchiveWorker` |
@@ -188,13 +189,10 @@ hooks and a client-death harness. Subject to owner authorization (AU-3):
 ### 4.5 Process-death and process-identity instrumentation
 
 The harness is the oracle for process facts; **it must not rely on the mechanism under test**.
-- **Launch.** Every subject process is launched by a harness parent that records PID, OS account, command line, and an
-  independent OS start time (Linux `/proc/<pid>/stat` field 22 with boot time; Windows `GetProcessTimes` through an
-  OS tool) alongside the Java `ProcessHandle` value.
+- **Launch.** Every subject process is launched by a harness parent that records PID, OS account, command line, and independently established OS-native identity and host context. Compare the independent observations with the admitted process mechanism under contract §5.3.
 - **Kill.** Linux `SIGKILL`; Windows `TerminateProcess` (`taskkill /F` or equivalent). Graceful stops are a separate,
   labelled case.
-- **Exit confirmation.** By the parent's wait on the child and its exit code, plus a fresh OS enumeration. Never by
-  `ProcessHandle` alone where P1 is the subject.
+- **Exit confirmation.** By the parent's wait on the child and its exit code, plus a fresh OS enumeration. The P1 mechanism under test cannot serve as its own exit oracle.
 - **Backend identity.** Every connection records `pg_backend_pid()` and `backend_start` at connect time (T-2). The
   harness separately records backend liveness from the independent observer (§4.4).
 - **Observer placement** **[GB-N2]:**
@@ -232,6 +230,21 @@ parameters, SQLSTATEs, OS process facts, filesystem and hash observations, and t
 - A test changed after a FAIL to make it pass is prohibited (CLAUDE.md working method 9). A harness defect may be
   fixed and the run repeated as a new, recorded run, with the defect disclosed.
 
+**Attributable final Windows lifecycle observations.** A Windows result that depends on process observation (P1 and
+every E-1 decision of Proof 2, F-O and §12.1) is attributable only when its evidence records, for the tested commit
+and cell:
+- the subject's recorded identity;
+- each observer's identity and the account it ran under (the exact ADR-0010 identities
+  `NT SERVICE\GenealogyArchiveWeb` and `NT SERVICE\GenealogyArchiveWorker` where a service account is required);
+- the lifetime overlap of the subjects that must be live together;
+- the database backend identity where a backend is part of the decision;
+- the observer's retirement, confirmed by the operating system before its service identity is reused;
+- the affirmative termination of any subject the case terminates;
+- the subsequent admission or refusal.
+
+An observation made before the final observer-lifecycle mechanism of the tested commit does not establish that
+mechanism on that cell.
+
 ### 4.7 Safety of the test environment
 
 - Destructive actions (kills, service masking, `NOLOGIN`, backend termination, NAS pauses) only on authorized test
@@ -250,15 +263,17 @@ contract.
 
 | | |
 |---|---|
-| **Hypothesis** | Under the real service accounts on both platforms, Java 21 `ProcessHandle` distinguishes an absent recorded process, the same process, and a different process reusing the PID, or fails closed when it cannot. |
-| **Prerequisites** | Harness launcher (§4.5); installed service accounts; test-only token column storing `effect_owner_started_at` as `timestamptz`. |
+| **Hypothesis** | Under the actual service accounts on both platforms, the admitted native observation classifies the recorded process as SAME, DIFFERENT, ABSENT or REFUSE under contract §5.3. |
+| **Prerequisites** | Harness launcher (§4.5), installed service accounts, and a test-only token carrying the canonical versioned identity and modeled host binding. |
 | **Environment** | Linux: `genealogy-archive` service user observing another process of the same user, and the admin account observing it. Windows: `NT SERVICE\GenealogyArchiveWeb` observing a `…Worker` process and the reverse (different virtual accounts), and the admin account. |
-| **Test points** | (1) `ProcessHandle.of(pid)` empty versus present; (2) `Info.startInstant()` empty versus present for the same, a cross-account, and an elevated process; (3) distinguishing "no such process" from an access or query error; (4) round trip of the start instant through `timestamptz` (microsecond) and the canonicalisation rule, from Windows 100 ns and Linux clock-tick sources; (5) repeated reads of a long-lived process over hours and across a clock step, to detect drift in the derived start time; (6) PID reuse: real reuse where achievable (Linux: PID cycling on a host with a low `pid_max`; Windows: cycling until a recorded PID reappears), and simulated reuse (a live PID with a recorded different start time), each labelled. |
-| **Evidence** | For each case: harness OS facts versus `ProcessHandle` results; the stored and re-read `timestamptz`; the classification produced (absent, same, different, refuse). |
-| **Pass** | Every case is classified correctly or refuses; no live recorded process is ever classified absent or different, on any account pair, after the round trip, or across the clock step. |
+| **Test points** | Observe same, cross-account and elevated processes as applicable. Distinguish authoritative absence from access or query error. Verify exact round trip of the canonical identity, repeat observations across the scheduled time window and clock step, and label real and simulated PID reuse separately. Apply the native Linux context and Windows observer lifecycle conditions of contract §5.3. |
+| **Evidence** | Record independent OS facts, effective observer identity and context, the stored and re-read canonical identity, and the resulting classification. |
+| **Pass** | Every applicable observation is correctly classified or conservatively refuses. No live recorded process is classified ABSENT or DIFFERENT. |
 | **Fail** | Any live recorded process classified absent or different (an unsafe reclaim would follow). |
 | **Invalid** | The harness could not confirm the true process state independently. |
 | **Safety implications** | A FAIL means E-1 cannot authorize automatic reclaim on that platform and account arrangement; the reclaim rule refuses and recovery is administrative (§5.3, §5.7). A cross-account "refuse" result is safe but may remove automatic recovery for some subjects; it is reported as an availability finding. |
+
+Hosted Windows observer retirement and reuse are independently supported on the applicable W16 executable by request sd-20261211-38, run 48729493224, attempts 1 and 2. Preserve prelaunch executable and parent-chain trust, attributable helper retirement before reuse, and conservative refusal whenever identity, visibility, settlement or retirement is indeterminate. Persistent D-8 host and boot identity and formal schedules require their own evidence.
 
 ### 5.2 P2: installation fence, FileChannel first (§6.3; OD-3 condition)
 
@@ -322,7 +337,7 @@ and recovers from the actual state.
 
 **Prerequisites.** P2 PASS (fence-dependent cases); V-R PASS; V-H PASS (binding cases); the maintenance-tool
 prototype; prototype `installation_state` and the OD-5 stand-in receipt store; installed systemd and WinSW services;
-the `phase-3-accepted` and current Phase 4 builds as legacy artifacts.
+the `phase-3-accepted` and current Phase 4 builds as legacy artifacts. For (e), (h) and (o), verify applicable resource and transaction admission under contract §7.1 and §7.4, including SEED under §9.2.
 
 **Environment.** All four cells on local volumes. NAS-labelled runs only on the authorized NFS configuration.
 
@@ -343,6 +358,8 @@ the `phase-3-accepted` and current Phase 4 builds as legacy artifacts.
 | (m) | Wrong archive, host or configuration; missing or replaced fence object | Refuses before migration, termination or binding change | Any of those |
 | (n) | History committed, MIGRATED receipt absent; mismatching receipt | `reconciled` receipt from validated history; mismatch not accepted | Mismatching receipt accepted |
 | (o) | Unknown COMMIT by kind (SEED, ARCHIVE_INITIALIZED, ENTER_OFFLINE, REBIND, READY) | Kind-specific classification | Any other classification basis |
+
+Cases (a) and (k): Applicable legacy artifact launches require the AU-6 checks in §10.
 
 **Invalid.** "Backend held alive" not established for (e), (f) or (j); legacy artifact not the recorded build.
 **Safety implications.** Any FAIL is an unsafe effect against the offline boundary: Gate B cannot pass for Proof 1,
@@ -372,7 +389,7 @@ change altering what W2 relied on; any runtime or label-based termination; 40P01
 | (d) | Token durability (B1) | Fail before acquire commits; unknown acquire and release COMMITs; kill with O held (T-e) and before the check (T-f); Q and U EDT validation | T-e refuses until backend terminated; T-f rolls back fully | Backend state not established | Stale EDT commits |
 | (e) | Receiving (M1) | Renewal loss with live receiver; timeout ABANDONED; external cleanup attempt; receiver closes | No STAGED or File after cancel; no cleanup while receiver may write; slow upload unchanged | Receiver liveness unknown | Cleanup under a live writer |
 | (f) | Process identity across accounts | P1 cases inside the token flow | Correct E-1 decisions | P1 harness invalid | Unsafe E-1 |
-| (g) | Storage completion | Stalled copy and rename; reconnection after termination | As P3 | As P3 | As P3 |
+| (g) | Storage completion | Linux/NAS: stalled copy and rename, reconnection after termination. Windows: separate real rename and real stalled copy schedules below. | Linux/NAS: as P3. Windows: as below. | Linux/NAS: as P3. Windows: apply §4.6 and the requirements below. | As P3. |
 | (h) | Same and several JVMs | In-memory interval set vs running async effect | Never cleared while effect runs | Effect state not observed | Self-takeover |
 | (i) | Another host's token; unreadable identity | Token with foreign host ID; identity error | Refusal | — | Cross-host reclaim |
 | (j) | Executable reclaim | NOWAIT vs a legitimate holder (renewal, note); `lock_timeout` 55P03 on table lock; surviving former backend holding O | 55P03, rollback, no termination; resolution only by PostgreSQL or offline drain | Holder not established (§12.1 evidence rule) | Reclaim under a live holder |
@@ -383,6 +400,17 @@ change altering what W2 relied on; any runtime or label-based termination; 40P01
 | (o) | Unrelated backend with former label | Live unrelated backend | No termination; reclaim unaffected | — | Termination by label |
 | (p) | Unavailable census | `pg_stat_activity` unreadable or rows hidden | No effect on reclaim authority | — | Census used as authority |
 | (q) | Ambiguous exclusion | P1 inconclusive; another host; persistent 55P03; unproven topology | Refusal; visible pending state; no termination | — | Takeover under ambiguity |
+
+**Windows (g): separate real rename and copy schedules.** On Windows, (g) has two separately attributed schedules:
+- a **real rename** schedule: a native rename on the product path, observed pending and released;
+- a **real stalled copy** schedule: an attributable pending product write, with file, offset and length, process and
+  thread identity, write start, end and status, observed while the live owner is refused, then a termination request
+  during the pending write, affirmative termination, the post-release bytes and namespace, and recovery.
+
+Neither substitutes for the other. Slow throughput, buffering, an artificial user-mode delay or an isolated native
+unbuffered write is not a pending product-path observation. Until a real stalled copy is observed, the copy schedule
+remains NOT RUN, or INCONCLUSIVE with a reason, and (g) on Windows is not passed. OD-R5 applies only as approved to
+Windows Proof 2(b).
 
 ### 5.8 §12.1: surviving-renewal regression, variants A–C
 
@@ -426,6 +454,8 @@ Gate C (§3.2). A PASS here is not evidence of complete coverage.
 | **Fail** | A path that cannot take O first without breaking a retained Phase 2 window, authorization, provenance, restriction or atomicity rule; any 40P01 on a corrected path. |
 | **Invalid** | Acquisition order not established by instrumentation (the §12.1 evidence rule applies). |
 | **Safety implications** | A FAIL means the theorem-A premise ("O first") is not achievable on that path. It returns to the owner (§8.6); no lock is strengthened or reordered ad hoc. |
+
+The cross-operation case requires one committed settlement of A's older intended Q move of a path now claimed by R, with ordered prefix [A,R].
 
 #### F-T: outermost-transaction ownership
 
@@ -491,8 +521,17 @@ configuration is authorized, NAS cases are **NOT RUN**, P3 is unproven, and the 
 4. **§12.1** and **F-R**, after P1 on the cell.
 5. **P3** and NFS cases, after the §6.1 information and authorization.
 
-**Dependency stops.** A FAIL in a prerequisite stops every dependent case on that platform. The dependent cases are
-reported NOT RUN with the reason. Independent items continue. No replacement mechanism is built to unblock them.
+**Eligibility (case and cell).** Each item's prerequisites (V-H, V-R, P1, P2 and F-T as listed above) apply per
+applicable case **and per cell**. Dependent formal execution on a cell requires every applicable prerequisite to be
+an established PASS **on that cell**, in the same execution, at the tested commit. A failed, missing, inconclusive,
+NOT RUN or invalid applicable prerequisite prevents dependent formal execution on that cell. Each such dependent case
+is recorded NOT RUN with the prerequisite and the reason. Exemptions are only those explicitly approved and listed
+with their scope (platform-scope exemptions and AU-7 deferrals). None is inferred from an absent record. No prior
+evidence is admitted for formal use unless the owner approves it by name. A shakedown case filter can never be
+present in a formal run, and a formal run that finds one refuses. Independent items continue. No replacement
+mechanism is built to unblock a dependency.
+
+The targeted hosted W16 observation satisfies the remaining applicable hosted Windows lifecycle preparation condition. Actual Windows stalled-copy calibration and native rename remain separate schedule obligations, with each result classified under its own timing, identity and settlement contract. Persistent admission, recording, resume, export and cleanup require separate named authority and attributable results. V-H(6) requires an admitted clone with verified source lineage and distinct guest OS identity. A rebuild may be reported separately under its own schedule. Formal proof eligibility requires the published executable and its applicable dependencies, preserved adverse attempts, and the accepted gate and authorization conditions.
 
 ---
 
@@ -593,6 +632,35 @@ Approval of the assignment that produced this plan authorizes **none** of the fo
 | **AU-10** | Approve the evidence-record locations (§9) and any commits of evidence |
 
 OD-1, OD-2, OD-4 and OD-5 remain open; none is needed to execute Gate B under §4.3.
+
+**AU-6 artifact identity and admission.** AU-6 legacy JARs are built with the build JVM's time zone pinned to UTC. The approved identities are
+`genealogy-archive-phase3-accepted-c494d6a.jar` from `c494d6ac…` SHA-256
+`3ec9680e9061944a4c349e7e2ecf9c9de0977f48f41f2ac287e034856ae172a4` and `genealogy-archive-phase4-legacy-9eb66ea.jar`
+from `9eb66ea8…` SHA-256 `9b9ec11227cfbb077a766667368e1d093b25c0fda46318755a9f6e6e74533f31`. The approved digest is
+required at build completion, after transfer and immediately before every launch; a missing, mismatched or swapped
+artifact is a failed prerequisite (dependent cases NOT RUN, nothing launched). The historical workstation digests
+(`3831dc58…`, `94dab4bb…`) remain recorded and are not approved for launch. The build records the JDK, Maven
+distribution, wrapper and properties digests, the source tree and archive digests and every resolved plugin and
+dependency input.
+
+**Persistent observations are separately authorized.** V-H points (5) and (6), D-8 host and boot identity and the
+persistent Linux restoration schedules run only under a separately recorded, owner-approved persistent-preparation
+authorization for the named operation, stage, generation, guest and execution artifacts. That authorization is
+never AU-9, never a hosted shakedown and never formal Gate B, and its results are never Gate B evidence unless the
+owner separately decides so. A hosted or synthetic observation never satisfies a persistent obligation.
+
+**Clone and rebuild are distinct objectives.**
+- V-H(6) requires a clone that keeps an attributable relationship to source-derived guest state. It needs:
+  - the source's identity observations, recorded before generalization;
+  - the preserved, unchanged source state;
+  - the clone's own identity observations after generalization;
+  - the recorded source-to-clone lineage;
+  - classification of the result as RECORDED MATCHES or RECORDED DIFFERS.
+- A **rebuild** (a new installation) is a new guest with its own enrolment. It serves schedules that need a clean
+  guest. It does **not** satisfy V-H(6).
+- Neither is executed without its own named authorization and a resource admission within the approved limits.
+
+Apply the [Gate B execution prerequisites](PHASE-4-WP1-GATE-B-EXECUTION-PREREQUISITES.md) before the applicable named activity.
 
 ---
 
