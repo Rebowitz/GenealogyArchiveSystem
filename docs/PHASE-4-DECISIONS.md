@@ -568,7 +568,7 @@ executable digests; transfer of feasibility corrections to governing branches; a
 
 ---
 
-## Administrative entry (D4-46D–E and D4-46I–N, 2026-12-13): Revision 5 governing incorporation
+## Administrative entry (D4-46D–E and D4-46I–S, 2026-12-13 to 2026-12-14): Revision 5 governing incorporation
 
 **Administrative only.** The owner approved D4-46D (the complete independent Revision 5 governing incorporation
 proposal: placement, exact wording, consequential consistency edits, the canonical field name
@@ -594,6 +594,15 @@ incorporation on this baseline). D4-46A–H are recorded in full on branch `phas
   - D4-46M: one-time documentation-only publication with a `[skip ci]` commit marker; no general CI policy.
   - D4-46N: contract §9.1 inventory count corrected to "**New columns:** six.", agreeing with the six §5.4 token
     fields; documentation only, no new field, schema, migration or implementation.
+- **Independent review and bounded correction (owner-approved, 2026-12-14):**
+  - D4-46O: the independent Assignment 2 governing incorporation review (REVISIONS REQUIRED) is accepted;
+    governing acceptance of the Draft 8 / Revision 7 incorporation is withheld pending correction and verification.
+  - D4-46P: contract §5.4 adds the independent DOC-01 closure paragraph, and the T-1, T-4 and T-6 (row lock and
+    update) comparison predicates compare the complete six-field token. T-3 is unchanged.
+  - D4-46Q: DOC-02 (contract header and §15 cite D4-46N) and DOC-03 (plan §2 historical planning baseline label)
+    corrected; DOC-04 and DOC-05 accepted as observations with no change.
+  - D4-46R: documentation-only publication with a one-time `[skip ci]` marker; no general CI policy.
+  - D4-46S: focused independent re-verification of these corrections is required before owner acceptance.
 
 This entry authorizes no schema change, migration, implementation, transfer or execution. Independent documentation
 verification and owner acceptance remain required.

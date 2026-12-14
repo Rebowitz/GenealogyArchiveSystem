@@ -5,7 +5,7 @@
 | | |
 |---|---|
 | Repository | `Rebowitz/GenealogyArchiveSystem`, branch `phase-4` |
-| Draft | **Draft 8 (D4-46 governing incorporation).** Incorporates the owner-approved Revision 5 amendments (D4-46D) and the D4-46I–L consistency and placement decisions. Historical **Draft 7** (Draft 6 verification correction D6-N1), at `5cfb0b4df6cf244950d6dca52715ffd5c30504b5`, remains the Gate A acceptance baseline (D4-33). Gate A acceptance remains in effect and Architecture C remains retained with its specified conditions. Independent incorporation verification and owner acceptance of Draft 8 are pending; Draft 8 grants no Gate B acceptance and no operational authority. Draft 6 was `b04c6e2` (verified at `68c91b3`). Draft 1 was `55041be`; Draft 2 `095ba3f` (verified at `ef5859e`); Draft 3 `a9ba91d` (verified at `63c86e4`); Draft 4 `f2a06fb` (verified at `7b289c8`); Draft 5 `519ce68` (verified at `2dd6250`). |
+| Draft | **Draft 8 (D4-46 governing incorporation).** Incorporates the owner-approved Revision 5 amendments (D4-46D) and the D4-46I–L consistency and placement decisions and D4-46N (§9.1 inventory count alignment). Historical **Draft 7** (Draft 6 verification correction D6-N1), at `5cfb0b4df6cf244950d6dca52715ffd5c30504b5`, remains the Gate A acceptance baseline (D4-33). Gate A acceptance remains in effect and Architecture C remains retained with its specified conditions. Independent incorporation verification and owner acceptance of Draft 8 are pending; Draft 8 grants no Gate B acceptance and no operational authority. Draft 6 was `b04c6e2` (verified at `68c91b3`). Draft 1 was `55041be`; Draft 2 `095ba3f` (verified at `ef5859e`); Draft 3 `a9ba91d` (verified at `63c86e4`); Draft 4 `f2a06fb` (verified at `7b289c8`); Draft 5 `519ce68` (verified at `2dd6250`). |
 | Baseline for this draft | `phase-4` `59a1bb4b6494bd41f91f6b387803e4f7b3c72cc1` (Draft 7 baseline: `68c91b38b616a79706d01607d3d6081b6f1dea5b`) |
 | Governing decisions | **D4-31**, Architecture C, Rules C-01…C-12. **D4-32**, OD-7 global-first historical admission refusal. Both are in [`PHASE-4-DECISIONS.md`](PHASE-4-DECISIONS.md). |
 | Review addressed | [`PHASE-4-WP1-ARCHITECTURE-C-INDEPENDENT-REVIEW.md`](PHASE-4-WP1-ARCHITECTURE-C-INDEPENDENT-REVIEW.md) (Gate 2, ACCEPT WITH SPECIFIED CORRECTIONS), checklist C1–C8, response in [`PHASE-4-WP1-ARCHITECTURE-C-GATE2-CORRECTIONS.md`](PHASE-4-WP1-ARCHITECTURE-C-GATE2-CORRECTIONS.md). Gate 2 verification [`PHASE-4-WP1-ARCHITECTURE-C-GATE2-VERIFICATION.md`](PHASE-4-WP1-ARCHITECTURE-C-GATE2-VERIFICATION.md) (V1–V4), response in [`PHASE-4-WP1-ARCHITECTURE-C-V1-V4-CORRECTIONS.md`](PHASE-4-WP1-ARCHITECTURE-C-V1-V4-CORRECTIONS.md). Draft 3 verification [`PHASE-4-WP1-ARCHITECTURE-C-DRAFT3-VERIFICATION.md`](PHASE-4-WP1-ARCHITECTURE-C-DRAFT3-VERIFICATION.md), response in [`PHASE-4-WP1-ARCHITECTURE-C-DRAFT4-CORRECTIONS.md`](PHASE-4-WP1-ARCHITECTURE-C-DRAFT4-CORRECTIONS.md). Draft 4 verification [`PHASE-4-WP1-ARCHITECTURE-C-DRAFT4-VERIFICATION.md`](PHASE-4-WP1-ARCHITECTURE-C-DRAFT4-VERIFICATION.md), response in [`PHASE-4-WP1-ARCHITECTURE-C-DRAFT5-CORRECTIONS.md`](PHASE-4-WP1-ARCHITECTURE-C-DRAFT5-CORRECTIONS.md). Draft 5 verification [`PHASE-4-WP1-ARCHITECTURE-C-DRAFT5-VERIFICATION.md`](PHASE-4-WP1-ARCHITECTURE-C-DRAFT5-VERIFICATION.md), response in [`PHASE-4-WP1-ARCHITECTURE-C-DRAFT6-CORRECTIONS.md`](PHASE-4-WP1-ARCHITECTURE-C-DRAFT6-CORRECTIONS.md). Draft 6 verification [`PHASE-4-WP1-ARCHITECTURE-C-DRAFT6-VERIFICATION.md`](PHASE-4-WP1-ARCHITECTURE-C-DRAFT6-VERIFICATION.md), response in [`PHASE-4-WP1-ARCHITECTURE-C-DRAFT7-CORRECTIONS.md`](PHASE-4-WP1-ARCHITECTURE-C-DRAFT7-CORRECTIONS.md). |
@@ -360,6 +360,8 @@ establishes nothing, and the reclaim refuses (availability only; never absence).
 
 For a newly written token the host, PID, process identity and interval are set and cleared together with its other fields. The identity's PID and platform must agree with the token and its admitted host context. An existing token without the versioned field remains legacy. Preserve its attribution and refuse automatic reclamation under §5.3 and §5.4. The complete attributable token and interval remain the exact compare-and-set subject.
 
+In T-1, T-4 and T-6, `<token fields>` denotes all six fields listed above. T-1 compares the complete token with the all-null state. T-4 compares the complete current token with the owner's exact expected token. T-6 acquires the row lock for and compares the complete old token used for the §5.3 decision, and updates only on that same exact match. A mismatch or incomplete observation refuses or rolls back as already specified. Existing operation, installation, host, transaction and lock predicates remain in effect.
+
 No automatic reclamation of legacy, ambiguous or malformed tokens and no mixed writer versions. An exceptional legacy operation may enter separately authorised offline reconciliation only after persistent producer exclusion, exclusive fence and independently established ended identity and target-I/O quiescence. Resume the existing recovery protocol using exact old-token/interval compare-and-set and durable before/after evidence. Refuse any ambiguity.
 
 The runtime role may change only these columns, and the accepted lifecycle columns, through accepted writers.
@@ -386,7 +388,10 @@ Granting the token CAS does not permit changing immutable archival fields (INV-6
 
   ```sql
   UPDATE file_operation SET <token fields> = <mine>
-   WHERE operation_id = :op AND effect_interval_id IS NULL
+   WHERE operation_id = :op
+     AND (effect_owner_instance, effect_owner_host, effect_owner_pid, effect_owner_started_at,
+          effect_owner_process_id, effect_interval_id)
+         IS NOT DISTINCT FROM (NULL, NULL, NULL, NULL, NULL, NULL)   -- all six NULL
      AND EXISTS (SELECT 1 FROM installation_state s WHERE s.mode = 'READY'
                  AND s.installation_id = :installation AND s.host_id = :host)
   ```
@@ -465,7 +470,7 @@ durability.
 
 **Rule T-4: release.**
 - When §5.1 (a)–(c) hold, the owner commits, as an outermost transaction,
-  `UPDATE … SET <token fields> = NULL WHERE operation_id = :op AND effect_interval_id = :interval`.
+  `UPDATE … SET <token fields> = NULL WHERE operation_id = :op AND (effect_owner_instance, effect_owner_host, effect_owner_pid, effect_owner_started_at, effect_owner_process_id, effect_interval_id) IS NOT DISTINCT FROM (:instance, :host, :pid, :started_at, :process_id, :interval)`, where the right-hand row is the owner's exact expected token.
 - **Unknown release outcome:** the former owner issues no further effects (the interval has ended locally) and
   resolves the outcome by T-2.
 - A clean release is the ordinary handoff. It needs no reclaim, no census and no maintenance.
@@ -487,11 +492,20 @@ Then **one short, outermost transaction**, under the operation's advisory lock:
 BEGIN;
 SET LOCAL lock_timeout = '<short bound>';            -- bounds the ROW SHARE table-lock wait,
                                                       -- which NOWAIT does not cover
+-- :old_* is the complete six-field old token read for the §5.3 decision, used unchanged below
 SELECT 1 FROM file_operation
- WHERE operation_id = :op AND effect_interval_id = :old_interval
+ WHERE operation_id = :op
+   AND (effect_owner_instance, effect_owner_host, effect_owner_pid, effect_owner_started_at,
+        effect_owner_process_id, effect_interval_id)
+       IS NOT DISTINCT FROM (:old_instance, :old_host, :old_pid, :old_started_at,
+                             :old_process_id, :old_interval)
    FOR NO KEY UPDATE NOWAIT;                          -- 0 rows: token changed; roll back and re-read
 UPDATE file_operation SET <token fields> = <mine>
- WHERE operation_id = :op AND effect_interval_id = :old_interval;   -- this row is already locked by us
+ WHERE operation_id = :op
+   AND (effect_owner_instance, effect_owner_host, effect_owner_pid, effect_owner_started_at,
+        effect_owner_process_id, effect_interval_id)
+       IS NOT DISTINCT FROM (:old_instance, :old_host, :old_pid, :old_started_at,
+                             :old_process_id, :old_interval);   -- this row is already locked by us
 INSERT INTO file_operation_event (… EFFECT_OWNER_RECLAIMED, old and new instance and interval …);
 COMMIT;
 ```
@@ -1634,7 +1648,7 @@ is added.
 mechanism change.
 
 **Draft 8 net change (D4-46):** governing incorporation of the owner-approved Revision 5 amendments (D4-46D) and the
-D4-46I–L consistency and placement decisions: versioned OS-native process identity, Windows and Linux observation
+D4-46I–L consistency and placement decisions and D4-46N (§9.1 inventory count alignment): versioned OS-native process identity, Windows and Linux observation
 requirements, the `effect_owner_process_id` token field with attribution-only `effect_owner_started_at`, legacy-token
 and mixed-version restrictions, authenticated migration inputs, session loss and the installation fence, and the
 Proof 2 (f) identity wording. No new table, state, controller, journal or framework. Nothing is implemented.

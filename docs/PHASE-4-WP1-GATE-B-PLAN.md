@@ -37,7 +37,7 @@ plan.
 
 | Item | Verified state |
 |---|---|
-| Baseline | `phase-4` = `origin/phase-4` = `90de3ab`; clean working tree |
+| Historical planning baseline | At the original planning verification, phase-4 and origin/phase-4 were at 90de3ab, with a clean working tree. |
 | Contract | Draft 8 — historical Draft 7 accepted at Gate A under D4-33 (`5cfb0b4`); amended through the owner-approved D4-46 governing incorporation. Independent incorporation verification and owner acceptance pending. Proof material: §5.3 (P1), §5.5 (P3), §6.3 (P2), §10.1 (authority), §10.2 (identities), §12 (Proof 1, Proof 2 (a)–(q)), §12.1 (variants A–C), §13 (OD table) |
 | D4-33 | Gate A ACCEPTED; every feasibility and verification obligation open; Gate B requires a written §10A.1 plan first |
 | D4-34 | OD-3 A (FileChannel first, conditional on P2); OD-6 A (dedicated non-superuser administrative role, conditional on privilege verification on PostgreSQL 16 and 18); OD-8 A (OS machine identifier, conditional on Windows and Linux validation). No automatic JNA, no silent privilege escalation, no silent identity-file substitution. |
