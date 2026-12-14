@@ -1364,3 +1364,21 @@ retained with specified conditions; D4-45H concentrated preparation-control subs
   approved "**New columns:** six."; applied in the D4-46 governing incorporation commit.
 - **Status:** B-1 corrected under D4-46N, subject to independent documentation verification. No implementation impact;
   no change to the 59-finding register.
+
+## D4-46 Assignment 2 documentation findings (2026-12-14; separate from the 59 engineering findings)
+
+Source and finding text: the independent review
+[`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-2-INDEPENDENT-GOVERNING-INCORPORATION-REVIEW.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-2-INDEPENDENT-GOVERNING-INCORPORATION-REVIEW.md),
+"Documentation findings and minimum correction" (not copied here). Owner decisions D4-46O–S. Builder corrections are
+in governing commit `b2cbd5836e9a761e9a971c76abb035cea06a5740` (parent `4aae551`); none of DOC-01 to DOC-03 is independently closed.
+
+| ID | Severity | Status | Builder action |
+|---|---|---|---|
+| D4-46-DOC-01 | BLOCKING | Builder correction completed, independent verification pending | Contract §5.4 closure paragraph; T-1 all-six-null predicate; T-4 six-field expected-token predicate; T-6 row-lock and update predicates on the same six-field old token. T-3 unchanged. |
+| D4-46-DOC-02 | MINOR | Builder correction completed, independent verification pending | Contract header Draft row and §15 Draft 8 net change add "and D4-46N (§9.1 inventory count alignment)". |
+| D4-46-DOC-03 | MINOR | Builder correction completed, independent verification pending | Plan §2 row relabelled "Historical planning baseline" with the recommended wording. |
+| D4-46-DOC-04 | OBSERVATION | Owner accepted, no correction required | None. P1 terminology preserved. |
+| D4-46-DOC-05 | OBSERVATION | Owner accepted, no correction required | None. Draft status heading preserved. |
+
+The engineering register is unchanged: 43 CLOSED, 16 PARTIALLY CLOSED, 0 OPEN (59). The D4-45 verdict REVISIONS
+REQUIRED and the D4-45H concentrated subsystem design-review requirement remain.

@@ -923,6 +923,23 @@ D4-46 decisions (A–N) are approved; I–M resolve the stop conditions of the f
 | **D4-46M** | Option C. One-time ordinary publication of the two D4-46 Assignment 1 documentation commits with the `[skip ci]` commit-message marker, after verification that it applies and bypasses no protection or required check. No general skip policy; no dispatch, workflow, setting or permission change. |
 | **D4-46N** | Option A (owner-approved 2026-12-14). Resolves blocker B-1 of the final Assignment 1 report (§24). Contract §9.1: "**New columns:** five." becomes "**New columns:** six.", agreeing with the six §5.4 token fields (`effect_owner_instance`, `effect_owner_host`, `effect_owner_pid`, `effect_owner_started_at`, `effect_owner_process_id`, `effect_interval_id`). Count only; no new field, schema, migration, test or implementation. |
 
+**Assignment 2 decisions (owner-approved, 2026-12-14; D4-46 Assignment 2 bounded documentation correction).** All
+nineteen D4-46 decisions (A–S) are approved. The independent Assignment 2 governing incorporation review is preserved
+byte-identically at
+[`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-2-INDEPENDENT-GOVERNING-INCORPORATION-REVIEW.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-2-INDEPENDENT-GOVERNING-INCORPORATION-REVIEW.md)
+(28,695 bytes, SHA-256 `21753e826320095feb591405b4ab87401ee8740bebc65e36dfe8db6c2e6e5ec7`); it governs its findings.
+
+| Part | Decision (owner-approved text, summarised) |
+|---|---|
+| **D4-46O** | Accept the Assignment 2 independent review and its **REVISIONS REQUIRED** verdict. Accept the feasibility administrative record at `d135192779c055346f86524c59bc54898d6741cc` within its reviewed scope. Withhold governing acceptance of `4aae551b05fb1edaa5f9cbb87c39328835c43353`. Preserve the exact report. No engineering or operational acceptance. |
+| **D4-46P** | Adopt the exact independent DOC-01 closure wording and the four comparison-predicate corrections (T-1, T-4, T-6 row lock, T-6 update). Preserve T-3 and all unrelated authority, eligibility, locking, transaction, isolation and refusal requirements. Documentation only. |
+| **D4-46Q** | Option A. Correct DOC-02 and DOC-03 alongside DOC-01. Accept DOC-04 and DOC-05 as observations with no correction. |
+| **D4-46R** | Authorize the bounded documentation-only correction and ordinary fast-forward publication, with a new one-time `[skip ci]` marker on the two resulting commits only. No general skip policy. |
+| **D4-46S** | Require focused independent Codex re-verification of the incremental changes and of DOC-01 to DOC-03 closure. Owner governing acceptance and explicit Assignment 3 release remain separately required. |
+
+Builder corrections are in governing commit `b2cbd5836e9a761e9a971c76abb035cea06a5740` (parent `4aae551`); the documentation findings register is in
+[`issues.md`](issues.md) ("D4-46 Assignment 2 documentation findings").
+
 **Holds:**
 - Gate A ACCEPTED; Architecture C RETAINED WITH SPECIFIED CONDITIONS; D4-45 engineering REVISIONS REQUIRED;
   D4-45H escalation REQUIRED.

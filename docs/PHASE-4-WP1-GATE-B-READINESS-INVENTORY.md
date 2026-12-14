@@ -447,3 +447,13 @@ Builder findings GAS-P4-034, -035 and -036: CLOSED. Register: **59 total — 43 
 
 No admission-only or evidence-bearing readiness is claimed. Corrective implementation is not authorized until the
 D4-46C design is independently reviewed and accepted (D4-46C, D4-46G).
+
+## 9. D4-46 Assignment 2 governing documentation review (2026-12-14; independent review governs)
+
+- Independent review: [`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-2-INDEPENDENT-GOVERNING-INCORPORATION-REVIEW.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-2-INDEPENDENT-GOVERNING-INCORPORATION-REVIEW.md), **REVISIONS REQUIRED**, accepted by the owner (D4-46O).
+- Feasibility administrative record `d135192779c055346f86524c59bc54898d6741cc`: **ACCEPTED within its reviewed scope** (D4-46O).
+- Governing incorporation `4aae551b05fb1edaa5f9cbb87c39328835c43353`: acceptance **withheld**. Builder corrections of
+  DOC-01 to DOC-03 are in `b2cbd5836e9a761e9a971c76abb035cea06a5740`; focused independent re-verification (D4-46S) and owner acceptance are pending.
+- Documentation findings (DOC-01 to DOC-05) are tracked separately in `issues.md` and are not engineering findings.
+  The engineering register is unchanged: 43 CLOSED, 16 PARTIALLY CLOSED, 0 OPEN (59).
+- The §8.3 readiness classes are unchanged. No admission-only or evidence-bearing readiness is claimed.
