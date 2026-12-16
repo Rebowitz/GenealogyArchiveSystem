@@ -974,6 +974,46 @@ Its exact identity is recorded in the readiness inventory §11 and in the Assign
 - **Pending.** Assignment 4 (independent design review) is PENDING and not yet commissioned. Owner design approval is PENDING.
 - **Unchanged.** Corrective implementation remains NOT AUTHORIZED. Engineering dispositions are unchanged: 43 CLOSED, 16 PARTIALLY CLOSED, 0 OPEN. No readiness credit and no operational authority change follow from the design.
 
+**Assignment 4 conclusion and Assignment 5 release (owner-approved, 2026-12-16): D4-46W to D4-46AH.** The owner
+approved every recommendation for D4-46W through D4-46AH. The Assignment 4 independent concentrated subsystem design
+review (Codex, verdict **REVISIONS REQUIRED**) is preserved byte-identically at
+[`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-4-INDEPENDENT-SUBSYSTEM-DESIGN-REVIEW.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-4-INDEPENDENT-SUBSYSTEM-DESIGN-REVIEW.md)
+(blob `9907758acca85eac1cf1da27e3adbb3bb50aa4f6`, 61,561 bytes, SHA-256
+`934a00e1c7feff200769266b4b142b11a4b429365f3837ead33c25266904c0a8`, text conversion unset). It governs its seven
+design findings, D4-46-SD-IR-01 to SD-IR-07 (5 BLOCKING, 2 MAJOR). These are a design-finding population separate
+from the 59 engineering findings. The Assignment 5 commission, with its completion checklist C01–C46, is preserved at
+[`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-5-DESIGN-REVISION-COMMISSION.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-5-DESIGN-REVISION-COMMISSION.md)
+(blob `5a0aca8c05addf212d956d732d12c10a7e54a2f5`, 68,270 bytes, SHA-256
+`b53e7566b424619e420c1f866b903cd4c1a9565bc024ec2ca0d153ee40251cba`).
+
+| Part | Decision (owner-approved text, summarised; the preserved commission §5 holds the full text) |
+|---|---|
+| **D4-46W** | Accept the Assignment 4 independent verdict of **REVISIONS REQUIRED** and all seven design findings. Accept Assignment 3's published administrative and deliverable population (`cb6faed`, `bbbf209`) within its independently verified scope. **Withhold** acceptance of the proposed design as an implementation specification. Engineering register unchanged. |
+| **D4-46X** | Use independently closed scopes as the candidate design basis. **Require:** one discoverable, durable and authoritative scope history; complete predecessor validation before any successor provisioning effect; no adoption of previous attempts, authority, guests or resources; continuing independent custody of previous evidence; a single authoritative scope index using existing mechanisms where practical. A bounded staged campaign index may be proposed if necessary, without unnecessary orchestration infrastructure. **Clarifies D4-45D:** closed-scope succession may be designed; cross-generation continuation remains prohibited. No governing amendment authorized or considered necessary. |
+| **D4-46Y** | Launch activation: final mechanism selection **deferred**. Evaluate (A) separately authenticated guest-visible activation after durable attachment settlement and (B) start as the activation boundary with enforceable exclusion of all premature guest access and stale-medium paths; recommend one complete, enforceable mechanism. A per-launch medium remains a candidate, not an approved mechanism. |
+| **D4-46Z** | Authority freshness and expiry. **Require** reconfirmation of exact authority before designated effects and at a finite, enforced freshness deadline covering all remaining effects. On expiry, withdrawal, indeterminate owner state or verification failure, no further effect may begin. An already initiated effect may be observed through terminal settlement; that does not authorize another effect. **Deferred:** numerical selection of the freshness interval, the admission margin and the maximum duration of individual effects (justified bounds to be proposed). Empirical observations may corroborate an enforceable bound but cannot substitute for one. The original two-hour admission margin is **not approved**. |
+| **D4-46AA** | Unresolved evidence and scoped retirement. Default to **retaining** unresolved evidence sources. An exceptional retirement acknowledgement must identify the exact source, the affected attempt, the known preserved population, the remaining uncertainty and the irreversible consequences. Enumerated local exports and media may be retired only after continuing independent custody is established through each applicable source-removal boundary. Shared history and outstanding obligations are preserved until verified final closeout. |
+| **D4-46AB** | Checkpoints and Saved state. Design the minimum preparation lifecycle **without Linux checkpoints**; preserve all existing proof requirements; checkpoint-dependent operations stay deferred until separately authorized empirical verification. Saved-state resume remains **prohibited**; unexpected Saved state must cause safe refusal; Saved-state discard remains **deferred** until its exact identity, evidence implications, irreversible effects and host behaviour are established and separately approved. |
+| **D4-46AC** | Provision recovery. Design a **separate provision-only retirement authority** requiring positive resource attribution, exclusive recovery ownership and affirmative settlement of outstanding effects. Name, path and creation-time similarity alone never authorize deletion. Ambiguous resources stay preserved pending separately authorized resolution. Provision recovery remains a **prerequisite** before live admission-only authority can be used. |
+| **D4-46AD** | Enrolment receipt binding. Bind the exact witnessed enrolment receipt and VM/machine identity into owner-approved recording authority **before issuance**; verify the immutable association at host admission, guest admission and export; preserve the exact receipt bytes independently. No evidence-bearing authority while the association remains unverified. |
+| **D4-46AE** | Final closeout and journal recovery: final mechanism selection **deferred**. Specify an independently durable final-closeout record surviving retirement of workspace records; the exact ordering of preservation, retirement, lock release and final acknowledgement; one unambiguous `workspace.id` policy; exclusive recovery ownership; one authoritative journal commitment contract; additive correction records that cannot erase historical evidence or conceal unsettled execution. Recommend precise final decisions; the builder does not approve its own recommendations. |
+| **D4-46AF** | Future implementation granularity: one coordinated future corrective implementation assignment, with internal package milestones and an independent review of the complete production composition. Development methodology only; **does not authorize implementation**. |
+| **D4-46AG** | Authorize **Assignment 5**: one concentrated design revision addressing all seven design findings (canonical contracts, complete schemas, worked end-to-end traces, revised lifecycle models, discriminating tests, updated owner-decision recommendations, exact independent report preservation, documentation-only repository changes), and the bounded documentation publication of its §24 (two `[skip ci]` commits, ordinary fast-forward; no later commit or workflow). |
+| **D4-46AH** | Approve **focused independent re-verification** as the next review stage, covering all seven design findings and affected dependencies without repeating unaffected Assignment 4 portions. **Assignment 6 requires a separate explicit release** after owner assessment of Assignment 5. Implementation approval remains contingent on successful re-verification, resolution of outstanding owner decisions, explicit acceptance of the exact revised design and separate implementation authorization. |
+
+**Status after D4-46W–AH:**
+- Original Assignment 3 design: NOT ACCEPTED FOR IMPLEMENTATION. Assignment 3 administrative population: ACCEPTED
+  WITHIN REVIEWED SCOPE. Assignment 4: OWNER ACCEPTED — REVISIONS REQUIRED.
+- Design findings SD-IR-01 to SD-IR-07: accepted, open, awaiting the Assignment 5 revision and Assignment 6
+  re-verification. Engineering register unchanged: 43 CLOSED, 16 PARTIALLY CLOSED, 0 OPEN (59).
+- Deferred mechanism decisions (activation, freshness numbers, final closeout, journal recovery): PENDING.
+- Assignment 5: AUTHORIZED, DESIGN ONLY. Assignment 6: HOLD PENDING EXPLICIT RELEASE.
+- Unchanged holds: Gate A ACCEPTED; Architecture C RETAINED WITH SPECIFIED CONDITIONS; corrective implementation NOT
+  AUTHORIZED; AU-9 NOT AUTHORIZED; Gate B UNACCEPTED; Gate C NOT AUTHORIZED; WP2 HOLD; persistent operations NOT
+  AUTHORIZED; implementation transfer DEFERRED; actual trust, credentials, enrolment, recording, export, retention and
+  cleanup NOT AUTHORIZED; clone and real stalled-copy calibration DEFERRED; additional paid expenditure NOT
+  AUTHORIZED.
+
 ---
 
 ## Decision trail (preserved; superseded where the approved record differs)

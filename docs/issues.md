@@ -1413,3 +1413,28 @@ Builder observation, no finding identifier: the D4-42 class comment in `gateb/sr
 the code (`PROVISION_OPERATIONS`, line 110; check at lines 355–359) admit only media, provision and setup. This is a
 stale source comment, not a behavioural defect. No source change is authorized; see the design's §4.4 G-15 and
 Appendix A.
+
+## D4-46 Assignment 4 design findings (2026-12-16; separate from the 59 engineering findings)
+
+The Assignment 4 independent subsystem design review
+([`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-4-INDEPENDENT-SUBSYSTEM-DESIGN-REVIEW.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-4-INDEPENDENT-SUBSYSTEM-DESIGN-REVIEW.md),
+verdict REVISIONS REQUIRED, owner-accepted under D4-46W) governs these findings. The finding text belongs to the
+reviewer and is not restated here; this register records only identity, classification and status.
+
+| ID | Classification | Subject (short) | Status |
+|---|---|---|---|
+| D4-46-SD-IR-01 | BLOCKING | Guest admission cannot establish a settled current launch | OPEN — accepted (D4-46W); Assignment 5 revision pending |
+| D4-46-SD-IR-02 | BLOCKING | Transition and recovery ownership lacks a live exclusion contract | OPEN — accepted (D4-46W); Assignment 5 revision pending |
+| D4-46-SD-IR-03 | BLOCKING | Final effect commitment does not bind complete authority, withdrawal and resources | OPEN — accepted (D4-46W); Assignment 5 revision pending |
+| D4-46-SD-IR-04 | BLOCKING | Succession cannot establish complete predecessor history or finalize itself | OPEN — accepted (D4-46W); Assignment 5 revision pending |
+| D4-46-SD-IR-05 | BLOCKING | Retained evidence can lose its last verified copy during retirement | OPEN — accepted (D4-46W); Assignment 5 revision pending |
+| D4-46-SD-IR-06 | MAJOR | Durable journal commitment and interruption recovery are underspecified | OPEN — accepted (D4-46W); Assignment 5 revision pending |
+| D4-46-SD-IR-07 | MAJOR | Record grammar and enrolment association do not support all consumers | OPEN — accepted (D4-46W); Assignment 5 revision pending |
+
+Totals: 5 BLOCKING, 2 MAJOR, 0 MINOR, 0 OBSERVATION. Only an independent review can close these findings. The
+engineering register is unchanged at 43 CLOSED, 16 PARTIALLY CLOSED, 0 OPEN (59). D4-43-IR-02, D4-43-IR-03 and
+D4-44-IR-02 remain PARTIALLY CLOSED; D4-44-IR-01 remains CLOSED within its accepted historical scope.
+
+The builder observation recorded under "D4-46 Assignment 3 — proposed subsystem design status" (the stale D4-42 class
+comment at `PersistentGuard.java` lines 50–54) is preserved unchanged, still without a finding identifier. Assignment 4
+agreed that it is a non-finding observation. No source change is authorized.

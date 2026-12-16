@@ -482,3 +482,23 @@ D4-46C design is independently reviewed and accepted (D4-46C, D4-46G).
 - Readiness classes (§8.3) are unchanged. Design completion grants no readiness credit. Operational authority statuses
   are unchanged. The engineering register is unchanged at 43 / 16 / 0 (59); D4-43-IR-02, D4-43-IR-03 and D4-44-IR-02
   remain PARTIALLY CLOSED.
+
+## 12. D4-46 Assignment 4 conclusion and Assignment 5 release (2026-12-16)
+
+- Assignment 4 independent subsystem design review: verdict **REVISIONS REQUIRED**, owner-accepted (D4-46W).
+  Preserved byte-identically at
+  [`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-4-INDEPENDENT-SUBSYSTEM-DESIGN-REVIEW.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-4-INDEPENDENT-SUBSYSTEM-DESIGN-REVIEW.md)
+  (blob `9907758acca85eac1cf1da27e3adbb3bb50aa4f6`, 61,561 bytes, SHA-256
+  `934a00e1c7feff200769266b4b142b11a4b429365f3837ead33c25266904c0a8`).
+- Seven design findings, D4-46-SD-IR-01 to SD-IR-07 (5 BLOCKING, 2 MAJOR), are tracked in `issues.md` as a design
+  population separate from the 59 engineering findings.
+- The original proposed design (blob `1c8b8ab3`) is **not accepted for implementation**. The Assignment 3
+  administrative and deliverable population is accepted within its reviewed scope.
+- D4-46W to D4-46AH approved. Assignment 5 (concentrated design revision, design only) **released** (D4-46AG). Its
+  commission is preserved at
+  [`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-5-DESIGN-REVISION-COMMISSION.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-5-DESIGN-REVISION-COMMISSION.md)
+  (blob `5a0aca8c05addf212d956d732d12c10a7e54a2f5`). Assignment 6 (focused independent re-verification, D4-46AH):
+  HOLD PENDING EXPLICIT RELEASE.
+- Readiness classes (§8.3) are unchanged. No readiness credit is taken. Provision recovery remains a prerequisite
+  before live admission-only authority (D4-46AC); no evidence-bearing authority while the enrolment association is
+  unverified (D4-46AD). The engineering register is unchanged at 43 / 16 / 0 (59).
