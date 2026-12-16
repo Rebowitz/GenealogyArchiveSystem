@@ -502,3 +502,16 @@ D4-46C design is independently reviewed and accepted (D4-46C, D4-46G).
 - Readiness classes (§8.3) are unchanged. No readiness credit is taken. Provision recovery remains a prerequisite
   before live admission-only authority (D4-46AC); no evidence-bearing authority while the enrolment association is
   unverified (D4-46AD). The engineering register is unchanged at 43 / 16 / 0 (59).
+
+## 13. D4-46 Assignment 5 design revision (2026-12-16)
+
+- The preparation-control subsystem design is revised to **Revision 2** (PROPOSED — NOT APPROVED FOR IMPLEMENTATION),
+  with a non-normative traceability document
+  ([`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-5-DESIGN-REVISION-TRACEABILITY.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-5-DESIGN-REVISION-TRACEABILITY.md)).
+- Proposed corrections for SD-IR-01 to SD-IR-07 await focused independent re-verification (Assignment 6, on hold). No
+  finding is closed.
+- Readiness classes (§8.3) are unchanged; no readiness credit is taken. The revision names eighteen empirical
+  prerequisites (design §32.2, E-1 to E-18), none observed, each with a fail-closed consequence.
+- Owner decisions RD-01 to RD-14 are pending. Corrective implementation, persistent operations, trust verification,
+  enrolment, recording, export, retention and cleanup remain NOT AUTHORIZED. The engineering register is unchanged at
+  43 / 16 / 0 (59).

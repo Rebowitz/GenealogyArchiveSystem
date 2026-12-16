@@ -1014,6 +1014,24 @@ from the 59 engineering findings. The Assignment 5 commission, with its completi
   cleanup NOT AUTHORIZED; clone and real stalled-copy calibration DEFERRED; additional paid expenditure NOT
   AUTHORIZED.
 
+**Assignment 5 design revision (builder record, 2026-12-16; no owner decision):**
+- [`PHASE-4-WP1-GATE-B-PREPARATION-CONTROL-SUBSYSTEM-DESIGN.md`](PHASE-4-WP1-GATE-B-PREPARATION-CONTROL-SUBSYSTEM-DESIGN.md)
+  is replaced by **Revision 2**, a complete integrated proposal: **PROPOSED — NOT APPROVED FOR IMPLEMENTATION**.
+  Revision 1 (blob `1c8b8ab3`) remains in Git history. Traceability:
+  [`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-5-DESIGN-REVISION-TRACEABILITY.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-5-DESIGN-REVISION-TRACEABILITY.md)
+  (not normative).
+- Builder recommendations, **none approved**: two-medium launch activation (Alternative A, RD-01); OS executor lock
+  with per-effect delegation and recovery under fresh authority (RD-05, RD-06); freshness W_obs 600 s, W_des 120 s,
+  initiation deadline 30 s, guest epoch 1,800 s (RD-02); computed admission margin replacing the unapproved 2-hour
+  margin (RD-03); per-effect duration limits (RD-04); one authoritative hash-chained journal as the commit history and
+  scope index with owner head pins and additive correction (RD-09, RD-12); adjacent targeted custody re-verification
+  before each source removal (RD-08); final closeout with destination handoff and survivor, removing `workspace.id`
+  last (RD-07, RD-10); cumulative bounds (RD-11); WMI creation tag attribution (RD-13); closeout stage and new
+  operations (RD-14). No governing amendment is proposed.
+- Builder disposition for each of SD-IR-01 to SD-IR-07: DESIGN CORRECTION PROPOSED — PENDING INDEPENDENT
+  RE-VERIFICATION. No design or engineering finding is closed. Engineering register unchanged: 43 / 16 / 0 (59).
+- Assignment 6: HOLD PENDING EXPLICIT RELEASE.
+
 ---
 
 ## Decision trail (preserved; superseded where the approved record differs)

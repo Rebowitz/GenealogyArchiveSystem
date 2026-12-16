@@ -1438,3 +1438,13 @@ D4-44-IR-02 remain PARTIALLY CLOSED; D4-44-IR-01 remains CLOSED within its accep
 The builder observation recorded under "D4-46 Assignment 3 — proposed subsystem design status" (the stale D4-42 class
 comment at `PersistentGuard.java` lines 50–54) is preserved unchanged, still without a finding identifier. Assignment 4
 agreed that it is a non-finding observation. No source change is authorized.
+
+### Assignment 5 proposed corrections (2026-12-16)
+
+Design Revision 2 (`PHASE-4-WP1-GATE-B-PREPARATION-CONTROL-SUBSYSTEM-DESIGN.md`, PROPOSED — NOT APPROVED FOR
+IMPLEMENTATION) proposes a correction for each of D4-46-SD-IR-01 to SD-IR-07. Builder disposition for all seven:
+**DESIGN CORRECTION PROPOSED — PENDING INDEPENDENT RE-VERIFICATION**. Their status above remains OPEN; only the
+independent re-verification (Assignment 6, on hold) and the owner can change it. The correction matrix is in design
+§31; the mapping is in `PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-5-DESIGN-REVISION-TRACEABILITY.md`. The engineering
+register is unchanged (43 / 16 / 0, 59). The `PersistentGuard.java` builder observation is unchanged and still has no
+finding identifier; the source comment was not edited.
