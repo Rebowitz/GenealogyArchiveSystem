@@ -1470,3 +1470,31 @@ New finding IDs from Assignment 6: none. Only an independent review can close th
 approved but not released). The engineering register is unchanged at 43 CLOSED, 16 PARTIALLY CLOSED, 0 OPEN (59). The
 `PersistentGuard.java` builder observation is unchanged, still has no finding identifier, and the source comment was
 not edited.
+
+### Assignment 7 builder-proposed corrections (2026-12-16)
+
+Revision 3 of the subsystem design proposes a correction for each residual finding. The traceability is in
+`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-7-DESIGN-CONSOLIDATION-TRACEABILITY.md`. The independent status in the
+Assignment 6 table above is unchanged. Finding text belongs to the reviewer and is not restated here.
+
+| ID | Independent status (unchanged) | Builder disposition (Assignment 7) | Revision 3 governing sections |
+|---|---|---|---|
+| D4-46-SD-IR-01 | PARTIALLY CLOSED | PROPOSED CORRECTION — PENDING INDEPENDENT RE-VERIFICATION | §12 |
+| D4-46-SD-IR-02 | PARTIALLY CLOSED | PROPOSED CORRECTION — PENDING INDEPENDENT RE-VERIFICATION | §9 |
+| D4-46-SD-IR-03 | PARTIALLY CLOSED | PROPOSED CORRECTION — PENDING INDEPENDENT RE-VERIFICATION (stated residual: scheduling delay after the final gate is detected, not prevented) | §10, §11, §12.6 |
+| D4-46-SD-IR-04 | PARTIALLY CLOSED | PROPOSED CORRECTION — PENDING INDEPENDENT RE-VERIFICATION | §16 |
+| D4-46-SD-IR-05 | PARTIALLY CLOSED | PROPOSED CORRECTION — PENDING INDEPENDENT RE-VERIFICATION | §15 |
+| D4-46-SD-IR-06 | PARTIALLY CLOSED | PROPOSED CORRECTION — PENDING INDEPENDENT RE-VERIFICATION | §8, §17 |
+| D4-46-SD-IR-07 | PARTIALLY CLOSED | PROPOSED CORRECTION — PENDING INDEPENDENT RE-VERIFICATION | §7, §18 |
+
+**Builder consistency defects.** Nine defects in the builder's own drafts (F-1 to F-9: a vector path, final-closeout
+numbering, SEGMENT-OPEN keying, commission CR citations, transition-table columns, missing discriminating tests,
+classification vocabulary, the Revision 2 operation count, and validator strings) were found and corrected before
+publication. They are listed in the traceability §6. They are not findings and change no register.
+
+**Unchanged.**
+- No new finding identifier is assigned.
+- Only an independent review can close these findings (Assignment 8 is approved but not released).
+- The engineering register is unchanged at 43 CLOSED, 16 PARTIALLY CLOSED, 0 OPEN (59).
+- The `PersistentGuard.java` builder observation is unchanged and still has no finding identifier; the source comment
+  was not edited.

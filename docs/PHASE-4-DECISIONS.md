@@ -1069,6 +1069,38 @@ It was received as segmented pastes; its preservation note states the limitation
   AUTHORIZED; Gate B UNACCEPTED; Gate C NOT AUTHORIZED; WP2 HOLD; implementation transfer DEFERRED; additional paid
   expenditure NOT AUTHORIZED.
 
+**Assignment 7 design consolidation (builder record, 2026-12-16; no owner decision):**
+- [`PHASE-4-WP1-GATE-B-PREPARATION-CONTROL-SUBSYSTEM-DESIGN.md`](PHASE-4-WP1-GATE-B-PREPARATION-CONTROL-SUBSYSTEM-DESIGN.md)
+  is replaced by **Revision 3**, one integrated consolidation:
+  - Status: **PROPOSED — NOT APPROVED FOR IMPLEMENTATION — PENDING INDEPENDENT RE-VERIFICATION**.
+  - Revision 2 (commit `32f6a70`, blob `e5537629`) remains in Git history.
+  - Traceability:
+    [`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-7-DESIGN-CONSOLIDATION-TRACEABILITY.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-7-DESIGN-CONSOLIDATION-TRACEABILITY.md)
+    (builder traceability; not normative; not a closure record).
+- **Builder proposals following D4-46AJ–AR, none approved:**
+  - authenticated epoch commitment with one epoch medium per epoch (RD-01);
+  - in-process file effects and one effect host per transition, with E0/E1 lock ranges and a round-trip initiation
+    gate (RD-05, RD-06);
+  - one controlling deadline carried to the initiator as a budget, with detected late initiation; guest skew shortens
+    the window (RD-02 to RD-04);
+  - one pinned authority per ordinary transition: 17 issuances and 25 mandatory owner actions in the minimum lifecycle
+    (RD-12);
+  - two retention destinations in distinct failure domains, both verified at every source removal (RD-08);
+  - an enduring journal outside the workspace with synchronous mirrors at both destinations, three-copy
+    acknowledgement and no authority transfer (RD-09, RD-10);
+  - conditional `workspace.id` removal (RD-07);
+  - planning envelope 16 / 3 / 4 with revised cumulative accounting (RD-11);
+  - one conditional schema, 14 families, `schedule=none-provision` (RD-14).
+
+  No governing amendment is proposed.
+- **Builder disposition for each of SD-IR-01 to SD-IR-07:** PROPOSED CORRECTION — PENDING INDEPENDENT
+  RE-VERIFICATION. SD-IR-03 is submitted with its stated irreducible scheduling-delay residual, which is detected and
+  not prevented.
+- **Independent dispositions (unchanged):** all seven PARTIALLY CLOSED (Assignment 6). No design or engineering
+  finding is closed. Engineering register unchanged: 43 / 16 / 0 (59).
+- RD-01 to RD-14 remain owner selections. E-1 to E-19 (E-19 new: mirror destinations) remain UNVERIFIED.
+- Assignment 8: APPROVED AS NEXT STAGE — NOT RELEASED.
+
 ---
 
 ## Decision trail (preserved; superseded where the approved record differs)

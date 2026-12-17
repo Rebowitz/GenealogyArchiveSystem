@@ -1,27 +1,37 @@
-# Gate B Preparation-Control Subsystem Design — Revision 2 (D4-46 Assignment 5)
+# Gate B Preparation-Control Subsystem Design — Revision 3 (D4-46 Assignment 7)
 
-> **PROPOSED DESIGN — NOT APPROVED FOR IMPLEMENTATION**
+> **PROPOSED — NOT APPROVED FOR IMPLEMENTATION — PENDING INDEPENDENT RE-VERIFICATION**
 >
-> This is Revision 2 of the proposed preparation-control subsystem design. It replaces Revision 1 as a complete,
-> integrated normative proposal; it is not a correction addendum. It is not an approved implementation
-> specification and authorizes nothing: no corrective implementation, persistent operation, live trust
-> verification, credential use, enrolment, recording, export, retention, cleanup, cloning or calibration.
+> This is Revision 3 of the proposed preparation-control subsystem design. It replaces Revision 2 as one integrated
+> normative proposal: it is a consolidation, not an addendum. It is not an approved implementation specification and
+> authorizes nothing. In particular it authorizes no corrective implementation, persistent operation, live trust
+> verification, credential use, enrolment, recording, export, retention, cleanup, cloning, calibration or storage
+> acquisition.
 >
-> It was written under D4-46AG (Assignment 5) to correct the seven design findings of the Assignment 4 independent
-> review, D4-46-SD-IR-01 to SD-IR-07. It has **not** been independently re-verified: that is Assignment 6
-> (D4-46AH), which is on hold pending explicit owner release. No design finding is closed by this document, and no
-> engineering finding disposition changes: the register stays at 43 CLOSED, 16 PARTIALLY CLOSED, 0 OPEN (59).
+> It was written under D4-46AS (Assignment 7) to resolve the seven residual design deficiencies the Assignment 6
+> independent re-verification found: D4-46-SD-IR-01 to SD-IR-07, all PARTIALLY CLOSED, five BLOCKING and two MAJOR.
+> It has **not** been independently re-verified; that is Assignment 8 (D4-46AT), which is approved as the next stage
+> but not released. This document closes no design finding. It changes no engineering finding disposition: the register
+> stays at 43 CLOSED, 16 PARTIALLY CLOSED, 0 OPEN (59). Every correction here is **PROPOSED CORRECTION — PENDING
+> INDEPENDENT RE-VERIFICATION**.
 
 ## Revision history
 
 | Revision | Commit | Blob | Bytes | SHA-256 | Status |
 |---|---|---|---:|---|---|
-| 1 (D4-46 Assignment 3) | `bbbf2099f5756959a3be36acaf9ee559a6db3f4e` | `1c8b8ab3bdde3abe3c59c45997da580603e5b86d` | 183,205 (1,983 lines) | `ceddc264e3f0c21a2e43011392233d5a7b83f17713d1024c9b2b6e08167ed1e7` | Independently reviewed (Assignment 4): REVISIONS REQUIRED. Not accepted for implementation (D4-46W). Retained in Git history. |
-| 2 (D4-46 Assignment 5) | this document | — | — | — | PROPOSED — NOT APPROVED FOR IMPLEMENTATION; pending focused independent re-verification (Assignment 6, on hold) |
+| 1 (D4-46 Assignment 3) | `bbbf2099f5756959a3be36acaf9ee559a6db3f4e` | `1c8b8ab3bdde3abe3c59c45997da580603e5b86d` | 183,205 (1,983 lines) | `ceddc264e3f0c21a2e43011392233d5a7b83f17713d1024c9b2b6e08167ed1e7` | Assignment 4: REVISIONS REQUIRED. Not accepted (D4-46W). Retained in Git history. |
+| 2 (D4-46 Assignment 5) | `32f6a700b31a87622309a6c3d7b9d9778f0bdabc` | `e553762962a6409bfd6c8aec2d1e1ac34b92aab0` | 328,356 (3,724 lines) | `be34946d0c47821738c43a7ad23b5ccf9d2face9ba42984582cb56aa3a161ddb` | Assignment 6: REVISIONS REQUIRED. Not accepted for implementation (D4-46AI). Retained in Git history. |
+| 3 (D4-46 Assignment 7) | this document | — | — | — | PROPOSED — NOT APPROVED FOR IMPLEMENTATION — PENDING INDEPENDENT RE-VERIFICATION (Assignment 8, not released) |
 
-The Revision 1 → Revision 2 contract mapping, finding by finding, is in
-[`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-5-DESIGN-REVISION-TRACEABILITY.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-5-DESIGN-REVISION-TRACEABILITY.md).
-That document is traceability only. Where it and this design differ, this design is the proposal.
+Finding-by-finding traceability is in
+[`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-7-DESIGN-CONSOLIDATION-TRACEABILITY.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-7-DESIGN-CONSOLIDATION-TRACEABILITY.md).
+That document is builder traceability only. Where it and this design differ, this design is the proposal.
+
+**Reading rule.** Revision 3 is self-contained. Earlier mechanisms are named only as historical or rejected
+alternatives, always labelled as such; none of them is normative here. The single normative statement of each
+contract is the section named in §1.3. Prose, diagrams (§21), traces (§22–§24) and vectors (§19) are derived from those
+sections. If any derived text disagrees with its governing section, the governing section controls and the
+disagreement is a defect.
 
 ---
 
@@ -29,17 +39,18 @@ That document is traceability only. Where it and this design differ, this design
 
 | Item | Identity |
 |---|---|
-| Accepted governing baseline | `b2cbd5836e9a761e9a971c76abb035cea06a5740` (`origin/phase-4`; owner-accepted, D4-46U) |
-| Accepted feasibility administrative baseline | `d36e32485e6d6a46ff6fad11598bda9b73cc21a7` (owner-accepted within its reviewed scope, D4-46U) |
-| Assignment 3 commits | `cb6faed71f384a71cb12e0594edc79bfbd2f4f01` (A), `bbbf2099f5756959a3be36acaf9ee559a6db3f4e` (B); population accepted within reviewed scope (D4-46W) |
-| Executable baseline inspected | `f87ff5fb1a0120754fdb4fb3139d911aa8dec5ed` (D4-45 final executable baseline). The `gateb/` source is unchanged since it. |
-| Authorization of this revision | D4-46AG (2026-12-16): Assignment 5, design revision only |
-| Independent review being answered | [`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-4-INDEPENDENT-SUBSYSTEM-DESIGN-REVIEW.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-4-INDEPENDENT-SUBSYSTEM-DESIGN-REVIEW.md) (blob `9907758a`, 61,561 bytes, SHA-256 `934a00e1…904c0a8`) |
-| Governing commission | [`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-5-DESIGN-REVISION-COMMISSION.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-5-DESIGN-REVISION-COMMISSION.md) |
+| Accepted governing baseline | `b2cbd5836e9a761e9a971c76abb035cea06a5740` (`origin/phase-4`; D4-46U) |
+| Accepted feasibility administrative baseline | `d36e32485e6d6a46ff6fad11598bda9b73cc21a7` (D4-46U) |
+| Executable baseline inspected | `f87ff5fb1a0120754fdb4fb3139d911aa8dec5ed` (D4-45 final). The `gateb/` source is unchanged since it. |
+| Revision 2 | `32f6a700b31a87622309a6c3d7b9d9778f0bdabc` (D4-46 Assignment 5 B) |
+| Assignment 7 Commit A | `a8a68d7` (D4-46AI–AT recorded; Assignment 6 report and Assignment 7 commission preserved) |
+| Authorization of this revision | D4-46AS (2026-12-16): Assignment 7, documentation only |
+| Independent review answered | [`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-6-FOCUSED-INDEPENDENT-SUBSYSTEM-DESIGN-REVERIFICATION-REPORT.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-6-FOCUSED-INDEPENDENT-SUBSYSTEM-DESIGN-REVERIFICATION-REPORT.md) (50,487 bytes, SHA-256 `aaebcf91…2607d`) |
+| Governing commission | [`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-7-DESIGN-CONSOLIDATION-COMMISSION.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-7-DESIGN-CONSOLIDATION-COMMISSION.md) |
 | Engineering findings addressed (future closure only) | D4-43-IR-02, D4-43-IR-03, D4-44-IR-02 (all PARTIALLY CLOSED; unchanged) |
-| Design findings addressed | D4-46-SD-IR-01 to SD-IR-05 (BLOCKING), SD-IR-06 and SD-IR-07 (MAJOR); all OPEN pending independent re-verification |
+| Design findings addressed | D4-46-SD-IR-01 to SD-IR-05 (BLOCKING), SD-IR-06 and SD-IR-07 (MAJOR); all PARTIALLY CLOSED independently; none closed here |
 
-Accepted governing documents (at `b2cbd58`; unchanged by this revision):
+Accepted governing documents (at `b2cbd58`; unchanged):
 
 | Document | Blob | Bytes | SHA-256 |
 |---|---|---:|---|
@@ -48,21 +59,18 @@ Accepted governing documents (at `b2cbd58`; unchanged by this revision):
 | `PHASE-4-WP1-GATE-B-EXECUTION-PREREQUISITES.md` | `75da8b6c0ff9ec8b884a51cd3fb55e6f1874ff82` | 6,184 | `6cbef160dc25ae2a09d56ac249255b9ba9f9e3975f693203a38b8f0da250a875` |
 | `PHASE-4-DECISIONS.md` (governing register) | `4fb9c865c0e3caff79d9e629edf06ff36c27c2bc` | 89,354 | `57293ec8733c99bd3b8167e1ae69bfa3e6582fa973cd0771e1c8311625216909` |
 
-**Statement classes.** The commission (§6) requires eight distinctions. Every normative statement carries one tag:
+**Statement classes.** Every normative statement carries one tag:
 
 | Tag | Class | Meaning |
 |---|---|---|
-| **[REQ]** | Accepted governing requirement | A governing-document requirement or an accepted owner decision earlier than D4-46W |
-| **[DIR]** | Approved design direction | Owner-approved D4-46W–AH direction this design must satisfy |
+| **[REQ]** | Accepted governing requirement | A governing-document requirement or an owner decision earlier than D4-46W |
+| **[DIR]** | Approved owner direction | D4-46W–AH and D4-46AI–AT directions this design must satisfy. Conditional directions stay conditional. |
 | **[PROP]** | Proposed normative mechanism | A mechanism this document proposes; not approved |
-| **[FACT]** | Verified source behaviour | Source fact at the executable baseline, with a reference |
-| **[SRC-EXP]** | Source-derived failure sequence | What the source or a proposed contract implies would happen; not executed |
-| **[EMP]** | Empirical assumption | Depends on behaviour that needs future observation (§32.2); no credit is taken |
+| **[FACT]** | Verified source behaviour | Source fact at the executable baseline, with a line reference |
+| **[SRC-EXP]** | Source-derived failure sequence | What source or a proposed contract implies would happen; nothing executed |
+| **[EMP]** | Empirical assumption | Depends on behaviour needing future, separately authorized observation (§30); no credit taken |
 | **[IMPL]** | Future implementation | Work a future authorized implementation must do |
 | **[OPV]** | Future operational verification | Evidence only a separately authorized persistent operation can supply |
-
-Sections carried over from Revision 1 keep their original `[OWNER]` tags. These now refer to §30, where every
-Revision 1 decision is mapped to its D4-46W–AH disposition.
 
 Line references are to files at the executable baseline. `GateBVm.psm1` is `gateb/vm/GateBVm.psm1`; Java classes
 are under `gateb/src/gateb/`.
@@ -71,133 +79,104 @@ are under `gateb/src/gateb/`.
 
 ## 1. Executive summary
 
-### 1.1 What is retained from Revision 1
+### 1.1 Result of the consolidation
 
-Revision 2 keeps the parts of Revision 1 that Assignment 4 accepted or supported:
+Assignment 6 found that Revision 2's mechanisms were individually reasonable but did not compose. There were six
+seams: a guest-visible fact missing at the admission boundary, initiation checked too early, a pin rule its own traces
+broke, last-copy custody exposed between verification and deletion, journal authority moving during final closeout,
+and two normative schemas. Revision 3 closes each seam with **one** contract and removes the mechanisms that created
+it. In summary:
 
-- **Closed-scope succession** (Alternative B) as the candidate basis [DIR D4-46X]. The resource arithmetic that
-  rejects co-resident guests is unchanged (§27).
-- The baseline inventory G-01 to G-16. Revision 2 extends it with the alternate and implicit effect paths that
-  Assignment 4 IR-02 named (§4.4).
-- The separation of completeness concepts, extended from seven to nine (§15.1).
-- The explicit retirement plan with no combined VM effect, extended with indirect effects and custody bindings (§17).
-- The noncircular witnessed enrolment procedure (§14.2).
-- Stop-and-reconcile recovery with no automatic retry of an ambiguous destructive effect (§12).
-- The Model A / Model B trust split and the credential separation (§14.1, §14.5).
+| Concern | Revision 2 | Revision 3 (proposed) |
+|---|---|---|
+| Guest activation boundary | Two media (M_L, M_A); L5 required a host attachment settlement the guest never saw | **Authenticated epoch commitment** is the boundary. One epoch medium per epoch is built only after EPOCH-COMMITTED is durably acknowledged. Attachment settlement is a host custody fact only. (§12) |
+| Execution ownership | Per-effect PowerShell or Java delegate; parent check once, before initiation | File effects run **in-process** in the executor; no delegation. Hyper-V, ISO and mount verbs run in **one effect host per transition**, which holds its own lock range. Its gate is a live round trip to the executor immediately before each invocation. Recovery cannot start while it lives. (§9) |
+| Timing | Several separately checked windows, the last one 30 s before a delegated call | **One controlling deadline** per slot: the earliest of all applicable bounds, carried as a budget measured on the initiator's own monotonic clock from its own gate request. Guest skew **shortens** the window. (§10) |
+| Owner pins | Pin with reuse of a generation across transitions (contradicted by the traces) | **One authority per ordinary transition**, pinned at exactly the current head; generation strictly increasing. 17 issuances in the minimum lifecycle. (§16) |
+| Custody | One destination, re-verified adjacently | **Two independently verified retained copies (A and B) in distinct failure domains** before any source removal. A single independent destination failure at any moment leaves a verified copy. (§15) |
+| Journal | Workspace journal, destination snapshots, final handoff to a destination continuation | **One enduring journal outside the workspace from genesis**, with synchronous mirrors at A and B. A record is acknowledged only when all three copies hold it. **No authority transfer exists.** (§8, §17) |
+| Schemas | Two clauses disagreeing on the provision `schedule` key; `history-open` missing from one table | **One conditional schema per family** (§18). 14 families instead of 18. `schedule=none-provision` and `history-open` are fixed in one table. |
 
-### 1.2 What Revision 2 changes
+### 1.2 What is retained
 
-The seven findings share interfaces, so Revision 2 corrects them as one design. Six coordinated mechanisms replace
-the Revision 1 constructs that Assignment 4 found inadequate. Each is proposed [PROP] and none is approved.
+- Closed-scope succession (Alternative B) as the candidate [DIR D4-46X, D4-46AJ].
+- The baseline inventory G-01 to G-26 (§4), the effect inventory principle, stop-and-reconcile recovery, positive
+  provision attribution by creation tag and nonce path, the provision-only retirement authority, the noncircular
+  witnessed enrolment, the Model A / B / C split and credential separation.
+- The entire-population custody manifest, the nine distinct completeness concepts, the unresolved-source default
+  `retain-source` with its exact acknowledgement, the exact retirement plan grammar and the checkpoint-free minimum.
+- The GJ hash-chained, committed-by-bytes journal framing and the two-step additive correction contract.
 
-1. **One authoritative host journal (SD-IR-06, SD-IR-04).**
-   - Format: a hash-chained, sequence-numbered, append-only journal in segment files.
-   - It replaces the R3 host ledger, the R9 cleanup ledger and the `vm-ids.txt` registry as authorities. Those
-     files survive only as non-authoritative projections (§8).
-   - It is also the single authoritative **scope index**: scope opening, abandonment, closure, supersession and
-     final closeout are journal records. The owner pins its head (sequence and chain digest) into every
-     owner-approved authority record. That pin is the independently established completeness boundary for scope
-     history (§18).
-2. **Live executor ownership separated from durable history (SD-IR-02).**
-   - One executor process per transition holds an operating-system exclusive lock for the transition's lifetime.
-     The OS releases the lock only when the process exits. The lock lives at a host-configuration path outside the
-     workspace (§9).
-   - Each PowerShell or Java child that performs an effect is a *delegate*. It must present a per-effect secret
-     whose digest is in a committed intent record. Knowing a transition identifier is not enough.
-   - Recovery runs under fresh owner authority that names the original transition by digest. It must first
-     establish the finality of the prior executor, its delegates and any Hyper-V job (§12).
-3. **Canonical authority A with point-of-effect commitment (SD-IR-03).**
-   - A is a complete canonical tuple with immutable base fields and enumerated derived fields, including observed
-     medium identities. It is recomputed from fresh sources and compared field by field (§10).
-   - Every effect follows one commitment sequence (§11.2): ownership → A → target and resource observation →
-     freshness → durable intent → final initiation eligibility within a 30-second initiation deadline → initiation
-     → outcome observation → settlement.
-   - If final eligibility fails after the intent is written, an ABANDONED record follows, and the delegate is never
-     spawned.
-   - Authority freshness is finite and enforced for every effect, including the final non-VM deletion tail. The
-     proposed bounds (not approved) are a 10-minute ordinary freshness window, 2-minute designated reconfirmation
-     and per-class maximum effect durations (§10.4).
-4. **Two-medium launch activation with epoch preimages (SD-IR-01).** This is Alternative A of D4-46Y.
-   - A per-launch *launch medium* carries the owner-approved authority, the schedule, the exact enrolment receipt
-     and the exact launch registration. The registration commits to the digests of per-epoch secrets.
-   - A separate *activation medium* is built only after the launch medium's attachment settlement is durably
-     journaled and an EPOCH-COMMITTED record is durable. It carries the exact settlement and epoch record bytes and
-     the epoch secret.
-   - The guest refuses evidence-producing activity unless it holds both media, verifies the chain and the secret's
-     preimage, claims the epoch for its current boot in a durable guest register, and is inside the epoch's bounded
-     validity window.
-   - Phase ownership is a durable create-new claim, made under a guest OS lock, before any directory, log, freeze
-     or unit effect (§13).
-5. **Continuing independent custody (SD-IR-05).**
-   - An entire-population custody manifest covers every registered attempt, export attempt, adverse member and
-     retained host record (§15.3).
-   - Retirement verifies the destination adjacent to **each** source-removal effect: physical identity, retention
-     marker and exact member digests, at most 30 seconds before initiation. It refuses otherwise (§16).
-   - An unresolved source is retained by default. Retiring one needs an exact owner-approved acknowledgement (§16.4).
-6. **External final survivor (SD-IR-04).**
-   - Final closeout preserves the complete journal and every verification input at the independent destination
-     first.
-   - It then hands the authoritative journal over to a destination continuation segment and retires workspace
-     objects in a fixed order.
-   - Last, it writes a FINAL-CLOSEOUT survivor that can be verified from retained bytes alone after the workspace is
-     gone.
-   - `workspace.id` is removed as the final workspace effect, after its exact bytes are preserved (§19).
+### 1.3 Single normative statement of each contract
 
-The enrolment receipt is carried byte-exactly on the launch medium and verified by the guest against its own observed
-machine digest and SMBIOS UUID. The host verifies the VM GUID (§14).
+| # | Contract | Governing section |
+|---:|---|---|
+| 1 | Guest-visible activation | §12 |
+| 2 | Actual effect initiation | §10.3–§10.5, §11.2 |
+| 3 | Live ownership and recovery | §9 |
+| 4 | Authority freshness | §10.6–§10.8 |
+| 5 | Resource commitment | §11.4 |
+| 6 | Owner-pin progression | §16.2 |
+| 7 | Scope history | §16.3–§16.6 |
+| 8 | Independent custody | §15 |
+| 9 | Journal authority | §8 |
+| 10 | Final closeout | §17 |
+| 11 | Canonical schema | §7, §18 |
 
-### 1.3 Principal remaining limits
+### 1.4 Minimum lifecycle determination (CR-11 §19.2)
 
-- **Empirical prerequisites (§32.2) [EMP].** The design depends on several host behaviours not yet observed:
-  - OS lock release on process exit;
-  - Hyper-V job observability and finality;
-  - WMI creation with an atomic attribution tag;
-  - read-only mount side effects;
-  - guest raw clock behaviour;
-  - flush and namespace durability on the actual devices;
-  - destination identity and custody.
+**Yes, conditionally.** Under the proposed normative design, assuming only the stated prerequisites and that each is
+later verified, the minimum cold Linux-to-Windows lifecycle can be completed. Trace A (§22) is the supporting trace:
+17 ordinary transitions, each under its own pinned authority, from genesis to a sealed history verified from retained
+copies alone. Trace B (§23) and Trace C (§24) show the supported interruption and custody-failure paths.
 
-  No credit is taken for any of them. Each has a defined fail-closed refusal if it is not established.
-- **Trusted-operator boundary [REQ].** Arbitrary activity by host administrators outside Gate B tooling is not
-  excluded. The design detects some of it (unattributed resources, unauthorized VM state changes, register
-  rollback) but does not claim to prevent it (§6.3).
-- **Pending owner decisions (§30).** D4-46Y and D4-46AE deferred the mechanism selections, and D4-46Z deferred the
-  numerical policies. §30 sets out decision-ready proposals. None is approved.
+The conditions are explicit:
+- The empirical prerequisites of §30 must hold. Where one fails, its stated refusal applies. Two of those refusals
+  would make the minimum lifecycle infeasible as specified rather than merely slower: E-3 failing for VMMS job
+  finality, and E-8 failing for guest clock assurance (§30.3).
+- Two independent retention destinations in distinct failure domains must exist and stay connected through every
+  journal-writing transition (§8.4, §15.2). Their availability is an owner prerequisite, not a fact this design
+  establishes.
+- The owner must perform 25 mandatory actions (§16.4).
+
+No transition in Trace A is blocked under the corrected rules. This determination is the builder's and is pending
+independent re-verification.
+
+### 1.5 Principal remaining limits
+
+- **Empirical prerequisites (§30) [EMP].** None is verified and no credit is taken. Each has a fail-closed refusal.
+- **Trusted-operator boundary [REQ].** Activity by host administrators outside Gate B tooling is detected where
+  observable, never claimed to be prevented (§6.3).
+- **Scheduling delay between the final software gate and the external call** cannot be eliminated. It is bounded by
+  a gate allowance and detected afterwards (§10.4). It is not claimed to be atomic.
+- **Guest exposure after owner withdrawal** is bounded by the epoch window, at most T_epoch, because the offline guest
+  cannot observe withdrawal (§10.7).
+- **Owner selections pending (§29).** No mechanism, number or physical arrangement here is approved.
 
 ---
 
 ## 2. Scope and exclusions
 
 **In scope.** The preparation-control subsystem of Gate B feasibility tooling under `gateb/`:
-- the authority guard composition;
-- schedule, attempts and recorders;
-- authority and activation media;
-- host transitions;
-- live execution ownership and recovery;
-- resource admission;
-- export, custody, preservation, retirement and closure;
-- provisioning recovery;
-- enrolment receipt binding;
-- scope history;
-- sequential Linux and Windows lifecycle closure;
+- authority admission;
+- the enduring journal and its mirrors;
+- live ownership, the effect host and recovery;
+- effect initiation and resources;
+- launch, activation and guest phase ownership;
+- enrolment binding;
+- evidence population and export;
+- dual-destination custody and exact retirement;
+- scope history and succession;
 - final closeout.
 
-**Out of scope.** Any redesign of the following:
-- Architecture C;
-- the product (`src/`);
-- the installer (`deploy/`);
-- the formal proof harnesses (Proofs 1–3, AU-9);
-- hosted CI;
-- trust verification procedures beyond the binding points in §14;
-- clone and stalled-copy calibration mechanics;
-- the thirteen broader partial findings, except where §3.4 names a dependency.
+**Out of scope.** Any redesign of Architecture C, the product (`src/`), the installer (`deploy/`), the formal proof
+harnesses (Proofs 1–3, AU-9), hosted CI, trust-verification procedures beyond the binding points of §13, clone and
+stalled-copy calibration mechanics, and the thirteen broader partial findings except as §3.4 names.
 
-**Exclusions honoured [REQ, commission §28].** No source, test, script, workflow or configuration file was changed.
-No build, test, SQL or CI was executed. No VM, medium, credential, enrolment, recording, export, retention or cleanup
-operation was performed. Nothing was purchased.
-
-Every trace (§23) and scenario (§26) is a design walkthrough. All arithmetic is modeled. Every identity in §21 and §23
-is manufactured and illustrative.
+**Exclusions honoured [REQ, commission §29–§30].** No source, test, script, workflow or configuration file was changed.
+No build, test, SQL, CI, Hyper-V, storage, credential, enrolment, recording, export, retention or cleanup activity
+occurred. Nothing was purchased. All traces and scenarios are design walkthroughs. Identities, digests, sequence
+numbers and timings in §19 and §22–§24 are manufactured or illustrative and are not host observations.
 
 ---
 
@@ -205,243 +184,267 @@ is manufactured and illustrative.
 
 ### 3.1 Engineering findings targeted (future closure only)
 
-| Finding | Residual defect (D4-45 review) | Revision 2 response |
+| Finding | Residual defect (D4-45 review) | Revision 3 response |
 |---|---|---|
-| **D4-43-IR-02** (MAJOR) | Recorder admission does not consume an admitted launch registration. Running-guest, direct, restart and resume paths bypass it. Interrupted invocations are invisible. Export refusal is too late. A registered tail without evidence coexists with export COMPLETE. Unresolved attempts reach the receipt without an explicit disposition. | §13 activation, epochs and phase claims; §15 population and manifest; §16.4 unresolved-source acknowledgement |
-| **D4-43-IR-03** (MAJOR) | Separate admissions inside one host transition are never compared. Expiry and rollover span workflows. Grouped removals and merges run under an earlier admission. Commitment points are undefined. | §9 executor ownership; §10 canonical A and freshness; §11 effect inventory and commitment sequence |
-| **D4-44-IR-02** (BLOCKING at baseline) | The one-schedule deletion verifier cannot account for an earlier closed scope. Preserved Linux exports block full cleanup. The combined VM effect hides checkpoint and merge effects. | §17 exact plan; §18 scope history and closure; §19 final closeout |
+| **D4-43-IR-02** (MAJOR) | Recorder admission does not consume a launch registration; bypass paths; invisible interruptions; late export refusal; tail without evidence coexisting with COMPLETE; unresolved attempts without disposition | §12 epoch activation and claims; §14 population; §15.5 acknowledgement |
+| **D4-43-IR-03** (MAJOR) | Separate admissions never compared; expiry spans workflows; grouped effects under earlier admission; undefined commitment points | §9 ownership; §10 controlling deadline; §11 effect inventory and commitment sequence |
+| **D4-44-IR-02** (BLOCKING at baseline) | One-schedule deletion verifier; preserved exports block cleanup; combined VM effect | §15 exact retirement; §16 scope history; §17 final closeout |
 
-The D4-44-IR-01 residual (an abandoned first stage strands the workspace) is addressed by the provision-only
-retirement authority (§12.6). D4-44-IR-01 itself remains CLOSED within its accepted historical scope.
+D4-44-IR-01 remains CLOSED within its accepted historical scope. Its residual (an abandoned first stage strands the
+workspace) is addressed by the provision-only retirement authority (§9.9).
 
-### 3.2 Design findings answered (Assignment 4)
+### 3.2 Residual design findings answered (Assignment 6)
 
-| Finding | Class | Revision 2 primary sections | Correction matrix |
+| Finding | Class (residual) | Disposition (independent) | Revision 3 governing sections |
 |---|---|---|---|
-| D4-46-SD-IR-01 | BLOCKING | §13, §14.4, §22.3 | §31 |
-| D4-46-SD-IR-02 | BLOCKING | §9, §11.4, §12 | §31 |
-| D4-46-SD-IR-03 | BLOCKING | §10, §11 | §31 |
-| D4-46-SD-IR-04 | BLOCKING | §18, §19 | §31 |
-| D4-46-SD-IR-05 | BLOCKING | §15, §16, §17 | §31 |
-| D4-46-SD-IR-06 | MAJOR | §8 | §31 |
-| D4-46-SD-IR-07 | MAJOR | §7, §20, §21, §14.4 | §31 |
+| D4-46-SD-IR-01 | BLOCKING | PARTIALLY CLOSED | §12, §13 |
+| D4-46-SD-IR-02 | BLOCKING | PARTIALLY CLOSED | §9 |
+| D4-46-SD-IR-03 | BLOCKING | PARTIALLY CLOSED | §10, §11, §12.6 |
+| D4-46-SD-IR-04 | BLOCKING | PARTIALLY CLOSED | §16, §22 |
+| D4-46-SD-IR-05 | BLOCKING | PARTIALLY CLOSED | §15, §24 |
+| D4-46-SD-IR-06 | MAJOR | PARTIALLY CLOSED | §8, §17, §23 |
+| D4-46-SD-IR-07 | MAJOR | PARTIALLY CLOSED | §7, §13, §18, §19 |
 
-### 3.3 Governing requirements and approved directions consumed
+### 3.3 Requirements and directions consumed
 
 | Ref | Requirement or direction | Where honoured |
 |---|---|---|
-| R-1 [REQ] | Named persistent authorization: the owner-approved record whose digest comes from the owner channel. Results labelled `PERSISTENT PREPARATION OBSERVATION — NOT GATE B EVIDENCE`. No AU-9, network-filesystem, Gate C or WP2 authority. | §10, §20.1 |
-| R-2 [REQ] | Ceiling 140 GiB = 150,323,855,360 B; floor 30 GiB = 32,212,254,720 B; one active guest; 5 GiB = 5,368,709,120 B headroom; stricter authenticated limits apply. | §11.6, §27 |
-| R-3 [REQ] | Checkpoint-free Windows procedure | §17.6, §27 |
-| R-4 [REQ] | D-8 identity and Linux exclusion schedules; V-H(5); V-H(6) clone lineage (a rebuild is not a clone) | §27.6 |
-| R-5 [REQ] | D4-45D: cross-generation continuation deferred; `supersedes` refuses | §18.6 |
-| R-6 [REQ] | D4-46F: Model A for admission-only work; Model B before evidence-bearing work and independently approved retention; Model C deferred | §14.1 |
-| R-7 [REQ] | Git-backed retention refused (owner-channel receipt only) | §16.1 |
-| R-8 [REQ] | Saved-state resume refused (D4-45 CP-03) | §13.7, §17.6 |
-| R-9 [REQ] | Architecture C, Gate A, complete-token comparisons, Proof 2(f)/(q), AU-5/6/7/9, OD-R5, OD-R10, B-7, W16 evidence | §32.1 |
-| X [DIR D4-46X] | One discoverable, durable, authoritative scope history; complete predecessor validation before any successor provisioning effect; no adoption; continuing custody; one scope index using existing mechanisms | §18 |
-| Y [DIR D4-46Y] | Evaluate activation A and B; recommend one complete mechanism; per-launch medium only a candidate | §13.1–§13.2, §30 RD-01 |
-| Z [DIR D4-46Z] | Reconfirmation before designated effects and a finite, enforced freshness deadline for all remaining effects. No new effect after expiry, withdrawal, indeterminate owner state or verification failure. In-flight effects may only be observed to settlement. Numbers deferred; the 2-hour margin is not approved. | §10.4, §30 RD-02–RD-04 |
-| AA [DIR D4-46AA] | Retain unresolved sources by default; exact acknowledgement; retire enumerated local exports and media only after continuing custody through each source-removal boundary; preserve shared history until verified final closeout | §16 |
-| AB [DIR D4-46AB] | Checkpoint-free minimum; Saved resume prohibited; unexpected Saved refuses; Saved discard deferred | §13.7, §17.6 |
-| AC [DIR D4-46AC] | Separate provision-only retirement authority; positive attribution; exclusive recovery; affirmative settlement; ambiguous resources preserved; prerequisite before live admission-only authority | §12.5–§12.6 |
-| AD [DIR D4-46AD] | Bind the exact witnessed receipt and VM/machine identity into owner-approved recording authority before issuance; verify at host admission, guest admission and export; preserve exact receipt bytes independently | §14 |
-| AE [DIR D4-46AE] | Independently durable final-closeout record; exact ordering; one `workspace.id` policy; exclusive recovery; one journal commitment contract; additive correction | §8, §12, §19 |
-| AF [DIR D4-46AF] | One coordinated future implementation assignment with internal milestones and a whole-composition independent review | §29 |
+| R-1 [REQ] | Named persistent authorization through the owner channel; results labelled `PERSISTENT PREPARATION OBSERVATION — NOT GATE B EVIDENCE`; no AU-9, network-filesystem, Gate C or WP2 authority | §10, §18.1 |
+| R-2 [REQ] | Ceiling 140 GiB = 150,323,855,360 B; floor 30 GiB = 32,212,254,720 B; headroom 5 GiB = 5,368,709,120 B; one active guest; stricter authenticated limits apply | §11.4, §27 |
+| R-3 [REQ] | Checkpoint-free Windows procedure | §15.7, §27 |
+| R-4 [REQ] | D-8 identity and Linux exclusion schedules; V-H(5); V-H(6) clone lineage | §27.6 |
+| R-5 [REQ] | D4-45D: cross-generation continuation deferred; `supersedes` refuses | §16.6 |
+| R-6 [REQ] | D4-46F: Model A admission-only; Model B before evidence-bearing work and independently approved retention; Model C deferred | §13.1 |
+| R-7 [REQ] | Git-backed retention refused | §15.2 |
+| R-8 [REQ] | Saved-state resume refused | §12.8, §15.7 |
+| R-9 [REQ] | Architecture C, Gate A, complete-token comparisons, Proof 2(f)/(q), AU-5/6/7/9, OD-R5, OD-R10, B-7, W16 evidence | §32 |
+| D4-46X–AH [DIR] | Earlier Assignment 4 directions (scope index, activation alternatives, freshness, custody, checkpoint-free minimum, provision recovery, receipt binding, final closeout, coordinated implementation) | Unchanged in force; refined by AI–AT below |
+| **D4-46AI** | Accept the Assignment 6 verdict; seven partially closed findings; Revision 2 not accepted | §0, §3.2 |
+| **D4-46AJ** | Retain Architecture C and closed-scope succession; consolidate rather than expand; no general continuation | §1, §28 |
+| **D4-46AK** (RD-01) | Epoch commitment preferred as the guest-visible boundary; attachment settlement a host custody and recovery fact | §12 |
+| **D4-46AL** (RD-05, 06, 13) | Prefer eliminating unnecessary delegation; conditional policies for fresh reconcile-only recovery, exclusive recovery, affirmative finality, positive attribution and separately authorized later effects; missing process, missing job, timeout or unchanged resource is never finality | §9 |
+| **D4-46AM** (RD-02, 03, 04) | Earliest controlling deadline at actual initiation; conservative clock uncertainty; no new effect after expiry; new versus settling effects distinguished; methodology approved conditionally; numbers not approved | §10, §11 |
+| **D4-46AN** (RD-12) | Fresh, strictly increasing, owner-pinned authority per ordinary transition; quantify owner interactions; no multi-transition optimization | §16, §22 |
+| **D4-46AO** (RD-08) | Single-destination adjacency rejected; survive one independent destination failure; prefer two verified copies in distinct failure domains; apply to all retained populations; no inference of independence from directories or labels | §15, §24 |
+| **D4-46AP** (RD-07, 09, 10) | Prefer an enduring journal outside the workspace from genesis; evaluate elimination of transfer; marker removal only conditionally | §8, §17 |
+| **D4-46AQ** (RD-11) | Planning envelope 16 launches, 3 exports, 4 epochs; exact cumulative accounting; no feasibility credit | §11.4, §27.4 |
+| **D4-46AR** (RD-14) | One conditional schema; `schedule=none-provision`; consistent `history-open`; historical formats inspection-only | §7, §18 |
+| **D4-46AS** | Authorize this documentation-only revision | §2 |
+| **D4-46AT** | Focused independent re-verification (Assignment 8) required; not released | §0 |
 
-### 3.4 Broader partial findings: dependencies only (none claimed closed)
+### 3.4 Broader partial findings: dependencies only
 
-These are unchanged from Revision 1. GB-IR-01, GB-IR-03 and GB-IR-06 depend on preparation-control mechanisms. The
-same holds for PREP-001, PREP-006, PREP-007, PREP-009 and PREP-011. GAS-P4-007 (classification discipline) is consistent
-with §15.1. GAS-P4-008 (installer) is untouched (I-7). GAS-P4-012 and FP-IR-01 (owner channel trust) are preserved
-(§14.5). GAS-P4-017 (clone lineage) is preserved (§27.6). None changes disposition.
-
----
-
-## 4. Current implementation and authoritative-state inventory
-
-§4.1–§4.4 are retained from Revision 1 without change of substance. They describe the executable baseline
-`f87ff5fb` [FACT]. Revision 1 section references inside them (for example "§4.4 G-11") refer to this section.
-
-### 4.1 Components traced [FACT]
-
-| Component | Path and principal symbols | Role |
-|---|---|---|
-| Persistent guard | `guard/PersistentGuard.java`: `Request` :130, `Verdict` :137, `parse` :207, `mediumProblem` :248, pure `evaluate` :281–445, real-path `evaluate` :448/:461–493, `require` :496 | Record admission. Stage contract (:331, :355–362). Host and guest split (:421–440). Executable binding (:394–416). Schedule binding (:481–492). |
-| Request builder, admission and attempts | `identity/PersistentRequests.java`: `requestFor` :35, `highWaterFile` :84, `admit` :114–138, `admissionLine` :141, `openAttempt` :206–254, `requireInAttempt` :257, `lastPhase` :268, `closeAttempt` :278/:283 | The single admission entry. Generation high-water. Guest attempt opening. `ADMISSION-<phase>.txt` and `STATUS` (create-new, DSYNC). |
-| Schedule and retention contract | `guard/EvidenceSchedule.java`: `parse` :170, `bindingProblem` :347, `parseRecording` :403, `admissionProblem` :420–480, `applicableAttachments` :535, `launchLine` :550, `registered` :562–590, `registrationProblem` :593–637, `population` :653ff (UNRESOLVED branch :717–722), `receiptText` :924, `Plan`/`planText` :937–941, `cleanupLedgerProblem` :957 | The schedule population and attempt rules. Launch registration. Export population. Receipt and plan forms. |
-| Host evidence verifier | `identity/EvidenceMain.java`: `run` :78, `admitWithSchedule` :103, `register` :123–147, `exportVerify` :150, `verifyExport` :162, `retention` :202, `verifyRetention` :307 (scoped one-guest :313; export COMPLETE check :343), `plan` :439–541 (scoped evidence check :482; full branch :491; workspace children :518), `walk` :545 | `register`, `export-verify`, `receipt`, `cleanup-plan`, `cleanup-start` |
-| Owner channel | `guard/OwnerDigestChannel.java`: `HOST`/`GUEST` :62–63, pinned `GH` :70, medium constants :71–77, `Medium` :96, `Reading` :100, `runBounded` :247, `host()` :381 | The `GAS_GATEB_PV_APPROVED` host channel. The `GASPV` optical guest channel. |
-| Host CLI entry | `identity/PersistentGuardMain.java` :29 (calls `PersistentRequests.admit`, host side) | Called by `Assert-GateBAuthority` |
-| Read-only identity helpers | `identity/MachineDigestMain.java` (prints `machine_sha256`; needs no authority). `identity/PersistentBindingMain.java` (prints build, scripts and JDK bindings). | Enrolment observation and record preparation |
-| Guest recorders (evidence-producing) | `identity/VmIdentityRecord.java` :71 (`D-8-identity`/`record`), :76 `requireInAttempt`, :217 `closeAttempt`. `identity/VmVhRecord.java` :44 (`<schedule>`/`record`), :47, :78/:81. `maint/FreezeCli.java` :31 (`D-8-linux-exclusion`), :62/:73/:77. | Each calls `PersistentRequests.admit(..., hostSide=false, ...)` |
-| Host module | `vm/GateBVm.psm1`: limits :7–12; `Get-GateBEffectiveLimits` :52; `Get-GateBInventory` :87–181; `Test-GateBVmIdLines` :185; `Assert-GateBStorage` :213–250; `Test-GateBAdmission` :254; `Assert-GateBVm` :337; `Assert-GateBAuthority` :381–397; `Invoke-GateBEvidenceMain` :401; `ConvertFrom-GateBGuardOutput` :416; `Test-GateBMediumDescriptor` :438; `Add-GateBLedgerLine` :462; `Test-GateBAttachmentProvenance` :655; `Complete-GateBExport` :673; `Get-GateBEffects` :731–752 (`RemoveVm` :743); `Invoke-GateBAdmission` :755; `Invoke-GateBCreateVm` :769–791; `New-GateBGuest` :795–815; `Invoke-GateBAuthorityMedium` :820–896; `Invoke-GateBStartGuest` :903–933; `Invoke-GateBCleanup` :942–1031 | All host transitions |
-| Scripts | `vm/00-Preflight.ps1`, `01-CreateFolders.ps1`, `02-VerifyMedia.ps1`, `03-CreateVms.ps1`, `04-Status.ps1`, `05-Checkpoint.ps1` (calls `Assert-GateBAuthority`/`Assert-GateBStorage` directly, :12–26), `06-ExportEvidence.ps1`, `07-AuthorityMedium.ps1`, `08-StartGuest.ps1`, `09-Cleanup.ps1` | 03/07/08/09 are thin wrappers over the module. 05 and 06 contain their own logic. |
-
-### 4.2 As-is lifecycle [FACT unless tagged]
-
-| # | Transition (script) | Initiator → authorizer | Durable records read → written | Identity population | Resource observation | Actual effect | Settlement observation | Refusal and interruption | Recovery path |
-|---|---|---|---|---|---|---|---|---|---|
-| 1 | Workspace (01) | operator → `provision`-stage authority | → `workspace.id` (written once) | volume UniqueId | planning only | folders | none | throws before creating | none needed |
-| 2 | Media (02) | operator → `media` | record `media=` → none | ISO SHA-256 | planning | none (verification) | n/a | refuses | n/a |
-| 3 | Create guest (03) | operator → `provision` (stage=provision, `schedule_sha256=none`) | `vm-ids.txt` (lineage) → `vm-ids.txt` lines appended **after** each creation (`New-GateBGuest` :799–800, :809) | name, VM GUID, system/evidence disk ids | `Invoke-GateBAdmission` immediately before (:788): disk max + 2 GiB + RAM | `New-VM`, `Set-VM`, firmware, DVD, `New-VHD`, attach, integration, posture | `Assert-GateBVmConfiguration` at the end (:813) | Refuses before creation. **Interrupted between `New-VM` and the `vm-ids.txt` append: the VM exists unrecorded**, so later inventory reports it as "registered but not recorded" (:153). | **None**: `cleanup` is outside `PROVISION_OPERATIONS` (`PersistentGuard.java:110`) |
-| 4 | Setup start (08 `setup`) | → `setup` | none registered | name, GUID | admission with `-StartsGuest` (:922) | posture `Setup`, `Start-VM` | none | refuses Saved (:918) | n/a |
-| 5 | Enrolment observation | operator runs `MachineDigestMain` in the guest | → printed digest. The external witnessed receipt is a documented procedure, not a code path. | machine digest | none | none (read-only) | n/a | n/a | n/a |
-| 6 | Authority medium (07) | → `authority` (stage=record) | admitted bytes and descriptor → `Authority\attachments.txt` (`BUILD-STARTED`, `BUILD-FAILED`, `ATTACH-FAILED`, `ATTACHED`) and `vm-ids.txt` `-Authority` line | record, generation, guest, machine, descriptor digest | admission 16 MiB immediately before (:837) | ISO build, read-only flag, DVD replace and attach | hash of the attached image (:888); `ATTACHED` | `.partial` kept on failure | none (a partial blocks cleanup) |
-| 7 | Record or resume start (08) | → `record`/`resume`; then **a second admission** inside `EvidenceMain register` | ledger → `LAUNCHED` (Java, DSYNC, read-back) | case/attempt list, VM GUID, schedule digest | admission (:922) **before** registration, posture and configuration | `Start-VM` | none | refuses Saved, refuses non-Off | the registered attempt stays visible as UNRESOLVED |
-| 8 | Restart (08 `-Restart`) | → `record`/`resume` | **none read**. "Continues the attempt already registered" is asserted, not checked (:909–911). | name | admission (:922) | `Restart-VM` | none | refuses unless Running | none |
-| 9 | Guest recording | the guest operator runs a recorder → **guest-side admission** (`PersistentRequests.admit`, `hostSide=false`) | medium (record, descriptor) and evidence volume → `ADMISSION-<phase>.txt`, members, `STATUS` | schedule, case, attempt, phase, recorder class, machine | none | evidence files | `STATUS` (absent means INTERRUPTED) | refuses per `admissionProblem`. **Does not read any launch registration** (:206–254). | the next attempt or a resume |
-| 10 | Checkpoint (05, Linux only) | → `checkpoint` | → `vm-ids.txt` `-Checkpoint` lines **after** `Checkpoint-VM` | disk ids | `Assert-GateBStorage` directly (:19) with full virtual sizes | `Set-VM`, `Checkpoint-VM` | configuration re-assert | refuses Windows | none |
-| 11 | Export (06) | → `export`; then **a second admission** inside `export-verify` | evidence volume → `Evidence\<label>\` (`INCOMPLETE`, `exact`, `published`, manifest, `VOLUME-ROOT.txt`, `POPULATION.txt`, `COMPLETE`) | schedule label, disk id, volume layout | `Assert-GateBStorage` with 2× disk (:50) | read-only mount, copy, sanitize | manifest re-verification and `export-verify` | stays INCOMPLETE and is preserved | **none**: an existing destination refuses (:48); a retry is impossible without deleting |
-| 12 | Receipt (`EvidenceMain receipt`) | → `cleanup` per guest | exports and destination → receipt file for owner review | mode, guests, members | none | writes the receipt | the owner sets `GAS_GATEB_RETENTION_APPROVED` | refuses on any problem | n/a |
-| 13 | Cleanup (09) | → `cleanup` per target (:962) **before** the plan; `cleanup-plan` and `cleanup-start` **re-admit** | plan, receipt, ledgers → plan file (create-new) and cleanup ledger (`CLEANUP-STARTED`, `REMOVED-VM`, `DELETED`, `REMOVED-DIR`, `REMOVED-WITH-VM`, `CLEANUP-COMPLETED`) | VM GUIDs, file size and identity, directories | admission **after** confirmation, **before** `cleanup-start` (:973) | **`RemoveVm` = `Remove-VMSnapshot` + merge wait + `Remove-VM`** (:743); file and directory deletes | ledger line per effect, PowerShell `Add-Content` (not write-through) | stops with the ledger open | **none**: an open ledger refuses every later cleanup (`cleanupLedgerProblem` :957) |
-
-### 4.3 Authoritative-state inventory [FACT]
-
-| Fact | Current authoritative source | Producer | Consumers | Defect class |
-|---|---|---|---|---|
-| Campaign / overall preparation identity | **None** | — | — | Missing |
-| Schedule identity | `gateb/PERSISTENT-SCHEDULE.authorization` (`EvidenceSchedule.FILE`), digest-bound by the record key `schedule_sha256` | owner (preparation) | guard, recorders, export, receipt, plan | Sound (single generation) |
-| Stage identity | record `stage=` | owner | guard | Sound |
-| Attempt identity | **Two sources**: host `LAUNCHED attempts=` (ledger) and guest `ADMISSION-<phase>.txt` and `STATUS`. Joined only at export. | Java `register`; guest `openAttempt` | `population` | **Duplicated**, not joined at the effect |
-| Operation identity | record `operations=`; the request | owner; caller | guard | Sound per call; **not frozen across the calls of one transition** |
-| Authority generation | record `generation=`; high-water files (host `F:\GAS-GateB\admitted-generations.txt`, guest `.git/gateb-authority-generation`) | owner; `admit` | guard | Sound |
-| Admitted authority digest | the owner channel value, then `Verdict.recordSha256`; PowerShell `admitted_sha256` | guard | PowerShell admission (:57) | **Re-derived per Java call**; never compared across calls (IR-03) |
-| Guest identity | record `guests=`, schedule `guest=` (with VM GUID), `vm-ids.txt` | owner; 03 | guard, inventory | Sound, but the `vm-ids.txt` line is written after the effect |
-| Machine identity | record and schedule guest machine digest | owner (from the witnessed observation) | guard (guest side) | **Enrolment receipt not bound** (deferred) |
-| VM identity | `vm-ids.txt` `<name> <GUID>` (last line current) | 03 (PowerShell) | inventory, plan | Written after the effect; `-Retired` handling is ambiguous in PowerShell target derivation (§4.4 G-11) |
-| Medium identity | `vm-ids.txt` `-Authority <iso sha> <record sha>`; ledger `ATTACHED ... descriptor_sha256=` | 07 | export provenance, plan | Sound |
-| Resource inventory | **None durable**: observed live by `Get-GateBInventory`; printed only | — | admission | An observation, correctly not authoritative; **not bound to the effect** (IR-03) |
-| Enrolment receipt | external receipt (procedure); **no repository or guard binding** | witness and owner | none | **Missing** binding (deferral 7) |
-| Launch registration | ledger `LAUNCHED` | Java `register` | export (`registered`) | **Not consumed by the guest** (IR-02) |
-| Evidence member identity | guest files, then export `SHA256SUMS-exact.txt`, then receipt member lines | recorder; 06; `receipt` | plan | Sound |
-| Export population | `POPULATION.txt` (verifier output) and `COMPLETE` | 06 / `export-verify` | `verifyRetention` | **`COMPLETE` conflates** export byte completeness with population; unresolved coexists (IR-02 g) |
-| Preservation status | owner-approved receipt digest (`GAS_GATEB_RETENTION_APPROVED`) plus destination re-verification | owner; `verifyRetention` | plan | Sound for one scope; **no cross-scope status** |
-| Retirement authorization | operator confirmation of the plan digest plus receipt | operator | `cleanup-start` | Combined VM effect hides indirect effects (D4-44-IR-02) |
-| Cleanup effect status | cleanup ledger at the destination | PowerShell (`Add-GateBLedgerLine`) | `cleanupLedgerProblem` | **Not write-through**. No indeterminate classification. Restart refused with no reconciliation. |
-| Final closeout status | **None** | — | — | **Missing** |
-
-### 4.4 Gaps identified (inputs to the design) [FACT or SRC-EXP as tagged]
-
-- **G-01 [FACT].** `PersistentRequests.openAttempt` (:206–254) and `EvidenceSchedule.admissionProblem` (:420–480) use only the schedule, the recording identity and the guest's own attempt directories. There is no input from the host registration. (IR-02 a, b, d)
-- **G-02 [FACT].** `Invoke-GateBStartGuest -Restart` registers nothing and checks no registration (:909–911, :923).
-- **G-03 [FACT].** One host transition performs several independent admissions:
-  - 08: `Assert-GateBAuthority` then `EvidenceMain register` → `admitWithSchedule`;
-  - 06: `Assert-GateBAuthority` then `export-verify`;
-  - 09: per-target `Assert-GateBAuthority`, then `cleanup-plan`, then `cleanup-start`, each re-admitting per guest (`EvidenceMain.java:218–223`).
-
-  No call compares its admitted digest with the first one. (IR-03 c)
-- **G-04 [FACT].** Expiry is checked by the guard (`PersistentGuard.java:385`) and by the resource admission (`GateBVm.psm1:82`) at admission time only. No check precedes the later effects of the same transition (`Start-VM` :931, `RemoveVm`, file deletes). (IR-03 d)
-- **G-05 [FACT].** `RemoveVm` (:743) composes snapshot removal, an implicit merge, a merge wait loop and `Remove-VM` into one plan line `vm=<name>|<guid>`. (D4-44-IR-02 c, d)
-- **G-06 [FACT].** `Add-GateBLedgerLine` (:462) uses `Add-Content`, which has no write-through or flush guarantee. The Java ledger writes use `DSYNC`. Durability is inconsistent across languages.
-- **G-07 [FACT].** `vm-ids.txt` lines are appended after the effects they describe: `New-GateBGuest` :799–800, :809; `05-Checkpoint.ps1` :22–24. A crash in between leaves an unattributed resource.
-- **G-08 [FACT].** The provision stage admits only `media`, `provision`, `setup` (`PersistentGuard.java:110`). No retirement exists for an abandoned or partial provisioning (the D4-44-IR-01 residual).
-- **G-09 [FACT].** An existing export destination refuses (`06-ExportEvidence.ps1:48`: "already exists; evidence is never overwritten"). An INCOMPLETE export cannot be retried or superseded, and a full cleanup refuses it (`EvidenceMain.java:343`, :509).
-- **G-10 [FACT].** A scoped plan (`EvidenceMain.java:482–490`) covers the guest folder only. The scope's local export `Evidence\<label>` and its `Authority\*.iso` remain. A later full plan under another schedule treats `Evidence\<other label>` as unexpected and refuses (:509).
-- **G-11 [SRC-EXP].** `Invoke-GateBCleanup -Mode full` derives its targets as every name with a current id (:958). `Get-GateBCurrentId` ignores `-Retired` lines (:316–320), so a retired Linux guest is still a full target. Under a Windows-only record, the per-target `cleanup` authority for Linux would then refuse ("guest not named by the record"). That is a second refusal of the sequential final cleanup.
-- **G-12 [FACT].** The receipt carries attempt classifications, including UNRESOLVED. No field requires an explicit owner disposition before the source is retired (`EvidenceMain.java:340–361`; IR-02 h).
-- **G-13 [FACT].** No closed-scope state, closure record or final closeout record exists.
-- **G-14 [FACT].** The enrolment receipt is not bound to the record, schedule or medium (the deferral is documented in the D4-45 review, CP-08).
-- **G-15 [FACT, observation].** The class comment of `PersistentGuard.java` at :50–54 (D4-42 FC-05) still says `stage=provision` admits "media, provision, setup, authority, export (enrolment statements) and cleanup". The D4-45 text at :79–91 and the code at :110 and :355 admit only media, provision and setup. This is a source-comment inconsistency, not a behavioural one. It is recorded here and in `issues.md` as a builder observation, without a finding identifier.
-- **G-16 [FACT].** `05-Checkpoint.ps1` bypasses the `Get-GateBEffects` composition: it calls `Assert-GateBAuthority` and `Assert-GateBStorage` directly. Its effects therefore have no production-composition seam.
-
-**Producers and consumers by finding.**
-- IR-02: `register` and `launchLine` produce; `openAttempt` (does not consume), `population` and `registered` (consume) and the recorders take part.
-- IR-03: `Assert-GateBAuthority`, `Invoke-GateBAdmission`, `Assert-GateBStorage`, `EvidenceMain` `admitWithSchedule` and the effect script blocks of `Get-GateBEffects`.
-- D4-44-IR-02: `verifyRetention`, `plan`, `cleanup-start`, `Invoke-GateBCleanup`, `RemoveVm`, `cleanupLedgerProblem`, the receipt and `vm-ids.txt`.
-
-### 4.5 Additional inventory from Assignment 4 IR-02 (alternate and implicit effect paths) [FACT or SRC-EXP as tagged]
-
-Revision 1 §4.4 (above) is retained as the baseline inventory. Assignment 4 accepted it with qualifications and named
-the paths below as missing. Revision 2's effect inventory (§11.1) covers each of them.
-
-- **G-17 [FACT].** `Invoke-GateBStartGuest` setup mode starts a guest. No stop is an inventoried effect: shutdown
-  happens either inside the guest or through an operator `Stop-VM` outside the module. Neither path writes a ledger
-  line.
-- **G-18 [FACT].** The first writes of workspace bootstrap precede any ledger:
-  - `01-CreateFolders.ps1` creates the workspace folders and `workspace.id`;
-  - the first `Add-GateBLedgerLine` creates `Authority\attachments.txt`.
-
-  A crash between them leaves workspace state with no history.
-- **G-19 [FACT].** Some writes happen before their consuming decision has committed:
-  - `EvidenceMain receipt` writes the receipt;
-  - `cleanup-plan` writes the plan file (create-new) at the destination before the operator confirms it.
-
-  These preflight writes are effects in their own right.
-- **G-20 [FACT].** `06-ExportEvidence.ps1:56` runs `Mount-VHD -ReadOnly -PassThru` and later dismounts. The mount
-  attaches a host volume and can assign a drive letter. Mount and unmount are host effects with indirect
-  consequences, and the ledger does not record them.
-- **G-21 [FACT].** The scripts under `gateb/vm` can be invoked in any order by an elevated operator:
-  - `05-Checkpoint.ps1` calls `Assert-GateBAuthority` and `Assert-GateBStorage` directly (G-16);
-  - `07-AuthorityMedium.ps1` builds and attaches media independently of a launch.
-
-  The baseline has no transition-level exclusion, so two such invocations can overlap.
-- **G-22 [SRC-EXP].** Hyper-V cmdlets run through the Virtual Machine Management Service (VMMS). Operations such as
-  VM creation, VHD creation, merge and VM removal are carried out by VMMS jobs. The caller's return, exception or
-  death does not by itself establish that the job ended. An unchanged observation taken after the caller has died is
-  therefore not proof of non-effect.
-- **G-23 [FACT].** Recorder first writes:
-  - `VmIdentityRecord:71/77`, `VmVhRecord:44/50`, `FreezeCli:31/36–37` and `VhProbe:24/39` call admission
-    immediately before their named outputs;
-  - the admission itself (`PersistentRequests.openAttempt` :206–254) creates the attempt directory and writes
-    `ADMISSION-<phase>.txt`.
-
-  Nothing stops two concurrent invocations of different phases or attempts from both passing the existence checks
-  before either writes. No process identity is recorded.
-- **G-24 [FACT].** `FreezeCli` changes freeze/unit state in the Linux guest, an operational effect, after admission.
-  An interruption between admission and the freeze leaves an admission with no outcome and an unknown freeze state.
-- **G-25 [FACT].** `New-GateBGuest` sets `-AutomaticStartAction Nothing -AutomaticStopAction ShutDown` (:802). It
-  does not set `CheckpointType`, so an operator can create a checkpoint through Hyper-V Manager. It does not re-assert
-  these settings before later starts.
-- **G-26 [SRC-EXP].** `vm-ids.txt` lines and ledger lines carry no sequence or chain. Losing or truncating a prefix
-  cannot be detected from the file alone.
+These are unchanged and none is claimed closed:
+- GB-IR-01, GB-IR-03, GB-IR-06, PREP-001, PREP-006, PREP-007, PREP-009 and PREP-011 depend on these mechanisms.
+- GAS-P4-007 is consistent with §14.1.
+- GAS-P4-008 is untouched (I-7).
+- GAS-P4-012 and FP-IR-01 are preserved (§13.5).
+- GAS-P4-017 is preserved (§27.6).
 
 ---
 
-## 5. Architectural alternatives and evaluation
+## 4. Baseline inventory [FACT unless tagged]
 
-Revision 1 evaluated three alternatives: A, a unified campaign; B, closed-scope succession; and C, a single schedule
-for both guests. Assignment 4 (IR-03) found B viable. It noted that B's superiority to a *narrowly staged campaign* is
-conditional on a complete scope history and effect model. D4-46X approves independently closed scopes as the
-candidate basis. It requires a single authoritative scope index using existing mechanisms where practical, and allows
-a bounded staged campaign index if one is necessary. Revision 2 therefore re-evaluates four alternatives.
+Revision 2 §4 established the executable-baseline inventory. Assignment 6 did not dispute it. It is retained here,
+condensed, as the factual input to this design. The component map is unchanged:
+- `guard/PersistentGuard.java`;
+- `identity/PersistentRequests.java`;
+- `guard/EvidenceSchedule.java`;
+- `identity/EvidenceMain.java`;
+- `guard/OwnerDigestChannel.java`;
+- `identity/PersistentGuardMain.java`;
+- `identity/MachineDigestMain.java`, `identity/PersistentBindingMain.java`;
+- the guest recorders `identity/VmIdentityRecord.java`, `identity/VmVhRecord.java`, `identity/VhProbe.java`,
+  `maint/FreezeCli.java`;
+- `vm/GateBVm.psm1`;
+- scripts `vm/00`–`09`.
 
-### 5.1 Alternatives
+### 4.1 Recorder entry points that the guest guard must cover (CR-01) [FACT]
 
-| Id | Alternative | Shape |
+| Entry point | Admission call | First output after admission | Operational effect |
+|---|---|---|---|
+| `VmIdentityRecord` | `:71` → `PersistentRequests.admit(..., hostSide=false)` | `:76` `requireInAttempt`; attempt files; `:217` `closeAttempt` | none |
+| `VmVhRecord` | `:44` | `:47`, `:78`/`:81` | none |
+| `VhProbe` | `:24` | `:39` | none |
+| `FreezeCli` | `:31` (`D-8-linux-exclusion`) | `:36–37`; `:62`/`:73`/`:77` | **freeze/unit state change** |
+| `PersistentRequests.openAttempt` | `:206–254` (called from `admit` `:121`) | creates the attempt directory and writes `ADMISSION-<phase>.txt` | — |
+
+Revision 3 places the guest guard (§12.5) **inside** `PersistentRequests.admit` at `:121`, before `openAttempt`
+[IMPL]. Every recorder above therefore passes through it before its first write, its preparation writes and any
+freeze/unit effect. The guard consumes the host launch fact through the epoch medium. At baseline it consumes none
+(`PersistentRequests.java:121,206ff`; `EvidenceMain.java:123–181` registers host-only).
+
+### 4.2 Gaps G-01 to G-26 (condensed)
+
+| Gap | Fact | Addressed in |
 |---|---|---|
-| A | Unified campaign | One campaign authority spans the generations. Campaign-wide evidence and deletion. |
-| A′ | Bounded staged campaign index | A separate owner-approved campaign index record lists the stages (Linux provision, Linux record, …). Each stage keeps its own narrow authority, its own immediate preservation and its own retirement. |
-| **B** | **Closed-scope succession with the journal as scope index** | Each scope keeps its own narrow authorities. Scope opening, closure and abandonment are records in the single authoritative host journal (§8). Every owner-approved authority pins the journal head (§18.3). The successor provision authority binds the exact head and the derived predecessor closures, with no schedule. |
-| C | Single schedule for both guests | Both guests provisioned and enrolled together under one record-stage generation |
+| G-01 | Guest attempt opening reads no host registration | §12 |
+| G-02 | `-Restart` registers and checks nothing | §12.8 (retired) |
+| G-03 | Several independent admissions in one host transition, never compared | §10.1 (one A per transition) |
+| G-04 | Expiry checked at admission only (`PersistentGuard.java:385`, `GateBVm.psm1:82`) | §10.3 |
+| G-05 | `RemoveVm` (`GateBVm.psm1:743`) composes snapshot removal, merge, wait and `Remove-VM` | §15.6 |
+| G-06 | `Add-Content` ledger lines without write-through | §8 |
+| G-07 | `vm-ids.txt` appended after the effect | §9.8 |
+| G-08 | No retirement for abandoned provisioning | §9.9 |
+| G-09 | An existing export destination refuses; INCOMPLETE cannot be retried | §14.4 |
+| G-10 | Scoped plan covers the guest folder only | §15.6 |
+| G-11 | `-Mode full` targets a retired Linux guest [SRC-EXP] | §15.6, §16 |
+| G-12 | No required disposition for UNRESOLVED before retirement | §15.5 |
+| G-13 | No closed-scope or final-closeout record | §16, §17 |
+| G-14 | Enrolment receipt not bound | §13 |
+| G-15 | Stale class comment `PersistentGuard.java:50–54` | Appendix A (observation only) |
+| G-16, G-21 | Scripts callable out of order; `05-Checkpoint.ps1` bypasses composition | §9.2 (scripts become launchers), §15.7 |
+| G-17 | Setup stop not an inventoried effect | §11.1 |
+| G-18 | Bootstrap writes precede any ledger | §8.2 (GENESIS precedes workspace bytes) |
+| G-19 | Receipt and plan files written before their decision | §11.1 (documents are slots) |
+| G-20 | Read-only mount and unmount are unrecorded host effects | §11.1 |
+| G-22 | VMMS jobs outlive callers [SRC-EXP] | §9.6 |
+| G-23 | Concurrent recorder invocations can both pass existence checks | §12.5 G1, G9 |
+| G-24 | Freeze/unit effect after admission with unknown outcome on interruption | §12.6 |
+| G-25 | Checkpoint type not set; automatic actions not re-asserted | §11.1 EI-05 |
+| G-26 | Ledger lines carry no sequence or chain | §8 |
 
-### 5.2 Evaluation
+---
 
-Ratings: ✔ satisfies; ◐ satisfies with the stated condition; ✘ fails.
+## 5. Stage B: reproduction of the seven residual counterexamples against Revision 2 [SRC-EXP]
 
-| Criterion | A | A′ | B | C |
-|---|---|---|---|---|
-| Narrow per-stage authority [REQ R-1] | ✘ needs a broad or long-lived authority, or continuation (deferred) | ✔ | ✔ | ◐ |
-| D4-45D: no continuation [REQ, DIR X] | ✘ | ✔ | ✔ | ✔ |
-| Complete, discoverable scope history [DIR X] | ✔ | ✔ through its index record | ✔ through journal scope records and owner pins (§18) | ✔ trivially |
-| Single authority per fact | ◐ campaign and stage duplicate facts | ◐ the index and the journal both describe stage progress unless one is derived | ✔ the journal is the only authority; the index view is a projection | ✔ |
-| Resource feasibility [REQ R-2] | ✔ only with mid-campaign retirement | ✔ | ✔ | ✘ 156 GiB modeled coexistence (§27.3) |
-| Enrolment before record [REQ] | ◐ | ✔ | ✔ | ✘ the Windows guest does not exist when the record stage is issued |
-| Independent preservation per scope | ✘ deferred to campaign end | ✔ | ✔ | ✘ |
-| New authority layer | yes | yes (index record and channel binding) | no: pins are fields of the existing record | no |
-| New infrastructure | campaign record and channel | index record | none beyond the journal (which replaces three files) | none |
-| Implementation and operational complexity | high | moderate-high | moderate | low but infeasible |
+Each reproduction applies Revision 2's normative text at `32f6a70` exactly as written. Section numbers in this section
+refer to **Revision 2**. Nothing was executed.
 
-### 5.3 Conclusion [PROP, under DIR X]
+### 5.1 SD-IR-01: activation attached before settlement, second stage
 
-**B is recommended.** The journal (§8) is needed anyway as the single authoritative commit history (SD-IR-06). Making
-its scope-level records the authoritative scope index adds no new authority layer or file: the "single authoritative
-scope index using existing mechanisms" of D4-46X *is* the journal, and its index view is a read-only projection.
+Revision 2 rules used:
+- §13.4 makes the launch consumable only in L5–L7, and L5 requires ACTIVATION-ATTACHED;
+- §13.5 G5 checks only that H(s_e) = c_e and that EPOCH-COMMITTED names the LAUNCHED and ATTACHED chains;
+- §20.7 places on M_A only the ATTACHED and EPOCH-COMMITTED frames and s_e.
 
-The owner's head pin in every authority record supplies the independent completeness boundary that a separate
-campaign index would otherwise provide (§18.3). A′ would add an index record whose content duplicates journal facts,
-creating a second authority for the same facts (DI-1), so it is not proposed. It remains a fallback if the owner
-rejects head pinning (§30 RD-12). A and C remain rejected for the reasons in the table.
+| Step | Revision 2 event | Guest-observable state |
+|---|---|---|
+| 1 | ATTACHED (M_L) committed | — |
+| 2 | EPOCH-COMMITTED(e) committed (W5) | — |
+| 3 | M_A(e) built; MEDIUM-BUILT committed | — |
+| 4 | M_A(e) physically attached | Both media present |
+| 5 | Executor dies before ACTIVATION-ATTACHED | Unchanged |
+| 6 | The VM is started by any path | G1–G9 all pass: G5 needs nothing after EPOCH-COMMITTED |
+
+The guest admits in a state that §13.4 declares non-consumable (L4, not L5). Contradiction: the declared allow-list
+(L5–L7) is not enforceable by any guest-observable fact. Adding a settlement medium for M_A would recreate the same
+gap one stage later.
+
+The baseline recorders (`PersistentRequests.java:121,206ff`) consume no host fact, so the gap reaches every recorder
+entry point. **Reproduced.**
+
+### 5.2 SD-IR-02: parent dies after the delegate's check
+
+Revision 2 rules used:
+- §9.3 has the delegate check `Win32_Process` parent identity once, "before initiating anything";
+- §9.2 releases the OS lock on executor exit;
+- §12.3 R1 lets recovery take the lock;
+- §12.3 R2 enumerates delegates by marker.
+
+| t | Event |
+|---|---|
+| 0 | Delegate passes every §9.3 check, including the parent check and `initiate_before` |
+| 1 | Delegate is descheduled |
+| 2 | Executor dies; OS releases `executor.lock` |
+| 3 | Recovery executor acquires the lock (R1 permits it) |
+| 4 | Delegate resumes; still before `initiate_before` (UTC); calls the Hyper-V verb |
+
+§9.3 promises "a delegate that has not yet initiated when the executor dies sees its parent gone and refuses". No rule
+re-checks after t=0, so the promise is unenforced. Recovery R2 may see the delegate by marker and suspend, but nothing
+stops the delegate's initiation. Separately, §11.4 grants boot-epoch finality only when **no** job id was recorded. A
+recorded job that later disappears from `Msvm_ConcreteJob` enumeration without an observed terminal state has no
+finality path, so it stays OUTSTANDING forever. **Reproduced.**
+
+### 5.3 SD-IR-03: initiation timing and guest expiry
+
+Revision 2 rules used:
+- §11.2 C3 (observation), C5 (`initiate_before = utc(now) + 30 s`), C7 ("monotonic age of the C3 observation ≤ 30 s")
+  and C8 (spawn);
+- §9.3 has the delegate check only `initiate_before` on its UTC clock.
+
+| t (s) | Event | Check applied |
+|---:|---|---|
+| 0 | C3 resource and target observation | — |
+| 25 | C5 INTENT, `initiate_before` = 55 | — |
+| 29 | C7: observation age 29 ≤ 30 | passes |
+| 29.1 | Delegate spawned | — |
+| 45 | Delegate calls the API (scheduling delay) | `initiate_before` 55 ≥ 45 passes |
+
+At the effect the observation is 45 s old, against the claimed 30 s point-of-effect bound. A host-clock step back of
+up to 10 s also extends the UTC deadline. Guest side, §13.5 G6 admits while guest UTC ≤ `not_after_e` + δ (δ = 300 s).
+D4-46Z forbids new effects after expiry, so the skew allowance extends authority instead of shortening it. After a
+claim, §13.6 lets a phase "finish its current writes" with no bound on how many distinct writes follow. **Reproduced.**
+
+### 5.4 SD-IR-04: owner-pin reuse
+
+Revision 2 rules used:
+- §18.3 C2: "every record after the pin was written by a transition whose own TRANSITION-OPEN is after the pin. Only
+  the current transition and its recovery may follow the pin."
+
+Revision 2 Trace A (§23.1) issues Gen 3 pinned at seq 52, runs setup and enrolment through seq 58, then reuses Gen 3
+for a separate record transition. At that transition's C2 the records 53–58 belong to an earlier, already closed
+ordinary transition, which is neither "the current transition" nor "its recovery". The rule refuses, so the trace
+cannot proceed.
+
+The same holds for the following:
+- Gen 5 cleanup followed by a separate close-scope;
+- Gen 1 bootstrap "then a new one pinned at seq 8", which changes the record bytes and therefore needs a new owner
+  approval that the trace does not count.
+
+**Reproduced.**
+
+### 5.5 SD-IR-05: destination failure after verification
+
+Revision 2 rules used:
+- §16.3 mechanism (b): custody re-verified ≤ 30 s before INTENT and re-checked at C7, which is a timestamp comparison,
+  not a new observation;
+- the supported failure model is "a single failure".
+
+| t (s) | Event |
+|---:|---|
+| 0 | CUSTODY-VERIFIED for the evidence disk's members at the single destination |
+| 5 | Destination device fails (undetected) |
+| 10 | Evidence-disk delete initiates (within 30 s) and settles |
+
+Result: zero copies. The intentional deletion is not a "failure" under the model, so the one unexpected failure
+suffices to lose the last copy. No shorter interval removes the window. **Reproduced.**
+
+### 5.6 SD-IR-06: final handoff and invisible lost tail
+
+**Counterexample A.** Revision 2 rules used:
+- §18.2 makes the destination continuation authoritative after FINAL-HANDOFF;
+- §19.3 F6(c) requires FINAL-CONTINUATION first;
+- §19.5 lets recovery after F6(a) create a destination continuation containing only recovery records before the
+  frozen prefix is copied.
+
+Interrupt after F6(a). A verifier following §18.2 selects the destination continuation, which is absent, so recovery
+is stranded. Alternatively, it accepts the recovery-created continuation as authority, although that continuation
+lacks the verified prefix. There are two inconsistent authority rules. **Reproduced.**
+
+**Counterexample B.** Revision 2 rules used:
+- §8.8 anchors completeness only at owner pins, closure snapshots and media frames;
+- §8.7 detects a lost tail by boot change, pins beyond the end, unattributed resources or unregistered claims.
+
+Commit LAUNCHED (registering attempts) and acknowledge it; the medium build has not started. Power loss with a
+non-durable flush loses the record. After reboot:
+- the boot-change rule forces reconciliation;
+- the inventory matches;
+- no medium, claim or pin names the lost record.
+
+The registration has vanished without trace, and the "full reconciliation" certifies a history that is not complete.
+**Reproduced.**
+
+### 5.7 SD-IR-07: schema contradictions
+
+- §7.1: provision "carries `schedule=none` and **no** schedule key or file".
+- §10.3, §18.6, §20.1 row 14 and V-01/V-03: provision requires `schedule=none-provision`.
+
+A parser built from §7.1 refuses V-01; a parser built from §20.1 accepts it. Separately:
+- §10.3's genesis row lists `provision`, `setup`, `media`;
+- §18.2 and V-01 require `history-open`.
+
+A validator built from §10.3 refuses V-01's `operations` value. **Reproduced (both).**
 
 ---
 
@@ -450,2109 +453,2360 @@ rejects head pinning (§30 RD-12). A and C remain rejected for the reasons in th
 ### 6.1 Structure [PROP]
 
 ```
-Owner channel (unchanged: GAS_GATEB_PV_APPROVED, GAS_GATEB_RETENTION_APPROVED)
-   │  owner-approved authority record (record_format=3): stage, operation set, history id, journal HEAD PIN,
-   │  scope, guest/VM/machine/receipt binding, limits, freshness policy, validity, optional recovers=/plan=
+Owner channel (unchanged): GAS_GATEB_PV_APPROVED (authority records), GAS_GATEB_RETENTION_APPROVED (receipts)
+   │  record_format=4: ONE operation, ONE scope, pin = exact current head, generation strictly increasing
    ▼
 HOST (Windows, elevated operator)
-   ┌────────────────────────────────────────────────────────────────────────────────────────────────┐
-   │ Transition EXECUTOR (one Java process per transition)                                         │
-   │  • holds the OS exclusive lock  %ProgramData%\GAS-GateB\executor.lock  for its whole lifetime │
-   │  • recomputes canonical A from fresh owner-channel reads (freshness clock, §10.4)              │
-   │  • sole writer of the authoritative HOST JOURNAL  <workspace>\journal\NNNNNN.gj  (§8)          │
-   │  • per effect: observe → INTENT (durable) → final eligibility → spawn DELEGATE → observe →     │
-   │    SETTLED / NO-EFFECT / OUTSTANDING                                                           │
-   │      DELEGATE = PowerShell (Hyper-V, files) or Java child; authenticated by a per-effect      │
-   │      secret whose SHA-256 is in the INTENT record; refuses without it (§9.3)                   │
-   │  • projections (non-authoritative): vm-ids.txt, attachments view, history index view          │
-   └──────────────┬─────────────────────────────────────────────────────────────────────────────────┘
-                  │ launch medium (GASPV, per launch): record, schedule, ENROLMENT receipt, LAUNCHED frame
-                  │ activation medium (GASPA, per epoch): ATTACHED + EPOCH frames, epoch secret
-   ┌──────────────▼─────────────────────────────────────────────────────────────────────────────────┐
-   │ GUEST: recorder → common guard: guest OS lock → verify both media, preimage, receipt vs own    │
-   │ machine digest + SMBIOS UUID, epoch window, boot register → durable PHASE CLAIM (create-new)   │
-   │ → evidence → OUTCOME → STATUS                                                                  │
-   └────────────────────────────────────────────────────────────────────────────────────────────────┘
-Independent retention destination (Model B): preserved exports, custody manifests, journal prefix snapshots,
-closure documents, enrolment receipts; FINAL journal continuation and FINAL-CLOSEOUT survivor (§19)
+ ┌─────────────────────────────────────────────────────────────────────────────────────────────────┐
+ │ EXECUTOR (Java, one process per transition)                                                     │
+ │  • executor lock %ProgramData%\GAS-GateB\executor.lock : acquires range E1 then E0 (§9.2)       │
+ │  • sole writer of the ENDURING JOURNAL  %ProgramData%\GAS-GateB\history\<history>\  (J)         │
+ │    with synchronous MIRRORS  <A>\GAS-GateB\<history>\journal\  and  <B>\…  (§8)                 │
+ │  • recomputes A; enforces the controlling deadline; performs FILE effects in-process            │
+ │  • spawns ONE EFFECT HOST per transition for Hyper-V / ISO / mount / observe verbs               │
+ └───────────────┬─────────────────────────────────────────────────────────────────────────────────┘
+                 │ EH1 over stdin/stdout; effect host holds lock range E1 for its whole life (§9.3)
+ ┌───────────────▼──────────────────────────────┐
+ │ EFFECT HOST (PowerShell): per instruction:   │── WMI/VMMS (class J jobs), IMAPI (ISO), Mount-VHD
+ │ verify intent → gate round trip → invoke     │
+ └──────────────────────────────────────────────┘
+                 │ epoch medium GASPV (one per epoch, built only after EPOCH-COMMITTED is acknowledged)
+ ┌───────────────▼─────────────────────────────────────────────────────────────────────────────────┐
+ │ GUEST: recorder → PersistentRequests.admit → guest guard G1–G9 → durable phase claim → effects  │
+ └─────────────────────────────────────────────────────────────────────────────────────────────────┘
+Retention destinations A and B (distinct failure domains): journal mirrors and documents; preserved exports,
+custody manifests, receipts, enrolment receipts, closure documents, final inputs and the FINAL-CLOSEOUT survivor.
+Workspace volume (F:): disposable Hyper-V resources, ISOs, local exports, workspace.id. Never authoritative history.
 ```
 
-### 6.2 Allocation of responsibilities [PROP]
+### 6.2 Authoritative sources of truth (CR-11)
 
-| Concern | Single owner | Other participants (never authoritative) |
+| Fact | Single authority | Never authoritative |
 |---|---|---|
-| Authority admission, canonical A, freshness | Java executor (`PersistentGuard` reached through the executor) | PowerShell delegates re-verify only their delegation token and deadline |
-| Live exclusion | The OS lock held by the executor process (§9) | — |
-| Journal grammar, append, validation | Java executor (one writer) | Delegates report observations on stdout; the executor validates and journals them |
-| Hyper-V and filesystem effects | PowerShell delegates (one effect each) | The executor decides and observes |
-| Resource observation | PowerShell delegate (`Get-GateBInventory`, volume free space) as a read-only observation effect | The executor evaluates it against the limits and records it |
-| Guest phase ownership | Guest common guard (Java, in the guest) | Export and the host CLAIM-SNAPSHOT corroborate |
-| Population, custody manifest, receipt, plan, closure, final survivor | Java executor | Owner approval through the existing channel |
-| Scope history | The journal's scope records, pinned by the owner | The history index view is a projection |
-
-**Principle [PROP].** Java decides and journals; PowerShell performs one authenticated effect at a time. No delegate
-can act without a committed intent. No component accepts another component's claim in place of its own check at the
-boundary it owns.
+| Owner approval of an authority or receipt | Owner channel value equal to the document's SHA-256 | Local copies, journal echoes |
+| All host-side history (transitions, intents, settlements, identities, launches, epochs, exports, custody, retirement, scope history, recovery, corrections, final closeout) | The **logical journal**: the acknowledged record sequence of J, mirrored identically at A and B (§8) | `vm-ids.txt` and any other projection; the workspace |
+| Guest attempt facts (claims, outcomes, status) | Guest claim register and attempt records on the evidence volume (§12.5) | Host echoes; corroborated by the host claims observation |
+| Exact enrolment association | The owner-approved record-stage authority's `receipt`/`machine`/`vm`/`bios` fields (§13) | The schedule (carries none) |
+| Live exclusion | The OS lock held by a live process (§9.2) | The lock file's contents (empty) |
+| Preserved bytes | The copies at A and B, by digest in the owner-approved receipt (§15) | The workspace source after retirement |
 
 ### 6.3 Trust and failure model [REQ boundary, PROP statement]
 
 | Actor or failure | Model |
 |---|---|
-| Owner | Trusted. The owner channel is authoritative for approvals. The owner performs independent verification on an owner-controlled device. |
-| Host operator (Gate B tooling user) | Trusted-operator quiescence boundary [REQ, D4-45 CP-01]. The operator runs only Gate B entry points during a transition and performs no Hyper-V or F: volume mutation outside them. The design **detects** some violations: unattributed resources, unauthorized VM state changes, guest register rollback, custody drift. It does **not prevent** them. |
-| Other host software | Not excluded. It may consume free space or hold files. The design re-observes adjacently and fails closed. It never assumes a reservation. |
-| Guest kernel and administrator | Outside the model as an adversary [REQ]. Guest-side checks defend against stale, replayed and misordered invocation, not a hostile kernel. |
-| Process crash | Supported. OS lock release and journal recovery apply (§8, §9, §12). |
-| OS crash, power loss | Supported only to the extent the durability assumptions of §8.6 hold [EMP]. Otherwise the result is detected refusal, never silent continuation. |
-| Destination loss | A single failure is supported: refusal before any source removal (§16). A simultaneous destination and source failure inside the 30-second adjacency window is outside the supported model (§16.3). |
+| Owner | Trusted. The owner channel is authoritative. The owner verifies on an owner-controlled device. |
+| Host operator | Trusted-operator quiescence boundary [REQ, D4-45 CP-01]: only Gate B entry points run during a transition. Violations are **detected** where observable (unattributed resources, unauthorized VM state change, register rollback, custody drift, mirror divergence), never claimed to be prevented. |
+| Other host software | Not excluded. It may consume space or hold files. Fresh observation at each gate; fail closed; no reservation claimed (§11.4). |
+| Guest kernel and administrator | Outside the model as an adversary. Guest checks defend against stale, replayed, premature and misordered invocation, not a hostile kernel. |
+| Process crash (executor, effect host, recorder) | Supported (§9, §23) |
+| Host OS crash or power loss | Supported to the extent of §8.5. An acknowledged record survives a single-device loss because three copies exist. An unacknowledged record may be lost, but no effect depends on one. |
+| One retention destination failure, at any moment | Supported: survivability, not merely detection (§15.3, §24) |
+| Common-mode or multiple independent failures | **Not supported.** Stated, not hidden (§15.3). |
 
 ---
 
 ## 7. Canonical encoding foundations (SD-IR-07) [PROP]
 
-Every record in §20 uses these rules. One Java class (illustratively `gateb.record.Canon`) implements them. It is used
-by the host executor and by the guest guard, which run the same jar. PowerShell never produces or parses
-authoritative record bytes: it emits only the delegate observation lines of §9.4, which the executor parses strictly.
-Cross-language parity is therefore reduced to two contracts, each tested by the vectors of §21:
-- delegate observation lines (PowerShell → Java);
-- the delegation token exchange (Java → PowerShell).
+One Java class (illustratively `gateb.record.Canon`) implements these rules for the executor and for the guest guard,
+which run the same jar. PowerShell never produces or parses authoritative record bytes. It produces and consumes only
+EH1 lines (§18.10), which the executor validates strictly. Cross-language parity is therefore one contract: EH1.
 
-| Concern | Rule |
+| Concern | Rule (unchanged from Revision 2 unless marked) |
 |---|---|
-| Character set | Record bytes are ASCII 0x21–0x7E, plus LF (0x0A) as the only line terminator. No BOM, no CR, no TAB, no space and no other control byte. A record containing any other byte is refused. |
-| Unreserved value bytes | `U` = `A–Z a–z 0–9` and `- . _ ~ : / @ +`. |
-| Escaping | Each value byte outside `U` is written as `%HH`, with uppercase hex. Text is converted to Unicode NFC, then encoded as UTF-8, then each byte outside `U` is percent-encoded. A `%HH` that encodes a byte in `U`, lowercase hex, a malformed escape or non-NFC text is **noncanonical** and refused. Separators that must be encoded inside components: `|` (%7C), `,` (%2C), `=` (%3D), `%` (%25), space (%20). |
-| Composite values | In key=value documents, sub-fields are separated by `|`; the catalog fixes their order and cardinality. In single-line records (journal lines, delegate observation lines), `|` separates fields, so composites are **flattened** into separately named keys (for example `executor_pid`, `executor_start`). |
-| Lists | Elements are separated by `,`, in the order the catalog fixes (ascending bytewise unless stated). An empty list is the literal `none`. |
-| Key=value documents | The first line is `<kind>_format=<n>`. Each further line is `key=value`, and keys appear in the catalog's canonical order. A key appears exactly once unless the catalog marks it *repeated*. Repeated keys are contiguous and ordered by the catalog's sort rule, normally ascending bytewise. The file ends with exactly one LF after the last line. Unknown, missing, duplicated or reordered keys are refused. |
-| Digest | SHA-256, lowercase hex, 64 characters. The catalog states each record's digest range. The default is the whole file's bytes. |
-| Identifiers | GUIDs and UUIDs are lowercase `8-4-4-4-12`. Identifiers this subsystem generates are random UUIDv4. Secrets and nonces are 32 random bytes from the OS CSPRNG, written as 64 lowercase hex. |
-| Integers | Decimal, with no sign and no leading zero (except `0` itself), at most 2^63−1. |
-| Time | UTC `YYYY-MM-DDTHH:MM:SS.mmmZ`, exactly 24 characters, with millisecond precision. Durations are integer seconds in fields named `*_s`. |
+| Character set | ASCII 0x21–0x7E plus LF (0x0A) as the only line terminator. No BOM, CR, TAB, space or other control byte. |
+| Unreserved value bytes | `U` = `A–Z a–z 0–9` and `- . _ ~ : / @ +` |
+| Escaping | Text is NFC, then UTF-8, then each byte outside `U` becomes `%HH` (uppercase). An escape of a `U` byte, lowercase hex, a malformed escape or non-NFC text is **noncanonical** and refused. |
+| Composite values | Key=value documents: sub-fields separated by `|`, in catalog order. Single-line records (journal, EH1): `|` separates fields, so composites are flattened into separately named keys. |
+| Lists | Elements separated by `,`, in catalog order (ascending bytewise unless stated). A list element may itself be a `|` composite in key=value documents. An empty list is `none`. |
+| Key=value documents | First line `<kind>_format=<n>`. Then `key=value` lines in the catalog's canonical order, each key exactly once unless marked *repeated* (repeated keys contiguous). Exactly one final LF. Unknown, missing, duplicated or reordered keys are refused. |
+| Presence (**changed**) | The schema for each family states, per conditional shape, whether each key is **R** (required; never `none`), **N** (required; the value may be `none`, whose meaning is stated), or **F** (forbidden). **There is no optional key anywhere in Revision 3.** A shape is selected by one discriminator (`operation` for R1, `kind` elsewhere), never inferred from which keys happen to be present. |
+| Digest | SHA-256, lowercase hex. Whole-file bytes (documents); the body (journal lines). |
+| Identifiers | GUIDs and UUIDs lowercase `8-4-4-4-12`. Generated identifiers are UUIDv4. Secrets and nonces are 32 CSPRNG bytes written as 64 lowercase hex. |
+| Integers | Decimal, no sign, no leading zero, at most 2^63−1 |
+| Time | UTC `YYYY-MM-DDTHH:MM:SS.mmmZ`. Durations are integer seconds (`*_s`) or milliseconds (`*_ms`). |
 | Enumerations | Closed. An unknown value is refused. |
-| Absence | A required field that may be empty carries the literal `none`. An optional field is either absent, with the meaning the catalog states, or present with a value. `none` is never a valid optional value. |
-| Workspace paths | Relative to the workspace root, which is identified by `workspace.id` and never by a drive letter [REQ, CLAUDE.md storage rule]. The separator is `/`. These are refused: empty segments, `.`, `..`, a leading `/`, `:` in a segment, and a segment ending in `.` or space. At most 240 bytes after encoding. Two paths in one record that are equal under Unicode case folding are refused (Windows collision). Comparison is exact on the encoded form. |
-| Destination paths | Relative to the destination root identified by its volume identity (§16.2), under the same rules |
-| Versioning | Every record carries its own format key. An unknown or older format is **refused for operative use**. It is never down-converted and has no fallback. Historical bytes can be read only by a read-only `inspect` command that never admits, authorizes or classifies. |
+| Paths | Workspace paths are relative to the workspace root identified by `workspace.id`. Journal and document paths are relative to the history root J. Destination paths are relative to the destination root, identified by its volume identity (§15.2). Separator `/`. Refused: empty segments, `.`, `..`, a leading `/`, `:` in a segment, a segment ending in `.` or space, more than 240 encoded bytes, and two paths in one record equal under Unicode case folding. Drive letters are never identity [REQ storage rule]. |
+| Versioning | Every record carries its format key. Unknown or older formats are **refused for operative use** with no fallback. Historical bytes are readable only by the read-only `inspect` command, which never admits, authorizes or classifies. |
 
-### 7.1 Legacy handling (removes the Revision 1 contradiction) [PROP]
+### 7.1 Legacy and Revision 2 formats (resolves the SD-IR-07 contradiction)
 
-Revision 1 said v1 schedules remain admissible with `predecessors=none` semantics. Assignment 4 found this
-unusable, because provision admits no schedule. Revision 2 replaces it:
-
-- **Provision-stage authority has its own shape.** `stage=provision` carries `schedule=none` and **no** schedule key
-  or file. That shape is defined only in authority `record_format=3` (§20.1). No schedule of any version is
-  admissible at the provision stage.
-- **Record-stage authority** admits only `schedule_format=3` (§20.2).
-- **Every earlier format is refused for operative use:** schedule formats 1 and 2, `record_format` 1 and 2, ledger
-  v1/v2 lines, `medium_format` 1 and 2, admission v1/v2, receipt v1/v2 and plan v1/v2. There is no compatibility
-  bypass for launch, enrolment or predecessor validation.
-- No persistent operation has occurred [FACT, readiness inventory], so no real legacy operative record exists to
-  migrate. Manufactured fixtures under the old formats are regenerated by future implementation [IMPL]. Historical
-  bytes (preserved reviews, test evidence) stay readable for inspection only.
+- The Revision 2 statement that provision "carries `schedule=none` and no schedule key" is **withdrawn**. The only
+  normative rule is §18.1: every provision-stage authority (`history-open`, `provision`, `setup`, `retire-provision`)
+  carries exactly `schedule=none-provision`. No schedule file exists and no recording authority is granted.
+- The baseline formats (schedule 1–2, record 1–2, ledger v1/v2, medium 1–2, admission v1/v2, receipt v1/v2, plan
+  v1/v2) are inspection-only.
+- The never-implemented Revision 2 proposal formats are also inspection-only, and Revision 3 bumps every changed
+  family's format number: `record_format=3`, `schedule_format=3`, `GJ1`, `medium_format=3`, `a_format=1`,
+  `claim_format=1`, `custody_format=1`, `receipt_format=3`, `plan_format=3`, `closure_format=1`, `final_format=1`,
+  `OBS1`.
+- Unchanged families keep their numbers: `enrolment_format=2` and `workspace_format=2`.
+- No persistent operation has occurred [FACT, readiness inventory]. No operative legacy record exists to migrate, and
+  manufactured fixtures are regenerated [IMPL].
 
 ---
 
-## 8. The authoritative host journal (SD-IR-06; also the scope index, SD-IR-04) [PROP]
+## 8. The authoritative journal: enduring, mirrored, never transferred (SD-IR-06; CR-06) [PROP]
 
-### 8.1 Authority and scope
+### 8.1 Evaluation: enduring journal versus transfer (CR-06 §14.2)
 
-There is **one authoritative commit history** per workspace history (§18.1): the host journal. It records every
-host-side fact that authorizes, commits, settles, reconciles, corrects or closes anything:
-- transitions;
-- effect intents and settlements;
-- identity registrations, which replace `vm-ids.txt` as an authority;
-- launch, epoch and claim-snapshot facts, which replace `Authority\attachments.txt` as an authority;
-- export and custody facts;
-- retirement execution, which replaces the R9 cleanup ledger as an authority;
-- recovery, correction, scope history and final closeout.
+| Criterion | Revision 2: workspace journal → destination continuation | **Revision 3: enduring journal J outside the workspace, mirrored synchronously to A and B** |
+|---|---|---|
+| Writable authoritative instances over the lifetime | Two, at different times; authority moves at FINAL-HANDOFF | **One (J), always** |
+| Authority transfers | One, with an interruptible cut (counterexample A) | **None** |
+| Retained copies | Snapshots at closures (lagging) | Mirrors at A and B, identical through the last acknowledged record (never lagging an acknowledged record) |
+| Loss-sensitive tail (counterexample B) | Detectable only through pins and snapshots | **No acknowledged record can be lost by a single device loss.** It exists on three devices before anything depends on it. |
+| Final closeout | Handoff, continuation and recovery-only destination records | Seal J in place; the survivor names J's sealed prefix, mirrored at A and B (§17) |
+| Workspace retirement | Must avoid retiring the journal before handoff | The workspace never held history |
+| Cost | Snapshot copies at closures | One mirrored append per record (three flushes); both destinations connected through every journal-writing transition |
 
-Guest attempt records (§13.5) are the only other authoritative event records. They are guest facts, corroborated by
-the host CLAIM-SNAPSHOT, and never written by the host.
+**Conclusion [PROP; owner selection RD-09, RD-10].** The enduring journal eliminates authority transfer, and with it
+the whole FINAL-HANDOFF / FINAL-CONTINUATION mechanism. Transfer is not needed. No alternative transfer contract
+(CR-06 §14.3) is retained, so there is only one normative handoff rule: there is no handoff.
+
+### 8.2 Location, discovery, identity and protection
 
 | Property | Contract |
 |---|---|
-| Location | `<workspace>/journal/NNNNNN.gj` (six-digit segment number). After final handoff, the continuation lives at the destination (§19). |
-| Writer | Only the transition executor holding the executor lock (§9). A delegate never writes it. |
-| Readers | Executor, recovery executor, `inspect`, projections |
-| Resolution of the Revision 1 R3/R9 mirror | The R9 cleanup ledger is no longer an authority, so there is no mirrored write. The destination receives **snapshots** (projections) of journal prefixes (§8.9). A snapshot never authorizes and is never appended to. |
+| Writable instance J | `%ProgramData%\GAS-GateB\history\<history_id>\` on the host system volume. J is **not** the workspace volume. Contents: `journal/NNNNNN.gj2` segments; `docs/` (every document a journal record names: A documents, observation documents, custody manifests, receipts, plans, closure documents, epoch-medium content files, preserved `workspace.id` bytes). |
+| Protection | The ACL grants write to Administrators and SYSTEM only; it is created by the owner's host-setup procedure together with the executor lock [IMPL, OPV]. J is not claimed to be independent of the host: its independence comes from the mirrors. |
+| Mirrors | `<A root>/GAS-GateB/<history_id>/journal/` and `docs/` on destination A, and the same on B. The executor writes them; no other writer exists. A mirror is never appended to independently and is never writable authority. |
+| Discovery | The executor locates J from the authority record's `history` field. Nothing is discovered from the workspace. A verifier without the host locates the history from a destination root and the owner register. |
+| Identity | GENESIS (seq 1) binds `history`, the executor-lock file identity (`lock`, §9.2), both mirror destination identities and the failure-domain declaration (V-07). Every SEGMENT-OPEN repeats `history`. |
+| New workspace or new history | Genesis creates a new `history_id` directory. An existing sealed history is never reopened: HISTORY-SEALED is terminal. A new history's GENESIS names sealed predecessors in `prior=`. A workspace volume holding a `workspace.id` that names another history is refused (§16.6). |
+| Storage accounting | J and each mirror: allowance 256 MiB per history, covering journal and documents (§27.4). Host system volume free-space requirement: at least 1 GiB at every transition open [PROP; owner selection RD-11]. |
 
-### 8.2 Framing [PROP]
-
-Each record is one line:
+### 8.3 Framing (GJ2) [PROP]
 
 ```
-body  = "GJ1" "|" seq "|" prev "|" type *( "|" key "=" value )
-line  = body "|c=" chain LF
-chain = SHA-256( bytes of body )          ; lowercase hex
+body  = "GJ2" "|" seq "|" prev "|" type *( "|" key "=" value )
+line  = body "|c=" chain LF          ; chain = SHA-256(body), lowercase hex
 ```
 
-- `GJ1` is the record version. Any other prefix is an unknown version and refused; it is never skipped.
-- `seq` is the record sequence number. GENESIS has seq 1, and every committed record is exactly the previous plus 1,
-  across segments.
-- `prev` is the previous committed record's `chain`. GENESIS uses 64 zeros.
-- `type` is a closed enumeration (§20.3). Fields follow in the order the catalog fixes for that type.
-- A line is at most 16,384 bytes. An over-length line is refused.
-- The digest range of `chain` is the body exactly, from `G` up to the byte before `|c=`.
-- A record's unique identity is `(history_id, seq)` and its `chain`. `history_id` is in GENESIS and in every
-  SEGMENT-OPEN.
-- **Duplicate detection.** Every type has a uniqueness key in the catalog, for example `(transition, slot, try)` for
-  INTENT. A second committed record with the same uniqueness key is a **conflict** and refused (§8.7). It can never
-  be ignored as a duplicate.
+- **Sequence and chain.** GENESIS has seq 1 and `prev` of 64 zeros. Each later record has seq = previous + 1, across
+  segments, and `prev` = the previous record's `c`.
+- **Types and length.** Types form the closed set of §18.3; fields appear in the catalog order. A line is at most
+  16,384 bytes.
+- **Uniqueness and conflict.** Every type has a uniqueness key. A second record with the same key is a
+  CONFLICTING-APPEND, never an ignorable duplicate.
+- **Segment open.** Every segment except the first begins with SEGMENT-OPEN. It binds the previous segment's length
+  and SHA-256 and any torn tail (`torn=none`, or offset, length and SHA-256).
+- **Rotation.** A segment is rotated at 16 MiB and on a torn tail.
+- **Pre-creation.** The next segment file is pre-created and flushed when a segment opens [EMP E-6].
 
-### 8.3 Segments [PROP]
+### 8.4 Commit, mirror and acknowledgement [PROP]
 
-- Every segment's first record is `SEGMENT-OPEN`. It carries:
-  - `segment=<n>`, `history=<history_id>`;
-  - `prev_segment=<n-1>`, `prev_length=<byte length>` and `prev_sha256=<SHA-256 of the whole previous segment
-    file>` (segment 1 has no SEGMENT-OPEN: its first record is GENESIS);
-  - `torn_offset`, `torn_length` and `torn_sha256` of the torn bytes, or `torn=none` (§8.7).
-- A segment is rotated at 16 MiB, on a torn tail, and at final handoff.
-- **Pre-creation [PROP, EMP §32.2 E-6].** When the executor opens segment n, it also creates segment n+1 as an
-  empty file and flushes it. That gives the new file's directory entry the longest possible time to become durable
-  before the file is needed. A pre-created segment that is non-empty without a valid SEGMENT-OPEN is refused.
+**Byte states (CR-06 §14.4):**
 
-### 8.4 Commit semantics and writer protocol [PROP]
-
-**Committed.** A record is *committed* if and only if all of these hold:
-- its line is complete and LF-terminated;
-- it parses under its type's grammar;
-- its `chain` verifies;
-- its `prev` equals the previous committed record's `chain`;
-- its `seq` is the previous plus 1;
-- every byte before it in the history is part of committed records.
-
-Commitment is a property of the bytes alone. **A reader never needs to know whether the writer acknowledged the
-record.**
+| State | Meaning | Who may rely on it |
+|---|---|---|
+| Syntactically complete | An LF-terminated line that parses and whose chain verifies | No one, by itself |
+| Committed | Syntactically complete, `prev` and `seq` continue the previous committed record, and every earlier byte is committed. A property of the bytes in **one** copy. | Recovery, for classification only |
+| Observed | Read back by the writer in this boot | — |
+| Durably persisted | Survived a power loss on its device [EMP E-5] | — |
+| **Acknowledged** | Committed and read back byte-identically in J **and** in both mirrors after each copy's flush. In degraded mode (§8.6): J plus the surviving mirror, under an acknowledged MIRROR-STATE `degraded`. | **Everything.** Only an acknowledged record may authorize or precede any effect, guest release or later record. |
+| Independently anchored | Acknowledged; at least two copies on distinct failure domains | Completeness claims |
+| Loss detectable | Every acknowledged record. Losing any one copy leaves two identical copies, and divergence between copies is detected at the next open. | — |
 
 **Writer protocol (executor only):**
 
 | Step | Action |
 |---|---|
-| W1 | Verify that the segment's current byte length equals the executor's cached end offset. A mismatch means a conflicting append: stop all initiation and journal nothing more. Recovery is required (§8.7). |
-| W2 | Encode the line (§7) and write it in one positioned write at the cached end offset |
-| W3 | `FileChannel.force(true)` (FlushFileBuffers on Windows) [EMP §32.2 E-5] |
-| W4 | Read back the written range and verify the bytes and chain |
-| W5 | Acknowledge: update the cached end offset and chain. Only now may anything that depends on the record start (§11.2). |
+| W1 | For each copy (J, A, B), check that the file length equals the cached end offset. A mismatch is a conflicting append: stop and journal nothing more. Only recovery follows. |
+| W2 | Write the encoded line at the cached offset of J, `force(true)`, then read back and verify. |
+| W3 | Repeat W2 for mirror A, then for mirror B. |
+| W4 | **Acknowledge.** Update the cached offsets and chain. Only now may anything that depends on the record start (§11.2). |
+| W5 | If any copy fails W2/W3: do not acknowledge. Stop the transition (TRANSITION-STOPPED cannot itself be acknowledged, so the open transition is left for recovery). Recovery decides between continuing in degraded mode and refusing (§8.6). |
 
-### 8.5 Complete but unacknowledged records [PROP]
+**Consequence for counterexample B.** LAUNCHED is acknowledged only after it is on three devices. A power loss on the
+host can lose only J's unflushed tail. The mirrors hold every acknowledged record, so the registration cannot vanish
+silently. Records that were written but not acknowledged have no dependent effect (W4), so losing them changes
+nothing that happened. Recovery records the difference as a correction, and never as "no discrepancy".
 
-Case: a complete valid record reaches storage, and the writer fails before W4/W5.
+### 8.5 Durability and failure cases
+
+| Failure | Effect on the logical journal | Handling |
+|---|---|---|
+| Executor process crash | Unacknowledged tail may be complete in some copies and absent from others | Recovery takes the longest prefix present and identical in all available copies as acknowledged. Records beyond it in any copy are *committed but unacknowledged*. Each is treated as possibly authoritative for **classification** (an INTENT is possibly initiated, §9.6), but nothing further is authorized by it. |
+| OS crash or power loss (host) | J may lose unflushed bytes or tear | Mirrors are on separate devices and hold every acknowledged record. Recovery compares the three copies (§8.7). |
+| Namespace loss of a new file (segment or document) | A file may be missing after power loss even though its data was flushed [EMP E-6] | Every document's digest is journaled, and the document exists in three copies. A missing copy is restored only by recovery, from an identical copy, under CORRECTION `COPY-RESTORED`. Nothing is ever assumed. |
+| Host system device failure (J lost) | Mirrors A and B hold the acknowledged history | QUARANTINE: only `reconcile`. J is restored byte-identically from a mirror by a reconcile transition that adopts CORRECTION `JOURNAL-RESTORED` (§8.8). |
+| One destination failure | J and the other mirror hold the history | The degraded-mode rule (§8.6) |
+| Two devices lost (common mode or multiple) | Possibly unrecoverable | **Outside the supported model** (§15.3). Refuse. |
+
+### 8.6 Degraded mirror state
+
+- **Detection.** A destination becomes unavailable, its identity changes, or its mirror diverges from J.
+- **Immediate effect.** The executor stops (W5). Every ordinary transition then refuses at open.
+- **Degraded mode.** A `reconcile` transition may record MIRROR-STATE `state=degraded|lost=<a|b>`, acknowledged in J
+  and the surviving mirror. While the history is degraded:
+  - **only** recovery observations, classification records, and the custody-restoration transition (§15.4) may be
+    written;
+  - no ordinary effect, no guest release (EPOCH-COMMITTED) and no source removal may occur.
+- **Restoration.** A new destination B′ is established under a fresh owner-approved authority that names it in
+  `custody`. The transition copies the acknowledged history and the documents byte-identically to B′ and verifies them.
+  MIRROR-STATE `state=restored|replacement=<identity>` is then acknowledged on all three copies.
+
+### 8.7 Torn, missing, divergent and conflicting history
+
+| Condition | Detection | Behaviour | Recovery | Never |
+|---|---|---|---|---|
+| Torn tail in one copy | Trailing bytes after the last committed record | All transitions except `reconcile` refuse | New segment in **every** copy, opened by one identical SEGMENT-OPEN record. It binds each copy's torn bytes (copy, offset, length, SHA-256), which stay untouched. CORRECTION `TORN-TAIL` (V-18). | Truncate, rewrite or repair |
+| Committed but unacknowledged record | Present in some copies beyond the common acknowledged prefix | `reconcile` only | Classified (possibly initiated if it is an INTENT; §9.6). The copies are made identical only by appending, in the new segment, a SEGMENT-OPEN that binds each copy's differing bytes. The record's content is never treated as authorizing. | Treat it as acknowledged |
+| Missing prefix (segment missing or shortened in one copy) | SEGMENT-OPEN binding fails; copies differ | QUARANTINE | CORRECTION `COPY-RESTORED` from an identical copy, owner-adopted | Rebuild from projections |
+| Divergent acknowledged prefixes (fork) | Copies disagree before the common end | QUARANTINE | CORRECTION `CONFLICTING-APPEND`; the owner decides with the pin history (§16.5) | Pick a branch automatically |
+| Unknown version or type | Parser | Refuse | CORRECTION `UNKNOWN-RECORD` | Skip |
+| Lost executor lock file or changed lock identity | Lock identity differs from GENESIS `lock` | Refuse | Owner host-setup restores it; CORRECTION `LOCK-REPLACED` adopted before use | Re-create silently |
+
+### 8.8 Additive correction [PROP]
+
+The Revision 2 contract is retained, with its vocabulary consolidated:
+
+1. **CORRECTION-PROPOSED** is written by a `reconcile` transition. It binds:
+   - `subject`;
+   - `condition`, from `TORN-TAIL`, `COPY-RESTORED`, `JOURNAL-RESTORED`, `CONFLICTING-APPEND`, `UNKNOWN-RECORD`,
+     `LOCK-REPLACED`, `CLOSURE-SUPERSESSION`;
+   - `observed`;
+   - `preserved_path` and `preserved_sha256` (exact original bytes, never altered);
+   - `recovery_record`;
+   - `finality`;
+   - `interpretation`, from `NOT-A-COMMITTED-RECORD`, `HISTORY-QUARANTINED`, `COPY-REPLACED`, `CLOSURE-SUPERSEDED-BY`;
+   - `evidence`;
+   - `result_state`, from `CONTINUE`, `QUARANTINED`, `SUPERSEDED`.
+2. **Owner adoption.** A fresh `reconcile` authority with `adopts_correction=<chain>`.
+3. **CORRECTION-ADOPTED** names the proposal and the owner record. It takes effect from its own seq.
+
+**Hard rules [PROP]:**
+- A correction never classifies an effect outcome (only RECONCILED does, after finality).
+- It never makes an OUTSTANDING or possibly-initiated effect terminal.
+- It never authorizes retroactively.
+- It erases nothing and conceals nothing.
+- It never fabricates a successful history.
+
+`PROJECTION-DIVERGENCE` is eliminated together with authoritative projections. `LOST-PREFIX` and
+`LOST-TAIL-SUSPECTED` are replaced by `COPY-RESTORED`: with three copies, loss is a copy condition, not an unknowable
+history condition.
+
+### 8.9 Completeness statement [PROP]
+
+The acknowledged history is complete if at least two of the three copies survive and agree. It is also complete if
+exactly one copy survives and the most recent owner pin (§16.2) or the sealed survivor (§17) reproduces that copy's
+chain at or beyond the last pinned record; in that case completeness holds **up to that pin**, and anything later in
+the copy is QUARANTINED pending owner decision.
+
+The design never infers completeness from matching inventory or from the absence of discrepancy. Where completeness
+cannot be established, every ordinary transition refuses.
+
+### 8.10 Projections
+
+`vm-ids.txt` and any status listing are **disposable outputs**. They are regenerated from the journal on demand,
+never read by any decision and never retained as authority. They are listed in the retirement plan as ordinary files.
+The Revision 2 identity-projection family (R4) is eliminated.
+
+---
+
+## 9. Live ownership, the effect host and recovery (SD-IR-02; CR-02) [PROP]
+
+### 9.1 Cross-process effect paths and the delegation decision (CR-02 §10.2)
+
+| Path | Class | Necessary process boundary? | Revision 3 |
+|---|---|---|---|
+| Journal append, mirrors, documents (create-new, flush, read-back) | Executor-local file I/O | No | **In-process** in the executor (Java NIO) |
+| Workspace directory create, export copy, preservation copy to A and B, file and directory delete, custody hashing | File effects | No: Java NIO performs them directly | **In-process.** The Revision 2 delegation of these is **eliminated**. |
+| Owner-channel query (`gh`) | Read-only external process | Yes: the existing bounded runner (`OwnerDigestChannel.runBounded`) | Retained as a **read-only observation helper**. It is not a mutation path. |
+| Hyper-V verbs: define, configure, VHD create, attach and detach, DVD attach and detach, start, stop, unregister | VMMS / WMI, class J | Yes: the supported interfaces are PowerShell Hyper-V cmdlets and WMI, which Java cannot call without new infrastructure | **Effect host**: one PowerShell process per transition |
+| ISO build | IMAPI through PowerShell | Yes (no Java ISO writer without a new dependency) | Effect host (class H) |
+| Read-only mount and unmount of the evidence VHDX | Storage, through PowerShell | Yes | Effect host (class H) |
+| Inventory, VM state, free space, destination identity and job observations | Read-only | Yes, for the Hyper-V and WMI ones | Effect host `observe` instructions (read-only) |
+| Guest recorders | In the guest | Inherent | Guest guard (§12.5) |
+| VMMS jobs | External asynchronous producer | Inherent | Owned by the INTENT that created them (§9.6) |
+
+**Result.** There are two mutation delegation paths in Revision 2: the PowerShell delegate runner, and Java child
+delegates, both per effect, each with a per-effect secret. Revision 3 has **one** retained mutation path: one effect
+host per transition, justified only for verbs Java cannot reach. No orchestration service is introduced.
+
+### 9.2 The executor lock: two ranges, one ordering rule [PROP; EMP E-1]
+
+The lock object is `%ProgramData%\GAS-GateB\executor.lock`. It is an empty file created by the owner's host-setup
+procedure under a protected ACL. Its identity (volume serial and NTFS file index) is recorded in GENESIS `lock` and
+compared at every acquisition. The file is never created, deleted or read as history by the tooling.
+
+| Range | Name | Held by |
+|---|---|---|
+| Byte 0 | **E0 (executor)** | The executor (ordinary or recovery) for its whole life |
+| Byte 1 | **E1 (effect)** | The executor until it spawns its effect host; then the effect host for its whole life. A recovery executor holds E1 itself for its whole life and runs only an observe-only effect host (below). |
+
+**Acquisition rule (every executor, ordinary or recovery).**
+1. `tryLock` E1 (exclusive, non-blocking). On failure: refuse with "an effect host or executor is live" and write
+   nothing.
+2. `tryLock` E0. On failure: release E1, then refuse.
+3. Verify the lock identity against GENESIS. On mismatch: release both and refuse.
+
+**Effect host rule.** The effect host acquires **only** E1, at start, with a bounded retry of at most 2 s. It holds E1
+until exit and never acquires E0 except for the probe below.
+
+**Spawn handover.** The executor, holding E0 and E1, spawns the effect host, then releases E1. The effect host takes
+E1. If another executor X takes E1 in that gap, X then fails on E0 (held) and releases. The effect host retries. If it
+cannot obtain E1 within 2 s it exits without any effect, and the executor journals nothing more and stops (EI recovery).
+
+**Ownership invariant (DI-10).** *While any effect host holds E1, the only process that can hold E0 is the executor
+that spawned it.* Proof: every E0 acquisition except the parent's happens while the acquirer holds E1 (rule 1 before
+rule 2). The parent acquired E0 before the effect host existed. While the effect host holds E1, no other process can
+hold E1, and so none can acquire E0. When the parent dies, E0 becomes free, and no other process can take it while the
+effect host lives.
+
+**Recovery exclusion.** A recovery executor cannot start while any effect host lives (rule 1). Conflicting executor
+activity during a possibly-acting effect host is therefore impossible. This is what Revision 2's marker enumeration
+did not enforce.
+
+**Observe-only effect host in recovery.** A recovery executor never releases E1. Its effect host is spawned with
+`--observe-only`, takes no lock, and accepts only `observe` instructions. Every mutating instruction kind is refused
+by both the effect host and the executor (the TPLAN of a reconcile transition contains only observe slots).
+
+### 9.3 The effect host and the actual-initiation gate [PROP; EMP E-2]
+
+**Start.** The executor spawns
+`powershell.exe -NoProfile -NonInteractive -File gateb\vm\Invoke-GateBEffectHost.ps1 --history <id> --transition <t>`.
+The `--transition` argument is not secret. The effect host:
+1. acquires E1;
+2. verifies that its parent process is the executor named in TRANSITION-OPEN (pid and creation time);
+3. reads a `hello` line carrying the per-transition key `k`;
+4. checks SHA-256(`k`) = TRANSITION-OPEN `effect_key`.
+
+Any failure means exit with no effect.
+
+The Revision 2 per-effect secret is SIMPLIFIED to one per-transition key. The key's purpose is unchanged: a process
+started by anyone other than the executor cannot obtain instructions.
+
+**Per instruction (one effect each):**
+
+| Step | Effect host action | Refusal |
+|---|---|---|
+| H1 | Receive `effect` with slot, try, kind, target, `intent_seq`, `intent_c` and parameters | Malformed → `refused` |
+| H2 | **Intent durable.** Read J. A record at `intent_seq` with chain `intent_c` must exist, be an INTENT for this slot and try, and lie within the acknowledged prefix (present identically in J and both mirrors, or in the degraded set) | `refused reason=intent` |
+| H3 | **Static match.** The kind and target equal the INTENT's | `refused reason=identity` |
+| H4 | Perform the slot's **pre-invocation target observation** where the kind requires one (§11.1), and report it | `refused reason=precondition` |
+| H5 | **Gate request.** Record h1 = its own monotonic `Stopwatch` timestamp and send `gate`. Wait for `go budget_ms=r` at most 5 s. | No `go` within 5 s, or `refuse` → `refused reason=gate` |
+| H6 | **Parent-liveness probe.** `tryLock` E0. If it **succeeds**, the parent is gone: release it and refuse. If it fails, E0 is held, and by the invariant of §9.2 only by the parent. | `refused reason=parent-gone` |
+| H7 | **Deadline.** Require `Stopwatch.now − h1 ≤ r − g`, where g is the gate allowance (§10.4) | `refused reason=deadline` |
+| H8 | **Invoke** the one API call. Record `return_ms` = time from h1 to the return or acceptance. | — |
+| H9 | Report `initiated` with `gate_ms`, `return_ms`, `job` and `late` (`late=possible` if `return_ms > r`) | — |
+| H10 | For a class J kind with a job, poll the job to a terminal state within D_max, reporting `job` lines; then report `post` with the observation digest | Timeout → `post` absent; the executor applies §9.6 |
+
+**The executor's side of the gate (C7).** On receiving `gate` for a slot, the executor re-checks immediately:
+- it holds E0;
+- the transition is open and the slot's INTENT is acknowledged;
+- no OWNER result other than `match`, and no ANOMALY, since the INTENT;
+- every bound of the controlling deadline (§10.3) is still in the future.
+
+It replies `go budget_ms=r`, where r = D_ctrl − now on the executor's monotonic clock. Otherwise it replies `refuse`
+and journals ABANDONED.
+
+**Why the budget is conservative.** The executor computes r at an instant e1 that lies between h1 (when the effect
+host sent `gate`) and h2 (when it received `go`). The effect host measures from h1. Because e1 ≥ h1, h1 + r ≤ e1 + r =
+D_ctrl in real time. No cross-process clock or timebase is needed.
+
+**Irrevocable admission boundary (CR-02 §10.3).** The boundary is the completion of H6 and H7. After it, the effect
+host invokes without further checks.
 
 | Question | Answer |
 |---|---|
-| Is the record authoritative? | **Yes.** It is committed by the §8.4 definition. |
-| What can be inferred? | Only that the executor decided to write it. For an INTENT this means the effect was authorized for initiation. **It does not mean the effect was initiated.** The executor spawns the delegate only after W5, but a reader cannot tell whether the crash came before or after W5. So an INTENT with no later record for its slot is treated as **possibly initiated**. |
-| May an effect have begun? | Yes, for any INTENT with no ABANDONED or settlement record. |
-| Required recovery observations | Finality of the executor, of every delegate carrying the transition marker and of any Hyper-V job (§11.4). Then an observation of the slot's target. |
-| Can a later record be appended? | Only by a recovery executor holding the executor lock, after RECOVERY-OPEN (§12.2). It chains from this record, which stays in place. |
-| Is a retry permitted? | Never under the same intent. A retry is a new INTENT with `try+1`, under a new transition and authority, and only after the earlier try is classified with established finality as NO-EFFECT or RECONCILED-NO-EFFECT (§12.3). |
+| Authority required at the boundary | An acknowledged INTENT; a `go` issued under a live E0 holder within its budget; the effect-host key |
+| Is physical initiation still possible after the parent dies? | Only inside the window between H6/H7 and H8, which is bounded by g and by scheduling. If the parent dies inside that window, the invocation still happens. |
+| Latest permitted initiation | h1 + r − g at the gate. The actual call time lies in [gate, return]. If `return_ms > r`, late initiation is **detected** and recorded as `late=possible`, and the transition stops after observing settlement (§10.4). |
+| Complete potential effect population | Exactly the one call named by the INTENT. The effect host performs one invocation per `effect` instruction and accepts no instruction after parent loss. |
+| How recovery detects it | The INTENT exists without a settlement, so the slot is possibly initiated (§9.6). |
+| How conflicting activity is excluded | The orphaned effect host holds E1, so no executor can start until it exits (§9.2) |
+| What establishes affirmative finality | Per class (§9.6) |
 
-### 8.6 Durability model [PROP; assumptions EMP]
+This removes the Revision 2 gap. No check is separated from the invocation by more than the gate allowance plus
+scheduling delay, and no recovery or second executor can run while an effect could still be initiated.
 
-| Failure | What survives | Mechanism and dependency | Status |
-|---|---|---|---|
-| Executor process crash | Every byte written by W2 (OS cache) | The OS keeps written data. A complete line written in one write is either wholly present or, after an OS failure, a torn tail. | Design-sound [PROP]; the single-write atomicity assumption against concurrent readers is covered by W1 and the single writer |
-| Delegate crash | The journal is unaffected; the effect is possibly partial | Finality and observation (§11.4) | [PROP] |
-| OS crash or power loss after W3 | The record, **if** FlushFileBuffers persists file data and the metadata needed to read it | NTFS journaling of metadata plus a device write cache that honours flush | **[EMP E-5]** Must be observed on the actual F: device and controller. Without it, records acknowledged before a power loss may be lost, and recovery treats the history as possibly truncated (§8.8). |
-| OS crash or power loss after W2 but before W3 | Undefined: the line may be absent, complete or torn | — | Covered by torn and lost-tail handling (§8.7) |
-| New file namespace (segment, receipt, plan, closure, manifest) | The directory entry may be lost after power loss even when the file's data was flushed | Segments are pre-created (§8.3). Every other file's digest is journaled, and the file is re-verified before any use. **A missing or different file is refused, never assumed.** Rename is used nowhere as a commitment step. | **[EMP E-6]** NTFS directory-entry durability after FlushFileBuffers on the file handle. The design does not depend on it for correctness, only for availability. |
-| Storage-device failure | Nothing on that device | Independent external retention (§16) | [REQ] Model B |
-| Independent external retention | Snapshots, closure documents, final journal continuation and survivor | Separate device; owner verification | [EMP E-7], [OPV] |
+### 9.4 Effect host lifecycle and parent loss
 
-**What the design does not claim.** It does not treat file-content flushing, rename or read-back as proof of durable
-namespace publication. Read-back proves only that the bytes are visible in this boot.
-
-### 8.7 Torn, missing and conflicting history: refusal and recovery [PROP]
-
-| Condition | Detection | Immediate behaviour | Recovery (§12) | Never |
-|---|---|---|---|---|
-| Torn record (tail bytes after the last committed record that do not form a committed record) | The validator finds trailing bytes | Every transition refuses, except `reconcile` | The recovery executor opens a new segment. Its SEGMENT-OPEN `torn_offset`, `torn_length` and `torn_sha256` fields bind the torn bytes, which stay in the old segment untouched. The torn bytes are **not** a committed record. Interpretation, including whether they suggest a possibly initiated effect, follows §8.10 (`TORN-TAIL`). | Truncate, rewrite or repair the old segment |
-| Complete but unacknowledged record | Indistinguishable from committed; it is committed | Normal: it counts | §8.5 | — |
-| Missing committed prefix (a segment file missing, shortened, or failing its SEGMENT-OPEN binding) | Segment chain broken; the owner's head pin is not reproducible; a closure snapshot does not match | Refuse everything except `reconcile`, `inspect` and preservation of what remains | CORRECTION `LOST-PREFIX` (§8.10). The history becomes **QUARANTINED**: no new scope, launch or export, only preservation and (owner-decided) retirement. A lost prefix is never reconstructed from projections, because projections do not authorize. | Rebuild from `vm-ids.txt` or snapshots as authority |
-| Missing final record(s): a tail lost after an acknowledged write, from power loss with non-durable flush | Not detectable from the journal alone. Detected through:<br>(a) a host boot-epoch change since the last committed record, which forces full reconciliation;<br>(b) owner pins or snapshots beyond the end;<br>(c) observed resources with no committing record (unattributed);<br>(d) guest claims with no registering launch. | (a): refuse all but `reconcile` until a full inventory reconciliation completes. (b)–(d): QUARANTINE. | CORRECTION `LOST-TAIL-SUSPECTED`. Any unattributed resource is preserved (never deleted) pending owner-decided resolution. | Assume the tail is complete because nothing contradicts it |
-| Conflicting append (W1 offset mismatch; or two records with the same seq or uniqueness key; or a fork between the workspace and a snapshot) | W1; validator; snapshot comparison | Stop. Refuse all but `reconcile`. | CORRECTION `CONFLICTING-APPEND`; the history is QUARANTINED | Pick one branch |
-| Duplicate settlement (two settlements for one intent) | Uniqueness key | Refuse | CORRECTION `CONFLICTING-APPEND` | Ignore one |
-| Partial projection (snapshot or `vm-ids.txt` shorter than, or different from, the journal) | The projection check (§8.9) | Projection marked stale; no authority impact | Regenerate: write a new snapshot or projection file create-new. The partial file is kept for audit until retirement. | Use a projection to authorize |
-| Unknown version or type | Parser | Refuse | CORRECTION `UNKNOWN-RECORD` if found in a committed position | Skip |
-| Outstanding external task (a delegate or Hyper-V job possibly still acting) | INTENT without settlement; delegate process or job alive; no finality | Refuse everything except read-only `reconcile` observation | Wait for finality (§11.4). Only then classify. | Classify from an unchanged observation alone |
-| Lost or replaced executor lock file | The lock is a host-configuration path. Missing means the executor refuses to start; the file is never re-created by the tooling. | Refuse | Owner or operator restores the host configuration. Durable history is unaffected, because the lock carries no history. | Treat the lock file as history |
-
-### 8.8 Independent prefix anchoring and completeness evidence [PROP]
-
-The committed population is established as complete **only up to the most recent independent anchor**:
-
-1. **Owner head pins.** Every owner-approved authority record (§20.1) carries `history_head=<seq>|<chain>`. The owner
-   takes the head from the read-only `history-report` output and checks it against the latest destination snapshot
-   on an owner-controlled device (§18.3, owner procedure). Each pin is therefore an owner-attested prefix.
-2. **Destination snapshots.** At each scope closure, each final preservation and each final handoff, an exact copy of
-   the journal prefix up to a named record is written to the destination and verified (§8.9).
-3. **Media frames.** Launch and activation media carry exact journal frames. Their chains must appear in the journal,
-   or the launch is refused or marked ambiguous.
-
-Beyond the latest anchor, completeness rests on:
-- the single-writer protocol;
-- the host boot-epoch rule: any boot change since the last record forces full reconciliation;
-- unattributed-resource refusal.
-
-The design states this limit explicitly. It does not claim completeness beyond the independently anchored prefix.
-
-### 8.9 Projections [PROP]
-
-| Projection | Content | Order | Consistency check | Partial projection | Authority |
-|---|---|---|---|---|---|
-| `vm-ids.txt` (identity view) | The existing grammar, derived from IDENTITY records | Written after the IDENTITY record is acknowledged | On every read: each line must correspond, in order, to an IDENTITY record | A new file is written create-new as `vm-ids.<seq>.txt`; the stale one is kept until retirement | **None.** The guard and inventory read the journal. |
-| History index view | Scope list, states and pins | Computed on demand; never stored as authority | — | — | None |
-| Destination journal snapshot `journal-<from>-<to>.gj` | An exact byte copy of the committed records in a seq range | Written create-new **after** the range is committed; then a SNAPSHOT-VERIFIED record is appended to the journal | Byte equality with the journal range; chains | A new snapshot is written create-new; the partial one is preserved and named in the next SNAPSHOT-VERIFIED | None. It is evidence for preservation and verification only. |
-
-### 8.10 Additive correction contract [PROP]
-
-A correction never edits, truncates or deletes a journal byte. It is a two-step, owner-approved addition. Its record
-grammar is in §20.3.
-
-1. **CORRECTION-PROPOSED.** Written by a recovery executor that holds the executor lock under a `reconcile` authority
-   (§12.2). It binds:
-   - `subject`: the damaged object, such as a segment and offset range, seq range or record chain;
-   - `condition`, from a closed enumeration: `TORN-TAIL`, `LOST-PREFIX`, `LOST-TAIL-SUSPECTED`,
-     `CONFLICTING-APPEND`, `UNKNOWN-RECORD`, `PROJECTION-DIVERGENCE`, `CLOSURE-SUPERSESSION`;
-   - `observed`: the observation record seqs;
-   - `preserved`: the path and SHA-256 of the exact original bytes, kept in place or copied to the destination;
-   - `recovery`: the recovery transition and the authority record digest;
-   - `finality`: the FINALITY record seq covering every executor, delegate and job of the affected transitions;
-   - `interpretation`, from a closed enumeration: `NOT-A-COMMITTED-RECORD`, `HISTORY-QUARANTINED`,
-     `TAIL-UNVERIFIABLE`, `PROJECTION-REGENERATED`, `CLOSURE-SUPERSEDED-BY`;
-   - `evidence`: the seqs of the observations supporting the interpretation;
-   - `result_state`, from a closed enumeration: `CONTINUE`, `QUARANTINED`, `SUPERSEDED`.
-2. **Owner approval.** The owner issues an authority record whose `adopts_correction=<chain of CORRECTION-PROPOSED>`
-   names it exactly.
-3. **CORRECTION-ADOPTED.** Written under that authority. It binds the proposal's chain and the owner record digest. It
-   takes effect only from its own seq onward.
-
-**Hard rules.**
-- A correction never classifies an effect's outcome. Only RECONCILED records do that, and only with established
-  finality (§12.3).
-- `NOT-A-COMMITTED-RECORD` for a torn tail means only that the bytes are not a record. If the torn bytes are the
-  prefix of a would-be INTENT, the corresponding slot is still treated as possibly initiated until finality and
-  observation classify it.
-- No correction can turn an OUTSTANDING or possibly-initiated effect into a terminal outcome.
-
-### 8.11 Recommendation [PROP; owner decision RD-09, §30]
-
-Adopt the GJ1 journal: one authoritative, hash-chained, single-writer journal with owner head pins and destination
-snapshots, as both the commit history and the scope index. Adopt the two-step additive correction contract. Not
-approved.
-
----
-
-## 9. Live execution ownership and delegation (SD-IR-02) [PROP]
-
-### 9.1 Distinct mechanisms
-
-Revision 1's `TRANSITION.lock` mixed live exclusion with durable recovery state. Assignment 4 found this
-inadequate: a persistent marker does not exclude a live second caller, and a marker-holding recovery path dead-ends.
-Revision 2 uses a separate mechanism for each concern:
-
-| Concern | Mechanism | Lifetime | Authority |
-|---|---|---|---|
-| Exclusive live executor ownership | OS exclusive lock on `%ProgramData%\GAS-GateB\executor.lock`, held by the executor process (§9.2) | From before the first observation of a transition until the process exits. The OS releases it on handle close or process termination. | Live exclusion only; carries **no** history |
-| Durable transition identity | Journal `TRANSITION-OPEN` record. It carries the transition id (UUIDv4), the canonical A text and digest, the TPLAN digest and the executor identity: pid, process start instant, host boot epoch and executable digest. | Permanent | Authoritative history |
-| Durable recovery marker | An **open transition**: a TRANSITION-OPEN with no TRANSITION-CLOSED, TRANSITION-STOPPED or TRANSITION-RESOLVED for it. This is derived from the journal; there is no separate marker file. | Until closed or resolved | Authoritative, from the journal |
-| Delegated execution | A per-effect delegate authenticated by a secret whose digest is in the INTENT (§9.3) | One effect | Bounded by the INTENT |
-| Authoritative effect intent | Journal `INTENT` record (§11.2) | Permanent | Authoritative |
-| Outstanding external task ownership | Journal `OUTSTANDING` record (delegate process and job identity), then a FINALITY record from a recovery executor (§11.4, §12.3) | Until finality is established | Authoritative |
-| Recovery eligibility | All three: the executor lock is acquired (so no live executor exists); an open transition exists; and a `reconcile` authority names that transition's TRANSITION-OPEN chain (§12.2) | — | Derived |
-| Unique reconciler ownership | The executor lock plus a journal `RECOVERY-OPEN` record. Only the lock holder can append it, and an open RECOVERY-OPEN for the same original must itself be recovered first (§12.4). | The recovery transition | Authoritative |
-| Conditional release | The OS releases the live lock on exit, unconditionally. **The durable state is released conditionally**: a transition leaves the "open" state only through TRANSITION-CLOSED (every TPLAN slot settled or never intended), TRANSITION-STOPPED (no intent unsettled, no OUTSTANDING) or TRANSITION-RESOLVED (written by recovery). While a transition is open, every new transition is refused except `reconcile`. | — | Journal |
-
-### 9.2 The exclusion primitive [PROP; EMP E-1]
-
-- **Primitive.** The executor opens the lock file with Java `FileChannel.open(path, READ, WRITE)` and then calls
-  `tryLock()` for an exclusive lock on the whole file. On Windows this is a `LockFileEx` exclusive byte-range lock.
-  The OS releases it when the handle is closed or the process terminates, including abnormal termination [EMP E-1:
-  release on `TerminateProcess` and on crash must be observed on the host JDK].
-- **Location.** `%ProgramData%\GAS-GateB\executor.lock` is host configuration, outside the workspace. It must exist
-  before any Gate B transition; the owner's host-setup procedure creates it, and the executor never creates it.
-  Because the lock exists before the workspace, bootstrap can take the lock before creating any workspace state. This
-  fixes the Revision 1 lock-before-workspace gap (IR-05 S00–S02). Final closeout also never has to delete it (§19).
-- **Refusal.** If `tryLock()` fails, the executor refuses with "another Gate B executor is live" and writes nothing.
-- **Contents.** None. The file stays empty and is never read as history.
-- **Cross-language use.** Only the Java executor takes the lock.
-  - The `gateb/vm/*.ps1` entry scripts become thin launchers of the executor [IMPL]. They perform no effect
-    themselves; this removes the independent-invocation paths G-16 and G-21.
-  - Every effect-performing PowerShell function is reachable only through the delegate runner, which requires a
-    delegation token (§9.3).
-  - A PowerShell process that is not a delegate cannot obtain effect authority by knowing a transition id or by
-    reading the journal.
-- **Process exit.** When the executor exits, normally or not, its live ownership ends. Its open transition, if any,
-  becomes recoverable only through §12.
-- **Host interruption.** A host reboot ends every process. The new host boot epoch is a finality fact for every
-  delegate and Hyper-V job that predates it [EMP E-3: VMMS jobs do not survive a host reboot].
-- **Ownership transfer.** **Not supported.** A transition never changes executor. Continuing interrupted work always
-  needs a new recovery transition and then a new ordinary transition (§12).
-
-### 9.3 Delegation [PROP; EMP E-2]
-
-For each effect slot the executor:
-
-1. generates a secret `k` (32 random bytes);
-2. writes the INTENT with `delegate=<sha256(k)>`, the delegate's allowed `kind`, the `target`, the
-   `initiate_before` UTC deadline and the executor identity (`executor_pid`, `executor_start`; §11.2), and
-   acknowledges it (W5);
-3. performs the final eligibility check (§11.2 C7);
-4. spawns the delegate:
-   `powershell.exe -NoProfile -NonInteractive -File gateb\vm\Invoke-GateBDelegate.ps1 --gateb-delegate <history>/<transition>/<slot>.<try>`.
-   The marker argument is not secret; recovery uses it to enumerate live delegates. The executor passes on **stdin
-   only**: `k`, the exact INTENT line bytes, the segment path and byte offset of the INTENT, and the effect
-   parameters.
-
-Before initiating anything, the delegate checks all of the following and refuses with no effect if any fails:
-
-| Check | How |
-|---|---|
-| Parent is the executor | `Win32_Process` ParentProcessId and the parent's creation time equal the INTENT's `executor_pid` and `executor_start` |
-| Intent committed | The exact INTENT line bytes are present at the stated offset of the stated segment file (a byte comparison, no grammar parsing). The line is LF-terminated, and the file length is at least the offset plus the line length. |
-| Delegation secret | SHA-256(`k`) equals the INTENT's `delegate=` value |
-| Effect identity | The `kind=` and `target=` substrings of the INTENT line equal the requested effect |
-| Deadline | The delegate's UTC clock is at most `initiate_before` (§10.4 F5) |
-
-It then initiates **exactly one** effect, prints observation lines (§9.4) and exits.
-
-| Aspect | Contract |
-|---|---|
-| Child identity | `(pid, creation time)`, reported in the delegate's first observation line and journaled by the executor in an `INITIATED` record |
-| Allowed operations | Exactly the INTENT's `kind` on the INTENT's `target`. A read-only `observe` kind exists for recovery and resource observation. |
-| Revocation | A delegate past `initiate_before` refuses. The executor never re-sends `k`. A delegate that has not yet initiated when the executor dies sees its parent gone and refuses. |
-| Two independent callers | A second process lacks `k`, cannot fake the executor's parent identity, and cannot append the INTENT (it cannot take the lock). It refuses. |
-| Stdin secrecy | [EMP E-2] Another non-administrative process must not be able to read the pipe. An elevated administrator could; that is inside the trusted-operator boundary (§6.3). |
-
-### 9.4 Delegate observation lines [PROP]
-
-The delegate writes `OBS1|slot=<n>|try=<t>|kind=<kind>|phase=<phase>|<fields>` lines to stdout, where `phase` is
-one of `pre`, `initiated`, `job`, `post` or `error`. Each kind's fields are fixed in §20.4. The executor validates each line under §7 and journals the relevant
-facts. Unknown kinds, unknown phases, extra fields, missing fields and out-of-order phases are refused, and refusal
-makes the slot OUTSTANDING until finality is established.
-
----
-
-## 10. Canonical authority A and freshness (SD-IR-03) [PROP]
-
-### 10.1 Base fields (immutable for the life of a transition)
-
-A is a key=value document (`a_format=1`, §20.5). Its SHA-256 appears as `a=` in every journal record of the
-transition and in every delegation. The fields, in canonical order, are:
-
-| Field | Source at each check | Absence |
+| Event | Effect host behaviour | Executor behaviour |
 |---|---|---|
-| `history` | `workspace.id`, or the record for genesis | never absent |
-| `head` | The record's `history_head` pin | `genesis` for the first scope |
-| `record` · `record_sha256` · `generation` | Authority record file; owner-channel value | never |
-| `stage` | Record: `provision`, `record` or `closeout` | never |
-| `operation` | The executor request, which must be in the record's `operations` | never |
-| `scope` | Record: `S<k>-<guest>` for scope stages; `final` for closeout | never |
-| `host` | SHA-256 of `<Windows MachineGuid>|<workspace volume UniqueId>`, observed by an `observe` delegate | never |
-| `workspace` | SHA-256 of the `workspace.id` bytes | `none` only before genesis |
-| `guest` · `vm` · `bios` | Record; IDENTITY records; observed VM GUID and SMBIOS UUID | `vm=none` and `bios=none` before the creation slot settles (they become derived fields, §10.2) |
-| `machine` · `receipt` | Record-stage record (§14.3) | `none` in the provision and closeout stages |
-| `schedule` | Record-stage record: the schedule SHA-256 | `none-provision` or `none-closeout`: **explicit no-schedule shapes**, not absent values |
-| `predecessors` | SHA-256 of the canonical list of predecessor closures **derived from the journal** (§18.4) | `none` only for the genesis scope |
-| `exec` | `build_sha256|scripts_sha256|jdk|implementation_commit|procedure_sha256` (existing binding, `PersistentBindingMain`) | never |
-| `limits` | `ceiling|floor|headroom|max_active`, from the effective limits (stricter authenticated limits apply) [REQ] | never |
-| `freshness` | `policy=<id>|w_obs_s|w_des_s|init_s|epoch_s` from the record (§10.4) | never |
-| `valid_until` | Record | never |
-| `recovers` | Recovery authority: the TRANSITION-OPEN chain of the original | `none` |
-| `adopts` | The CORRECTION-PROPOSED chain adopted | `none` |
-| `plan` | Owner-approved plan digest (retirement, provision retirement, final) | `none` |
-| `transition` | UUIDv4 generated at open | never |
-| `tplan` | SHA-256 of the transition plan: the exact permitted effect population (§11.3) | never |
+| Parent dies before H6 | H6 succeeds in taking E0 → `refused`; exit; E1 released | — |
+| Parent dies between H6 and H8 | The invocation proceeds (inside the boundary). Stdout breaks, so the effect host finishes H8–H10 locally, writes nothing authoritative, and exits. | Recovery later classifies the slot by §9.6 |
+| Effect host dies at any point | E1 released by the OS | Executor: `post` absent → OUTSTANDING (H) or job tracking (J) → §9.6; stops initiating |
+| Executor finishes the transition | Sends `exit`; the effect host exits | Waits for exit (E1 back), then writes TRANSITION-CLOSED |
 
-**Equality is field-by-field recomputation, not a digest echo.** At every check point (§11.2 C2) the executor
-re-derives each base field from its source: a fresh owner-channel read, the record and schedule file bytes, a fresh
-`observe` of host, VM and BIOS identity, `workspace.id`, the executable binding and the effective limits. It compares
-the result byte-for-byte with the A text in TRANSITION-OPEN. Any difference journals `VERIFICATION-FAILED` with the
-differing field name, and no further effect may begin. This catches the cases Assignment 4 named: record rollover,
-an altered entry point, a replaced non-digest input and an altered limit.
+### 9.5 Producer mapping table (CR-02 §10.6)
 
-### 10.2 Derived fields
+| Producer | Effects | Owner | Authority | Initiation gate | Outstanding state | Finality observation | Recovery disposition |
+|---|---|---|---|---|---|---|---|
+| Executor (Java, in-process) | Journal and mirror appends; document create-new at J/A/B; workspace directory create; export copy; preservation copy; file and directory delete; custody hashing | The transition's executor (E0) | The transition's A | §11.2 C7, in-process immediately before the OS call | INTENT without SETTLED or ABANDONED | Class P: the executor process is gone, which is implied by acquiring E0 and E1 | Observe the target; RECONCILED `SETTLED-OK` / `NO-EFFECT` / `AMBIGUOUS` |
+| Effect host (PowerShell) | ISO build; read-only mount and unmount | The transition's executor through the effect host (E1) | Same A; the INTENT | H5–H7 round-trip gate | INTENT without SETTLED | Class H: the effect host is gone (E1 acquirable). The synchronous call ended with it. | As above |
+| Effect host → VMMS | Define, configure, VHD create, attach and detach, DVD attach and detach, start, stop, unregister | As above | As above | As above | INTENT without SETTLED; or INITIATED `job=<id>` without a terminal `job` | Class J (§9.6) | As above; OUTSTANDING until class-J finality |
+| Guest guard and recorder | Claims, attempt directory and logs, members, freeze/unit, OUTCOME, STATUS | The claiming guest process | EPOCH-COMMITTED + epoch medium | G1–G9 (§12.5), plus the per-sub-effect deadline (§12.6) | A claim without OUTCOME | The epoch has ended (VM observed Off with finality, or the epoch window passed plus the guest stopped) | Classified INTERRUPTED or by outcome; never re-claimed |
+| Owner-channel runner | None (read-only) | Executor | — | — | — | Process bounded at 30 s | Indeterminate → OWNER `indeterminate` → stop (§10.7) |
 
-Some identities exist only after an effect. They are **derived fields**. They are never written into the A text,
-which stays immutable, and never replace a base field. Each is bound by a journal record before any use, and every
-INTENT that uses one names it (`uses=`).
+### 9.6 Outstanding tasks and affirmative finality (CR-02 §10.4) [PROP; EMP E-3]
 
-| Derived field | Permitted derivation | Binding record (before use) | Re-verification at use |
-|---|---|---|---|
-| `vm`, `bios` (after creation) | The creation slot's observed VM GUID and SMBIOS UUID, positively attributed by the creation tag (§12.5) | `IDENTITY` | Every later VM-class effect re-observes and compares |
-| `disk.<role>` | The observed `DiskIdentifier` of the disk created at the slot's nonce path | `IDENTITY` | Every disk effect |
-| `medium.<launch>` | The launch medium content is a deterministic function of journaled inputs: record bytes, schedule bytes, receipt bytes and the exact LAUNCHED frame, laid out by `medium_format=3` (§20.7). The ISO file digest is **observed** after building, because ISO builder output may vary [EMP E-10]. | `MEDIUM-BUILT` (content digest **and** ISO digest) | The attach slot re-hashes the ISO file immediately before attaching and compares it with MEDIUM-BUILT |
-| `activation.<launch>.<e>` | As above, from the ATTACHED and EPOCH-COMMITTED frames and the epoch secret | `MEDIUM-BUILT` (`kind=activation`) | As above |
-| `export.<label>.x<k>` | Manifest digest observed after copying | `EXPORT-SETTLED` | Custody verification (§16) |
-
-A derived field that is not bound by its record cannot be used. The use's INTENT names the derived value, and the
-executor checks it against the binding record (C2).
-
-### 10.3 Shape-specific A
-
-| Shape | `stage` | `schedule` | `machine`/`receipt` | `predecessors` | Operations permitted (§20.1) |
-|---|---|---|---|---|---|
-| Genesis provision | provision | `none-provision` | `none` | `none` | `provision`, `setup`, `media` |
-| Successor provision | provision | `none-provision` | `none` | derived closure list (§18.4) | `provision`, `setup`, `media` |
-| Provision retirement | provision | `none-provision` | `none` | as for the scope | `retire-provision` **only** (separate authority, D4-46AC) |
-| Record stage | record | schedule SHA-256 | bound (§14.3) | as for the scope | `setup`, `record`, `resume`, `export`, `preserve`, `cleanup`, `close-scope` |
-| Closeout | closeout | `none-closeout` | `none` | all closures (§19) | `final-preserve` or `final-closeout` (separate records) |
-| Recovery | stage of the original | as for the original | as for the original | as for the original | `reconcile` **only**, with `recovers=` |
-
-The operation `checkpoint` is refused in every shape in the minimum lifecycle [DIR D4-46AB]. `authority` (the
-Revision 1 standalone medium build, script 07) is retired: launch media are built inside the launch transition (§13).
-
-### 10.4 Freshness, expiry and withdrawal [PROP; numbers proposed, not approved, DIR D4-46Z]
-
-**Clocks.** At TRANSITION-OPEN the executor records `(utc0, mono0)` from `Instant.now()` and `System.nanoTime()`.
-
-- **Effective now** is `max(utc_now, utc0 + (mono_now − mono0))`, so UTC can never move expiry backwards.
-- **Clock anomaly.** If `|(utc_now − utc0) − (mono_now − mono0)|` exceeds 2 s + 0.5 % of the elapsed time, or UTC
-  steps back by more than 2 s, the executor journals `CLOCK-ANOMALY` and treats the authority as expired [EMP E-11].
-- **Expiry.** `valid_until` is interpreted as UTC. Expiry holds when effective now ≥ `valid_until`.
-
-**Owner observation.** A successful observation means the owner channel (unchanged; §14.5) returned, within its
-30-second query timeout and with the login checks passing, a value equal to `record_sha256`. The executor stores the
-monotonic time `t_obs` of the last success. Each observation is journaled as `OWNER-OBSERVED`.
-
-| Rule | Proposed policy |
+| Class | Finality is established only by |
 |---|---|
-| F1 Ordinary freshness | An ordinary effect may be initiated only if `mono_now − t_obs ≤ W_obs`. **Proposed W_obs = 600 s (10 min).** |
-| F2 Designated reconfirmation | A designated effect (list below) requires a successful observation taken immediately before it, with `mono_now − t_obs ≤ W_des`. **Proposed W_des = 120 s.** |
-| F3 Indeterminate, withdrawn or replaced | A query timeout, error, login mismatch or unparseable response is *indeterminate*. A different value is *withdrawn* or *replaced*. Either way: journal `OWNER-STATE state=<indeterminate|withdrawn|replaced>`; **no further effect may begin**; in-flight effects are only observed to settlement; then `TRANSITION-STOPPED cause=owner-<state>`. Continuing needs a new transition under a fresh authority. A later successful read does **not** resume the stopped transition. |
-| F4 Per-effect expiry margin | Initiation requires `effective_now + D_max(kind) + 120 s ≤ valid_until`. Otherwise no initiation, followed by TRANSITION-STOPPED `cause=expiry-margin`. |
-| F5 Initiation deadline | At most **Δi = 30 s** from the final eligibility check (C7) to initiation. The executor enforces it on its monotonic clock before spawning; the delegate enforces `initiate_before` on UTC. A miss means `ABANDONED` (C7b). |
-| F6 Command timeout | Every effect has a maximum duration `D_max(kind)` (table below). On timeout without a terminal observation the executor journals `OUTSTANDING`, initiates nothing further, keeps observing up to 4 × D_max, and then writes TRANSITION-STOPPED `cause=outstanding`. Recovery is required (§12). |
-| F7 Admission margin (replaces the unapproved 2-hour margin) | TRANSITION-OPEN requires `valid_until − effective_now ≥ M_adm`, where **M_adm = Σ D_max over the TPLAN slots + (launch transitions) epochs × T_epoch + 900 s**. M_adm is computed and journaled; if the record's window cannot accommodate it, the open is refused. |
-| F8 Refresh cadence | While open, the executor refreshes at least every W_obs / 2 (300 s) even when idle, so freshness never lapses silently during a guest run. A failed refresh applies F3. |
-| F9 Guest freshness | Bounded per epoch by `not_after` (§13.6). **Proposed T_epoch = 1,800 s**, at most 3,600 s. |
+| N (executor-local journal record) | Trivial |
+| P (executor in-process file effect) | Acquisition of E0 and E1 by a later executor. The OS call ran inside the dead process. |
+| H (effect-host synchronous verb) | Acquisition of E1 by a later executor |
+| J, job id recorded | Observation of that job in a terminal state (`JobState` ∈ {Completed, Terminated, Killed, Exception}) |
+| J, `job=none` reported by INITIATED | The method returned "completed" synchronously, so the call was final at return. The report is journaled. |
+| J, no INITIATED (the call outcome is unknown), **or** the recorded job is no longer enumerable without an observed terminal state | **Not established** by any of these: effect-host death, job absence, timeout, unchanged target, or failed observation. Finality is established only by **VMMS-restart finality**: the observed VMMS service start time (or host boot time) is later than the INTENT, **and** E-3 has established for this job class that VMMS jobs do not survive a VMMS restart, **and** a fresh target observation is taken after that restart. Until then the slot is **OUTSTANDING**. |
 
-**Designated effects (F2):**
-- transition open;
-- every VM-class effect: define, configure, start, stop, unregister, disk create, disk attach or detach, medium
-  attach or detach, mount, unmount;
-- epoch commit;
-- every source-removal effect (§16.3);
-- final handoff;
-- closure commit;
-- final survivor write.
+**Rules [PROP, DIR D4-46AL]:**
+- A missing process, a missing job, a timeout or an unchanged resource is never finality.
+- A reboot or VMMS restart is not finality by itself. It counts only for class J, and only after E-3 establishes the
+  class-specific behaviour.
+- The design never initiates a restart. A restart to obtain finality is a separate operational action that needs its
+  own owner authorization, which is not granted here.
+- While any slot is OUTSTANDING, every transition except `reconcile` refuses. A conflicting operation on the slot's
+  target is refused.
+- If E-3 fails, class J effects whose job evidence is lost stay OUTSTANDING permanently. The affected scope then
+  cannot close. That is a disclosed feasibility limitation (§30.3).
 
-**Proposed maximum effect durations `D_max` [PROP; EMP E-12 for corroboration only]:**
+**Concurrent recovery.** The lock admits one recovery. A second recovery refuses at E1 or E0 with no write. An
+interrupted recovery is itself an open transition: the next reconcile authority lists both the original and the
+interrupted recovery in `recovers` (§18.1). Its finality step covers the earlier recovery executor and its
+observe-only effect host as class P and class H producers.
+
+### 9.7 Recovery transition (fresh authority, observation only) [PROP]
+
+**Authority.** A distinct owner-approved record:
+- `operation=reconcile`;
+- the stage of the original;
+- `recovers=<transition>|<chain of its TRANSITION-OPEN>[,…]`;
+- `adopts_correction` (`none` or a proposal chain);
+- a fresh pin at exactly the current acknowledged head (§16.2);
+- its own `valid_until`.
+
+It references the original and never re-admits the original's A. The original's expiry is irrelevant.
+
+| Phase | Records | May do |
+|---|---|---|
+| R1 Acquire | E1, then E0 (§9.2); journal and mirror comparison (§8.7); TRANSITION-OPEN `operation=reconcile` | Journal only |
+| R2 Finality | One FINALITY record per original slot that is unsettled, with basis ∈ {`exited-P`, `exited-H`, `job-terminal`, `returned-completed`, `vmms-restart`, `abandoned`}, or `result=pending` | Observe-only effect host |
+| R3 Observation | OBSERVATION per unsettled slot: target state, tag and nonce attribution, VM state, attachment, claims | Read-only |
+| R4 Classification | RECONCILED `SETTLED-OK` (expected post-state, positively attributed, finality) / `NO-EFFECT` (finality and unchanged pre-state) / `AMBIGUOUS` | Journal only |
+| R5 Resolution | TRANSITION-RESOLVED (counts and `remainder`), then TRANSITION-CLOSED of the reconcile transition. Or, if any finality is pending, TRANSITION-STOPPED `cause=finality-pending`, leaving the original open. | Journal only |
+| R6 Correction (if needed) | CORRECTION-PROPOSED; adoption needs a further reconcile authority | Journal only |
+
+**Separation.** A recovery transition performs **no mutation**. Any remainder needs an ordinary authority with
+`after=<TRANSITION-RESOLVED chain>` whose TPLAN is exactly the remainder, or an owner-approved new plan. AMBIGUOUS slots
+are never retried automatically; the default is to preserve.
+
+### 9.8 Positive provision attribution [PROP; EMP E-9] (retained, reassessed)
+
+The CR-02 §10.5 reassessment confirms both mechanisms are still necessary:
+
+- **The creation tag is necessary.** The VM GUID cannot be pre-assigned, and names and times are not attribution
+  (D4-46AC). The tag is `Notes=gateb:<history>:<nonce>`, set in the same WMI `DefineSystem` call.
+- **The nonce path is necessary.** A disk's identifier is learnt only after creation. The path is
+  `Guests/<guest>-<n32>/…`, recorded in the INTENT before creation.
+
+**Attribution rule:**
+- A VM is attributed to a slot iff its Notes equal the slot's tag **and** its configuration path lies under the slot's
+  nonce directory.
+- A file or directory is attributed iff its path equals the INTENT's nonce-bearing target.
+
+**Adequacy.** Adequate only if E-9 shows the tag is present on every observable VM created by `DefineSystem`,
+including a VM observed while the job is still running. Until E-9 holds:
+- a VM with the guest's name but without a verifiable tag is AMBIGUOUS and preserved;
+- classification waits for class-J finality (§9.6), so an "early lookup before R4" cannot attribute.
+
+**Cases:**
+
+| Case | Handling |
+|---|---|
+| Interrupted creation | §9.6, then the tag |
+| Lookalike | UNATTRIBUTED; preserved; never in a plan |
+| Reused name | Irrelevant |
+| Delayed creation | Prevented by finality |
+| Two recovery contenders | Lock (§9.6) |
+
+### 9.9 Provision-only retirement authority [PROP, DIR D4-46AC] (retained)
+
+- **Authority.** A provision-stage record with `operation=retire-provision`, `schedule=none-provision`,
+  `vm`/`bios` = the attributed identity or `none`, `plan=<sha256>`, and a fresh pin.
+- **Applicability.** The scope's journal shows no record-stage transition, LAUNCHED, EXPORT-SETTLED or receipt. No
+  transition of the scope is open, and no slot is OUTSTANDING.
+- **Population.** Only positively attributed resources. AMBIGUOUS and unattributed resources are excluded and
+  preserved, and they block the abandoned-scope closure until a separately authorized resolution.
+- **Result.** TRANSITION-CLOSED of the `retire-provision` transition. A later `close-scope` transition then writes
+  SCOPE-CLOSED `kind=abandoned`.
+- **Prerequisite [DIR AC].** This authority must be implemented and independently reviewed before any live Model A
+  authority is used.
+
+### 9.10 Genesis recovery
+
+A partial genesis is a J directory, a mirror directory or a workspace root, with no acknowledged GENESIS. Handling:
+- Every transition except a genesis-shaped `reconcile` refuses. That reconcile authority has stage provision, the
+  original operation `history-open` and pin `genesis`.
+- The reconcile records the observed partial state in a new GENESIS with `recovered_partial=<listing digest>` in a new
+  history directory, and leaves the partial bytes untouched.
+- A `workspace.id` with no acknowledged GENESIS makes the history AMBIGUOUS. The owner decides.
+
+---
+
+## 10. Authority, canonical A, the controlling deadline and freshness (SD-IR-03; CR-03) [PROP]
+
+### 10.1 Canonical A (`a_format=2`)
+
+A is a key=value document (§18.2, V-06). It contains the transition's immutable base fields, in canonical order, and
+then the transition plan as repeated `slot` lines. The Revision 2 TPLAN family is CONSOLIDATED into A. Its SHA-256 is
+`a` in TRANSITION-OPEN and in every INTENT of the transition.
+
+**Equality is field-by-field recomputation.** At every slot's C2 the executor re-derives each base field from its
+source and compares it byte for byte with the A text bound in TRANSITION-OPEN. The sources are:
+- a fresh owner-channel read;
+- the record and schedule bytes;
+- a fresh observation of host, VM and BIOS identity;
+- `workspace.id`;
+- the executable binding;
+- the effective limits.
+
+Any difference produces ANOMALY `kind=verification` naming the field, and no further effect may begin.
+
+**Derived fields** (VM GUID and BIOS after creation, disk identifiers, epoch-medium ISO digests, export manifest
+digests) are never written into A. Each is bound by its own record (IDENTITY, MEDIUM-BUILT, EXPORT-SETTLED) before
+any use, and the INTENT that uses one names it in `uses=`.
+
+### 10.2 Distinctions (CR-03 §11.3, CR-01 §9.3)
+
+| Concept | Meaning | Record |
+|---|---|---|
+| Historical authorization | The owner approved this record, pinned at this head | Owner channel; TRANSITION-OPEN |
+| Current permission to proceed | This transition still holds a matching, fresh owner observation, is unexpired and has no anomaly | OWNER, ANOMALY |
+| Prepared intent | The executor has computed the slot, target, expectation and deadline | — (memory) |
+| Committed intent | The INTENT bytes are committed in at least one copy | INTENT |
+| Acknowledged intent | The INTENT is on all copies (§8.4). Only now may initiation be requested. | INTENT (acknowledged) |
+| Final eligibility | The executor's C7 answer to a gate request: `go budget_ms=r` | (no record; ABANDONED on refusal) |
+| Actual external invocation | The one API or OS call | INITIATED (`gate_ms`, `return_ms`) |
+| Irrevocable external acceptance | The external system has accepted the call: the OS call entered (P, H) or VMMS returned "completed" or "job started" (J) | INITIATED `job` |
+| Outstanding execution | Accepted, not yet observed terminal | INITIATED without SETTLED; OUTSTANDING |
+| Observation | A post-state reading | OBSERVATION / `post` |
+| Settlement | The expected post-state is observed (`SETTLED`), or finality holds with the pre-state unchanged (`NO-EFFECT`) | SETTLED |
+| Current permission to consume an epoch (guest) | The guest holds the epoch medium, inside `admit_by` for the phase (§12.6) | Guest claim |
+
+### 10.3 The single controlling deadline (CR-03 §11.2)
+
+For each slot, at intent preparation (C5) and again at final eligibility (C7), the executor computes, on its own
+monotonic clock (milliseconds since TRANSITION-OPEN, `mono`):
+
+```
+D_ctrl(slot) = min(
+   V        = mono(valid_until) − margin(kind),        authority expiry less the slot's own completion margin
+   O        = t_owner + W(kind),                       owner freshness: W_obs ordinary, W_des designated
+   T        = t_target + W_tgt,                        target-observation freshness (if the slot needs one)
+   R        = t_resource + W_tgt,                      resource-observation freshness (if storage-increasing)
+   C        = t_custody + W_cust,                      custody-observation freshness (if a source removal)
+   S        = t_intent + Δi,                           slot deadline from intent commitment
+   P        = phase or epoch bound, if the slot depends on one (e.g. an epoch's media attach before not_after)
+   X        = any stricter admitted constraint (limits, owner record), converted the same way )
+```
+
+where:
+- `t_owner`, `t_target`, `t_resource` and `t_custody` are the executor-monotonic instants at which each observation was
+  **requested**. Using the request instant overestimates age, so it is conservative.
+- `margin(kind) = D_max(kind) + 120 s` (completion margin, retained from Revision 2 F4).
+- `mono(valid_until) = mono_0 + (valid_until − utc_0) − σ_host`, where `utc_0` and `mono_0` are captured together at
+  TRANSITION-OPEN and σ_host is the host-clock uncertainty bound (§10.6).
+
+**Conversion rule (conservative).** UTC enters only once, at TRANSITION-OPEN, reduced by σ_host. After that every
+comparison uses the non-regressing monotonic clock. A later UTC change cannot extend any deadline. If
+`|(utc_now − utc_0) − (mono_now − mono_0)|` exceeds 2 s + 0.5 % of the elapsed time at any refresh, the executor journals
+ANOMALY `kind=clock` and treats the authority as expired (no new effect) [EMP E-11].
+
+**Carrying it to the initiator.**
+- In-process effects: the executor checks `mono_now ≤ D_ctrl − g` immediately before the OS call.
+- Effect-host effects: the executor answers the gate request with `budget_ms = D_ctrl − mono_now`. The effect host
+  enforces `stopwatch_now − h1 ≤ budget − g` (§9.3 H7).
+- Guest effects: §12.6.
+
+**Which changes invalidate a slot.** Any one of the following, after the INTENT, makes the executor answer `refuse`
+and journal ABANDONED:
+- OWNER `withdrawn`, `replaced` or `indeterminate`;
+- any ANOMALY (verification, clock, unauthorized state change, unattributed or missing resource);
+- a new OBSERVATION of the target that differs from the one the INTENT names;
+- a MIRROR failure (§8.6);
+- D_ctrl passing.
+
+**Counterexample (§5.3) under Revision 3.** The resource observation is requested at t=0, the INTENT is acknowledged at
+t=25, and the gate request arrives at t=29 with W_tgt = 30 and g = 2. Then:
+- D_ctrl = min(T = 30, S = 25 + 30 = 55, …) = 30;
+- the executor answers with budget = 30 − 29 = 1 s;
+- the effect host has 1 − 2 < 0 s left at H7, so it refuses.
+
+The t=45 invocation **cannot occur**. To proceed, the transition must re-observe, which means a new OBSERVATION and a
+new INTENT `try` inside a new transition, or a re-observation before the INTENT in the same slot preparation.
+
+### 10.4 Initiation semantics per effect class and the gate allowance (CR-03 §11.3)
+
+| Class | Initiation | Enforceable admission boundary | Bound on the gate-to-invocation delay | Irrevocable acceptance | Settlement |
+|---|---|---|---|---|---|
+| N journal record | The acknowledged write | W1–W4 | — | Acknowledgement | Itself |
+| P executor file effect | The OS call (create, write, delete) | In-process check immediately before the call | g, and detected afterwards (below) | Call entry | Post-observation (existence, digest, absence) |
+| H effect-host synchronous verb | The cmdlet or COM call | H6–H7 | g, and detected afterwards | Call entry | `post` observation |
+| J VMMS verb | The WMI method call | H6–H7 | g, and detected afterwards | Method returns `0` (completed) or `4096` (job started) | Job terminal + post-observation; or §9.6 |
+| G guest sub-effect | The file create or the freeze/unit call | §12.6 per-sub-effect check | g_guest, and detected afterwards | Call entry | OUTCOME |
+
+**Gate allowance and detection [PROP].** No software check can be atomic with an external call: the process may be
+descheduled between them. The design therefore:
+1. reserves a gate allowance g (proposed 2 s; guest g_guest 2 s) inside every deadline;
+2. records `gate_ms` and `return_ms` against the initiator's own clock;
+3. sets `late=possible` when `return_ms > budget`. The invocation then possibly happened after D_ctrl. The executor
+   journals ANOMALY `kind=late-initiation`, observes the slot to settlement, initiates nothing further, and ends with
+   TRANSITION-STOPPED `cause=late-initiation`. The owner sees the anomaly at the next authority issuance.
+
+Exposure from a late initiation is therefore bounded by detection, not by assertion. It is limited to the single
+invocation already past its gate, and nothing further follows it. Measured timings (E-12) may tune g but cannot replace
+this rule.
+
+### 10.5 Timeouts
+
+Every kind has `D_max(kind)` (§10.8). If no terminal observation arrives by D_max, the executor:
+- journals OUTSTANDING;
+- initiates nothing further;
+- keeps observing up to 4 × D_max;
+- then writes TRANSITION-STOPPED `cause=outstanding`.
+
+**A timeout proves nothing about effect termination** [DIR D4-46AM]. It only proves that no further effect was
+initiated. Finality follows §9.6.
+
+### 10.6 Clocks, skew and anomaly [PROP; EMP E-8, E-11]
+
+| Symbol | Meaning | Proposed value | Direction |
+|---|---|---|---|
+| σ_host | Bound on host UTC error relative to true time | 2 s | Subtracted from `valid_until` (shortens) |
+| δ_guest | Bound on guest UTC error relative to true time | 60 s | Subtracted from the guest window (shortens, §12.6) |
+| Clock anomaly | `|ΔUTC − Δmono|` above 2 s + 0.5 % of elapsed time, or a UTC step back of more than 2 s | — | Authority treated as expired |
+| g, g_guest | Gate allowance | 2 s, 2 s | Subtracted from every budget |
+
+Revision 2's δ = 300 s, which extended guest admission past `not_after`, is **withdrawn**. Skew can only shorten an
+approved window.
+
+### 10.7 Owner observation, withdrawal and indeterminate state (CR-03 §11.4)
+
+**Reading the channel.** A successful observation means the owner channel (unchanged, §13.5) returned, within its
+30-second bounded query and with the login checks passing, a value equal to `record_sha256`. The executor journals
+OWNER `result=match` with the request instant.
+
+**Results other than `match`.** A timeout, error, login mismatch or unparseable reply is `indeterminate`. A different
+value is `withdrawn` (unset) or `replaced`. On any of these:
+- no new slot may pass C7;
+- in-flight effects are observed to settlement only;
+- the executor writes TRANSITION-STOPPED `cause=owner-<result>`.
+
+A later successful read never resumes a stopped transition. A **late reply**, arriving after the 30 s bound, is
+`indeterminate`, and its value is ignored.
+
+**Freshness windows:**
+
+| Rule | Proposed |
+|---|---|
+| W_obs, ordinary owner freshness | 600 s |
+| W_des, designated owner reconfirmation (a fresh read is requested for the slot) | 120 s |
+| Idle refresh while a transition is open | every 300 s (W_obs / 2), including during guest runs |
+| Δi, intent-to-gate slot deadline | 30 s |
+| W_tgt, target and resource observation freshness | 30 s |
+| W_cust, custody observation freshness for source removal | 900 s (both destinations; §15.4) |
+| T_epoch | 1,800 s (bounded alternatives 900 / 1,800 / 3,600) |
+
+**Designated effects (W_des).** These need a fresh read:
+- TRANSITION-OPEN;
+- every VM-class verb (define, configure, VHD create, attach and detach, DVD attach and detach, start, stop,
+  unregister);
+- read-only mount and unmount;
+- EPOCH-COMMITTED;
+- every source removal (§15.4);
+- SCOPE-CLOSED;
+- FINAL-SETTLED;
+- the survivor write;
+- HISTORY-SEALED.
+
+**Maximum delay from withdrawal to refusal of new effects:**
+
+| Contract | Bound | Basis |
+|---|---|---|
+| Host, ordinary effect | ≤ W_obs = 600 s after the last successful read before the withdrawal (no new gate passes after O) | D_ctrl term O |
+| Host, designated effect | ≤ W_des = 120 s | D_ctrl term O |
+| Host, final non-VM deletion tail | Same rules: every deletion is a slot under D_ctrl; every source-removal deletion is designated | No tail runs on an older observation |
+| Host, late initiation | One invocation possibly past its gate (detected, §10.4) | §10.4 |
+| Offline guest | ≤ the remaining epoch window: at most T_epoch from EPOCH-COMMITTED, also bounded by `valid_until` − σ_host (§12.6). The guest cannot observe withdrawal. | §12.6 |
+| Already initiated effect | Observed to settlement; ≤ D_max then OUTSTANDING; no new effect | §10.5 |
+
+A finite bound exists for every contract. The offline guest bound is the largest, and it is stated rather than hidden.
+
+### 10.8 Effect-duration ceilings and admission margin [PROP; methodology approved conditionally (D4-46AM); numbers not approved]
 
 | Kind | D_max | Kind | D_max |
 |---|---:|---|---:|
-| journal append (executor-local) | 5 s | medium build (ISO ≤ 64 MiB) | 300 s |
-| directory create / file create (≤ 1 MiB) | 30 s | medium attach / detach | 120 s |
-| VM define (WMI) | 300 s | guest start / stop (to Running / Off observed) | 600 s |
-| VM configure (one setting group) | 120 s | read-only mount / unmount | 300 s |
-| disk create (dynamic VHDX) | 300 s | export copy | 120 s + size / 20 MiB s⁻¹ (computed, capped at 3,600 s) |
-| disk attach | 120 s | destination custody verification | 120 s + size / 20 MiB s⁻¹ |
-| VM unregister | 600 s | file delete (≤ 64 GiB file) | 300 s |
-| directory delete (empty) | 30 s | owner-channel query | 30 s |
+| Journal append (three copies, flush and read-back each) | 15 s | Owner-channel query | 30 s |
+| Document create-new at J, A and B (≤ 1 MiB) | 30 s | Epoch medium ISO build (≤ 4 MiB) | 300 s |
+| Workspace directory create | 30 s | Epoch medium attach or detach | 120 s |
+| VM define (WMI) | 300 s | Guest start or stop (to Running or Off) | 600 s |
+| VM configure (one setting group) | 120 s | Read-only mount or unmount | 300 s |
+| VHD create (dynamic) | 300 s | Export copy | 120 s + size / 20 MiB s⁻¹, capped at 3,600 s |
+| VHD attach | 120 s | Preservation copy to one destination | 120 s + size / 20 MiB s⁻¹, capped at 3,600 s |
+| VM unregister | 600 s | Custody verification (both destinations) | 120 s + 2 × size / 20 MiB s⁻¹, capped at 3,600 s |
+| File delete (≤ 64 GiB) | 300 s | Directory delete (empty) | 30 s |
+| Target, resource or VM-state observation | 60 s | Job poll interval | 2 s |
 
-**Withdrawal exposure.** The table separates the window in which a *new* effect may still be initiated after the last
-successful owner observation from the time needed to observe an already-initiated effect to settlement. Detection is
-**not** instantaneous: a withdrawal is seen only at the next observation.
+**Outliers (CR-03 §11.6).**
+- A copy, custody verification or delete whose computed D_max exceeds the 3,600 s cap is split into members or batches
+  of at most 1 GiB, each its own slot.
+- A member larger than 64 GiB is refused (none is expected; the evidence disk is the largest object).
 
-| Window | Bound (proposed numbers) |
-|---|---|
-| Last successful observation → last possible initiation of an ordinary effect | W_obs + Δi = 630 s |
-| … of a designated effect | W_des + Δi = 150 s |
-| Initiated effect → terminal observation | ≤ D_max(kind), then OUTSTANDING handling (F6). No new effect starts meanwhile. |
-| Final non-VM deletion tail | Governed by the same rules. Every file and directory deletion is an effect under F1; every source-removal deletion is designated under F2. **No tail runs on an older observation.** |
-| Guest-side evidence production after a host-side withdrawal | ≤ T_epoch (§13.6); the guest is offline and cannot observe withdrawal |
+**Admission margin (methodology approved conditionally).** At TRANSITION-OPEN:
 
-**Rationale.**
-- Each owner-channel query is bounded at 30 s by the existing guard (`runBounded`). Refreshing every 5 minutes adds
-  negligible load.
-- A 10-minute ordinary window bounds withdrawal exposure to roughly 10 minutes, which is short relative to manual
-  operating cadence.
-- The 2-minute designated window keeps VM-class and source-removal effects close to a confirmed owner state.
-- D_max values are conservative engineering ceilings for the sizes involved. Empirical timing (E-12) may show they
-  are generous; it cannot replace them.
-- Bounded alternatives for the owner (§30 RD-02): W_obs ∈ {300, 600, 900} s; W_des ∈ {60, 120} s; T_epoch ∈ {900,
-  1,800, 3,600} s.
+```
+M_adm = Σ_{slots in A} ( D_max(kind) + Δi + g )
+      + E × T_epoch                                    (launch transitions; E = epochs)
+      + N_designated × 30 s                            (owner reads)
+      + 4 × max_{J slots} D_max(kind)                  (OUTSTANDING observation allowance, §10.5)
+      + 900 s                                          (reserve)
+```
+
+TRANSITION-OPEN refuses unless `mono(valid_until) − mono_now ≥ M_adm`. M_adm is journaled (`margin_s`). The margin
+is a refusal criterion only. It never authorizes an effect after expiry, because each slot's V term still applies.
 
 ---
 
-## 11. Effect inventory, commitment sequence, task finality and resources (SD-IR-03, SD-IR-02) [PROP]
+## 11. Effect inventory, commitment sequence and resource commitment (SD-IR-03) [PROP]
 
-### 11.1 Complete effect inventory
-
-The inventory covers Revision 1 §10.2 and every path G-17 to G-26 names.
+### 11.1 Effect inventory (consolidated)
 
 **Check codes:**
 
 | Code | Check |
 |---|---|
-| O | Executor lock held, transition open, no other open transition |
-| A | Field-by-field A recomputation (§10.1) |
-| F | Ordinary freshness (F1) |
-| D | Designated reconfirmation (F2) |
-| X | Expiry margin (F4) |
-| R | Fresh resource observation and cumulative accounting (§11.6) |
-| T | Fresh target and identity observation |
-| C | Adjacent custody verification (§16.3) |
-| V | VM state precondition (Off or Running as stated; never Saved; no snapshot) |
+| O | Ownership: E0 held, transition open, no other open transition, no OUTSTANDING slot |
+| A | A recomputation |
+| D | Designated owner read |
+| T | Target observation |
+| R | Resource observation |
+| C | Dual custody observation |
+| V | VM precondition: Off or Running as stated; never Saved; no snapshot; checkpoint type Disabled |
 
-**Finality classes (§11.4):**
+Every slot is also subject to D_ctrl (§10.3). Class N/P/H/J/G is as in §10.4.
 
-| Class | Meaning |
-|---|---|
-| **N** | Executor-local, no external effect |
-| **P** | Synchronous, process-bound |
-| **J** | Hyper-V or VMMS job-bound |
-| **G** | Guest-side |
+| EI | Effect | Producer | Checks | Class | Settlement observation |
+|---|---|---|---|---|---|
+| EI-01 | Genesis: J and mirror directories, GENESIS, workspace root, `workspace.id` | Executor | O A D; J absent; A/B roots hold only histories named in `prior`; workspace root absent or empty | N + P | GENESIS acknowledged; root and `workspace.id` bytes equal |
+| EI-02 | Journal and document append (three copies) | Executor | O | N | Read-back ×3 |
+| EI-03 | Workspace directory create (guest nonce dir, media, exports) | Executor | O A T R | P | Exists, empty |
+| EI-04 | VM define (`DefineSystem`, Notes tag, config under the nonce dir) | Effect host | O A D T R V(no tagged VM) | J | Tagged VM; GUID and BIOS → IDENTITY |
+| EI-05 | VM configure (CPU, memory, firmware, Secure Boot, `AutomaticStartAction=Nothing`, `AutomaticStopAction=ShutDown`, `CheckpointType=Disabled`, integration services) | Effect host | O A D T V(Off) | J | Settings read back equal |
+| EI-06 | VHD create (system, evidence) at a nonce path | Effect host | O A D T R | J | `DiskIdentifier` → IDENTITY |
+| EI-07 | VHD attach | Effect host | O A D T V(Off) | J | Attachment observed |
+| EI-08 | Installation DVD attach or detach (`media` digest) | Effect host | O A D T V(Off) | J | Observed |
+| EI-09 | Setup start | Effect host | O A D T R V(Off; installation DVD only) | J | Running |
+| EI-10 | Guest stop (any phase): an observed guest-initiated Off, or `Stop-VM` (graceful) | Effect host | O A D T | J | Off |
+| EI-11 | LAUNCHED (attempt registration, epoch commitments) | Executor | O A; previous launch TERMINAL; attempts admissible; `launch_seq` + 1; L_max | N | Acknowledged |
+| EI-12 | **EPOCH-COMMITTED(e)** | Executor | O A D; VM Off; e ≤ E_max; no epoch of this launch possibly active (§12.3) | N | Acknowledged ⇒ the epoch is **possibly active** |
+| EI-13 | Epoch medium build (`Media/<launch>/GASPV-<e>.iso`, create-new) | Effect host | O A T R | H | ISO and content digests → MEDIUM-BUILT |
+| EI-14 | Epoch medium attach (DVD location fixed by the procedure) | Effect host | O A D T(ISO re-hash = MEDIUM-BUILT) V(Off) | J | Attached (host custody fact) |
+| EI-15 | Guest start (epoch) | Effect host | O A D T R V(Off; exactly the epoch medium; no snapshot) | J | Running |
+| EI-16 | Read-only mount and unmount of the evidence VHDX | Effect host | O A D T V(Off) | H | Mounted read-only, volume identity, drive letter; then not mounted |
+| EI-17 | Claims observation (read-only, from the mount) | Effect host (`observe`) | O | N | OBSERVATION `kind=claims` |
+| EI-18 | Epoch medium detach | Effect host | O A D T V(Off) | J | Detached |
+| EI-19 | LAUNCH-TERMINAL | Executor | O A; §12.4 terminal condition | N | Acknowledged |
+| EI-20 | Export directory and member copy (batches ≤ 1 GiB; partial members retained as adverse) | Executor | O A T R | P | Member digests |
+| EI-21 | Custody manifest document; EXPORT-SETTLED | Executor | O A | P + N | Digest |
+| EI-22 | Preservation copy to destination A and to destination B (create-new, separate slots) | Executor | O A T(destination identity) | P | Read-back digests |
+| EI-23 | Receipt and plan documents | Executor | O A | P | DOCUMENT |
+| EI-24 | VM unregister (`DestroySystem`; indirect: the enumerated configuration files) | Effect host | O A D C T V(Off; no snapshot; not Saved; attachments as planned) | J | No VM with the GUID; planned disks present; config files absent |
+| EI-25 | VHD delete, medium ISO delete, local export member and directory delete, enrolment local-copy delete, other file and empty-directory delete | Executor | O A T; **D and C if a source removal** (§15.4) | P | Absent |
+| EI-26 | Closure document; SCOPE-CLOSED | Executor | O A D C(closure inputs) | P + N | DOCUMENT; acknowledged |
+| EI-27 | Final inputs preservation (`workspace.id` bytes and the final inventory to `docs/`, mirrored) | Executor | O A D | P | DOCUMENT |
+| EI-28 | Final retirement of workspace objects (§17) | Executor / effect host | As EI-24 and EI-25 | P / J | Absent |
+| EI-29 | FINAL-SETTLED; survivor document at A and B; HISTORY-SEALED | Executor | O A D C | N + P | Read-back at A and B |
+| EI-30 | Recovery records (FINALITY, OBSERVATION, RECONCILED, TRANSITION-RESOLVED, CORRECTION-*, MIRROR-STATE) | Recovery executor | O A (recovery A) | N | Acknowledged |
+| EI-31 | Owner-channel read; inventory, free-space, destination-identity and job observations | Executor / effect host | O | N | OWNER / OBSERVATION |
+| EG-01 | Guest epoch and phase claim (create-new) | Guest guard | G1–G9 (§12.5) | G | Read-back |
+| EG-02 | Attempt directory, `ADMISSION-<phase>.txt`, auxiliary logs | Recorder after EG-01 | Claim held; per-sub-effect deadline | G | — |
+| EG-03 | Freeze/unit apply (`FreezeCli`) | Recorder after EG-01 | Claim held; per-sub-effect deadline | G | OUTCOME `freeze` |
+| EG-04 | Evidence member writes | Recorder | Claim held; per-sub-effect deadline | G | — |
+| EG-05 | Freeze/unit release; OUTCOME; STATUS (settlement writes) | Claim owner | Claim held; **settlement, not new** (§12.6) | G | Read-back |
 
-The *intent record* is INTENT unless stated. *Settlement* is SETTLED (expected post-state observed) or NO-EFFECT
-(finality plus pre-state unchanged). Otherwise the slot is OUTSTANDING or, after recovery, AMBIGUOUS.
+**Indirect and implicit effects:**
+- *Define* writes configuration under the nonce directory.
+- *Unregister* removes those files. Saved-state and checkpoint files are refused by precondition.
+- *Mount* may assign a drive letter and trigger host volume services [EMP E-13].
+- *Host shutdown* stops the guest through `AutomaticStopAction`. This is observed, not an executor effect.
+- *Host start* starts nothing (`AutomaticStartAction=Nothing`, re-observed before every start) [EMP E-4].
+- Any VM state change the executor did not initiate produces ANOMALY `kind=unauthorized-state-change`, after which the
+  transition stops initiating.
 
-| EI | Effect | Owner (decides / performs) | Checks | Initiation boundary | Observation for settlement | Class | Recovery |
-|---|---|---|---|---|---|---|---|
-| EI-01 | **Genesis bootstrap**: create workspace root, `journal/`, segment 000001 with GENESIS, pre-created 000002; then `workspace.id` | executor / delegate (directories, `workspace.id`); executor (journal) | O A D X; no workspace root, or an empty one; no `workspace.id`; no destination history for the id (§18.2) | Lock held **before** any workspace byte. GENESIS is the first journal record; the directories it needs are created by the genesis delegate under an executor-local pre-journal plan, then GENESIS is written, then `workspace.id` is created under its own INTENT. | Directories exist with exact names; GENESIS committed; `workspace.id` bytes equal | P | A partial genesis (directories without a committed GENESIS) refuses everything except genesis `reconcile`, which records the observed partial state in a GENESIS record carrying `recovered_partial=` (§12.7) |
-| EI-02 | Journal append | executor | O | W1–W5 (§8.4) | Read-back | N | §8.7 |
-| EI-03 | Segment rotation / pre-creation | executor | O | SEGMENT-OPEN | Read-back; next segment empty | N | §8.7 |
-| EI-04 | Directory create (guest, media, evidence-export, destination scope dirs) | executor / delegate | O A F X T | INTENT names path and nonce | Exists, empty | P | Exists → SETTLED; absent with finality → NO-EFFECT |
-| EI-05 | **VM define** (WMI `DefineSystem` with `ElementName=<guest>`, `Notes=gateb:<history>:<nonce>`, config under `Guests/<guest>-<n32>/`) | executor / delegate | O A D X R T V(no VM with this tag) | INTENT with `nonce` | A VM whose Notes equals the tag (positive attribution §12.5); GUID and BIOS GUID observed → IDENTITY | J | §12.5; ambiguous resources preserved |
-| EI-06 | VM configure: CPU, memory, firmware, Secure Boot, `AutomaticStartAction=Nothing`, `AutomaticStopAction=ShutDown`, **`CheckpointType=Disabled`**, integration services, posture | executor / delegate | O A D X T V(Off) | One INTENT per setting group | Settings read back equal | J | Re-observation; a different value → AMBIGUOUS |
-| EI-07 | Disk create (system, evidence) at `Guests/<guest>-<n32>/<role>-<n32>.vhdx` | executor / delegate | O A D X R T | INTENT with path, nonce and maximum size | File exists; `DiskIdentifier` observed → IDENTITY | J | Path carries the nonce (§12.5) |
-| EI-08 | Disk attach (controller, location) | executor / delegate | O A D X T V(Off) | INTENT names the disk identifier and controller slot | Attachment observed | J | Observation |
-| EI-09 | Installation DVD attach | executor / delegate | O A D X T V(Off) | INTENT names the ISO digest (record `media=`) | Attached path and digest | J | Observation |
-| EI-10 | Identity registration | executor | O A | IDENTITY record (after the observation) | — | N | — |
-| EI-11 | Setup start | executor / delegate | O A D X R(saved-state reserve) T V(Off; no media other than the installation DVD) | INTENT | Running observed | J | §11.4 |
-| EI-12 | **Setup stop** (G-17): a guest-initiated shutdown observed, or `Stop-VM` | executor (observe) / delegate (`Stop-VM` only if requested) | O A D X T | INTENT (stop), or `OBSERVED-STATE` for a guest-initiated Off | Off observed | J | §11.4 |
-| EI-13 | Installation DVD detach | executor / delegate | O A D X T V(Off) | INTENT | Detached | J | Observation |
-| EI-14 | **Launch registration** (LAUNCHED) | executor | O A F X; no open launch for the VM; attempts admissible (§13.3) | LAUNCHED record | — | N | — |
-| EI-15 | Launch medium build (ISO at `Media/<launch>/GASPV.iso`, create-new) | executor / delegate | O A F X R T(no file) | INTENT names the content digest | ISO and content digests observed → MEDIUM-BUILT | P | File absent with finality → NO-EFFECT; present → content verified, else AMBIGUOUS |
-| EI-16 | Launch medium attach (VM Off) | executor / delegate | O A D X T(ISO re-hash equals MEDIUM-BUILT) V(Off) | INTENT | Attached path; image digest → ATTACHED | J | §13.4 |
-| EI-17 | **Epoch commit** (EPOCH-COMMITTED) | executor | O A D X; ATTACHED committed; epoch ≤ E_max | EPOCH-COMMITTED record | — | N | Possibly active from here (§13.4) |
-| EI-18 | Activation medium build (`Media/<launch>/GASPA-<e>.iso`) | executor / delegate | O A F X R T | INTENT | MEDIUM-BUILT `kind=activation` | P | As EI-15 |
-| EI-19 | Activation medium attach (VM Off) | executor / delegate | O A D X T V(Off) | INTENT | ACTIVATION-ATTACHED | J | §13.4 |
-| EI-20 | Guest start (epoch) | executor / delegate | O A D X R T V(Off; both media; no snapshot; not Saved) | INTENT | Running → STARTED | J | §11.4 |
-| EI-21 | Guest stop (epoch end): guest-initiated Off observed, or `Stop-VM` (graceful, then turn-off only if the owner's record permits) | executor / delegate | O A D X T | INTENT or OBSERVED-STATE | Off → EPOCH-ENDED | J | §11.4 |
-| EI-22 | Cold restart for a `resume` epoch | EI-21 → EI-17 → EI-18 → EI-19 → EI-20 | as listed | each its own | each its own | — | each its own |
-| EI-23 | Media detach (activation, then launch) | executor / delegate | O A D X T V(Off) | INTENT per drive | Detached → DETACHED | J | Observation |
-| EI-24 | Read-only mount of the evidence disk (G-20) | executor / delegate | O A D X T V(Off; disk not attached to a running VM) | INTENT names the disk identifier and `-ReadOnly` | Mounted read-only; volume identity; drive letter recorded | J | Unmount slot required before close; a mounted-at-recovery disk is unmounted only under a new transition |
-| EI-25 | Claim snapshot (read) | executor / delegate (`observe`) | O | — (read-only) | CLAIM-SNAPSHOT record (§13.5) | N | Repeatable |
-| EI-26 | Unmount | executor / delegate | O A D X T | INTENT | Not mounted | J | Observation |
-| EI-27 | Launch terminal | executor | O A; §13.4 terminal condition | LAUNCH-TERMINAL record | — | N | — |
-| EI-28 | Export attempt directory create (`Exports/<label>/x<k>/`) | executor / delegate | O A F X R(2 × evidence plus temp) T | INTENT | Exists → EXPORT-OPEN | P | — |
-| EI-29 | Export copy (read-only mount, then copy members, then sanitize) | executor / delegate | O A F X R T | INTENT per member batch (≤ 1 GiB) | Member digests → MEMBER-COPIED | P | A partial copy is retained as an adverse INCOMPLETE member (§15.4) |
-| EI-30 | Manifest and custody manifest write | executor / delegate | O A F X | INTENT | Digests → EXPORT-SETTLED | P | — |
-| EI-31 | **Preservation copy to the destination** (`<dest>/<history>/<scope>/…`, create-new) | executor / delegate | O A F X T(destination identity, §16.2) | INTENT per batch | Destination digests read back → PRESERVED-COPY | P | Partial → retained; recopy under a new INTENT to a new path |
-| EI-32 | **Receipt write** (G-19) | executor / delegate | O A F X T | INTENT | Digest → RECEIPT-WRITTEN | P | — |
-| EI-33 | **Plan write** (G-19) | executor / delegate | O A F X T | INTENT | Digest → PLAN-WRITTEN | P | — |
-| EI-34 | Plan confirmation (operator types the digest prefix) | executor | O A | PLAN-CONFIRMED record (§17.4) | — | N | — |
-| EI-35 | **Custody verification** at the destination | executor / delegate (`observe`) | O A F X | — (read-only) | CUSTODY-VERIFIED record (§16.3) | N | Repeatable; stale after 30 s for source removal |
-| EI-36 | VM unregister (WMI `DestroySystem`); indirect: removal of the VM configuration files enumerated in the plan | executor / delegate | O A D X C T V(Off; no snapshot; not Saved; attachments exactly as planned) | INTENT | No VM with that GUID; planned disks present and unchanged; planned config files absent | J | §11.4 |
-| EI-37 | Disk delete | executor / delegate | O A D X C T(size, identifier, not attached) | INTENT | Absent | P | — |
-| EI-38 | Medium file delete | executor / delegate | O A F X C(if the medium bytes are custody members) T | INTENT | Absent | P | — |
-| EI-39 | Local export tree delete (per file, then directory) | executor / delegate | O A D X C T | INTENT per file | Absent | P | — |
-| EI-40 | Other file and empty directory deletes | executor / delegate | O A F X T | INTENT | Absent | P | — |
-| EI-41 | Enrolment material local-copy delete | executor / delegate | O A D X C T | INTENT | Absent | P | — |
-| EI-42 | **Scope closure**: SCOPE-CLOSED record, then the closure document create-new at the destination | executor / delegate | O A D X C(closure inputs) T | SCOPE-CLOSED record, then INTENT (document) | Document read back → CLOSURE-PRESERVED | N + P | §18.5 |
-| EI-43 | Recovery records (RECOVERY-OPEN, FINALITY, OBSERVATION, RECONCILED, TRANSITION-RESOLVED, CORRECTION-*) | recovery executor | O A (recovery A) | records | — | N | §12 |
-| EI-44 | Journal snapshot to the destination | executor / delegate | O A F X T | INTENT | Bytes equal → SNAPSHOT-VERIFIED | P | §8.9 |
-| EI-45 | **Final handoff**: workspace FINAL-HANDOFF record, then a destination continuation segment with FINAL-CONTINUATION | executor / delegate | O A D X C | FINAL-HANDOFF | §19.3 | N + P | §19.5 |
-| EI-46 | Shared-object retirement (`ISO/` media, `Enrolment/` local copies, projections) | executor / delegate | O A D X C T | INTENT (destination journal) | Absent | P | §19.5 |
-| EI-47 | Workspace journal segment delete | executor / delegate | O A D X C(snapshot verified within 30 s) T | INTENT (destination journal) | Absent | P | §19.5 |
-| EI-48 | `workspace.id` delete, then workspace root removal | executor / delegate | O A D X C T | INTENT (destination journal) | Absent | P | §19.5 |
-| EI-49 | Final survivor write (`FINAL-CLOSEOUT.txt`, create-new at the destination) | executor / delegate | O A D X | INTENT (destination journal) | Read back → FINAL-SURVIVOR-WRITTEN | P | §19.5 |
-| EI-50 | Projection writes (`vm-ids.<seq>.txt`, …) | executor / delegate | O | INTENT | Equality with the journal | P | §8.9 |
-| EI-51 | Owner-channel read; inventory and free-space observation | executor / delegate (`observe`) | O | — | OWNER-OBSERVED, RESOURCE-OBSERVED | N | — |
-| EG-01 | **Guest phase claim** (ADMISSION v3, create-new), epoch boot binding, register directory creation | guest guard | §13.5 G1–G9 | Claim | Read-back | G | §13.5 |
-| EG-02 | Attempt directory and auxiliary logs | recorder (after the claim) | Claim held by this process | After EG-01 only | — | G | Covered by the claim |
-| EG-03 | Freeze/unit changes (`FreezeCli`) | recorder (after the claim) | Claim held | After EG-01 only | Outcome records the freeze state | G | Phase INTERRUPTED if no outcome |
-| EG-04 | Evidence member writes | recorder | Claim held; `requireInAttempt` | After EG-01 | — | G | — |
-| EG-05 | Phase outcome / attempt STATUS | recorder (the claim owner only) | Same process identity as the claim | create-new | Read-back | G | — |
+Unsupported implicit effects refuse before commitment: checkpoint creation, merge, saved-state creation or discard, and
+disk compaction or expansion beyond the counted maximum.
 
-**Indirect and asynchronous consequences.**
+**Retired operations.** The following are retired:
+- `authority` (the standalone medium build);
+- `media` (consolidated into provision's C3 observation of the installation ISO digest);
+- `resume` as an authority operation (epochs of one launch run inside one `record` transition);
+- `checkpoint`;
+- `Restart-VM`.
 
-- *VM define* writes configuration files under the nonce directory. The nonce directory therefore bounds them, and
-  the plan enumerates them at retirement (§17.2).
-- *Unregister* removes those configuration files. If any existed, it would also remove saved-state files (refused:
-  Saved is never permitted) and checkpoint configuration (refused: checkpoints are disabled and observed absent).
-- *Read-only mount* may assign a drive letter and trigger host volume services such as indexing or antivirus reads
-  [EMP E-13: no write to the VHDX under `-ReadOnly`].
-- *Host shutdown* causes a guest shutdown through `AutomaticStopAction=ShutDown`. The executor observes that as Off
-  (OBSERVED-STATE); it is not an executor effect.
-- *Host start* causes no VM start, because `AutomaticStartAction=Nothing` is re-observed before every start (EI-20 T)
-  [EMP E-4].
-- Any VM state change the executor did not initiate (Off → Running, Running → Saved, …) is journaled as
-  `UNAUTHORIZED-STATE-CHANGE`. The launch becomes AMBIGUOUS (§13.4) and the transition stops initiating.
+### 11.2 Commitment sequence (every slot)
 
-**Unsupported implicit effects refuse before commitment.** Planned and observed preconditions exclude every implicit
-effect that is not enumerated: checkpoint creation, merge, saved-state creation or discard, and disk compaction or
-expansion beyond the counted maximum. A precondition that does not hold means refusal, not observation afterwards.
-
-### 11.2 Canonical effect commitment sequence
-
-Every effect slot of every transition follows exactly this sequence:
-
-| Step | Action | Failure → |
+| Step | Action | On failure |
 |---|---|---|
-| C1 Ownership | Executor lock held; this transition open; the slot is in the TPLAN and has no prior record | refuse the slot |
-| C2 Exact authority | Recompute A field by field (§10.1). Derived fields used by the slot are bound (§10.2). | VERIFICATION-FAILED → stop |
-| C3 Target and resource observation | `observe` delegate: target identity and state (T, V); for storage-increasing kinds, resources (R, §11.6); for source removal, custody (C, §16.3). Recorded as OBSERVATION. | refuse the slot → stop |
-| C4 Freshness | F1, or F2 for designated slots (refreshing the owner observation now); F4 expiry margin; clock-anomaly check | stop |
-| C5 Durable intent | INTENT record: slot, try, kind, target, expected post-state, `delegate=sha256(k)`, `initiate_before = utc(now) + 30 s`, executor identity, A digest, the OBSERVATION seqs used. W1–W5. | journal failure → stop; nothing initiated |
-| C6 (none) | — | — |
-| C7 Final initiation eligibility | Immediately before spawning, re-check without new external observations: C1; monotonic age of the C3 observation ≤ 30 s; F1/F2 still hold on the monotonic clock; F4; no OWNER-STATE or VERIFICATION-FAILED since C5 | **C7b: write `ABANDONED` (slot, try, reason) and do not spawn.** ABANDONED is a durable statement by the only process able to spawn the delegate, made before any spawn, so it establishes non-initiation. |
-| C8 Initiation | Spawn the delegate with `k` (§9.3). The delegate re-checks the deadline and the intent, then initiates once. Its `initiated` observation (pid, start time, job id if any) is journaled as INITIATED. | delegate refusal → executor journals `NOT-INITIATED` (delegate-reported, with its process identity, which has exited) |
-| C9 Outcome observation | Delegate `post` / `job` observations, plus an independent `observe` delegate where the kind requires it | — |
-| C10 Durable settlement | `SETTLED` (expected post-state, attributable) or `NO-EFFECT` (pre-state unchanged **and** finality established: delegate exited and, for class J, job terminal) | otherwise `OUTSTANDING` (F6) |
+| C1 Ownership | E0 held; transition open; slot in A; no prior record for this (slot, try) | Refuse the slot |
+| C2 Authority | Recompute A field by field; bind derived fields | ANOMALY `verification` → stop |
+| C3 Observation | Target, resource and custody observations as the kind requires, each requested at a recorded `mono` instant; OBSERVATION records | Refuse → stop |
+| C4 Freshness | Designated owner read if required; compute D_ctrl; require `D_ctrl − mono_now ≥ Δi_min` (5 s) | Stop |
+| C5 Intent | INTENT (slot, try, kind, target, expect, uses, obs, `deadline_ms` = D_ctrl, `a`); acknowledged (W1–W4) | Journal failure → stop; nothing initiated |
+| C6 Request | In-process: proceed to C7. Effect host: send `effect`; the effect host runs H1–H5. | Effect host refusal → ABANDONED `by=effect-host` |
+| C7 Final eligibility | Re-check O, ownership, OWNER and ANOMALY since C5, mirror state, and `mono_now ≤ D_ctrl − g`. In-process: proceed. Effect host: reply `go budget_ms`. | ABANDONED `by=executor`, reason ∈ {owner-state, verification, observation-age, deadline, mirror} |
+| C8 Initiation | In-process OS call; or effect host H6–H8 | Effect host refusal after `go` → ABANDONED `by=effect-host` |
+| C9 Report | INITIATED with `gate_ms`, `return_ms`, `job`, `late` | — |
+| C10 Settlement | SETTLED `outcome=SETTLED` (expected post-state, attributable) or `NO-EFFECT` (finality + unchanged pre-state) | OUTSTANDING (§10.5) |
 
-**Intent versus initiation.** An INTENT authorizes initiation only within its own `initiate_before` window and only
-while C7 holds. A durable intent is never authority to initiate later, after the authority or resource conditions
-have changed. An authorized effect (INTENT) is distinguished from an initiated one (INITIATED) and from a settled one
-(SETTLED or NO-EFFECT). When the executor dies between C5 and C8, recovery treats the slot as possibly initiated
-(§8.5) and classifies it only with finality (§12.3).
+**ABANDONED establishes non-initiation** only when it is written by the executor before any `go`, or reported by the
+effect host before H8. In either case the only process that could initiate has declared that it will not. An INTENT
+with no later record is possibly initiated, and recovery classifies it only with finality (§9.6).
 
-### 11.3 Transition plan (TPLAN): the exact permitted effect population
+### 11.3 Transition plan
 
-At TRANSITION-OPEN the executor computes the **TPLAN**, a canonical list of slots `<n>|<kind>|<target or derivation
-rule>|<expected post-state>`. Its digest is the `tplan` field of A.
+The TPLAN is the `slot` lines of A (§18.2). Its sources:
 
-| Transition | TPLAN source |
+| Transition | Slots |
 |---|---|
-| Provisioning | Deterministic from the record's guest specification |
-| Launch | Template slots for registration, media, epochs (≤ E_max), stop, detach, mount, snapshot, unmount, terminal |
-| Export | Directory, member batches derived from the population, manifests |
-| Preservation | Copy batches, receipt, plan |
-| Retirement, provision retirement, final closeout | **Exactly the owner-approved plan** (`plan` field of A). The TPLAN must equal the plan's effect lines. |
-| Recovery | Only `observe` slots and journal records |
+| history-open | Fixed genesis template |
+| provision | Derived deterministically from the record's guest specification |
+| setup | Start, stop observation, installation DVD detach |
+| record (launch) | Per epoch: build, attach, start, stop; then mount, claims, unmount, detach |
+| export | Mount, claims, directory, batches, manifest, unmount |
+| preserve | Copies to A, copies to B, receipt, plan |
+| close-scope | Closure document |
+| final-preserve | Final inputs, final receipt, final plan |
+| retire-provision, cleanup, final-closeout | **Exactly the owner-approved plan's lines** (`plan=` in the record). The plan's derivation and approval precede the authority. |
+| reconcile | Observe slots only |
 
-An INTENT whose slot is not in the TPLAN is impossible: C1 refuses it. Retries (`try+1`) occur only in a new
-transition whose TPLAN includes the slot again.
+A slot not in A cannot be intended (C1). A retry is a new `try` in a **new transition** under a **new authority**.
 
-### 11.4 Outstanding external tasks and finality [PROP; EMP E-3]
+### 11.4 Resource commitment (CR-03 §11.7) [PROP]
 
-| Event | Meaning | Is it finality? |
+**Accounting scope:**
+
+| Volume or store | Constraint | Counted objects |
 |---|---|---|
-| Caller (delegate) termination | The delegate process no longer exists: `(pid, creation time)` absent | **Yes for class P.** The effect ran synchronously inside the delegate, so nothing remains to act. **No for class J.** |
-| Command return | A cmdlet or WMI call returned. Under VMMS, the job may still be running. | No |
-| External task completion | `Msvm_ConcreteJob.JobState ∈ {Completed}` for the recorded job | Yes (job terminal) |
-| External task failure | `JobState ∈ {Exception, Killed, Terminated}` | Yes (job terminal). The outcome still requires observation. |
-| External task cancellation | A cancel request (`RequestStateChange` to Terminate) | **No** until the job is observed terminal |
-| Affirmative inability to act further | **Either** the job is observed terminal, **or** the host boot epoch (`Win32_OperatingSystem.LastBootUpTime`) is later than the INTENT and no delegate with the transition marker exists [EMP E-3: VMMS jobs do not survive a host reboot] | Yes |
+| Workspace volume (F:) | Ceiling, floor and headroom [REQ R-2] | Every Gate B object at its maximum: VMs (configuration ≤ 64 MiB), VHDX at capacity, saved-state reserve for a start, epoch ISOs, export attempts (including INCOMPLETE), and partial files of unsettled or NO-EFFECT slots |
+| Host system volume (J) | Free space ≥ 1 GiB at open [PROP] | Journal and documents (allowance 256 MiB per history) |
+| Destination A and destination B (each) | The destination capacity requirement (§15.8) | Mirrors, preserved exports, documents, survivor |
 
-**Finality rule.** A slot of class J is final only when its recorded job is observed terminal, or when no job id was
-recorded and the host boot epoch has changed since the INTENT. The second case covers a delegate that died before
-reporting the job id. A slot of class P is final when its delegate process is absent. Without finality, the slot
-stays **OUTSTANDING**, an unchanged observation is not interpreted, and every conflicting mutation is refused. The
-operator may restart the host to obtain boot-epoch finality: a deliberate, conservative and observable action.
+**Admission inequalities.** These are checked at C3 for every storage-increasing slot, with the observation subject to
+D_ctrl term R (≤ 30 s):
 
-**An unchanged resource is never proof of non-effect without finality** [DIR from SD-IR-02; FACT G-22].
-
-### 11.5 Effects through other channels
-
-Anything that changes Gate B resources outside an executor effect is either an indirect consequence enumerated in
-§11.1 or a trusted-operator violation (§6.3). Examples: Hyper-V Manager, `Start-VM` typed by hand, host shutdown, the
-guest's own power actions.
-
-The executor's observations detect unexpected VM state changes, unattributed VMs, disks or files, and missing
-attributed resources. It journals each one (`UNAUTHORIZED-STATE-CHANGE`, `UNATTRIBUTED-RESOURCE`,
-`MISSING-RESOURCE`) and stops initiating. Only `reconcile` can follow.
-
-### 11.6 Resource commitment [PROP]
-
-**Fresh observation before every storage-increasing or potentially storage-increasing effect** (R, at C3, at most 30 s
-before initiation under C7):
-- Gate B inventory (`Get-GateBInventory`, every Gate B object counted at its maximum: dynamic disks at capacity
-  minus allocation, as today [FACT]);
-- free space on the workspace volume;
-- the effective limits.
-
-The kinds are EI-01, EI-04, EI-05, EI-07, EI-11, EI-15, EI-18, EI-20, EI-24, EI-28, EI-29, EI-30, EI-31 and EI-44.
-
-Admission requires all of the following [REQ R-2]:
-1. `counted + worst_case(effect) + accumulated + headroom ≤ ceiling`;
-2. `free_after = free_now − worst_case(effect) ≥ floor`;
-3. one active guest.
+```
+(1) counted_now + worst_case(slot) + accumulated + headroom ≤ min(ceiling, stricter authenticated ceiling)
+(2) free_now(workspace) − worst_case(slot) ≥ max(floor, stricter authenticated floor)
+(3) active guests after the slot ≤ 1
+(4) for preservation copies: free_now(dest) − size(slot) ≥ dest_reserve (owner-selected; §15.8)
+```
 
 | Term | Content |
 |---|---|
-| `worst_case(effect)` | VM define: configuration ≤ 64 MiB. Disk create: its maximum size. Start: RAM-sized saved-state reserve plus static memory (existing rule, `GateBVm.psm1:158`). Medium build: the ISO size bound ×2 (temporary plus final). Export copy: 2 × evidence-disk allocation plus 256 MiB temporary. Preservation copy: destination only (the workspace is unaffected). Mount: 0 B, with a 64 MiB allowance for volume metadata [EMP E-13]. |
-| `accumulated` | Actual sizes of every retained Gate B object not already in the inventory: launch and activation media, every export attempt including INCOMPLETE ones, temporary or partial files named by unsettled or NO-EFFECT slots, journal segments, projections, local receipts and plans |
-| Cumulative bounds | Per scope at most **L_max = 16 launches** and **X_max = 3 export attempts** per guest. Journal segments are counted at actual size plus 64 MiB growth allowance per open scope. A new launch or export attempt beyond these bounds refuses before commitment (§27.4). |
-| Temporary or promoted overlap | No promotion by rename is used. Copies are written directly to their final create-new paths, and a partial file is an adverse member (§15.4), so no separate temporary-plus-final overlap exists beyond the counted ×2 for media builds. |
-| Merge transients and disk expansion | None in the checkpoint-free minimum, because checkpoints are disabled and refused [DIR AB]. Dynamic expansion is already counted at maximum. |
-| Interrupted operations | Partial objects stay counted in `accumulated` until retired |
-| Destructive effects | Free space; they need no R. Each still observes its target (T) and custody (C). |
+| `worst_case` | Define: 64 MiB. VHD create: its maximum. Start: RAM-sized saved-state reserve plus static memory (`GateBVm.psm1:158`). ISO build: 2 × 4 MiB. Export batch: batch size, plus 256 MiB temporary. Mount: 64 MiB metadata allowance [EMP E-13]. Preservation: destination only. |
+| `accumulated` | Retained Gate B objects not in the inventory: epoch ISOs, every export attempt including INCOMPLETE, partial files named by unsettled slots |
+| Planning envelope [DIR D4-46AQ, conditional] | Per scope: L_max 16 launches, X_max 3 export attempts, E_max 4 epochs per launch. A slot beyond them refuses before C5. |
+| Transient overlap | Only the ISO build (×2, counted). No rename promotion anywhere. |
+| Abandoned objects and failed creations | Counted until retired (they remain in the inventory or in `accumulated`) |
+| Indirect VM effects | Saved-state reserve on start; configuration on define; no checkpoints or merges (refused) |
+| Shutdown and settlement | No storage effect is assumed from a stop. Settlement observations re-read actual sizes. |
 
-**No reservation is claimed.** The executor lock excludes other Gate B transitions only. It does not reserve storage
-and does not exclude unrelated host activity.
-
-**Trusted-operator quiescence boundary [REQ, stated precisely].** During a transition the operator starts no non-Gate
-B workload that writes to the workspace volume. The design does not enforce this. It is bounded by the 30-second
-observation-to-initiation window and by fail-closed handling:
-- a storage-increasing effect that fails for lack of space settles as NO-EFFECT, or becomes OUTSTANDING (then
-  reconciled);
-- the next observation refuses.
-
-**Refusal.** If any term cannot be established (unreadable volume, inventory refusal, unknown object), the effect is
-refused.
+**No reservation.** The executor lock excludes other Gate B executors only. It does not reserve storage or exclude
+unrelated host activity. The required property is that no Gate B effect initiates unless (1)–(4) held on an
+observation at most W_tgt old at its gate. Unrelated consumption inside that window is outside the trusted-operator
+quiescence boundary [REQ]. Its consequence is a failed effect, which settles as NO-EFFECT or OUTSTANDING and is never
+silent, and the next observation refuses. If any term cannot be established, the slot refuses.
 
 ---
 
-## 12. Recovery under fresh authority, provision attribution and provision retirement (SD-IR-02; D4-46AC) [PROP]
+## 12. Launch, epoch activation and guest phase ownership (SD-IR-01; CR-01) [PROP]
 
-### 12.1 Detection
+### 12.1 The guest-visible boundary: authenticated epoch commitment [PROP; candidate under D4-46AK; final selection deferred]
 
-Every executor, after taking the lock and before anything else, validates the journal (§8.4, §8.7) and refuses
-everything except `reconcile` if any of these holds:
-- an open transition exists;
-- an open RECOVERY-OPEN exists;
-- an OUTSTANDING slot exists;
-- the tail is torn;
-- the host boot epoch changed since the last committed record while any slot was unsettled.
+**Definition.** Epoch e of launch U is *activated* when EPOCH-COMMITTED(U, e) is **acknowledged** (§8.4). The guest
+can verify activation by itself. It holds:
+- the exact LAUNCHED and EPOCH-COMMITTED line bytes, whose chains verify;
+- the secret s_e, where SHA-256(s_e) = c_e and c_e was committed in LAUNCHED.
 
-### 12.2 Recovery authority
+s_e exists only in the memory of the executor that registered U, until that executor builds the epoch medium. It
+builds the medium **only after** EPOCH-COMMITTED(e) is acknowledged.
 
-The recovery authority is a distinct owner-approved record:
-- `operations=reconcile` only, in the stage of the original transition;
-- `recovers=<transition id>|<chain of its TRANSITION-OPEN>`;
-- a fresh `history_head` pin;
-- its own `valid_until`.
+**Ordering witness.** A medium carrying s_e can exist only after EPOCH-COMMITTED was acknowledged on three copies.
+That is the guest-visible activation fact. Nothing later in the host sequence (build, attach, start) is a guest
+admission condition.
 
-It **references** the original immutable transition. It **does not reactivate** the original's authority: the
-original A is never re-admitted, and its expired or withdrawn validity is irrelevant. The recovery transition has its
-own A, whose `recovers=` field binds the original by chain. Knowing the transition id alone is not enough.
+**Host custody facts.** Medium build (MEDIUM-BUILT), physical attachment (attach SETTLED), start, stop and detach are
+host custody and recovery facts. They are classified by observation. An unsettled attachment is never represented as
+settled: it is an INTENT without SETTLED, which recovery classifies (§12.7).
 
-### 12.3 Recovery phases
+**Is admission before attachment settlement safe? Yes, under these four conditions, each enforced:**
 
-| Phase | Purpose | What it may do |
-|---|---|---|
-| R1 Acquire | Executor lock (which establishes that no live executor holds it), journal validation, `RECOVERY-OPEN recovers=<chain>`. If an open RECOVERY-OPEN for the same original already exists, §12.4 applies. | Journal records only |
-| R2 Finality | One `FINALITY` record covering the original: executor absent (implied by the lock, plus its `(pid, start)` observed absent); no live process with `--gateb-delegate <history>/<transition>/`; per class-J slot, the job terminal or boot-epoch finality (§11.4). If finality is not established for any slot, the recovery journals `FINALITY-PENDING` and ends with `RECOVERY-SUSPENDED`. The original stays open, and nothing else may run. | Read-only `observe` delegates |
-| R3 Observation | Per unsettled slot: an `observe` delegate captures the target's state and attribution tags → OBSERVATION | **Read-only** |
-| R4 Classification | Per slot `RECONCILED class=<SETTLED-OK|NO-EFFECT|AMBIGUOUS>`. SETTLED-OK requires the expected post-state, positively attributed to this slot (§12.5). NO-EFFECT requires finality and the pre-state unchanged. Anything else is AMBIGUOUS. A slot with ABANDONED or NOT-INITIATED is already settled. | Journal records only |
-| R5 Resolution | `TRANSITION-RESOLVED` for the original: counts per class plus a `remainder` list of the TPLAN slots not SETTLED-OK; then `RECOVERY-CLOSED` | Journal records only |
-| R6 Correction (if needed) | CORRECTION-PROPOSED (§8.10) | Journal records only |
+1. **Authorization precedes availability.** The owner-pinned `record` authority authorized the launch. EPOCH-COMMITTED
+   was acknowledged under a designated owner read before any copy of s_e left memory. Every authority fact the guest
+   relies on is durable on three devices before the guest can see it.
+2. **The host treats the epoch as possibly active from EPOCH-COMMITTED onward, whatever the medium's state.** The host
+   uses *possibly active(e)* everywhere: terminal condition, population, retirement and successor eligibility. It
+   never uses "attached and settled" as a precondition for treating consumption as possible. The host's view therefore
+   always over-approximates the guest's: *consumable(e) ⇒ possibly active(e)*.
+3. **Every consequence of consumption is captured independently of attachment settlement.** The launch can become
+   TERMINAL only after VM Off is observed with finality and a read-only claims observation is taken after the last Off
+   (§12.4). Population (§14) is built from that observation and from export, so any claim and evidence produced during
+   an unsettled attachment is classified.
+4. **Consumption is bounded in time.** The guest admits only before `admit_by`, which is derived from `not_after_e`
+   and shortened by skew (§12.6).
 
-What recovery separates:
-- **Read-only observation**: R2 and R3 only.
-- **Durable recovery recording**: journal records R1–R6 only.
-- **New mutation**: **never inside a recovery transition.** Mutations need an ordinary transition under an ordinary
-  authority whose record names `after=<TRANSITION-RESOLVED chain>` and whose TPLAN is the remainder, or an
-  owner-approved new plan for it.
-- **Retirement**: ordinary `cleanup` or `retire-provision` with an owner-approved plan.
-- **Remainder-plan authorization**: the new ordinary authority (owner-approved) binds the remainder exactly.
+What would make it unsafe, if any part of the design treated attachment settlement as evidence of non-consumption.
+§12.4 forbids that.
 
-AMBIGUOUS slots are never retried automatically. They need an owner-approved plan that names each one and its decided
-handling. The default is to preserve.
+**Why the Revision 2 counterexample (§5.1) cannot recur.** There is no second-stage medium. Attach-then-die leaves an
+epoch that was already declared possibly active at EPOCH-COMMITTED. The guest's admission in that state is
+authorized, and the host's recovery classifies the attachment as a custody fact and captures the claims at terminal. No
+infinite chain of settlement media is needed, because no guest condition follows EPOCH-COMMITTED.
 
-**Preservation.** The original TRANSITION-OPEN, every INTENT, INITIATED, OUTSTANDING and settlement record, and every
-prior recovery record stay in place. Nothing is rewritten.
+**Why the Revision 1 counterexample (M_L attached before settlement) cannot recur.** No medium exists before
+EPOCH-COMMITTED. An executor that dies before EPOCH-COMMITTED loses s_e, so no medium for that epoch can ever exist.
 
-### 12.4 Recovery of an interrupted recovery; contenders
+### 12.2 The epoch medium (one per epoch; CONSOLIDATES Revision 2 M_L and M_A)
 
-| Case | Handling |
+| Item | Contract |
 |---|---|
-| **Two recovery contenders** | The executor lock admits one. The second refuses at `tryLock`. If the first finishes, the second finds RECOVERY-CLOSED and has nothing to do: its authority's `recovers=` names a resolved transition, so it refuses. |
-| **An interrupted recovery** | An open RECOVERY-OPEN without RECOVERY-CLOSED or RECOVERY-SUSPENDED is itself an open transition. A new recovery authority must name the **original** transition, and its R1 also names the earlier RECOVERY-OPEN chain (`supersedes_recovery=`). R2 establishes finality for the earlier recovery executor and its `observe` delegates too. |
-| **Stale transition id reuse** | Transition ids are random UUIDv4, and the binding is the TRANSITION-OPEN chain. A reused id with a different chain refuses. |
+| Label | `GASPV` (the existing guest channel label, preserved) |
+| Built | After EPOCH-COMMITTED(e) is acknowledged; by the effect host under INTENT (EI-13); create-new at `Media/<launch>/GASPV-<e>.iso` |
+| Content (`medium_format=4`, §18.5, V-09) | `EPOCH.txt` descriptor; exact authority record bytes; exact schedule bytes; exact enrolment receipt bytes; exact LAUNCHED line bytes; exact EPOCH-COMMITTED line bytes; s_e |
+| Size bound | 4 MiB |
+| Bound before attach | MEDIUM-BUILT (content digest and observed ISO digest). The attach slot re-hashes the ISO immediately before invocation (T). |
+| Attachment | One fixed DVD location, bound by `procedure_sha256` |
+| Secret custody | s_e is in executor memory, then in the ISO file, then retained as a custody member after the launch is terminal (§15.2). After terminal it activates nothing: the epoch is claimed or expired, and the launch is terminal. |
 
-### 12.5 Positive provision attribution [PROP; EMP E-9]
+**Simplification.** Revision 2 used two media and two DVD drives per launch. Revision 3 uses one medium per epoch and
+one drive.
 
-| Mechanism | Positive? | Immutable? | Assessment |
-|---|---|---|---|
-| (a) Name, path and creation time after the intent (Revision 1) | No | No | **Rejected** [DIR AC]: lookalikes, reused names and delayed creation defeat it |
-| (b) Identity appended after creation (Revision 1 R4) | Only if the append happens | — | Insufficient: a crash between creation and append loses it |
-| (c) Pre-assigned VM GUID | — | — | Not available through the supported Hyper-V creation interface [EMP; not relied on] |
-| (d) **Creation tag**: VM `Notes` = `gateb:<history>:<nonce>`, set in the same WMI `DefineSystem` call that creates the VM | **Yes**: an unguessable 256-bit nonce recorded in the INTENT before creation | Set atomically with creation [EMP E-9] | **Recommended** for VMs |
-| (e) **Nonce-bearing location**: every file and directory a provisioning slot creates lives under `Guests/<guest>-<n32>/` (`n32` = the first 32 hex characters of the slot nonce) at a path recorded in the INTENT | **Yes**: no other actor creates files at a path containing the nonce | The path is fixed at creation | **Recommended** for disks, configuration and directories |
+### 12.3 Launch and epoch state machine (normative)
 
-**Attribution rule.** A resource is attributed to a slot if and only if:
-- for a VM: its Notes equal the slot's tag exactly, **and** its configuration path lies under the slot's nonce
-  directory;
-- for a file or directory: its path equals the INTENT's nonce-bearing target exactly.
+States are derived from acknowledged journal records only.
 
-Names and creation times are recorded for audit only and never used for attribution. If the WMI tag is not
-observed on a created VM [EMP E-9 not established], the VM is AMBIGUOUS and preserved.
-
-| Case | Handling |
-|---|---|
-| Interrupted creation | INTENT, no settlement. Recovery needs finality (class J). Then, if a VM with the tag exists → SETTLED-OK with its GUID (IDENTITY written by the recovery as RECONCILED identity); if none exists → NO-EFFECT. |
-| Creation before identity append | As above. Identity follows from the tag, not from timing. |
-| Identity append before later settlement (IDENTITY committed, configuration slots unsettled) | Each later slot is classified separately. Identity stands. |
-| Unrelated lookalike (same name, path or time; no tag) | Not attributed. `UNATTRIBUTED-RESOURCE`. **Preserved**, never in any plan. |
-| Reused name | Irrelevant: attribution uses the tag and nonce |
-| Delayed creation (the job completes after the observation) | Prevented by the finality rule: no classification before the job is terminal or the boot epoch changes |
-| Two simultaneous recovery contenders | Executor lock (§12.4) |
-
-### 12.6 Provision-only retirement authority [PROP, DIR D4-46AC]
-
-| Aspect | Contract |
-|---|---|
-| Authority | A separate provision-stage record with `operations=retire-provision` **only**, `schedule=none-provision`, the scope, a fresh `history_head` pin and `plan=<sha256>` of an owner-approved provision-retirement plan. It admits nothing else. |
-| Applicability | A scope whose journal shows **no** RECORD-STAGE-ADMITTED, LAUNCHED, EPOCH-COMMITTED, EXPORT-OPEN or receipt record. Every provisioning transition of the scope is CLOSED, STOPPED or RESOLVED, with no OUTSTANDING slot. |
-| Population | Only positively attributed resources (§12.5): the tagged VM (unregister plus its enumerated configuration files), the disks and files under the scope's nonce directories, the installation DVD detach, and those directories. Unattributed or AMBIGUOUS resources are **excluded and preserved**, and their presence blocks the abandoned-scope closure (§18.5) until a separately owner-authorized resolution. |
-| Execution | The ordinary destructive sequence (§11.2, §17.4): TPLAN equals the plan; designated reconfirmation; T before each effect. No custody check (C) is needed, because no evidence population exists. A setup boot may have written the evidence disk, but no recorder can have run without launch media (§13). |
-| Result | `PROVISION-RETIRED`, then `SCOPE-CLOSED kind=abandoned` (§18.5). The guest name may be reused by a later scope with a new nonce, new GUID and new tag. |
-| Prerequisite [DIR AC] | The provision-only retirement authority must be implemented, and independently reviewed, before any live admission-only (Model A) authority is used. |
-
-### 12.7 Genesis recovery
-
-A partial genesis is a workspace root or `journal/` directory with no committed GENESIS record.
-- It refuses every transition except genesis `reconcile`, under a genesis-shaped recovery authority.
-- That recovery opens a new segment. Its GENESIS record carries `recovered_partial=<observed listing digest>` and
-  leaves the partial bytes untouched.
-- If `workspace.id` exists without a committed GENESIS, the history is AMBIGUOUS. The recovery records it, and the
-  owner decides.
-
----
-
-## 13. Launch, activation and guest phase ownership (SD-IR-01) [PROP]
-
-### 13.1 Activation alternatives compared (DIR D4-46Y)
-
-| Criterion | **Alternative A: separately authenticated activation after durable attachment settlement** | Alternative B: start is the activation boundary |
-|---|---|---|
-| Mechanism | A launch medium (M_L) carries the authority, the schedule, the enrolment receipt and LAUNCHED. LAUNCHED commits to per-epoch secret digests c_e. An activation medium M_A(e) is built only after ATTACHED and EPOCH-COMMITTED are durable. It carries those exact frames and the secret s_e. The guest requires both media, and H(s_e) = c_e. | The host attaches M_L while the VM is Off, durably settles ATTACHED, then starts the VM. The guest treats "I booted with M_L attached" as activation. |
-| Required trusted components | Launch supervisor (executor), with the secret held in memory only; guest guard; Java Canon | Host executor; **every host path that can start or resume the VM**: the Hyper-V Manager UI, `Start-VM`, `AutomaticStartAction`, the VMMS recovery start, a cluster or replica (if any), WMI |
-| Guest-observable facts | Both media's bytes; H(s_e) = c_e; the frames name LAUNCHED and ATTACHED by chain; the epoch window; its own machine digest, SMBIOS UUID, boot id and uptime | The M_L bytes only. **No guest-observable fact distinguishes "attached and settled, then started" from "attached, settlement lost, started by another path".** |
-| Host-observable facts | Journal: LAUNCHED → MEDIUM-BUILT → ATTACHED → EPOCH-COMMITTED → activation MEDIUM-BUILT → ACTIVATION-ATTACHED → STARTED | Journal plus observed VM state |
-| Causal ordering | The guest can hold s_e only if the supervisor wrote it after EPOCH-COMMITTED was durable (W5). EPOCH-COMMITTED requires ATTACHED to be committed. The ordering is **cryptographically witnessed to the guest.** | Ordering is enforced only by host procedure, and is **not** witnessed to the guest |
-| Activation authenticity | The preimage s_e (256-bit, CSPRNG) is unforgeable without the supervisor's memory. Frame bytes are bound by their own chain digests and by the digests the frames name. | Only by the absence of other start paths |
-| Replay prevention | Per (launch, epoch, boot id) create-new claim in the guest register. Per-VM launch sequence. `not_after`. A reattached old M_A is refused for a claimed epoch, for an older launch sequence and after expiry. | Same register possible, but a premature boot creates a valid-looking first claim |
-| Revocation and expiry | Bounded by `not_after` (wall clock with skew margin) **and** by guest uptime ≤ T_epoch (§13.6). There is no host-to-guest revocation channel; exposure is bounded instead (DIR Z). | Same bound, plus the host would need to stop the VM on withdrawal, which is itself a new effect after withdrawal (conflicts with DIR Z) |
-| Host interruption | Supervisor death before EPOCH-COMMITTED loses s_e, so **no activation for that epoch can ever exist**. Recovery classifies the launch UNACTIVATED. | A death after attach but before settlement leaves a bootable VM whose boot looks activated |
-| Guest interruption | Reboot changes the boot id, and the guest refuses the epoch. Recovery is a new epoch after a cold stop. | Same |
-| Required host boot controls | None for authenticity. `AutomaticStartAction=Nothing` is re-observed before every start for resource reasons only (§11.1). | **All** premature start paths must be excluded and the exclusion observed. The operator UI and VMMS cannot be technically excluded inside the trusted-operator model; they would need a host lockdown outside the accepted architecture. |
-| Empirical evidence | E-8 (guest clock and uptime), E-10 (ISO determinism is not required, because digests are observed), E-14 (guest boot identity), E-15 (SMBIOS UUID representation) | E-4 plus the exhaustive start-path exclusion, which **cannot be established by observation** (absence of a path is not observable) |
-| Complexity | Moderate: one additional ISO per epoch (≤ 1 MiB) and one additional DVD drive | Lower in mechanics, but requires host lockdown |
-| Security and operational consequences | Fail-closed: any break causes refusal and a new launch. One more DVD slot. | Fail-open under a trusted-operator mistake. |
-
-A third alternative was considered and rejected: the host writes an activation file to the evidence disk while the VM
-is Off. It writes into the evidence source (Revision 1 SD-DEC-03 (c), already rejected), and a guest still cannot
-distinguish a write made before settlement from one made after.
-
-**Recommendation [PROP; owner decision RD-01]: Alternative A.** It is the only alternative in which the guest can
-itself establish that the required host settlement occurred. It does not depend on start-path exclusions that the
-design cannot enforce. No assumption is borrowed from B: start is **not** treated as activation anywhere.
-
-### 13.2 Media
-
-| Medium | Volume label | Built | Content (catalog §20.7) | Size bound |
+| State | Defining records | Guest may consume? | Host meaning | Exits |
 |---|---|---|---|---|
-| Launch medium M_L | `GASPV` (existing guest channel label, preserved) | After LAUNCHED is committed; before attach | `MEDIUM.txt` (`medium_format=3`, `kind=launch`), exact authority record bytes, exact schedule bytes, exact enrolment receipt bytes, exact LAUNCHED line bytes | 16 MiB |
-| Activation medium M_A(e) | `GASPA` | After EPOCH-COMMITTED(e) is committed (W5) | `ACTIVATION.txt` (`medium_format=3`, `kind=activation`), the exact ATTACHED line bytes, the exact EPOCH-COMMITTED(e) line bytes, `s_e` (hex) | 1 MiB |
+| **U0 REGISTERED** | LAUNCHED (attempts, `launch_seq`, `epochs`, c_1..c_E) | No (no s_e outside memory) | Attempts registered; nothing possibly active | → U1(e) by EPOCH-COMMITTED; → U8 by interruption |
+| **U1 COMMITTED(e)** | EPOCH-COMMITTED(e) | Only once a medium exists (U2+) | **Possibly active(e) from here** | → U2 |
+| U2 MEDIUM-BUILT(e) | MEDIUM-BUILT | If attached by any path, yes until `admit_by` | Possibly active | → U3 |
+| U3 ATTACH-PENDING(e) | Attach INTENT without SETTLED | As U2 | **Host custody fact: attachment unknown** | → U4; → U8 |
+| U4 ATTACHED(e) | Attach SETTLED | Yes (window) | Possibly active | → U5 |
+| U5 RUNNING(e) | Start SETTLED, or Running observed | Yes (window) | Possibly active | → U6 |
+| U6 STOPPED(e) | Stop SETTLED or Off observed, with class-J finality | No new boot can claim this epoch after its window; a reboot cannot reclaim it (G7) | Possibly active until terminal | → U1(e+1) (the next epoch: requires Off, `e+1 ≤ E`, the previous epoch's window expired **or** its E-claim observed, and the same executor still live); or → U7 |
+| **U7 TERMINAL** | LAUNCH-TERMINAL | **Never** | Consumption closed: Off with finality; claims observed after the last Off; medium detached and settled; no unsettled INTENT; every committed epoch's `not_after` has passed | → U10 |
+| U8 INTERRUPTED | Executor gone with the transition open (secrets lost) | Any already committed epoch, within its window | Possibly active for committed epochs; **no new epoch can ever be committed** (s_e lost) | → recovery → close-launch remainder → U7; or U9 |
+| U9 AMBIGUOUS | ANOMALY `unauthorized-state-change`, `register-rollback`, unattributed medium, or Saved | Treated as possibly active until resolved | Owner decides; preserve | → U7 only under an owner-approved plan |
+| U10 RETIRED | Retirement SETTLED for the medium ISO | No | — | — |
 
-Both are built by a delegate under the executor's INTENT, as create-new ISO files at `Media/<launch>/`. Their digests are
-observed and bound by MEDIUM-BUILT before attach (§10.2). They are attached read-only to two fixed DVD locations,
-`IDE 1:0` / `SCSI 0:62` for M_L and `SCSI 0:63` for M_A (illustrative). The exact locations are fixed by the
-procedure and bound by `procedure_sha256`.
+**Terminal rule [PROP].** LAUNCH-TERMINAL may be written only when all of the following hold:
+1. the VM is observed Off, with class-J finality for any stop;
+2. a claims observation (EI-17), taken from a read-only mount after the last Off, is acknowledged;
+3. the medium is detached and the detach is settled;
+4. every committed epoch's `not_after` has passed. Waiting for it is a pure host delay, not an effect;
+5. no INTENT of the launch is unsettled.
 
-### 13.3 Attachment before settlement: resolution of the IR-01 sequence
+Attempt outcomes alone never make a launch terminal.
 
-| Step | Revision 1 outcome | Revision 2 outcome |
-|---|---|---|
-| 1. Host commits LAUNCHED | — | LAUNCHED committed: launch id, per-VM `launch_seq`, attempts, `c_1..c_Emax`. The secrets exist only in supervisor memory. |
-| 2. Host builds the medium | M_L built | M_L built; MEDIUM-BUILT committed |
-| 3. Physical attachment succeeds | Attached | M_L attached (VM Off) |
-| 4. Host fails before durable ATTACHED settlement | Guest could boot later with valid-looking bytes | The supervisor dies and **s_1..s_Emax are lost**. EPOCH-COMMITTED was never written, so no M_A can ever be built. |
-| 5. Guest obtains access to M_L (any start path) | **Activated (defect)** | The guest guard finds no M_A, or an M_A whose s_e does not hash to c_e, and **refuses every evidence-producing and operational effect**. Possessing M_L bytes is not activation. |
-| Recovery | — | The `reconcile` transition observes the attachment (with finality) and classifies the launch **UNACTIVATED**. A new ordinary transition detaches M_L. Every registered attempt is **UNRESOLVED-NOT-ACTIVATED** and carried into the population (§15). A new launch registers new attempts. |
+**One open launch per VM.** LAUNCHED requires every earlier launch of the VM to be TERMINAL, or AMBIGUOUS and resolved
+under an owner plan. `launch_seq` = previous + 1.
 
-### 13.4 Launch lifecycle
+**An epoch is serialized.** Within one launch transition the executor commits epoch e+1 only when both hold:
+- the VM is Off with finality;
+- epoch e's E-claim has been observed through the claims observation (EI-17), or epoch e's `not_after` has passed.
 
-Launch states are derived from journal records. No state is stored outside the journal.
+This keeps at most one epoch possibly active at a time.
 
-| State | Distinct fact | Authoritative record (journal unless stated) | Consumable? |
+### 12.4 Host attachment recovery (CR-01 §9.3)
+
+| Interruption point | Host record state | Recovery classification | Subsequent ordinary remainder |
 |---|---|---|---|
-| L0 REGISTERED | Attempts and epoch commitments fixed | LAUNCHED | No |
-| L1 MEDIUM-BUILT | M_L content and ISO digests bound | MEDIUM-BUILT `kind=launch` | No |
-| L2 ATTACHED-UNSETTLED | An attach INTENT without settlement | INTENT (EI-16) | No; possibly attached |
-| L3 ATTACHMENT-SETTLED | M_L attached, the image digest observed equal | ATTACHED | No |
-| L4 EPOCH-COMMITTED(e) | Epoch e may be activated until `not_after_e` | EPOCH-COMMITTED | — |
-| L5 ACTIVATABLE(e) | M_A(e) attached | MEDIUM-BUILT `kind=activation`; ACTIVATION-ATTACHED | **Yes**: the launch is consumable in epoch e only in L5, L6 or L7, and only until `not_after_e` |
-| L6 RUNNING(e) | Start settled | STARTED | Yes (guest-side, within the window) |
-| L7 STOPPING(e) | A stop INTENT, or a guest shutdown pending | INTENT (EI-21) | Yes until Off |
-| L8 STOPPED(e) | Off observed | EPOCH-ENDED | No. The next epoch requires L4(e+1). |
-| L9 TERMINAL | VM Off; the claim set snapshotted read-only; both media detached; no INTENT unsettled | CLAIM-SNAPSHOT, DETACHED ×2, LAUNCH-TERMINAL | No, ever |
-| L10 INTERRUPTED | The supervisor died with the launch open | TRANSITION-OPEN without close; RECOVERY → TRANSITION-RESOLVED | No new epoch (secrets lost). Recovery leads to L9 through an ordinary close-launch transition, or L11. |
-| L11 AMBIGUOUS | An unauthorized state change, unattributed media or the claim register inconsistent with the snapshot | UNAUTHORIZED-STATE-CHANGE / RECONCILED `AMBIGUOUS` | No. The owner decides; preserve. |
-| L12 RETIRED | Media files deleted after preservation of their digests and bytes | Retirement SETTLED for the medium slots | No |
+| Before LAUNCHED is acknowledged | Possibly an unacknowledged LAUNCHED | §8.5: nothing depends on it; no launch exists | New launch under a new authority |
+| After LAUNCHED, before EPOCH-COMMITTED | U0 | Launch UNACTIVATED; attempts `UNRESOLVED-NOT-ACTIVATED` | `record` remainder: LAUNCH-TERMINAL `state=UNACTIVATED` (no medium exists) |
+| After EPOCH-COMMITTED, before the build is settled | U1 / possibly a partial ISO | Build slot finality (H) → SETTLED-OK / NO-EFFECT / AMBIGUOUS; epoch possibly active | Close-launch remainder: mount, claims, unmount, detach (if attached), terminal |
+| Attach INTENT, no settlement (U3) | Unknown attachment | Attach finality (J) → attached / not attached / AMBIGUOUS | As above |
+| Running or stopping | U5 / U6 | Stop or Off observation with finality; claims observation | As above |
+| Executor alive; owner withdrawal | — | No new effect; observe the VM until Off or until `not_after` passes; no stop under the withdrawn authority | Close-launch under a new authority |
 
-**Launch terminal condition [PROP].** LAUNCH-TERMINAL may be written only when all of the following hold:
-- the VM is observed Off;
-- no epoch is in L5 to L7;
-- a CLAIM-SNAPSHOT taken from a read-only mount (EI-24, EI-25) after the last Off is committed;
-- both media are detached and settled;
-- the launch has no unsettled INTENT.
+The remainder is an ordinary `record` transition under a fresh authority with `after=<TRANSITION-RESOLVED chain>`.
+Its A contains only close-launch slots and never an EPOCH-COMMITTED: it cannot create activation material, because it
+does not hold the original s_e values.
 
-A launch is **not** terminal merely because all registered attempts have outcomes: an unexpired epoch could still be
-activated by a reattachment. A launch whose attempts are all complete but whose media remain attached stays
-non-terminal, and blocks the next launch for the VM.
+### 12.5 Guest guard (inside `PersistentRequests.admit`, before any guest write)
 
-**One open launch per VM.** LAUNCHED requires that every earlier launch for the VM is TERMINAL, AMBIGUOUS-resolved
-or RETIRED. `launch_seq` is the previous value plus 1.
-
-### 13.5 Guest admission, claims and phase ownership (G-23, G-24)
-
-**Guest claim register.** It lives at `<evidence volume>/gateb-claims/`. Entries are created create-new only, and
-none is ever rewritten. Kinds:
-
-| Entry | Content (§20.6) | Purpose |
-|---|---|---|
-| `E-<launch_seq>-<e>.claim` | launch id and chain, epoch, `s_e` digest, boot id, guest UTC at claim, uptime | Binds the epoch to exactly one guest boot |
-| `P-<launch_seq>-<e>-<case>-<attempt>-<phase>.claim` | The above, plus phase, operation, process identity (pid and start time), predecessor phase outcome digest | Exclusive phase ownership |
-| `<attempt dir>/OUTCOME-<phase>.txt` | Outcome enumeration and claim digest | Written by the claiming process only |
-| `<attempt dir>/STATUS` | Attempt status (existing, now v3) | Written by the claim owner of the last phase |
-
-**Guest guard checks.** Each check runs in order, at every recorder entry, before any other guest effect. A failure
-is a refusal with **no write**.
+Each check runs in order at every recorder entry (§4.1). Any failure is a refusal with **no write** of any kind: no
+attempt directory, no log, no admission file, no freeze.
 
 | Check | Rule |
 |---|---|
-| G1 Lock | Acquire the guest OS lock `FileChannel.tryLock()` on `<evidence volume>/gateb-claims/.lock`. Held until the phase's OUTCOME is written or the process exits. |
-| G2 Media | Exactly one GASPV and one GASPA medium are present. Both parse under `medium_format=3`. |
-| G3 Authority | Record, schedule and receipt digests on M_L equal the values named in LAUNCHED. The existing guest-side admission (`PersistentGuard` guest evaluation, executable binding, stage `record`) passes. |
-| G4 Enrolment | SHA-256(receipt) = record `receipt`. The receipt's machine digest equals the observed machine digest (`MachineDigestMain` logic). The receipt's SMBIOS UUID equals the observed SMBIOS UUID [EMP E-15]. |
-| G5 Activation | H(s_e) = c_e from LAUNCHED. EPOCH-COMMITTED names the LAUNCHED and ATTACHED chains on the media. Each frame's chain verifies over its body. |
-| G6 Freshness | Guest UTC ≤ `not_after_e` + δ (proposed δ = 300 s), **and** guest uptime ≤ T_epoch (proposed 1,800 s), **and** guest UTC ≥ epoch `committed_at` − δ (§13.6) |
-| G7 Register | For the epoch claim: no `E-<seq>-<e>` claim exists, or the one that exists names this boot id. No claim for a higher `launch_seq` exists. No claim for the same `launch_seq` and a higher epoch exists. Every phase claim of an earlier epoch of this launch carries an OUTCOME or is treated as INTERRUPTED. |
-| G8 Phase | The requested (case, attempt, phase) is listed in LAUNCHED for epoch e's operation (`record` for e = 1, `resume` for e > 1, §13.4). The phase's operation equals the epoch operation. The predecessor phase in the schedule's order (`EvidenceSchedule` rules :447–477) has OUTCOME `success`, except for the first phase of the attempt. No claim exists for this phase in any launch. |
-| G9 Claim | Create-new `P-…claim` with process identity; `force`; read back. Only then may the recorder create the attempt directory, logs or members, or perform freeze/unit effects. |
+| G1 Lock | `FileChannel.tryLock()` on `<evidence volume>/gateb-claims/.lock`, held until this phase's OUTCOME is written or the process exits. A second recorder blocks or refuses. |
+| G2 Medium | Exactly one `GASPV` medium. It parses as `medium_format=4` `kind=epoch`, and every file it lists is present and equal (an unexpected file refuses). |
+| G3 Authority | Record, schedule and receipt digests on the medium equal LAUNCHED's. The existing guest-side admission passes (`PersistentGuard` guest evaluation, stage `record`, executable binding). |
+| G4 Enrolment | SHA-256(receipt) = the record's `receipt`. The receipt's machine digest = the observed machine digest. The receipt's `bios` = the observed SMBIOS UUID [EMP E-15]. The receipt's guest = the record's `guest`. |
+| G5 Activation | The LAUNCHED and EPOCH-COMMITTED chains verify over their bodies. EPOCH names LAUNCHED's chain. SHA-256(s_e) = c_e. |
+| G6 Time | The guest time source is synchronized [EMP E-8]. `boot_wall = utc_now − uptime` satisfies `boot_wall ≥ committed_at_e + δ_guest` (the guest booted after commitment, so an already-running guest is refused). And `utc_now ≤ admit_by(phase)`, where `admit_by = not_after_e − δ_guest − phase_max_s(phase)` (§12.6). |
+| G7 Register | No E-claim for (launch_seq, e) exists, or the existing one names this boot. No claim exists for a higher `launch_seq`, or for the same launch and a higher epoch. Every phase claim of an earlier epoch of this launch has an OUTCOME, or is treated as INTERRUPTED. |
+| G8 Phase | The requested (case, attempt, phase) is listed in LAUNCHED. The phase's operation equals the epoch's operation (`record` for e = 1, `resume` for e > 1). The predecessor phase has OUTCOME `success` under the **same launch**. No claim for this phase exists in any launch. |
+| G9 Claim | Write the E-claim, if this is the first claim of the epoch in this boot, then the P-claim (`claim_format=2`, V-10), each create-new, `force` and read back. Only then may EG-02 to EG-04 run. |
 
-**Ownership.** Only the claiming process (same pid and start time) may write that phase's OUTCOME. A phase claim
-without an OUTCOME is **INTERRUPTED** when any of these holds:
-- a later guard sees that the claiming process is gone;
-- a later epoch exists;
-- the launch is TERMINAL.
+### 12.6 Guest effect population and the per-sub-effect deadline (CR-03 §11.5)
 
-An interrupted phase is never re-claimed. A retry is a new attempt in a new launch. A freeze/unit effect started
-under an INTERRUPTED claim is recorded as **unknown** in the population (§15.2).
+**Window.** `not_after_e = min(valid_until − σ_host, committed_at_e + T_epoch)`, fixed in EPOCH-COMMITTED. All guest
+checks use the guest's UTC **minus** nothing and **compare against bounds already reduced by δ_guest**, so a fast guest
+clock cannot gain time and a slow one is covered by δ_guest [EMP E-8].
 
-### 13.6 Guest authority freshness [PROP; DIR D4-46Z]
+**Phase admission.** The phase is admitted only if `utc_now + δ_guest + phase_max_s ≤ not_after_e`. That is,
+`utc_now ≤ admit_by`. `phase_max_s` is the maximum duration declared for the phase in the schedule (§18.4).
 
-The guest is offline from the owner channel. It is **not** described as continuously verified. Its authorization is
-bounded:
+**Sub-effects.** The admitted phase's effect population is enumerated. Each new sub-effect is checked at its own
+initiation against `utc_now + δ_guest + g_guest ≤ not_after_e`.
 
-- `not_after_e = min(valid_until, committed_at_e + T_epoch)`. Proposed T_epoch = 1,800 s.
-- Wall-clock bound: guest UTC ≤ `not_after_e` + δ. This depends on Hyper-V time synchronization [EMP E-8].
-- Uptime bound: guest uptime ≤ T_epoch, using `CLOCK_BOOTTIME` or `GetTickCount64`. This is independent of the
-  guest's wall clock. The start follows `committed_at_e` by at most the activation build, attach and start durations
-  plus Δi each (≤ 300 + 120 + 600 + 90 s, i.e. 1,110 s). The uptime bound therefore gives a real-time bound of
-  `committed_at_e + 1,110 s + T_epoch` without trusting the guest clock.
-- A reboot resets uptime but changes the boot id. G7 then refuses the epoch, because it is already claimed by another
-  boot.
-- If the guest reboots **before** its first claim, the uptime bound restarts. The wall-clock bound still applies, so
-  the exposure is ≤ `not_after_e` + δ, subject to E-8. This residual is stated, not hidden.
+| # | Sub-effect | New or settlement | Initiation boundary | Deadline check | Interruption |
+|---|---|---|---|---|---|
+| EG-01 | E-claim, P-claim | New | G9 create-new | G6 `admit_by` | A claim without OUTCOME → INTERRUPTED |
+| EG-02a | Attempt directory create | New | The create call | Per-sub-effect | Directory without members → adverse, listed |
+| EG-02b | `ADMISSION-<phase>.txt` (existing) | New | The create call | Per-sub-effect | Listed |
+| EG-02c | Each auxiliary log file create | New | The create call | Per-sub-effect | Partial log listed |
+| EG-03 | Freeze/unit apply | New | The `FreezeCli` call | Per-sub-effect | OUTCOME `freeze=unknown` if no OUTCOME |
+| EG-04 | Each evidence member file create; appends inside an already created member | New (create); the same effect (append, within the member's own write sequence) | The create call | Per-sub-effect at create. An append run is bounded by `phase_max_s`, already inside `admit_by`. | Partial member → adverse |
+| EG-05a | Freeze/unit release | **Settlement** of EG-03 | Always permitted for a claim owner that applied a freeze | None (restores state) | `freeze=unknown` |
+| EG-05b | OUTCOME (including `outcome=deadline`) | **Settlement** | Claim owner | None | — |
+| EG-05c | STATUS | **Settlement** | Claim owner of the last phase | None | — |
 
-| Event | Host behaviour | Guest behaviour | Bound |
-|---|---|---|---|
-| Owner withdrawal or replacement | The executor stops initiating (F3). It does not stop the VM, because a stop would be a new effect after withdrawal. It observes the VM until Off or until `not_after_e` + δ. | No knowledge; continues until the bound | ≤ T_epoch + 1,110 s (uptime) and ≤ `not_after_e` + δ (wall) |
-| Authority expiry (`valid_until`) | As above | `not_after_e` ≤ `valid_until`, so the guest refuses new phase claims at expiry + δ | δ |
-| Activation retirement (launch terminal) | Media detached | The guest has no media, so it refuses | Immediate on detach |
-| Observed Running after `not_after_e` + δ + 600 s | Journal `EPOCH-OVERRUN`. The launch becomes AMBIGUOUS. The stop is performed only under a **new** authority (recovery → ordinary), never under the withdrawn one. | Guest claims after `not_after_e` are impossible if E-8 holds | — |
+**After the deadline**, no new sub-effect starts. The recorder stops at the next sub-effect boundary and performs only
+EG-05 settlement writes, with `outcome=deadline` if work was cut short. EG-05 writes are finite (at most three files
+and one freeze release per phase) and add no new evidence. This is the D4-46AM distinction: new effects stop, and
+settlement of initiated effects completes.
 
-A phase in progress when the bound passes may finish its current writes. The guard is checked at claim time only,
-and claim granularity is per phase. **No new phase may be claimed after the bound.** This mirrors the host rule that
-in-flight effects are observed to settlement and no new effect begins.
+**Resource implications.** Guest writes go to the evidence disk, which is already counted at its maximum on the host.
+No new host resource arises.
 
-### 13.7 Replay, restart and phase cases (commission DR-01 §7.4)
+**Counterexample (§5.3, guest) under Revision 3.** With T_epoch = 1,800 s, δ_guest = 60 s and phase_max = 600 s, the
+last admissible phase claim is at `not_after_e − 660 s`. The last new sub-effect is at `not_after_e − 62 s` by guest
+clock, which is no later than `not_after_e` in true time if the guest error is ≤ δ_guest. No new effect can follow
+expiry within the stated E-8 bound. If E-8 cannot be established, G6's synchronization check refuses every claim (§30).
+
+### 12.7 Replay, restart and the CR-01 case list
 
 | Case | Result | Mechanism |
 |---|---|---|
-| Coherent stale medium (an old M_L and M_A reattached) | Refused | G6 (`not_after` passed); G7 (epoch already claimed, or a higher `launch_seq` claimed) |
-| Closed launch with an unconsumed attempt | Refused; the attempt is UNRESOLVED-NOT-CLAIMED | TERMINAL means the media are detached; a reattach is refused by G6/G7; the population lists the attempt (§15.2) |
-| Reattached medium (same epoch, same boot) | Allowed only within the window and the same boot; this is the same activation | G7 accepts the same boot id. Host-side, an attach without an INTENT is UNAUTHORIZED-STATE-CHANGE, so the launch becomes AMBIGUOUS. |
-| Replaced authority generation | New launches use the new record. An old launch's epochs stay bounded by their `not_after`. The host refuses new epochs: A recomputation fails because the record changed. | §10.1; F3 |
-| Guest restart (`Restart-VM`) | Not an effect in the inventory. Refused as a host operation: the RestartVm effect is retired, and only cold restarts are permitted (EI-22). | §11.1 |
-| Guest reboot (guest-initiated) | The epoch is refused for the new boot (G7). Any phase claimed in the old boot is INTERRUPTED. Continuing needs a cold stop and a new epoch. | G7 |
-| Restored guest (evidence disk rolled back) | The host compares the register at each CLAIM-SNAPSHOT and before each new launch (EI-14 T) with the last committed snapshot. A missing claim means **REGISTER-ROLLBACK**: refuse and preserve. | Journal snapshot plus host comparison |
-| Saved state | Unexpected Saved refuses every effect except observation [DIR AB]. Saved-state resume is prohibited. Discard is deferred (§27.7). The launch becomes AMBIGUOUS until owner-decided. | V precondition |
-| Direct recorder invocation (no media or setup boot) | Refused at G2 | — |
-| Direct phase invocation (skipping a predecessor) | Refused at G8 | — |
-| Duplicate invocation (same phase) | Refused at G8 (a claim exists) or G1 (lock held) | — |
-| Concurrent phase claims (two phases or attempts at once) | The second blocks at G1. After the first releases, the second is checked against G8. Different-attempt concurrency is serialized by the lock. | G1 |
-| Cross-launch phase splicing (phase 1 under launch U1, phase 2 under U2) | Refused: a phase's predecessor must have an OUTCOME under the **same launch**. LAUNCHED of U2 cannot list an attempt that U1 listed (host registration refuses an already registered attempt). | G8; LAUNCHED uniqueness |
-| Missing or unsuccessful predecessor phase | Refused (G8). The attempt's later phases are UNRESOLVED-PREDECESSOR-FAILED. | G8 |
-| Interruption after the claim but before the first output | Claim without OUTCOME → INTERRUPTED. Freeze state unknown. The population records it (§15.2). | G9 ordering |
+| Launch medium only (no epoch) | Impossible: there is no launch-only medium. A medium for an uncommitted epoch cannot exist. | §12.2 |
+| Activation material before commitment | Impossible: s_e is in executor memory only until EPOCH-COMMITTED is acknowledged | §12.1 |
+| Physical attachment before settlement | Admissible within the window; host classifies the attachment by observation; claims captured at terminal | §12.1, §12.4 |
+| Premature boot (the VM started outside an executor start slot) | The guest may consume within the window (the epoch is already possibly active). The host journals ANOMALY `unauthorized-state-change`; the launch becomes U9 AMBIGUOUS; the owner decides; claims are captured. | §11.1, §12.3 |
+| Already-running guest (booted before commitment; medium hot-attached by an operator) | Refused: G6 `boot_wall ≥ committed_at + δ` fails | G6 |
+| Unclaimed reboot | A new boot may claim within the window (nothing was consumed). The window does not restart: `not_after_e` is wall-clock. | G6, G7 |
+| Claimed reboot | Refused: the E-claim names the earlier boot | G7 |
+| Duplicate invocation of a phase | Refused: G1 (lock held) or G8 (claim exists) | G1, G8 |
+| Direct recorder invocation (no medium; setup boot) | Refused at G2 before any write | G2 |
+| Stale media (an older launch or epoch reattached) | Refused: G7 (a higher `launch_seq` or epoch was claimed, or the epoch already claimed) or G6 (`admit_by` passed) | G6, G7 |
+| Reattached media (same epoch, same boot, inside the window) | The same activation; the host journals the unplanned attachment change as ANOMALY → U9 | G7; §11.1 |
+| Wrong guest | Refused: G4 machine and SMBIOS; G3 record `guest` | G3, G4 |
+| Wrong receipt | Refused: G4 digest ≠ record `receipt` (and NV-11) | G4 |
+| Restored or rolled-back guest register | The guest cannot see its own rollback. The host compares each claims observation with the previous acknowledged one: a missing claim produces ANOMALY `register-rollback`, U9, refuse and preserve. Every new launch requires the previous launch TERMINAL with its claims observation, so a rollback is detected no later than the next terminal. | EI-17; §12.3 |
+| Terminal launch | Never consumable: the medium is detached; every window has passed | §12.3 |
+| Expired authority | `not_after_e ≤ valid_until − σ_host`; no phase after `admit_by` | G6 |
+| Concurrent phase claim | Serialized by G1; the second is checked against G8 after the first releases | G1, G8 |
+| Ancillary preparation writes | Only after G9 (inside `admit`), each a counted sub-effect | §12.6 |
+| Freeze and unit effects | After G9 only; apply is new, release is settlement | §12.6 |
+| Cross-launch phase splicing | Refused: the predecessor OUTCOME must be under the same launch; LAUNCHED refuses an already registered attempt | G8 |
+| Saved state | Unexpected Saved refuses every effect except observation; the launch becomes U9; resume prohibited; discard deferred | V; §15.7 |
+| `Restart-VM` | Not an effect in the inventory (retired). A guest-initiated reboot is the claimed-reboot case. | §11.1 |
+
+### 12.8 Boot identity
+
+A claim binds the guest boot identity: Linux `/proc/sys/kernel/random/boot_id`; the Windows derivation is an [EMP E-14]
+prerequisite. Uptime (`CLOCK_BOOTTIME` / `GetTickCount64`) is recorded for audit and used in G6's `boot_wall`.
+Revision 2's uptime ≤ T_epoch rule is retained only as defence in depth. It is not credited, because a reboot resets
+uptime.
 
 ---
 
-## 14. Enrolment and receipt binding (SD-IR-07, DIR D4-46AD) [PROP; trust models REQ]
+## 13. Enrolment and receipt binding (SD-IR-07; DIR D4-46AD) [PROP; trust models REQ] (retained, re-joined)
 
-### 14.1 Trust models (preserved from D4-46F) [REQ]
+### 13.1 Trust models [REQ, D4-46F]
 
-- **Model A.** Owner-operated, admission-only operation under demonstrated exclusive owner custody.
-- **Model B.** Required before evidence-bearing recording and before independently approved retention, unless the
-  owner adopts an equivalent independently established custody model.
-- **Model C.** Deferred.
+**Model A** is owner-operated and admission-only. It may establish:
+- genesis;
+- provision-stage admission and provisioning effects;
+- setup boots;
+- the witnessed enrolment observation;
+- provision retirement.
 
-Model A may establish: genesis, provision-stage admission and provisioning effects, setup boots, the witnessed
-enrolment observation, and provision retirement (§12.6, which is a prerequisite under DIR AC). Model A cannot
-establish recording, export, retention or closure of an evidence-bearing scope. Model A results never substitute for
-Model B requirements. This is enforced by the stage split: provision-stage A carries `schedule=none-provision`.
+**Model B** is required before evidence-bearing recording and before independently approved retention. **Model C** is
+deferred.
 
-### 14.2 Noncircular witnessed enrolment (retained from Revision 1)
+The stage split enforces this: every provision-stage record carries `schedule=none-provision` and no recording
+operation (§18.1).
 
-1. **Independent observation.** The guest is under a provision-stage authority that grants no recording. With a
-   witness present, the operator runs the read-only `MachineDigestMain` in the guest during a setup boot. It also
-   prints the SMBIOS UUID (an additional read-only output) [IMPL].
-2. **Witnessed identity evidence.** The witness records the exact output bytes, the operator, the guest name, the
-   host-observed VM GUID (`Get-VM`), the boot context, the command and executable identity, and the UTC time.
-3. **Receipt creation.** The enrolment receipt (`enrolment_format=2`, R13, §20.13) is created outside the repository
-   and the workspace, on the owner-controlled device.
-4. **Receipt verification.** The owner verifies its SHA-256 on an owner-controlled device.
+### 13.2 Noncircular witnessed enrolment (retained)
 
-The observation (provision stage) neither assumes nor grants the identity being enrolled. The consuming authority
-(record stage) is issued afterwards and names the receipt digest.
+During a setup boot under the provision-stage `setup` authority, with a witness present, the operator runs the
+read-only `MachineDigestMain` (plus a read-only SMBIOS UUID print [IMPL]). The witness records:
+- the exact output bytes;
+- the operator and guest;
+- the host-observed VM GUID;
+- the boot context;
+- the command and executable identity;
+- the UTC time.
 
-### 14.3 Immutable association with recording authority
+The receipt (`enrolment_format=2`, unchanged) is created on the owner device, and the owner verifies its SHA-256 there.
 
-- **Binding.** The owner-approved record-stage authority (`record_format=3`) carries `receipt=<sha256>`,
-  `machine=<machine digest>`, `vm=<VM GUID>` and `bios=<SMBIOS UUID>`, copied from the receipt. The owner sets the
-  channel value to the record's digest only after checking these four fields against the verified receipt. The
-  association is therefore **made before issuance and immutable for the generation**.
-- **Single authority.** The schedule (`schedule_format=3`) names the guest by name only. It carries **no** receipt,
-  machine or VM fields, so there is no second authority for the same facts (DI-1).
-- **Guest-verifiable.** The exact receipt bytes travel on M_L. The guest verifies them (G4) against its **own**
-  observed machine digest and SMBIOS UUID. A host-only reference is not relied on.
+### 13.3 Joins (CR-07 §15.5)
 
-### 14.4 Verification points
-
-| Point | Check | Refusal |
+| Join | Rule | Checked at |
 |---|---|---|
-| Authority issuance (owner procedure) | The receipt's SHA-256 is verified on the owner device. The record's four fields equal the receipt's. | The owner does not approve |
-| Host admission (every record-stage transition, C2) | The local read-only copy `Enrolment/<guest>-<vm>.receipt` exists; its SHA-256 = `receipt`; its fields = the record's; the observed VM GUID = `vm`; the observed BIOS GUID = `bios` | VERIFICATION-FAILED |
-| Launch medium build | The exact receipt bytes are copied to M_L. The MEDIUM-BUILT content digest covers them. | — |
-| Guest admission | G4 | Guest refusal, no write |
-| Export | The custody manifest names the receipt digest, and the receipt bytes are an export member. Export recomputes the digest. The guest's ADMISSION/CLAIM records name `receipt=`, and the values must be equal. | The export is INCOMPLETE or ADVERSE (§15.4) |
-| Independent preservation | The receipt bytes are preserved at the destination, and their digest is re-verified | No receipt approval |
-| Scope closure | SCOPE-CLOSED names the receipt digest. The destination copy is verified within the custody check. | No closure |
+| Receipt bytes ↔ digest | SHA-256(receipt) = record `receipt` | Owner issuance; host C2; G4; export; preservation |
+| Digest ↔ VM identity | Receipt `vm` = record `vm` = IDENTITY of the scope's VM; host observes the VM GUID | Host C2 |
+| Machine identity | Receipt `machine` = record `machine` = guest-observed machine digest | G4 |
+| Guest-observable identity | Receipt `bios` = record `bios` = guest-observed SMBIOS UUID [EMP E-15] | G4 |
+| Scope | Record `scope` names the scope whose SCOPE-OPENED named the guest; the receipt's `guest` = the record's `guest` | Host C2; G4 |
+| Schedule | The schedule names the guest **by name only** (DI-1) and its digest is the record's `schedule` | Host C2; G3 |
+| Generation | Every record-stage authority of the scope carries the identical four fields. A different receipt for the same scope is refused (no retrospective association). | Host C2 |
+| Recording authority | The record is owner-approved through the channel **after** the owner checks the four fields against the verified receipt. The association is made before issuance and is immutable. | Owner procedure |
+| Activation | The epoch medium carries the exact receipt bytes; LAUNCHED names its digest | G3, G4 |
+| Export | The receipt is a custody member; the manifest names its digest; the guest claims name `receipt` | Export |
+| Independent custody | Receipt bytes preserved at A and B (§15.2) | Preservation; closure |
 
-**Refusal cases:**
+**Refusals:**
 
 | Case | Refused at |
 |---|---|
-| Missing receipt | Host admission (local copy absent), G4 |
-| Wrong or swapped receipt (another guest's) | Digest ≠ record `receipt` |
-| Changed bytes | Digest mismatch |
-| Wrong machine | G4 machine digest |
-| Wrong VM | Host VM GUID; G4 SMBIOS UUID |
-| Cloned or substituted identity | The host VM GUID differs for an imported copy. If an identical BIOS UUID and machine digest are cloned onto a VM with the **same** host VM GUID, that is outside detection [stated limit; clone lineage remains deferred, V-H(6)]. |
-| Unapproved authority | Owner-channel inequality |
-| Missing guest-verifiable association | M_L without receipt bytes fails `medium_format=3` validation (G2) |
+| Missing receipt | Host C2: the local read-only copy at `docs/enrolment/<guest>-<vm>.receipt` in J is absent |
+| Wrong or swapped receipt | Digest (NV-11) |
+| Changed bytes | Digest |
+| Wrong machine | G4 |
+| Wrong VM | Host GUID, or G4 SMBIOS |
+| Unapproved authority | Owner channel |
+| Retrospective association | A record whose receipt differs from the scope's earlier record-stage records |
+| Clone with an identical BIOS UUID, machine digest **and** host VM GUID | Outside detection [stated limit; V-H(6) clone lineage deferred] |
 
-### 14.5 Credential separation (preserved) [REQ]
+The local read-only copy of the receipt now lives in J's `docs/`, not the workspace, so it no longer needs a workspace
+retirement slot. EI-41 of Revision 2 is ELIMINATED.
 
-These are unchanged from Revision 1 §11.3:
+### 13.4 Credential separation (preserved) [REQ]
+
+These are unchanged:
 - the pinned `gh.exe`;
-- the repository `Rebowitz/GenealogyArchiveSystem`;
-- owner-login equality on every use;
+- the repository;
+- owner-login equality;
 - no new channel: `GAS_GATEB_PV_APPROVED` for authority records and `GAS_GATEB_RETENTION_APPROVED` for receipts;
-- the future read-only credential verification requirements.
+- the future read-only credential requirement (E-16).
 
-The design adds two kinds of record to the existing channel: recovery authorities and correction-adopting
-authorities. Both are ordinary authority records under the same variable. No credential, store or setting was touched.
+Recovery, correction-adoption and custody-restoration authorities are ordinary authority records under the same
+variable. No credential, store or setting was touched.
+
+### 13.5 Owner channel
+
+Unchanged:
+- `OwnerDigestChannel` `HOST`/`GUEST` (:62–63);
+- the pinned `GH` (:70);
+- `runBounded` (:247).
 
 ---
 
-## 15. Evidence population, export and the entire-population manifest (SD-IR-05, D4-43-IR-02) [PROP]
+## 14. Evidence population and export (SD-IR-05; D4-43-IR-02) [PROP] (retained, re-joined)
 
-### 15.1 Separate completeness concepts
+### 14.1 Distinct completeness concepts (retained; none implies another)
 
-Revision 1 had seven concepts. Revision 2 keeps all seven and adds two (C8, C9) required by continuing custody and
-closure. **No concept implies another.**
-
-| # | Concept | Established by | Never implies |
-|---|---|---|---|
-| C1 | **Scheduled population**: the cases and attempt rules the schedule defines | Schedule v3 | That any attempt was registered |
-| C2 | **Registered and observed attempt population**: every attempt in any LAUNCHED of the scope, joined with every guest claim and outcome found | Journal LAUNCHED records + CLAIM-SNAPSHOT + export observation | That evidence exists |
-| C3 | **Complete evidence custody**: every C2 attempt is classified, and every member found is digest-recorded, including adverse, interrupted, unexpected and duplicate ones | Custody manifest (R7) | Successful proof; byte completeness of a later export |
-| C4 | **Exact export bytes**: the export attempt's copied bytes equal the source, member by member | EXPORT-SETTLED with `bytes=complete` | Population completeness |
-| C5 | **Case or proof outcome**: per case `PASS`, `FAIL`, `INVALID`, `INCONCLUSIVE`, `DEFERRED` or `NOT-RUN`, as reported by the recorder outcome | Population lines | Custody; preservation. Always labelled `NOT GATE B EVIDENCE` [REQ]. |
-| C6 | **Independently established preservation**: the destination holds verified bytes for every custody member, under an owner-approved receipt | PRESERVED-COPY + receipt approval (owner channel) | Continued custody later |
-| C7 | **Source-retirement eligibility**: every source the plan removes is either fully preserved, or covered by an exact unresolved acknowledgement (§16.4) | Plan derivation (§17) | That retirement happened |
-| C8 | **Continuing custody at the removal boundary**: the destination is re-verified adjacent to each source-removal effect | CUSTODY-VERIFIED within 30 s before INTENT (§16.3) | Durability after the boundary |
-| C9 | **Scope closure**: every scope obligation is settled, verified and committed (§18.5) | SCOPE-CLOSED + CLOSURE-PRESERVED + independent verification | Successor eligibility, until the successor-specific checks pass |
-
-The export `COMPLETE` marker is replaced by `EXPORT-SETTLED bytes=complete|incomplete` (C4 only). Population status is
-a separate field of the custody manifest (C3). This removes the Revision 1 conflation (G-09 / IR-02 g).
-
-### 15.2 Attempt classification (closed enumeration)
-
-| Class | Condition |
-|---|---|
-| `COMPLETE` | Every phase claimed and OUTCOME `success`; STATUS written; every required member present |
-| `FAILED` / `INVALID` / `INCONCLUSIVE` | STATUS with that outcome |
-| `INTERRUPTED` | A claim without OUTCOME (§13.5); freeze state `unknown` where FreezeCli ran |
-| `UNRESOLVED-NOT-ACTIVATED` | Registered in a launch that never reached L5 |
-| `UNRESOLVED-NOT-CLAIMED` | Registered, the launch activated, no claim for the first phase |
-| `UNRESOLVED-PREDECESSOR-FAILED` | Later phases never claimed because a predecessor failed |
-| `UNRESOLVED-AMBIGUOUS` | Launch AMBIGUOUS, or the register is inconsistent with the snapshot |
-| `UNEXPECTED` | Guest files for an attempt not registered in any launch (adverse; preserved) |
-
-An attempt in any class other than COMPLETE, FAILED, INVALID or INCONCLUSIVE is **unresolved** for D4-46AA.
-
-### 15.3 Entire-population custody manifest (R7, §20.8)
-
-One canonical manifest per export attempt (`custody_format=1`), plus a scope-level custody manifest at closure. Its
-lines, in canonical order:
-
-| Line kind | Cardinality | Content |
+| # | Concept | Established by |
 |---|---|---|
-| `scope` | 1 | History, scope, guest, VM GUID, record and schedule digests, receipt digest |
-| `export` | 1 per export attempt of the scope (in the scope manifest), or 1 (own) | Label, `x<k>`, `bytes=complete|incomplete`, manifest digest, `retries=x<k-1>` or `none` |
-| `launch` | 1 per LAUNCHED of the scope | Launch id, `launch_seq`, LAUNCHED chain, terminal state, CLAIM-SNAPSHOT chain |
-| `attempt` | 1 per registered attempt and per UNEXPECTED attempt | `case/a<n>`, launch, class (§15.2), phases claimed / with outcome, STATUS digest or `none` |
-| `member` | 1 per file found under the attempt directories and the claim register | Path, size, SHA-256, `role=required|conditional|auxiliary|unexpected|duplicate`, form `raw|sanitized` |
-| `absent` | 1 per required or conditional member missing | Path; `reason=condition:<frozen condition id>` (justified absence for a conditional member) or `reason=missing` (adverse) |
-| `host` | 1 per host record class retained: journal snapshot range, identity projection, receipts, plans, reconciliations, corrections | Path, SHA-256, seq range |
-| `enrolment` | 1 | Receipt path and digest |
-| `obligation` | 0..n | `unresolved=<attempt>|source=<disk id>|disposition=retain-source` or `ack=<ack id>` |
+| C1 | Scheduled population | Schedule |
+| C2 | Registered and observed attempt population | LAUNCHED + claims observations + export |
+| C3 | Complete evidence custody | Custody manifest |
+| C4 | Exact export bytes | EXPORT-SETTLED `bytes=complete` |
+| C5 | Case or proof outcome (always `NOT GATE B EVIDENCE`) | Population lines |
+| C6 | Independently established preservation | Verified copies at **A and B** + owner-approved receipt |
+| C7 | Source-retirement eligibility | Plan derivation (§15.6) |
+| C8 | Dual custody at the removal gate | OBSERVATION `kind=custody` for both destinations, within W_cust (§15.4) |
+| C9 | Scope closure | SCOPE-CLOSED + closure document at A and B + owner verification |
 
-**Rules.**
-- **Identity.** A member is identified by `(attempt, relative path)` within an export attempt.
-- **Duplicate detection.** Two members with the same identity are impossible within an export attempt. The same
-  content under two paths is listed twice, with `role=duplicate` on the second, ordered bytewise by path.
-- **Cardinality.** Every registered attempt appears exactly once. Attempts appear in ascending numeric order of
-  `(case, n)`, and lines within an attempt in ascending bytewise order of path.
-- **Retries never erase.** A new export attempt `x<k+1>` is written to a new directory. Its manifest names `x<k>` as
-  `retries=`, and the scope manifest lists every attempt, including INCOMPLETE ones. An INCOMPLETE export's partial
-  bytes are **retained and preserved** as adverse custody members (G-09 corrected).
-- **Raw and sanitized.** Both forms are listed whenever the existing sanitizer runs. A sanitized member names its raw
-  source digest.
+These map onto the CR-05 §13.4 vocabulary as follows:
 
-### 15.4 Export transition
+| CR-05 term | Concept |
+|---|---|
+| Proof eligibility | C5 |
+| Evidence completeness | C2/C3 |
+| Export completeness | C4 |
+| Custody completeness | C3 + C6 |
+| Retirement eligibility | C7 |
+| Authorized unresolved-source retirement | C7 with an acknowledgement |
+| Closure | C9 |
+| Final independent verification | §17.6 |
 
-The export transition is an ordinary record-stage transition with operation `export`. Its TPLAN:
-- EI-24 read-only mount;
-- EI-25 claim snapshot;
-- EI-28 directory `Exports/<label>/x<k>/`;
-- EI-29 batches;
-- EI-30 manifests;
-- EI-26 unmount.
+### 14.2 Attempt classes (retained)
+
+The classes are:
+- `COMPLETE`, `FAILED`, `INVALID`, `INCONCLUSIVE`;
+- `INTERRUPTED`;
+- `UNRESOLVED-NOT-ACTIVATED`, `UNRESOLVED-NOT-CLAIMED`, `UNRESOLVED-PREDECESSOR-FAILED`, `UNRESOLVED-AMBIGUOUS`;
+- `UNEXPECTED`;
+- new: `DEADLINE` (an OUTCOME `outcome=deadline`; unresolved).
+
+Every class other than COMPLETE, FAILED, INVALID and INCONCLUSIVE is **unresolved** under D4-46AA.
+
+### 14.3 Custody manifest (`custody_format=2`)
+
+The line kinds and rules of Revision 2 are retained:
+- `scope`, `export`, `launch`, `attempt`, `member`, `absent`, `host`, `enrolment` and `obligation` lines;
+- identity by (attempt, relative path);
+- `role=duplicate`;
+- ascending order;
+- retries never erase;
+- raw and sanitized forms both listed.
+
+Changes:
+- The `host` lines now name journal and document ranges in J and their mirror digests.
+- A new `medium` line kind lists each epoch ISO and its content files (activation records are custody members:
+  CR-05 §13.4).
+
+### 14.4 Export transition
+
+Export is an ordinary `record`-stage transition with `operation=export`. Its slots are:
+- EI-16 mount;
+- EI-17 claims;
+- EI-20 directory `Exports/<label>/x<k>/` and batches;
+- EI-21 manifest and EXPORT-SETTLED;
+- EI-16 unmount.
 
 **Preconditions:**
-- every launch of the scope is TERMINAL or AMBIGUOUS-resolved;
+- every launch of the scope is TERMINAL, or AMBIGUOUS-resolved;
 - the VM is Off and not Saved;
-- k ≤ X_max (3).
+- k ≤ X_max.
 
-An interrupted copy leaves `x<k>` with partial members. Recovery classifies the slots. The partial directory stays,
-counted as `accumulated` (§11.6) and listed in the next scope manifest.
+An interrupted copy leaves `x<k>` with partial members. Recovery classifies the slots, and the partial directory is
+retained, counted in `accumulated` and listed in the next manifest.
 
 ---
 
-## 16. Independent preservation and continuing custody (SD-IR-05, DIR D4-46AA) [PROP; durability EMP]
+## 15. Dual independent custody and exact retirement (SD-IR-05; CR-05; DIR D4-46AO, AA, AB) [PROP]
 
-### 16.1 Preservation contract
+### 15.1 Requirement [DIR D4-46AO]
 
-- **Destination.** A Model B independent retention destination: an owner-controlled volume physically separate from
-  the workspace volume. Git-backed retention is refused [REQ R-7].
-- **Copy.** Every export attempt, the custody manifests, the enrolment receipt, journal snapshots, receipts and plans
-  are copied create-new to `<dest>/<history>/<scope>/…` (EI-31) and read back. PRESERVED-COPY records the destination
-  identity and the digests.
-- **Owner approval.** The receipt (`receipt_format=3`, R8) lists every custody member and its destination digest, the
-  destination identity, the unresolved obligations and any acknowledgement. The owner verifies it independently on an
-  owner-controlled device and sets `GAS_GATEB_RETENTION_APPROVED` to its digest.
+Intentional source retirement must not cause irreversible loss of preserved evidence following **one** independent
+destination failure at any moment during retirement. Adjacent verification of a single destination is rejected, because
+the deliberate deletion does not consume the failure allowance (§5.5).
 
-### 16.2 Destination identity [PROP; EMP E-7]
+### 15.2 Candidate arrangement: two verified copies in distinct failure domains [PROP; physical arrangement subject to owner selection RD-08]
 
-`dest_identity` = the canonical tuple of:
-- the volume `UniqueId` (GPT partition GUID) and file-system serial;
-- the physical disk serial and model, as reported by `Get-PhysicalDisk` / `MSFT_PhysicalDisk` [EMP E-7: stable and
-  distinct for the owner's actual device];
-- the SHA-256 of a destination marker file `GAS-RETENTION.id`, written once by the owner.
-
-A drive letter is never identity [REQ CLAUDE.md storage rule].
-
-### 16.3 Continuing custody through destructive effects
-
-**Distinctions.** These are separate facts, and none implies another:
-
-| Fact | Meaning |
+| Element | Contract |
 |---|---|
-| Digest equality | The destination bytes equal the recorded digests now |
-| Complete population | Every custody member is present |
-| Physical destination identity | It is the same device |
-| Independent control | The destination is owner-controlled and not writable by Gate B tooling except create-new under its own directory |
-| Durability | The bytes survive power or device events after the check [EMP] |
-| Availability | Readable at the moment of check |
-| Retirement authorization | The approved receipt plus an owner-approved plan |
+| Destinations | Two Model B retention destinations, **A** and **B**. Each is owner-controlled and physically separate from the workspace device and from the host system device holding J. Git-backed retention is refused [REQ R-7]. |
+| Destination identity (each) | The canonical tuple of: volume `UniqueId` and filesystem serial; physical disk serial and model (`MSFT_PhysicalDisk`) [EMP E-7]; and the SHA-256 of the owner-written marker `GAS-RETENTION.id`. A drive letter or label is never identity. |
+| Failure-domain declaration | An owner-approved document (`domains` digest, bound in every authority's `custody` field and in GENESIS). It states, for A and B: physical device serials (distinct, and observed at each custody check); enclosure, controller and power arrangement; and physical location. The serials are **observed**; the enclosure, power and location facts are **owner-attested** and are not claimed to be observable. Separate directories, volumes or labels on one device are never distinct domains. |
+| Writes | Create-new only, under `<root>/GAS-GateB/<history>/`. The executor is the only Gate B writer. Nothing is ever overwritten or deleted at a destination by Gate B tooling. |
+| Verification | Full SHA-256 read of each member at each destination, compared with the manifest digest; destination identity re-observed |
 
-**Mechanisms compared:**
+**Equivalents considered.**
 
-| Mechanism | Protects the last verified copy through removal? | Cost | Assessment |
-|---|---|---|---|
-| (a) Verify once at receipt approval (Revision 1) | No. Destination loss before removal goes undetected. | Low | **Rejected** (SD-IR-05) |
-| (b) **Adjacent targeted re-verification**: immediately before each source-removal effect (≤ 30 s before INTENT, re-checked at C7), verify the destination's physical identity, the presence of the members whose last local source this effect removes, and their full SHA-256 | Yes, against any single failure before the boundary: a disconnected, changed or unreadable destination refuses the removal | One read of the affected members per removal (bounded by D_max, §10.4) | **Recommended** |
-| (c) Dual independent destinations with adjacent re-verification of both | Yes, also against loss of one destination after the boundary | A second device and procedure | Owner option (RD-08); not required by the supported failure model |
-| (d) Write-once media (optical or WORM) at the destination | Strengthens durability after the boundary; does not replace (b) | Media | Optional complement |
-| (e) Owner attestation before each removal | Not independent of the operator session at the moment of effect; slow | High | Rejected as primary |
+| Option | Assessment |
+|---|---|
+| Single destination with adjacent re-verification | **Rejected** [DIR D4-46AO] |
+| WORM or immutable media alone | **Rejected as an equivalent.** It protects against overwrite, not physical device loss. It may complement A/B. |
+| Two copies on one device or enclosure | **Rejected.** Not distinct failure domains. |
+| A + B (candidate) | Survives one independent destination failure at any moment (§15.3) |
+| Retained redundant source until disposal is safe | Equivalent in property, but it blocks successor provisioning: the coexistence arithmetic of §27.3 exceeds the ceiling. Not proposed for the minimum. |
 
-**IR-05 sequence, resolved with (b):**
+### 15.3 Failure model
 
-| Step | Event | Result |
+**Protected evidence population.** These are custody members, preserved at both A and B:
+- raw and sanitized evidence members;
+- adverse, failed, interrupted and incomplete attempts;
+- every export attempt, including partial exports and retries;
+- guest records (claims, outcomes, STATUS);
+- exact enrolment receipts;
+- authority records;
+- epoch-medium content files and ISOs (activation records);
+- custody manifests and receipts;
+- the journal and its documents (held as mirrors, §8);
+- scope-history and closure documents;
+- retirement plans;
+- final verification inputs;
+- the final survivor.
+
+| Event | Statement |
+|---|---|
+| One independent destination failure | Loss or unreadability of A, **or** of B (device, enclosure, connection), at any single moment. **Supported.** |
+| Common-mode failure (A and B together, e.g. a shared enclosure, power or site event) | **Not supported.** The domain declaration is the owner's attestation that it is excluded; the design cannot observe it. |
+| Multiple independent failures (A and B separately before restoration) | **Not supported.** Restoration after the first detected failure (§15.4) is the mitigation. |
+| Intentional authorized source removal | Not a failure. Permitted only through §15.4. |
+| Unauthorized or accidental deletion at a destination | Trusted-owner boundary. Detected at the next custody observation (digest or presence); treated as that destination's failure. |
+| Loss of an unpreserved unresolved source | Only under an exact acknowledgement (§15.5). The irreversible loss is the owner's explicit decision. |
+
+**Timing of a single destination failure relative to retirement:**
+
+| Failure moment | Source removal may initiate? | What survives |
 |---|---|---|
-| 1 | Destination verified (receipt approved) | — |
-| 2 | Retirement plan authorized | — |
-| 3 | Destination disconnects, changes or becomes unreadable | — |
-| 4 | Source removal attempted | C3 custody re-verification (`observe`) fails: identity mismatch, a member missing or unreadable, or a digest mismatch. VERIFICATION-FAILED is journaled. **No INTENT is written.** The transition stops, and every source is retained. |
+| During custody verification | No: the verification fails → ANOMALY; mirror degraded (§8.6) → stop | Source + the other destination |
+| Between verification and initiation (undetected) | Yes, if the gate passes. The design does not depend on detecting it. | The other destination's verified copy |
+| During an already initiated removal | The removal completes or fails; it is observed to settlement | The other destination's verified copy |
+| Immediately after retirement | — | The other destination's verified copy |
 
-**Protection between observation and effect.** The window from the custody observation to initiation is at most
-30 s (C7), and the removal effect itself is bounded by D_max.
+In every row at least one verified copy survives. **This is a survivability property, not a refusal-after-detection
+property** (CR-05 §13.3).
 
-| Model | Statement |
-|---|---|
-| **Supported failure model** | A single failure: destination loss or source loss, not both inside one removal window. A destination failure after a removal has settled is a durability event after the boundary. It is mitigated only by (c) or (d), and is outside what adjacency can protect. |
-| Independent custody assumptions | The destination is physically separate; the owner holds it; Gate B tooling writes there only create-new; no other actor deletes there [trusted owner]. |
-| Empirical validation [EMP E-7] | Stable destination identity reporting; read-after-write equality across a disconnect and reconnect; FlushFileBuffers durability on the destination device. |
+**Protection interval and post-retirement obligation.**
+- From the first source removal of a scope onward, the scope's preserved population exists only at A and B. The
+  obligation is to hold **two** verified copies until final closeout, and thereafter under the owner's retention
+  policy, which is outside this design.
+- When any custody or mirror observation detects a degraded destination, the history enters the degraded state of
+  §8.6. Every ordinary transition then refuses until protection is restored:
+  - all source removals;
+  - SCOPE-CLOSED;
+  - successor provisioning;
+  - EPOCH-COMMITTED;
+  - final preservation and closeout.
+- **Restoration** runs under a fresh owner authority naming the replacement destination B′ in `custody`, with a new
+  domain declaration. It copies every acknowledged record, document and preserved member from the surviving
+  destination (and, for the journal, from J) to B′ create-new, verifies by full digest, and acknowledges MIRROR-STATE
+  `restored`.
+- **Receipt survival.** Receipts are documents in J and at A and B. One failure leaves two copies.
+- **Authoritative-history survival.** §8.5.
 
-**Not claimed.** Absolute immunity from simultaneous physical failures.
+### 15.4 The source-removal gate
 
-**Refusal.** If custody cannot be established at a source-removal boundary, retirement is refused for that effect and
-every later source-removal effect.
+A **source-removal effect** is any slot that deletes or makes unrecoverable the last workspace copy of a protected
+member. The slots are:
+- VM unregister, for its enumerated configuration if preserved;
+- VHD delete, for the evidence disk;
+- epoch ISO delete;
+- local export member deletes;
+- `workspace.id` delete.
 
-**Source-removal effects:** EI-37 (evidence disk), EI-38 (media whose bytes are custody members), EI-39 (local
-exports), EI-41 (local enrolment copy), EI-47 (journal segments) and EI-48 (`workspace.id`). Each one's INTENT names
-the CUSTODY-VERIFIED seq it relies on.
+The enrolment copy and journal segments are no longer workspace objects (§8.2, §13.3).
 
-### 16.4 Unresolved-source acknowledgement [DIR D4-46AA]
+For each source-removal slot, let S(slot) be the protected members whose last local source the slot removes, as
+enumerated by the plan line. The slot may pass C7 only if:
 
-**Default.** `retain-source`. A plan cannot include the evidence disk of a scope with any unresolved attempt
-(§15.2) unless the approved receipt carries an acknowledgement block for **each** such attempt. A plan that keeps the
-source must still retire everything else and must **not** close the scope: a retained source is a continuing
-obligation, and closure needs every obligation settled (§18.5).
+1. **Identity now:** destinations A and B are both observed present with the expected identities, in an observation at
+   most W_tgt (30 s) old (D_ctrl term T).
+2. **Content verified:** for every member m in S(slot), both A and B hold m with its manifest digest, verified by a
+   full-read hash at each destination in an OBSERVATION `kind=custody` (V-12) at most W_cust (900 s) old (D_ctrl term
+   C).
+3. **Approval:** the owner-approved receipt lists every m in S(slot) with both destination digests, and the authority's
+   `plan` contains the slot's exact line.
+4. The slot is designated: a fresh owner read is taken.
 
-**Acknowledgement block** (receipt v3 `ack` lines, §20.9). It binds:
+If any condition fails, the slot is refused. That slot and every later source-removal slot of the transition then stop.
 
-| Field | Content |
-|---|---|
-| `ack` | Acknowledgement id (`A<n>`) |
-| `attempt` | `case/a<n>` and its class |
-| `source` | Physical source identity: evidence disk `DiskIdentifier`, VHDX relative path, size, SHA-256 of the VHDX file at acknowledgement time |
-| `preserved` | Digest list (the manifest digest) of what **is** preserved for this attempt |
-| `missing` | Known missing evidence (the `absent` lines) |
-| `unknown` | Statement of the remaining unknown population: for example, "claims after snapshot seq N unknown; freeze state unknown" |
-| `consequence` | Fixed text: `IRREVERSIBLE: removal destroys the only source of any unpreserved bytes of this attempt` |
-| `preservation` | `dest_identity` and receipt member range |
-| `scope` | The exact plan lines (by line digest) that this acknowledgement permits |
+The two windows differ (30 s for presence, 900 s for full content) because survivability rests on **redundancy**, not
+adjacency. A full-content re-hash of gigabytes is not needed within seconds, but presence and identity are re-observed
+immediately before each removal, so a removal never proceeds against a destination already known to be gone.
 
-**Meaning.** An acknowledgement is **permission to retire** an unresolved source. It is **not** a declaration that the
-attempt's evidence was preserved. The scope manifest and closure keep the attempt classified unresolved, with
-`retired-under=<ack>`.
+### 15.5 Unresolved-source exception (retained default; relationship to D4-46AO)
 
----
+**Default.** `retain-source`. A plan may include the evidence disk of a scope that has any unresolved attempt (§14.2)
+only if the approved receipt carries an `ack` line for **each** such attempt (V-17). A scope with a retained source
+cannot close (§16.4).
 
-## 17. Exact retirement plan grammar (SD-IR-05, D4-44-IR-02; DIR D4-46AB) [PROP]
+**The acknowledgement binds:**
+- the exact source: disk identifier, VHDX path, size and file SHA-256;
+- the scope and attempt and its class;
+- the preserved population digest for that attempt;
+- the missing listing;
+- the stated unknown population;
+- the fixed consequence token `IRREVERSIBLE-ONLY-SOURCE-REMOVAL`;
+- **both** destination identities;
+- the exact plan-line digests it permits.
 
-### 17.1 Plan document
+**It never:**
+- declares missing evidence preserved;
+- grants proof eligibility;
+- authorizes unrelated destruction (only the named plan lines);
+- conceals unresolved history (the attempt stays classified unresolved, with `retired-under=<ack>`).
 
-`plan_format=3` (R9, §20.10). The header binds:
-- history, scope and plan kind (`scoped`, `provision`, `final`);
-- the receipt digest (except for `provision`);
-- the custody manifest digest;
-- the `history_head` the plan was derived from.
+**Relationship to the single-failure requirement.** The acknowledgement accepts the loss of the **unpreserved** bytes
+of the named source only. It does not waive §15.4 for anything preserved. The removal slot still requires both A and B
+to hold every preserved member of that attempt and of every other attempt on the disk. An acknowledgement can never
+permit a removal while only one verified copy exists.
 
-Each effect line is one TPLAN slot. A plan is valid only if it is derived by the production derivation from the
-journal and observations, **and** the owner approves it. Approval means the authority record names `plan=<sha256>`,
-and the operator then confirms the digest prefix (PLAN-CONFIRMED).
+### 15.6 Exact retirement (retained grammar, `plan_format=4`)
 
-### 17.2 Line grammar (closed set)
+The Revision 2 plan grammar is retained, with these changes:
+- `enrolment-copy` and `journal-segment` lines are **eliminated**: neither object is in the workspace;
+- a `vm-stop` line is **added** for a plan that must stop a VM found Running (normally refused; see below);
+- every source-removal line carries `custody=<S(slot) listing digest>`.
 
-| Line | Fields | Direct effect | Indirect effects enumerated | Preconditions observed at C3 |
-|---|---|---|---|---|
-| `dvd-detach` | vm, controller, location, medium path | Detach | none | V(Off) |
-| `vm-unregister` | vm GUID, tag, config dir, `expect-config=<list of config files with sizes>`, `expect-disks=<attached disk ids>` | `DestroySystem` | Removal of exactly the `expect-config` files (`.vmcx`, `.vmgs`, `.VMRS` when Off and no saved state). **Must be absent:** `.vmrs` with saved state, any checkpoint (`Get-VMSnapshot` empty), and `AVHDX` files. | V(Off, not Saved, no snapshot); attachments equal `expect-disks`; CheckpointType=Disabled |
-| `disk` | path, DiskIdentifier, size, SHA-256 (evidence disks) or `none` (system disks), `chain=none` | File delete | none (no differencing chain in the minimum lifecycle) | Not attached; `Get-VHD` ParentPath empty; identifier equal |
-| `medium-file` | path, ISO SHA-256, kind | File delete | none | Not attached |
-| `export-dir` | path, manifest SHA-256, member count | Per-member deletes (one slot each, generated by derivation), then `dir` | none | Members equal the manifest |
-| `file` | path, size, SHA-256 | Delete | none | Equal |
-| `dir` | path | Delete if empty | none | Empty |
-| `enrolment-copy` | path, receipt SHA-256 | Delete | none | Equal; preserved |
-| `projection` | path, SHA-256 | Delete | none | Equal |
-| `journal-segment` (final only) | path, length, SHA-256 | Delete | none | Equal to the verified destination snapshot |
-| `workspace-id` (final only) | path, SHA-256 | Delete | none | Equal to the preserved copy |
-| `expect` | path or object, `state=absent|present|unchanged` | none (assertion) | — | Assertion re-checked after the last slot |
+| Line | Direct effect | Indirect effects enumerated | Preconditions observed |
+|---|---|---|---|
+| `vm-stop` | Graceful stop | Guest shutdown | Only if the owner plan names it; V(Running, not Saved) |
+| `dvd-detach` | Detach | none | V(Off) |
+| `vm-unregister` | `DestroySystem` | Removal of exactly `expect-config`. **Must be absent:** saved state, checkpoints, AVHDX. | V(Off, not Saved, no snapshot); attachments = `expect-disks`; CheckpointType=Disabled |
+| `disk` | File delete | none (no differencing chain) | Not attached; ParentPath empty; identifier equal |
+| `medium-file` | File delete | none | Not attached |
+| `export-dir` → per-member `file` lines, then `dir` | Deletes | none | Members equal the manifest |
+| `file`, `dir` | Delete | none | Equal / empty |
+| `projection` | Delete (disposable) | none | — |
+| `workspace-id` (final only) | Delete | none | §17.3 conditions |
+| `expect` | Assertion | — | Re-checked after the last slot |
 
-**Unsupported effects refuse before commitment.** No line exists for checkpoint removal, merge, saved-state discard,
-disk chain flattening or `Remove-VM` with snapshots. If the derivation finds a checkpoint, a differencing disk, an
-AVHDX, a Saved state or an unexpected attachment, it **refuses to produce a plan** [DIR AB]. Observing a consequence
-afterwards never authorizes an unenumerated mutation.
+**Unsupported effects refuse before commitment.** There is no line for checkpoint removal, merge, saved-state discard,
+chain flattening or `Remove-VM` with snapshots. If plan derivation finds a checkpoint, a differencing disk, an AVHDX, a
+Saved state or an unexpected attachment, it refuses to produce a plan [DIR AB]. A planned target found absent before
+its slot is MISSING-RESOURCE → stop → reconcile; it is never success.
 
-### 17.3 Scope-specific populations
+**Populations by plan kind:**
 
 | Plan kind | Includes | Excludes |
 |---|---|---|
-| `provision` (§12.6) | Only positively attributed scope resources | Unattributed or ambiguous resources (preserved) |
-| `scoped` (evidence-bearing scope) | The scope's VM (unregister); system disk; evidence disk (only if no unresolved obligation, or acknowledged); launch and activation media; local export attempts; local enrolment copy; scope directories | Shared records: journal, `workspace.id`, `ISO/` installation media shared by later scopes, projections |
-| `final` (§19) | Shared installation media, projections, journal segments (after FINAL-HANDOFF), `workspace.id`, the workspace root | Anything at the destination |
+| `provision` | Attributed resources only | Unattributed or ambiguous resources |
+| `scoped` | VM, disks, epoch ISOs, local exports, scope directories, projections | `workspace.id`; shared installation ISOs still needed by a later scope; everything in J or at A/B |
+| `final` | Shared installation ISOs, remaining projections and directories, `workspace.id` (conditional), the workspace root | J, A, B: never retired by Gate B tooling |
 
-### 17.4 Execution
+**Shared-history retention.** The journal, its documents and all destination content are never in any plan.
 
-Retirement is an ordinary transition (`cleanup`, `retire-provision` or `final-closeout`) whose TPLAN equals the plan
-lines. For each slot, in plan order, it runs C1–C10. Each source-removal slot adds custody C (§16.3).
+### 15.7 Checkpoint-free minimum and Saved state [DIR D4-46AB] (retained)
 
-After the last slot the `expect` lines are re-checked. Any deviation, absence without attribution or extra object
-stops the transition. A planned target found absent before its slot is **not** treated as success: it is
-`MISSING-RESOURCE` → stop → reconcile.
+- `checkpoint` is refused in every shape. `05-Checkpoint.ps1` becomes a refusal stub [IMPL].
+- `CheckpointType=Disabled` is set at configuration and observed before every start and at retirement.
+- Unexpected Saved refuses everything except observation; the launch becomes U9.
+- Saved resume is prohibited, and Saved discard is deferred and unauthorized.
 
-### 17.5 Interrupted retirement
+### 15.8 Capacity (CR-05 §13.7) [PROP, modeled; nothing inspected]
 
-Recovery follows §12. Each retirement slot is classified SETTLED-OK, NO-EFFECT or AMBIGUOUS only with finality. The
-remainder needs a new owner-approved plan and authority (`after=<TRANSITION-RESOLVED chain>`). An AMBIGUOUS destructive
-slot is never retried automatically (DI-9).
+| Quantity | Bytes | Basis |
+|---|---:|---|
+| Per scope, preserved exports (X_max = 3 attempts × 4 GiB admission bound) | 12,884,901,888 | §14.4 |
+| Per scope, epoch ISOs (16 launches × 4 epochs × 4 MiB) | 268,435,456 | §12.2 |
+| Per history, journal and documents (mirror) | 268,435,456 | §8.2 |
+| **Per destination, two scopes + history** | **26,575,110,144 (24.75 GiB)** | 2 × (12,884,901,888 + 268,435,456) + 268,435,456 |
+| **Total retained across A and B** | **53,150,220,288 (49.5 GiB)** | 2 × the above |
+| Workspace footprint increase from dual custody | 0 | Copies go directly from the workspace to A and to B. There is no local staging. |
+| Local transient copies | 0 beyond the export attempt itself | — |
+| Host system volume (J) | ≤ 268,435,456 | §8.2 |
 
-### 17.6 Checkpoint-free minimum [DIR D4-46AB]
+These figures are bounds, not estimates of actual evidence size.
 
-- No Linux checkpoint in the minimum lifecycle. The `checkpoint` operation is refused in every shape, and
-  `05-Checkpoint.ps1` becomes a refusal stub [IMPL].
-- `CheckpointType=Disabled` is set at configuration (EI-06) and observed before every start and at retirement.
-- Saved-state resume is prohibited. An unexpected Saved state refuses everything except observation; the scope stays
-  open with the launch AMBIGUOUS.
-- Saved-state discard is deferred, not enabled (§27.7).
-- The absence of planned checkpoint operations does not by itself exclude every indirect host effect. The `expect`
-  assertions and V preconditions are therefore observed, not assumed.
+**Requirements and owner decisions.**
+- Each destination needs free space ≥ 24.75 GiB plus an owner-selected reserve `dest_reserve`. The proposal is 1 GiB,
+  pending owner selection (RD-11).
+- The owner must later decide whether suitable independent destinations exist, their domain separation and their
+  retention period (RD-08). **No destination is assumed available, and no storage is to be acquired under this
+  assignment.**
 
 ---
 
-## 18. Scope history, succession and closure (SD-IR-04, DIR D4-46X) [PROP]
+## 16. Owner pins, scope history and succession (SD-IR-04; CR-04; DIR D4-46AN, X) [PROP]
 
-### 18.1 History identity and scope records
+### 16.1 Owner procedure for every authority
 
-- **History.** One overall history per workspace lifetime, identified by `history_id`, a UUIDv4 generated at genesis.
-  The id is carried by GENESIS, by every SEGMENT-OPEN, by `workspace.id` (`workspace_format=2`, which now holds
-  `history=`), by every authority record, and by every destination path `<dest>/<history>/`.
-- **Authoritative scope history.** The journal's scope-level records (catalog §20.3) form the history:
+1. The operator runs the read-only `history-report`. It prints:
+   - the acknowledged head (seq and chain);
+   - the agreement of J, A and B up to the head;
+   - the scope list and states;
+   - the highest generation;
+   - the open or OUTSTANDING items.
+2. On an owner-controlled device, the owner reads the head from mirror A or B and checks that it reproduces the
+   reported head chain. The owner also checks that the scope list matches the owner register.
+3. The owner prepares exactly one record (§18.1): the next generation, `history_head` = that head, one operation, one
+   scope, the applicable bindings. The owner sets the channel to its SHA-256.
 
-| Record | Fact | Uniqueness key |
-|---|---|---|
-| GENESIS | History opened; `prior=` (closed earlier histories, §18.2) | history |
-| SCOPE-OPENED | Scope `k` (`S<k>-<guest>`) opened by a provision transition, before any effect; `predecessors=` the derived closure list digest | (history, k) |
-| SCOPE-RECORD-ADMITTED | The first record-stage transition of the scope; record, receipt, `vm`, `bios` | (history, k) |
-| PROVISION-RETIRED | Abandoned-provision retirement settled (§12.6) | (history, k) |
-| SCOPE-CLOSED | Closure committed: `kind=evidence|abandoned`, closure document digest, obligations, `supersedes=` | (history, k, revision) |
-| CLOSURE-PRESERVED | Closure document read back at the destination | (history, k, revision) |
-| SNAPSHOT-VERIFIED | Destination journal prefix verified | (history, to-seq) |
-| FINAL-HANDOFF / FINAL-CONTINUATION / FINAL-SETTLED | Final closeout (§19) | history |
-| CORRECTION-PROPOSED / CORRECTION-ADOPTED | Additive correction (§8.10) | (history, chain) |
+### 16.2 Pin progression rule (normative)
 
-**Expected predecessor population.** This is **every SCOPE-OPENED record before the head**, derived from the journal.
-It is not the set of predecessors a caller chooses to supply. The SCOPE-OPENED of scope k+1 records the
-`predecessors=` digest of the canonical list `S1:<closure digest>,…,Sk:<closure digest>`.
-
-### 18.2 Bootstrap and survival
-
-**Genesis** is an ordinary transition under a provision-stage authority:
-- `operations=history-open,provision,setup,media`;
-- `history_head=genesis`;
-- `history=<new id>`;
-- `prior=<list of earlier history ids, each with its FINAL-CLOSEOUT digest>` or `none`.
-
-It is the first transition on a workspace (EI-01). Its preconditions are:
-- the executor lock is held, and the lock is host configuration, not workspace state;
-- the workspace root is absent or empty;
-- no `workspace.id` exists;
-- the destination root contains **exactly** the histories named in `prior=`, each with a verified FINAL-CLOSEOUT
-  survivor, and no others.
-
-Order: GENESIS is committed first, and `workspace.id` is created under its own INTENT afterwards. **No disposable
-workspace state is relied on before GENESIS.**
-
-**Survival.**
-- The workspace journal is authoritative until FINAL-HANDOFF; the destination continuation is authoritative after it.
-- The independently pinned prefix survives in two places: owner head pins (in the owner-approved records, retained
-  under the owner channel history and in the owner register) and destination snapshots (at each closure).
-- The survivor of the whole history is the destination: snapshots, the continuation and FINAL-CLOSEOUT.
-
-### 18.3 Owner head pin (the independent completeness boundary)
-
-Every authority record carries `history_head=<seq>|<chain>`, or `genesis`. The owner procedure:
-
-1. The operator runs the read-only `history-report`. It prints the head, the scope list and the latest snapshot
-   range.
-2. The owner verifies, on the owner device, that the latest destination snapshot reproduces the reported head chain,
-   or is a prefix of it, and that the report's scope list matches the owner register.
-3. The owner places the head in the record.
-
-At C2 the executor requires the following:
-- the journal contains a committed record at `seq` whose chain equals the pin;
-- every record after the pin was written by a transition whose own TRANSITION-OPEN is after the pin. Only the current
-  transition and its recovery may follow the pin. Anything else means the history moved without owner sight, and is
-  refused.
-
-### 18.4 Detection
-
-| Attack or failure | Detection |
+| Rule | Statement |
 |---|---|
-| Omitted predecessors | The expected population is derived from SCOPE-OPENED records, not supplied. Successor provision also requires the record's owner-supplied `closures=` list to **equal** the derived list. |
-| Missing prefix | Segment chain and SEGMENT-OPEN bindings (§8.3); head pin not reproducible |
-| Fork (two divergent journals for one history) | The pin chain matches one branch only. Destination snapshot comparison: a snapshot not a prefix of the journal is CONFLICTING-APPEND. |
-| Duplicate successor | Uniqueness key (history, k) of SCOPE-OPENED; the pin excludes a concurrent unseen scope |
-| Closure substitution | SCOPE-CLOSED binds the document digest; CLOSURE-PRESERVED binds the destination copy; the owner's `closures=` names it |
-| Unrecorded intervening provision | Every provisioning effect needs an INTENT inside a transition whose TPLAN begins with SCOPE-OPENED. Resources created outside it carry no journaled nonce and are UNATTRIBUTED-RESOURCE, so the next transition refuses. A provision that was abandoned while recorded is a scope with PROVISION-RETIRED and SCOPE-CLOSED `kind=abandoned`, and is part of the expected population. |
-| False first scope | A genesis authority on a volume with `workspace.id`, a non-empty root or an unnamed destination history is refused. A non-genesis authority whose pin is `genesis` is refused. |
-| Workspace reuse | Genesis precondition, plus `workspace.id` carrying `history=` |
-| History rollback (an older journal restored) | The pin seq is greater than the head: refused. The snapshot extends beyond the journal: refused. The guest claim register is newer than the journal (claims for launches with no LAUNCHED): refused. |
+| P1 One authority, one transition | Each owner-approved record authorizes **exactly one** transition with exactly one operation. |
+| P2 Exact head | At TRANSITION-OPEN (before any record is written), the record's `history_head` must equal the **current acknowledged head** exactly: seq and chain. TRANSITION-OPEN is then seq = pin + 1 with `prev` = pin chain (V-08). Otherwise refuse, **writing nothing**. |
+| P3 Generation | `generation` is greater than every generation named in any TRANSITION-OPEN of the history |
+| P4 Consumption | Once its TRANSITION-OPEN is acknowledged, an authority is consumed. Any later use fails P2, because the head has moved. |
+| P5 Within a transition | Every record after the pin belongs to this transition. That holds by construction: no other transition can open while this one is open. |
+| P6 Recovery | A `reconcile` authority is pinned in the same way, at the head left by the interruption. That head includes any committed-but-unacknowledged records only after recovery has made the copies identical (§8.7). |
+| P7 No optimization | No campaign, multi-transition or reusable authority exists in the minimum design [DIR D4-46AN]. Any such optimization is deferred. |
 
-### 18.5 Scope closure distinctions
+**Why the Revision 2 counterexample (§5.4) cannot recur.** Gen 3 is consumed by its own transition (P4). The record
+transition needs a new generation pinned at that transition's resulting head: in Trace A, Gen 4 is pinned at seq 89
+(V-03). No generation is reused, and no completeness requirement is relaxed. Bootstrap (A01 to A02) and cleanup /
+close-scope (A07 to A08) follow the same rule (§22).
 
-| # | Status | Established by | Not established by |
-|---|---|---|---|
-| 1 | Retirement effects settled | The retirement transition TRANSITION-CLOSED with every slot SETTLED-OK and the `expect` assertions true | A completed plan alone |
-| 2 | Preservation obligations verified | Approved receipt + CUSTODY-VERIFIED of the scope manifest at close time | The earlier receipt approval alone |
-| 3 | Scope closure eligible | Derived: (1) and (2); no open transition, launch, OUTSTANDING or AMBIGUOUS item in the scope; every unresolved attempt either retained (which blocks closure) or acknowledged and retired | — |
-| 4 | Scope closure durably committed | SCOPE-CLOSED in the journal under a `close-scope` transition, naming the closure document digest (R10) | Eligibility |
-| 5 | Scope closure independently verified | CLOSURE-PRESERVED + SNAPSHOT-VERIFIED through SCOPE-CLOSED + the owner's verification of the document on the owner device; recorded by the owner naming its digest in the next authority's `closures=` | The executor's own read-back alone |
-| 6 | Successor provision eligible | (5) for every scope in the expected population + no open transition + a fresh observation that every predecessor resource is absent (closure `expect` lines) + a successor authority pinning a head at or after the last CLOSURE-PRESERVED | Closure of the immediately preceding scope alone |
+### 16.3 Scope records and derived states
 
-**A retained-source scope cannot close.** Its obligation stays open, so successor provision stays blocked. This is
-deliberate: the 156 GiB coexistence model (§27.3) leaves no room to proceed with a retained source anyway.
+| Record | Fact | Uniqueness |
+|---|---|---|
+| GENESIS | History opened; `prior` | history |
+| SCOPE-OPENED | Scope k (`S<k>-<guest>`) opened, after predecessor validation and before any provisioning effect; `predecessors` = digest of the derived closure list | (history, k) |
+| SCOPE-CLOSED | `kind=evidence|abandoned`, closure document digest, `revision`, `supersedes` | (scope, revision) |
+| HISTORY-SEALED | Final | history |
 
-### 18.6 Schedule-free successor provision [REQ provision contract preserved]
+Scope states are **derived**, never stored:
 
-The successor provision authority is provision-stage, with:
-- `schedule=none-provision` and no schedule file;
-- `history_head` pinned;
-- `closures=S1:<digest>,…` (owner-verified);
-- `scope=S<k+1>-<guest>`.
+| State | Derived from |
+|---|---|
+| OPENED | SCOPE-OPENED |
+| PROVISIONED | The provision transition is closed |
+| ENROLLED | The setup transition is closed |
+| RECORDING | A record-stage TRANSITION-OPEN exists |
+| EXPORTED | EXPORT-SETTLED exists |
+| PRESERVED | A receipt DOCUMENT exists and copies at A and B are settled |
+| RETIRED | The cleanup or retire-provision transition is closed with every slot SETTLED-OK and `expect` true |
+| CLOSED | SCOPE-CLOSED |
+| VERIFIED | The owner names the closure document in a later authority's `closures` |
 
-It grants no recording, export or retention operation. **Predecessor validation happens in C2 of the first
-transition and before SCOPE-OPENED**, so it precedes any successor provisioning effect:
-- the derived predecessor list equals `closures=`;
-- each closure is committed, preserved and verified (statuses 4 and 5);
-- the predecessor resources are observed absent.
+The Revision 2 SCOPE-RECORD-ADMITTED, PROVISION-RETIRED, CLOSURE-PRESERVED and SNAPSHOT-VERIFIED records are
+ELIMINATED: each fact is derivable from records that already exist.
 
-`supersedes` continues to refuse [REQ R-5, D4-45D]: nothing is adopted. Attempts, launches, resources, media and
-exports of the predecessor are never referenced as the successor's own.
+### 16.4 Owner interaction count (CR-04 §12.3), for the minimum lifecycle of Trace A
 
-### 18.7 Correction and supersession of closures
+| Interaction | Count | Mandatory? |
+|---|---:|---|
+| Ordinary authority issuances (one per transition, A01–A17) | 17 | Yes |
+| Retention receipt approvals (`GAS_GATEB_RETENTION_APPROVED`): S1, S2, final | 3 | Yes |
+| Closure document verifications on the owner device (S1, S2), each named in the next authority's `closures` | 2 | Yes |
+| Witnessed enrolment receipts created and verified on the owner device (Linux, Windows) | 2 | Yes |
+| Final acknowledgement (register entry naming the survivor digest) | 1 | Yes |
+| **Mandatory owner actions** | **25** | — |
+| Designated and idle owner-channel reads by the executor (automatic, no owner action; illustrative count from Trace A) | 115 | Automatic |
+| Failure-domain declaration and destination marker setup (once per history, before genesis) | 1 | Precondition (counted separately) |
 
-An error found in a committed closure is handled additively:
-1. CORRECTION-PROPOSED `condition=CLOSURE-SUPERSESSION`, with an owner-approved adoption;
-2. a new `close-scope` transition writes SCOPE-CLOSED `revision=r+1`, `supersedes=<chain of revision r>`;
-3. a new document follows.
+**Conditional additional interactions, each failure-dependent:**
 
-The earlier SCOPE-CLOSED and its document stay preserved and visible. If a successor scope was already opened on the
-superseded closure, the correction's `result_state=QUARANTINED` applies to the successor until the owner decides.
+| Event | Additional owner actions |
+|---|---|
+| Each export retry | +1 export authority, +1 preserve authority, +1 receipt approval (if already preserved) |
+| Each interrupted transition | +1 reconcile authority; +1 remainder authority if a remainder exists |
+| Each class-J finality needing a VMMS restart | +1 separate operational authorization (outside this design) +1 reconcile authority |
+| Each correction | +1 reconcile authority adopting it |
+| Each additional launch (e.g. after a failed or interrupted launch) | +1 record authority, plus a close-launch remainder authority if interrupted |
+| An abandoned provision | +1 `retire-provision` authority, +1 `close-scope` authority, +1 closure verification |
+| A destination failure | +1 custody-restoration authority, +1 new domain declaration, +1 reconcile authority for the stopped transition |
+| A final-closeout interruption (Trace B) | +2 to +3 (reconcile, adoption if a correction is needed, remainder) |
+
+**Practical workload.** There are 25 mandatory owner actions across two scopes, about 12 per scope. Each issuance
+requires a fresh `history-report` check of the head against a mirror, so the owner cannot prepare issuances in advance
+for later transitions. This is the deliberate cost of D4-46AN. It is a finite and sequential workload, practicable for
+a cold, owner-operated lifecycle. It is **not** an optimization; any reduction is deferred (P7).
+
+### 16.5 Complete predecessor discovery and detection
+
+| Case | Detection |
+|---|---|
+| Missing scope or omitted predecessor | The expected population is **every SCOPE-OPENED before the head**, derived from the journal and never supplied. A successor record's `closures` must equal the derived list exactly. |
+| Abandoned provision between closed scopes | It is a scope with SCOPE-OPENED; it must reach SCOPE-CLOSED `kind=abandoned` (§9.9) before any successor. Its closure is in the derived list. |
+| Duplicate scope | Uniqueness (history, k); P2 excludes a concurrent unseen scope |
+| Forked history | Copies of J, A and B diverge → QUARANTINE (§8.7). A pin matches at most one branch. The owner decides. |
+| Stale owner pin | P2: refuse, no write |
+| Reuse of historical authority | P3/P4: generation and head mismatch |
+| Restored earlier workspace | The workspace holds no history. A restored workspace shows resources inconsistent with the journal (UNATTRIBUTED or MISSING) → stop → reconcile. A restored **J** without matching mirrors → copies diverge → QUARANTINE. |
+| Missing or unanchored journal suffix | No acknowledged suffix can be unanchored (§8.4). An unacknowledged suffix authorized nothing. |
+| False first scope | A genesis authority is refused unless: J for a new id is absent; A and B hold exactly the histories in `prior`, each sealed with a verified survivor; and the workspace root is absent or empty with no `workspace.id`. A non-genesis authority pinned at `genesis` is refused (NV-06). |
+| Closure substitution | SCOPE-CLOSED binds the document digest; the document is at A and B; `closures` names it |
+
+### 16.6 Schedule-free successor provision (retained; grammar corrected)
+
+The successor provision authority is `operation=provision`, `stage=provision`, **`schedule=none-provision`**, with the
+pin and with `closures` = the owner-verified list of every predecessor closure (V-04). Validation happens at its
+TRANSITION-OPEN, before SCOPE-OPENED and therefore before any successor effect:
+- the derived predecessor list equals `closures`;
+- each closure is committed, and its document is present and verified at A and B (custody observation);
+- every predecessor resource is observed absent (each closure document's `expect`);
+- no transition is open and no slot is OUTSTANDING;
+- the history is not degraded.
+
+`supersedes` refuses [REQ R-5, D4-45D]. Nothing is adopted. No predecessor attempt, authority, launch, resource,
+medium or export is referenced as the successor's own, and no predecessor evidence is relabelled.
+
+### 16.7 Correction and supersession of closures (retained)
+
+A closure error is handled additively:
+1. CORRECTION-PROPOSED `CLOSURE-SUPERSESSION`, adopted by the owner;
+2. a new `close-scope` transition writes SCOPE-CLOSED `revision=r+1`, `supersedes=<chain>`.
+
+Both documents remain. If a successor scope was opened on the superseded closure, the successor is QUARANTINED until
+the owner decides.
 
 ---
 
-## 19. Final closeout (SD-IR-04, DIR D4-46AE) [PROP]
+## 17. Final closeout without journal transfer (SD-IR-06, SD-IR-04; CR-06 §14.6; DIR D4-46AP) [PROP]
 
-### 19.1 Objectives
+### 17.1 Authorities
 
-Final closeout must be verifiable **after** the disposable workspace is gone, from retained bytes alone. No
-verification input may be destroyed before its independently durable replacement is established and verified.
-
-### 19.2 Authorities
-
-Two separate closeout-stage authority records are used, so that the destructive authority is issued only after
-the preservation it depends on is approved:
-
-| Record | Operations | Binds |
+| Transition | Operation | Binds |
 |---|---|---|
-| Final preservation | `final-preserve` | `history_head`; `closures=` (all scopes) |
-| Final closeout | `final-closeout` | `history_head` (at or after FINAL-PRESERVED); `plan=<final plan>`; `receipt=<final receipt>` |
+| A16 | `final-preserve` (closeout stage, `scope=final`, `schedule=none-closeout`) | Pin; `closures` = all scopes |
+| A17 | `final-closeout` | Pin (at or after A16's result); `closures`; `plan` = the final plan; `final_receipt` |
 
-The closeout stage carries `schedule=none-closeout`, and `scope=final`.
+### 17.2 Final-closeout state machine (normative)
 
-### 19.3 Sequence (revised from the commission's concern list, with justification)
-
-| Step | Action | Record (where) | Why here |
+| State | Entered by | Authoritative history | Workspace |
 |---|---|---|---|
-| F1 | **Complete history verification**: validate the journal from GENESIS to the head; every SCOPE-OPENED has a SCOPE-CLOSED (status 5); no open item; every destination snapshot and closure document re-verified | HISTORY-VERIFIED (workspace journal) | Nothing may proceed on an unverified history |
-| F2 | **Final preservation**: copy to `<dest>/<history>/final/` (create-new) a snapshot of the journal 1..h, the exact `workspace.id` bytes, the projection files and the history report; read back | PRESERVED-COPY, SNAPSHOT-VERIFIED, FINAL-PRESERVED (workspace) | Establishes durable replacements for every workspace verification input **before** any shared-object retirement |
-| F3 | **Final receipt**: lists F2 and every scope's preserved custody; owner approval through `GAS_GATEB_RETENTION_APPROVED` | RECEIPT-WRITTEN; owner channel | Independent attestation of preservation |
-| F4 | **Exact final plan**: derived (§17.3 `final`); owner issues the closeout record with `plan=` | PLAN-WRITTEN; PLAN-CONFIRMED | The destructive population is fixed before any effect |
-| F5 | **Retirement of shared objects not needed for verification**: installation ISOs and projections, each a planned slot | INTENT/SETTLED (workspace journal) | They are not verification inputs, so they may go while the workspace journal is still authoritative |
-| F6 | **External survivor commitment (handoff)**: (a) FINAL-HANDOFF at seq h′ in the workspace journal, naming the destination continuation path; (b) copy segments 1..h′ create-new to the destination and verify them (C, ≤ 30 s); (c) create the destination continuation segment `final-000001.gj`, whose SEGMENT-OPEN binds the last workspace segment's length and SHA-256 and the FINAL-HANDOFF chain; first record FINAL-CONTINUATION. **From here on, the destination continuation is the authoritative journal.** Any append to the workspace journal is a CONFLICTING-APPEND. | FINAL-HANDOFF (workspace), then FINAL-CONTINUATION (destination) | The authoritative history moves to independent retention **before** its workspace copy is retired |
-| F7 | **Journal and registry retirement**: delete the workspace journal segments, each after a custody check against the destination copy (≤ 30 s) | INTENT/SETTLED (destination continuation) | Verified replacement exists (F6) |
-| F8 | **Workspace identity**: delete `workspace.id` after a custody check of its preserved bytes (F2), then the empty workspace directories and root | INTENT/SETTLED (destination) | `workspace.id` is the last workspace object, so a crash before F8 leaves the workspace identifiable |
-| F9 | **Final settlement**: FINAL-SETTLED (destination); write the survivor `FINAL-CLOSEOUT.txt` create-new (R11); read back; FINAL-SURVIVOR-WRITTEN; TRANSITION-CLOSED | destination | The survivor states a settled outcome only after it is true |
-| F10 | **Transition ownership release**: the executor exits, and the OS releases the lock. The lock file is host configuration outside the workspace and is not part of the workspace population; the owner may remove it with the host setup procedure. | — | Exclusion is held until the survivor is durable |
-| F11 | **Owner acknowledgement**: the owner verifies the survivor and destination continuation on the owner device, then records a register entry (decisions and readiness) naming the survivor digest | Owner register | Independent final attestation |
+| FC0 READY | Every scope CLOSED and VERIFIED; nothing open or OUTSTANDING; history not degraded | J + A + B | Present |
+| FC1 HISTORY-VERIFIED | A16: OBSERVATION `kind=history`. J, A and B identical through the head; every SCOPE-OPENED has a latest SCOPE-CLOSED; every closure document verified at A and B. | J + A + B | Present |
+| FC2 INPUTS-PRESERVED | A16: the exact `workspace.id` bytes and the final inventory copied into `docs/` (therefore at J, A and B); final receipt and final plan DOCUMENTs; TRANSITION-CLOSED | J + A + B | Present |
+| (owner) | Final receipt approval (retention channel); A17 authority issued with `plan` and `final_receipt` | — | — |
+| FC3 RETIRING | A17: plan slots in order: installation ISOs, projections, empty directories; then `workspace.id` (conditional, §17.3); then the workspace root | J + A + B | Shrinking |
+| FC4 FINAL-SETTLED | Every plan slot SETTLED-OK, `expect` true; FINAL-SETTLED acknowledged (V-14) | J + A + B | Gone, or marker retained (§17.3) |
+| FC5 SURVIVOR-WRITTEN | `FINAL-CLOSEOUT.txt` (V-16) written create-new at A and at B as two slots, read back; DOCUMENT acknowledged | J + A + B | — |
+| FC6 SEALED | HISTORY-SEALED (V-15) acknowledged: the history's last record. Any later append is CONFLICTING-APPEND. | J + A + B (sealed) | — |
+| (exit) | The executor exits; the OS releases E0 and E1 | — | — |
+| FC7 ACKNOWLEDGED | The owner verifies the survivor and the sealed mirror on the owner device and records a register entry naming the survivor digest | — | — |
 
-Two departures from the commission's concern order, with reasons:
-- **External survivor commitment (F6) follows the final plan (F4) and shared-object retirement (F5).** The handoff
-  must be the boundary after which the workspace journal is no longer written. Steps that can run under the
-  workspace journal do so first, which keeps the destination continuation short.
-- **Lock release (F10) follows final settlement.** Exclusion must cover every effect, including the survivor write.
+**There is no handoff, continuation or authority transfer.** J is the writable instance from GENESIS through
+HISTORY-SEALED. A and B are its mirrors throughout. Counterexample A (§5.6) has no state to arise in.
 
-### 19.4 `workspace.id` policy (recommendation RD-07)
+### 17.3 Workspace-marker policy (conditional; RD-07)
 
-**Remove it** at F8, as the last workspace object, after its exact bytes are preserved at F2 and custody is verified
-adjacently.
+`workspace.id` is removed by the last workspace-object slot before the root, **only if** all of these hold:
+1. its exact bytes are in `docs/` and verified at J, A and B (FC2);
+2. FINAL-SETTLED can be reached, meaning every other plan slot is SETTLED-OK;
+3. the history is not degraded;
+4. the dual custody gate (§15.4) passes for it.
 
-| Option | Advantage | Disadvantage |
-|---|---|---|
-| **Remove (recommended)** | Leaves no orphan state. Reuse is prevented by the destination history check at genesis (§18.2), which survives the workspace. | — |
-| Retain as a tombstone | Detects reuse locally | Leaves a workspace object with no live history, makes "workspace removed" ambiguous, and needs a special case in genesis |
+If any condition cannot be established, the plan's `workspace-id` slot is ABANDONED, the marker is **retained**, the
+survivor records `workspace_marker=retained`, and the history is sealed with the marker in place. A genesis on that
+volume is then refused while a marker naming a sealed history remains, until a separately owner-authorized removal. In
+that case the marker is a tombstone that a later genesis refuses.
 
-### 19.5 Interruption and resumption at every boundary
+### 17.4 Interruption at every boundary (Trace B §23.2 walks these)
 
-| Interrupted at | State found | Resumption |
-|---|---|---|
-| F1 / F2 | The workspace journal is authoritative; partial destination copies exist | Recovery (§12) classifies the slots. Partial copies stay preserved (adverse) and are named. A new `final-preserve` transition re-copies them to new create-new paths. |
-| F3 / F4 | No destructive effect yet | Owner action pending; nothing to recover |
-| F5 | Some shared objects deleted | Recovery under a closeout recovery authority; the remainder goes in a new plan |
-| F6 (a) committed, (b) partial | FINAL-HANDOFF committed and the workspace journal frozen; no continuation yet | Recovery reads the workspace journal, establishes finality, completes no copy itself (it is observation only), and records its findings. **Because the workspace journal is frozen after FINAL-HANDOFF, the recovery records go into a destination continuation that the recovery creates**: its SEGMENT-OPEN binds the handoff, and it may only write recovery records. A new ordinary `final-closeout` transition, with a new plan for the remainder, copies the missing segments. |
-| F6 (c) torn | A torn destination continuation segment | §8.7 torn handling on the destination segment |
-| F7 / F8 | Some segments or `workspace.id` deleted | The destination continuation is authoritative. Recovery runs from it: the executor locates the history through the recovery authority's `history=` and the destination path, **not** through `workspace.id`. |
-| F9 | FINAL-SETTLED without a survivor, or with a partial survivor | Recovery verifies the destination. A new transition writes the survivor create-new under a new name (`FINAL-CLOSEOUT.r2.txt`). The partial file stays and is named. |
-| F10 / F11 | — | Owner action |
+| Interrupted at | Authoritative history | Recovery owner | Recovery and continuation |
+|---|---|---|---|
+| A16, any slot | J + A + B | `reconcile` (closeout stage) under a fresh pin | Classify the slots; remainder `final-preserve` authority |
+| Between A16 and A17 (owner pending) | J + A + B | — | Nothing to recover |
+| A17 before the first slot | J + A + B | `reconcile` | TRANSITION-RESOLVED with remainder = the whole plan |
+| A17 during an ISO, projection or directory delete | J + A + B | `reconcile`; class P finality by E0/E1 acquisition | Classify; remainder authority with `after` |
+| A17 during the `workspace.id` delete | J + A + B. The marker's bytes are in `docs/`. **No workspace file is needed**: the history is located by the authority's `history` id. | `reconcile` | SETTLED-OK (absent) or NO-EFFECT (present with finality); remainder |
+| After FINAL-SETTLED, before both survivor copies are settled | J + A + B | `reconcile` | Observe both survivor paths. A partial or absent copy produces a new create-new name (`FINAL-CLOSEOUT.r2.txt`) in the remainder. The partial file stays and is named. |
+| Power loss tearing J's tail during survivor writing (Trace B) | A + B hold every acknowledged record; J's torn tail is bound in a new segment | `reconcile` with CORRECTION `TORN-TAIL` (V-18) | §23.2 |
+| After both survivor copies, before HISTORY-SEALED | J + A + B | `reconcile` | Remainder: HISTORY-SEALED only |
+| After HISTORY-SEALED, before exit | Sealed J + A + B | — | Nothing: the lock is released by exit or crash; the history is complete |
+| FC7 | — | Owner | Owner action |
 
-### 19.6 Independent verification after workspace removal
+At every boundary there is exactly one authoritative history: the acknowledged prefix of J, A and B. There is exactly
+one recovery owner: the `reconcile` executor holding E1 and E0 under a fresh authority.
 
-A verifier holding only the destination and the owner register can verify the closeout from these inputs:
-- `<history>/final/` (journal segments 1..h′, `workspace.id` bytes);
-- the destination continuation;
+### 17.5 Lock release
+
+The lock is released only when the executor exits after FC6. Exclusion therefore covers every effect, including the
+survivor write and the seal. The lock file is host configuration outside the workspace and is never in a plan. The
+owner may remove it with the host-setup procedure.
+
+### 17.6 Independent verification after workspace retirement
+
+A verifier holding only **one** of A or B plus the owner register can verify the closeout. Inputs:
+- `journal/` and `docs/`, the mirror of J sealed at HISTORY-SEALED;
 - `FINAL-CLOSEOUT.txt`;
-- each scope's closure document and custody;
-- the owner's pins.
+- each scope's preserved custody and closure documents.
 
 It checks:
-- the chain from GENESIS through FINAL-SETTLED;
-- that every scope is closed;
-- that every planned slot of the final plan settled;
-- that the survivor's digests equal the bytes.
+- the chain from GENESIS through HISTORY-SEALED;
+- that every SCOPE-OPENED has a SCOPE-CLOSED;
+- that every final-plan slot settled;
+- the survivor's digests against the bytes, and `workspace_id` against the preserved bytes;
+- the owner register's pins against the chain.
+
+No workspace object and no host object is needed. With both A and B available, the verifier also confirms they are
+identical.
 
 ---
 
-## 20. Normative schema catalog (SD-IR-07) [PROP]
+## 18. Schema catalog (SD-IR-07; CR-07) [PROP]
 
-### 20.0 Properties common to every record
+**Families: 14** (Revision 2: 18).
 
-Unless a record's entry states otherwise:
-
-| Property | Rule |
-|---|---|
-| Encoding, escaping, time, paths, integers, identifiers, absence | §7 |
-| Unknown key, missing required key, duplicate key, reordered keys | Refused |
-| Forbidden key present | Refused |
-| Unknown enumeration value | Refused |
-| Unknown or older format | Refused for operative use; readable by `inspect` only (§7.1) |
-| Digest range | Whole file bytes, including the final LF (documents); the body (journal lines, §8.2) |
-| Durability | Created create-new, flushed (`force(true)`), read back and digest-verified before use. A document's digest is journaled before any consumer relies on it. |
-| Retention | Retained until the owning scope's retirement plan or the final plan names it. Every authoritative document is preserved at the destination before its local copy is removed. |
-| Recovery | A missing, truncated or different file is refused, never repaired. Regeneration is a new create-new file named in a new record. |
-| Compatibility | None with earlier formats. Historical bytes are inspect-only. |
-
-### 20.1 R1 Authority record (`record_format=3`)
-
-| Item | Content |
-|---|---|
-| Authoritative fact | The owner's authorization for one stage and operation set of one scope, within a validity window. Authoritative when its SHA-256 equals the owner-channel value `GAS_GATEB_PV_APPROVED`. |
-| Producer / consumers | Owner (prepared with the operator) / executor (C2), guest guard (via M_L), export, `inspect` |
-| Identity | (history, generation); `generation` strictly increases across all records of the history (existing high-water rule) |
-| Location | `<workspace>/Authority/record-<generation>.txt`, and on M_L |
-
-Keys, in canonical order:
-
-| # | Key | Type | provision | record | closeout | recovery |
-|---|---|---|---|---|---|---|
-| 1 | `record_format` | `3` | R | R | R | R |
-| 2 | `classification` | enum `PERSISTENT-PREPARATION-OBSERVATION-NOT-GATE-B-EVIDENCE` | R | R | R | R |
-| 3 | `history` | UUID | R | R | R | R |
-| 4 | `history_head` | `genesis` or `<seq>|<chain>` | R | R | R | R |
-| 5 | `generation` | integer ≥ 1 | R | R | R | R |
-| 6 | `stage` | enum `provision`, `record`, `closeout` | R | R | R | R (stage of the original) |
-| 7 | `operations` | list from: `history-open`, `provision`, `setup`, `media`, `retire-provision`, `record`, `resume`, `export`, `preserve`, `cleanup`, `close-scope`, `final-preserve`, `final-closeout`, `reconcile` | R | R | R | R (`reconcile` only) |
-| 8 | `scope` | `S<k>-<guest>` or `final` | R | R | R (`final`) | R |
-| 9 | `guest` | name | R | R | F | as original |
-| 10 | `vm` | GUID | F | R | F | as original |
-| 11 | `bios` | GUID | F | R | F | as original |
-| 12 | `machine` | SHA-256 | F | R | F | as original |
-| 13 | `receipt` | SHA-256 (enrolment receipt) | F | R | F | as original |
-| 14 | `schedule` | `none-provision` / SHA-256 / `none-closeout` | R (`none-provision`) | R (SHA-256) | R (`none-closeout`) | as original |
-| 15 | `closures` | list `S<k>:<sha256>` or `none` | R (`none` only for genesis) | F | R | as original |
-| 16 | `prior` | list `<history>:<sha256>` or `none` | R only with `history-open`, else F | F | F | F |
-| 17 | `media` | list of installation ISO SHA-256 | O (absent: no installation medium permitted) | F | F | F |
-| 18 | `exec` | `build|scripts|jdk|commit|procedure` | R | R | R | R |
-| 19 | `limits` | `ceiling|floor|headroom|max_active` (bytes, bytes, bytes, `1`) | R | R | R | R |
-| 20 | `freshness` | `<policy id>|w_obs_s|w_des_s|init_s|epoch_s` | R | R | R | R |
-| 21 | `valid_until` | time | R | R | R | R |
-| 22 | `recovers` | `<transition>|<TRANSITION-OPEN chain>` | F | F | F | R |
-| 23 | `supersedes_recovery` | RECOVERY-OPEN chain | F | F | F | O (absent: no interrupted earlier recovery) |
-| 24 | `adopts_correction` | CORRECTION-PROPOSED chain | O | O | O | F |
-| 25 | `after` | TRANSITION-RESOLVED chain | O (absent: not a remainder authority) | O | O | F |
-| 26 | `plan` | SHA-256 | R with `retire-provision`, else F | R with `cleanup`, else F | R with `final-closeout`, else F | F |
-| 27 | `final_receipt` | SHA-256 | F | F | R with `final-closeout`, else F | F |
-
-R = required, O = optional (absence has the stated meaning), F = forbidden. **Shape rules.** `retire-provision` must be
-the only operation of its record (DIR AC). `final-preserve` and `final-closeout` never share a record. `reconcile`
-never shares a record. `checkpoint`, `authority` and `supersedes` are not keys or operations of format 3: their
-presence is an unknown key or value, and is refused.
-
-### 20.2 R2 Schedule (`schedule_format=3`; record stage only)
-
-| Item | Content |
-|---|---|
-| Fact | The scheduled case population of one evidence-bearing scope (C1) |
-| Producer / consumers | Owner / executor (C2 schedule digest), launch registration, guest guard (G3, G8), export population |
-| Keys (order) | `schedule_format=3`; `history`; `scope`; `guest` (name only: **no** machine, VM or receipt fields, DI-1); `label`; `case` (repeated, ascending by case id: `<case id>|<recorder class>|<max attempts>|<phase list>`, where the phase list is `<op>:<phase name>` joined by `,`); `member` (repeated, ascending: `<case id>|<role required|conditional|auxiliary>|<relative path pattern>|<condition id or none>`); `condition` (repeated, ascending: `<condition id>|<percent-encoded statement>`) |
-| Forbidden | Any v1/v2 key (`predecessors`, `supersedes`, `guest_machine`, `vm`, `receipt`) |
-| Identity | SHA-256, named by the record's `schedule` |
-
-### 20.3 R3 Journal (`GJ1`) and record types
-
-**Framing.** §8.2. Fields after the type appear in the order listed. Flattened composites (§7) are shown with their
-sub-keys. All records of one transition carry `transition` (UUID) as the first field after the type, except the
-history-level types marked †.
-
-| Type | Fields (order) | Uniqueness key |
-|---|---|---|
-| GENESIS † | `history`, `prior`, `record`, `a`, `recovered_partial` (O; absent: clean genesis) | history |
-| SEGMENT-OPEN † | `history`, `segment`, `prev_segment`, `prev_length`, `prev_sha256`, then `torn=none` or `torn_offset`, `torn_length`, `torn_sha256` | (history, segment) |
-| TRANSITION-OPEN | `transition`, `a`, `tplan`, `executor_pid`, `executor_start`, `boot`, `exe`, `utc0`, `margin_s` | transition |
-| OWNER-OBSERVED | `transition`, `n`, `utc`, `mono_ms`, `value` | (transition, n) |
-| OWNER-STATE | `transition`, `n`, `state` (enum `indeterminate`, `withdrawn`, `replaced`) | (transition, n) |
-| OBSERVATION | `transition`, `n`, `slot` (or `none`), `kind`, `payload` (SHA-256 of the canonical observation document, stored at `journal/obs/<transition>-<n>.txt`) | (transition, n) |
-| RESOURCE-OBSERVED | `transition`, `n`, `counted`, `free`, `accumulated`, `worst`, `ceiling`, `floor`, `headroom` | (transition, n) |
-| VERIFICATION-FAILED | `transition`, `n`, `field` | (transition, n) |
-| CLOCK-ANOMALY | `transition`, `n`, `utc`, `mono_ms` | (transition, n) |
-| INTENT | `transition`, `slot`, `try`, `kind`, `target`, `expect`, `uses` (list or `none`), `obs` (list of OBSERVATION n), `delegate`, `initiate_before`, `executor_pid`, `executor_start`, `a` | (transition, slot, try) |
-| ABANDONED | `transition`, `slot`, `try`, `reason` (enum `freshness`, `deadline`, `owner-state`, `verification`, `observation-age`) | (transition, slot, try) |
-| INITIATED | `transition`, `slot`, `try`, `delegate_pid`, `delegate_start`, `job` (Msvm_ConcreteJob InstanceID or `none`) | (transition, slot, try) |
-| NOT-INITIATED | `transition`, `slot`, `try`, `delegate_pid`, `delegate_start`, `reason` | (transition, slot, try) |
-| SETTLED | `transition`, `slot`, `try`, `outcome` (enum `SETTLED`, `NO-EFFECT`), `observed` (SHA-256 of the post observation) | (transition, slot, try) |
-| OUTSTANDING | `transition`, `slot`, `try`, `reason` (enum `timeout`, `delegate-error`, `observation-mismatch`), `job` | (transition, slot, try) |
-| IDENTITY | `transition`, `slot`, `guest`, `object` (enum `vm`, `disk`), `id`, `bios` (vm) or `none`, `tag` (vm) or `none`, `path` | (history, object, id) |
-| TRANSITION-STOPPED | `transition`, `cause` (enum `owner-indeterminate`, `owner-withdrawn`, `owner-replaced`, `expiry-margin`, `verification`, `outstanding`, `resource`, `unauthorized-change`, `operator`) | transition |
-| TRANSITION-CLOSED | `transition`, `slots` (count settled), `noeffect` (count) | transition |
-| LAUNCHED | `transition`, `launch`, `launch_seq`, `vm`, `record`, `schedule`, `receipt`, `epochs`, `commitments` (list of E SHA-256), `attempts` (list `<case>/a<n>`) | launch; (vm, launch_seq) |
-| MEDIUM-BUILT | `transition`, `slot`, `launch`, `medium` (enum `launch`, `activation`), `epoch` (activation) or `none`, `content`, `iso`, `path` | (launch, medium, epoch) |
-| ATTACHED | `transition`, `slot`, `launch`, `vm`, `location`, `iso` | launch |
-| EPOCH-COMMITTED | `transition`, `launch`, `epoch`, `operation` (enum `record`, `resume`), `launched` (chain), `attached` (chain), `committed_at`, `not_after` | (launch, epoch) |
-| ACTIVATION-ATTACHED | `transition`, `slot`, `launch`, `epoch`, `location`, `iso` | (launch, epoch) |
-| STARTED / EPOCH-ENDED | `transition`, `slot`, `launch`, `epoch`, `observed` | (launch, epoch) |
-| OBSERVED-STATE | `transition`, `n`, `vm`, `state` (enum `Off`, `Running`, `Saved`, `Paused`, `Other`) | (transition, n) |
-| UNAUTHORIZED-STATE-CHANGE | `transition`, `n`, `vm`, `from`, `to` | (transition, n) |
-| EPOCH-OVERRUN | `transition`, `launch`, `epoch`, `observed_at` | (launch, epoch) |
-| DETACHED | `transition`, `slot`, `launch`, `medium`, `epoch` or `none` | (launch, medium, epoch) |
-| CLAIM-SNAPSHOT | `transition`, `n`, `vm`, `claims` (SHA-256 of the canonical register listing), `count`, `max_launch_seq` | (transition, n) |
-| LAUNCH-TERMINAL | `transition`, `launch`, `snapshot` (CLAIM-SNAPSHOT chain), `state` (enum `TERMINAL`, `UNACTIVATED`) | launch |
-| EXPORT-OPEN / EXPORT-SETTLED | `transition`, `label`, `x`, then (SETTLED) `bytes` (enum `complete`, `incomplete`), `manifest`, `custody` | (scope, x) |
-| MEMBER-COPIED | `transition`, `slot`, `x`, `batch`, `digest` (batch listing SHA-256) | (transition, slot) |
-| PRESERVED-COPY | `transition`, `slot`, `dest` (dest_identity SHA-256), `listing` (SHA-256) | (transition, slot) |
-| CUSTODY-VERIFIED | `transition`, `n`, `dest`, `members` (SHA-256 of the verified member listing), `count`, `for_slot` | (transition, n) |
-| RECEIPT-WRITTEN / PLAN-WRITTEN | `transition`, `slot`, `digest`, `path` | (transition, slot) |
-| PLAN-CONFIRMED | `transition`, `plan`, `prefix` | transition |
-| UNATTRIBUTED-RESOURCE / MISSING-RESOURCE | `transition`, `n`, `object`, `identity` | (transition, n) |
-| SCOPE-OPENED | `transition`, `scope`, `k`, `guest`, `predecessors` | (history, k) |
-| SCOPE-RECORD-ADMITTED | `transition`, `scope`, `record`, `receipt`, `vm`, `bios` | scope |
-| PROVISION-RETIRED | `transition`, `scope`, `plan` | scope |
-| SCOPE-CLOSED | `transition`, `scope`, `revision`, `kind` (enum `evidence`, `abandoned`), `document`, `supersedes` (chain or `none`) | (scope, revision) |
-| CLOSURE-PRESERVED | `transition`, `scope`, `revision`, `dest`, `document` | (scope, revision) |
-| SNAPSHOT-VERIFIED | `transition`, `from`, `to`, `to_chain`, `dest`, `digest` | (from, to) |
-| HISTORY-VERIFIED / FINAL-PRESERVED | `transition`, `head_seq`, `head_chain`, `digest` | transition |
-| FINAL-HANDOFF | `transition`, `continuation` (destination path), `last_segment`, `dest` | history |
-| FINAL-CONTINUATION † | `history`, `handoff` (chain), `transition` | history |
-| FINAL-SETTLED / FINAL-SURVIVOR-WRITTEN | `transition`, `digest` | history |
-| RECOVERY-OPEN | `transition`, `recovers`, `recovers_chain`, `supersedes_recovery` or `none` | transition |
-| FINALITY / FINALITY-PENDING | `transition`, `recovers`, `slots` (list `<slot>.<try>:<basis>`, basis enum `exited`, `job-terminal`, `boot-epoch`, `abandoned`, `not-initiated`) | (transition, recovers) |
-| RECONCILED | `transition`, `recovers`, `slot`, `try`, `class` (enum `SETTLED-OK`, `NO-EFFECT`, `AMBIGUOUS`), `observed` | (recovers, slot, try) |
-| TRANSITION-RESOLVED | `transition`, `recovers`, `settled`, `noeffect`, `ambiguous`, `remainder` (list of slots) | recovers |
-| RECOVERY-CLOSED / RECOVERY-SUSPENDED | `transition`, `recovers` | transition |
-| CORRECTION-PROPOSED | `transition`, `subject`, `condition`, `observed`, `preserved_path`, `preserved_sha256`, `recovery_record`, `finality`, `interpretation`, `evidence`, `result_state` | chain |
-| CORRECTION-ADOPTED | `transition`, `proposal` (chain), `record` (owner record SHA-256) | proposal |
-
-**Producer.** The executor holding the lock is the only producer. **Consumers.** The executor, recovery, `inspect`,
-`history-report` and the projections. `GENESIS` has seq 1. A segment's SEGMENT-OPEN is always its first record,
-except in segment 1.
-
-### 20.4 R15 Delegate observation line (`OBS1`)
-
-`OBS1|slot=<n>|try=<t>|kind=<kind>|phase=<phase>|<kind-specific fields>`, followed by LF, on the delegate's stdout.
-`phase` is one of `pre`, `initiated`, `job`, `post` or `error`. Kind-specific fields:
-- `initiated` lines carry `pid`, `start` and `job`;
-- `post` lines carry `observed` (the SHA-256 of the canonical observation document the delegate also writes to the
-  path named in the INTENT);
-- `error` lines carry `code`.
-
-Validation: §7, closed kinds and phases, and the order `pre` → `initiated` → `job`* → `post` | `error`.
-
-### 20.5 R14 Canonical authority (`a_format=1`)
-
-Key=value document with the base fields of §10.1, in that order:
-`a_format`, `history`, `head`, `record`, `record_sha256`, `generation`, `stage`, `operation`, `scope`, `host`,
-`workspace`, `guest`, `vm`, `bios`, `machine`, `receipt`, `schedule`, `predecessors`, `exec`, `limits`, `freshness`,
-`valid_until`, `recovers`, `adopts`, `plan`, `transition`, `tplan`.
-
-All keys are required. Inapplicable values are `none` (or `none-provision` / `none-closeout` for `schedule`). The
-document is stored at `journal/a/<transition>.txt`. Its SHA-256 is `a` in TRANSITION-OPEN and in every record and
-token of the transition. Derived fields are never part of it (§10.2).
-
-### 20.6 R5 Guest records
-
-| Record | Format and keys (order) | Producer | Notes |
+| ID | Family | Format | Status in Revision 3 |
 |---|---|---|---|
-| Epoch claim `E-<launch_seq>-<e>.claim` | `claim_format=1`; `kind=epoch`; `launch`; `launch_seq`; `epoch`; `secret_sha256` (= c_e); `boot`; `utc`; `uptime_ms`; `machine`; `bios` | Guest guard (G9 for the first phase of the epoch) | create-new; `force`; read back |
-| Phase claim `P-<launch_seq>-<e>-<case>-a<n>-<phase>.claim` | `claim_format=1`; `kind=phase`; `launch`; `launch_seq`; `epoch`; `case`; `attempt`; `phase`; `operation`; `boot`; `pid`; `pstart`; `utc`; `uptime_ms`; `predecessor` (OUTCOME SHA-256 or `none`); `receipt` | Guest guard (G9) | Precedes every recorder effect |
-| `OUTCOME-<phase>.txt` | `outcome_format=1`; `claim` (SHA-256 of the claim file); `outcome` (enum `success`, `failure`, `invalid`, `inconclusive`); `freeze` (enum `none`, `applied`, `released`, `unknown`); `members` (SHA-256 of the member listing) | Claiming process only | create-new |
-| `STATUS` | `status_format=3`; `attempt`; `class` (enum as §15.2 terminal classes); `outcomes` (list of OUTCOME SHA-256) | Claim owner of the last phase | Replaces the v1/v2 STATUS |
+| R1 | Authority record | `record_format=4` | Revised: conditional grammar; consolidated operations |
+| R2 | Schedule | `schedule_format=4` | Revised: `phase_max_s` |
+| R3 | Journal | GJ2 | Revised: 30 types (Revision 2: about 52) |
+| R4 | Identity projection | — | **Eliminated** (a disposable output, §8.10) |
+| R5 | Guest claims and records | `claim_format=2` | Revised: epoch and launch binding; `admit_by` |
+| R6 | Epoch medium | `medium_format=4` | Revised: one medium per epoch (consolidates launch and activation media) |
+| R7 | Custody manifest | `custody_format=2` | Revised: `medium` lines; J ranges |
+| R8 | Retention receipt | `receipt_format=4` | Revised: both destinations |
+| R9 | Retirement plan | `plan_format=4` | Revised: §15.6 |
+| R10 | Closure document | `closure_format=2` | Revised: destination verification of both |
+| R11 | Final survivor | `final_format=2` | Revised: no handoff |
+| R12 | Observation documents | (inside DOCUMENT payloads; `OBS1` retired) | **Consolidated** into GJ2 OBSERVATION plus a document payload |
+| R13 | Enrolment receipt | `enrolment_format=2` | **Unchanged** |
+| R14 | Canonical A, including the transition plan | `a_format=2` | Revised; **R16 TPLAN consolidated** |
+| R15 | Effect-host protocol | EH1 | New, replacing the two Revision 2 delegate protocols |
+| R16 | Transition plan | — | **Consolidated** into R14 |
+| R17 | Delegate request | — | **Eliminated** (no per-effect delegate) |
+| R18 | `workspace.id` | `workspace_format=2` | **Unchanged** (it no longer names a journal location) |
 
-Paths are relative to the evidence volume root. Attempt directories keep their existing layout.
+### 18.1 R1 authority record (`record_format=4`) — conditional grammar
 
-### 20.7 R6 Launch medium and R6b activation medium (`medium_format=3`)
+**Key order** (every present key appears in this order):
 
-| | `MEDIUM.txt` (launch) | `ACTIVATION.txt` (activation) |
+`record_format`, `classification`, `history`, `history_head`, `generation`, `stage`, `operation`, `scope`, `guest`,
+`vm`, `bios`, `machine`, `receipt`, `schedule`, `closures`, `prior`, `media`, `custody`, `exec`, `limits`,
+`freshness`, `valid_until`, `recovers`, `adopts_correction`, `after`, `plan`, `final_receipt`.
+
+**Value forms:**
+
+| Key | Form |
+|---|---|
+| `classification` | `PERSISTENT-PREPARATION-OBSERVATION-NOT-GATE-B-EVIDENCE` |
+| `history` | UUID |
+| `history_head` | `genesis`, or `<seq>|<chain>` |
+| `generation` | Integer ≥ 1 |
+| `stage` | `provision`, `record` or `closeout` |
+| `operation` | One of 12 (below) |
+| `scope` | `S<k>-<guest>` or `final` |
+| `vm`, `bios` | GUID |
+| `machine`, `receipt`, `media`, `plan`, `final_receipt` | SHA-256 |
+| `schedule` | `none-provision`, `none-closeout` or SHA-256 |
+| `closures` | `S<k>:<sha256>` list, or `none` |
+| `prior` | Sealed history list `<history>|<survivor sha256>`, or `none` |
+| `custody` | `<A identity sha256>|<B identity sha256>|<domains sha256>` |
+| `exec` | Revision 2 form |
+| `limits` | `ceiling|floor|headroom|active` bytes and count |
+| `freshness` | `P2|w_obs|w_des|Δi|w_tgt|w_cust|T_epoch|δ_guest|σ_host|g` |
+| `valid_until` | Time |
+| `recovers` | List of `<transition>|<chain of its TRANSITION-OPEN>` |
+| `adopts_correction` | Chain of a CORRECTION-PROPOSED |
+| `after` | Chain of a TRANSITION-RESOLVED |
+
+**Operations (12):**
+- provision stage: `history-open`, `provision`, `setup`, `retire-provision`;
+- record stage: `record`, `export`, `preserve`, `cleanup`, `close-scope`;
+- closeout stage: `final-preserve`, `final-closeout`;
+- any stage: `reconcile`.
+
+**Retired operations:** `media` and `resume` (Revision 2 list values), and `authority` and `checkpoint` (baseline operations already retired by Revision 2). Revision 2's `operations` **list** is replaced by the single-valued `operation` key.
+`cleanup` covers Revision 2's scoped cleanup; `close-scope` is now a distinct transition, so SCOPE-CLOSED has its own
+pin.
+
+**Presence table** (R = required, value never `none`; N = required, `none` permitted with the stated meaning; F =
+forbidden; there is no optional key). The columns are: HO `history-open`; PV `provision`; SU `setup`; RP
+`retire-provision`; REC the five record-stage operations; FP `final-preserve`; FC `final-closeout`; RC `reconcile`.
+
+| Key | HO | PV | SU | RP | REC | FP | FC | RC |
+|---|---|---|---|---|---|---|---|---|
+| `record_format` … `operation` | R | R | R | R | R | R | R | R |
+| `history_head` value | `genesis` | pin | pin | pin | pin | pin | pin | pin (`genesis` only for genesis recovery, §9.10) |
+| `scope` | F | R | R | R | R | R (`final`) | R (`final`) | R |
+| `guest` | F | R | R | R | R | F | F | as original |
+| `vm`, `bios` | F | F | R | N (`none` = no VM attributed) | R | F | F | as original |
+| `machine`, `receipt` | F | F | F | F | R | F | F | as original |
+| `schedule` | `none-provision` | `none-provision` | `none-provision` | `none-provision` | SHA-256 | `none-closeout` | `none-closeout` | as original's stage |
+| `closures` | F | N (`none` = first scope) | F | F | F | R | R | F |
+| `prior` | N (`none` = first history) | F | F | F | F | F | F | F |
+| `media` | F | R | R | F | F | F | F | F |
+| `custody`, `exec`, `limits`, `freshness`, `valid_until` | R | R | R | R | R | R | R | R |
+| `recovers` | F | F | F | F | F | F | F | N |
+| `adopts_correction` | F | F | F | F | F | F | F | N |
+| `after` | F | N | N | N | N | N | N | F |
+| `plan` | F | F | F | R | R for `cleanup`; F otherwise | F | R | F |
+| `final_receipt` | F | F | F | F | F | F | R | F |
+
+**Further rules for `reconcile`:**
+- At least one of `recovers` and `adopts_correction` is not `none`.
+- Its `stage`, `scope`, `guest`, `vm`, `bios`, `machine`, `receipt` and `schedule` must equal those of the recovered
+  transition's authority.
+
+**Semantic refusals beyond syntax** (with the order of checks at TRANSITION-OPEN):
+1. format and syntax;
+2. presence table;
+3. owner channel equality;
+4. pin equals the current acknowledged head (P2);
+5. generation (P3);
+6. the history is neither degraded nor quarantined, except for `reconcile`;
+7. no open transition and no OUTSTANDING slot, except for `reconcile`;
+8. operation preconditions (scope state, §16.3);
+9. joins (§13.3, §16.5);
+10. `custody` equals GENESIS (or the latest MIRROR-STATE `restored`);
+11. admission margin (§10.8).
+
+Every refusal happens before any write.
+
+The executable test of the grammar is the validator in the scratch generator (outside the repository). Its
+illustrative refusal strings appear in §19.3.
+
+### 18.2 R14 canonical A (`a_format=2`)
+
+**Keys in order:**
+- `a_format`, `history`, `head`, `record`, `record_sha256`, `generation`, `stage`, `operation`, `scope`, `host`,
+  `workspace`;
+- `guest`, `vm`, `bios`, `machine`, `receipt`, `schedule`, `predecessors`, `custody`, `exec`, `limits`, `freshness`,
+  `valid_until`;
+- `recovers`, `adopts`, `after`, `plan`, `transition`, `epochs`;
+- then repeated `slot` lines.
+
+Keys that the authority forbids for the operation are written as `none` in A: A is a derived document with a fixed
+shape. `epochs` is the epoch count for a `record` launch, and `0` otherwise.
+
+**Slot line:** `slot=<n>|<kind>|<target>|<expect>|<class N/P/H/J>|<designated y/n>` (V-06). Slot numbers are 1…n with
+no gaps. Kinds are those of §11.1.
+
+### 18.3 R3 journal (GJ2): the 30 record types
+
+**Field rules:**
+- Every type begins with `transition=` except the three history-level types (marked †).
+- Field order is as listed.
+- **Uniq** is the uniqueness key.
+- Every field in the list is required, and the only `none` values are those stated.
+
+| # | Type | Fields after `transition` | Uniq | Writer |
+|---|---|---|---|---|
+| 1 | GENESIS † | `history`, `prior`, `record`, `a`, `lock`, `mirror_a`, `mirror_b`, `domains` (V-07) | history | Executor |
+| 2 | SEGMENT-OPEN † | `history`, `segment`, `previous_length`, `previous_sha256` (of the previous segment's acknowledged bytes), `torn` (`none`, or a list of `<copy j/a/b>:<offset>:<length>:<sha256>` naming each copy's untouched trailing bytes) | segment | Executor / recovery |
+| 3 | MIRROR-STATE † | `history`, `state` (`degraded|restored`), `lost`, `replacement` (`none` while degraded), `domains` | seq | Recovery / restoration |
+| 4 | TRANSITION-OPEN | `operation`, `generation`, `a`, `executor_pid`, `executor_start`, `boot`, `effect_key`, `utc0`, `margin_s` (V-08) | transition | Executor |
+| 5 | OWNER | `n`, `kind`, `result` (`match|withdrawn|replaced|indeterminate`), `value` (`none` unless replaced), `sent_ms` | (transition, n) | Executor |
+| 6 | OBSERVATION | `n`, `kind` (`target|resource|vm-state|claims|custody|history|inventory|media`), `slot` (`none` = not slot-bound), `sent_ms`, `payload` (document SHA-256) | (transition, n) | Executor / effect host via executor |
+| 7 | ANOMALY | `n`, `kind` (`verification|clock|late-initiation|unauthorized-state-change|unattributed|missing|register-rollback|mirror`), `subject`, `payload` | (transition, n) | Executor |
+| 8 | INTENT | `slot`, `try`, `kind`, `target`, `expect`, `uses` (`none` permitted), `obs` (`none` permitted), `deadline_ms`, `a` | (transition, slot, try) | Executor |
+| 9 | INITIATED | `slot`, `try`, `by` (`executor|effect-host`), `budget_ms`, `gate_ms`, `return_ms`, `job` (`none` = completed at return), `late` (`no|possible`) | (transition, slot, try) | Executor |
+| 10 | ABANDONED | `slot`, `try`, `by`, `reason` | (transition, slot, try) | Executor |
+| 11 | SETTLED | `slot`, `try`, `outcome` (`SETTLED|NO-EFFECT`), `observed` | (transition, slot, try) | Executor |
+| 12 | OUTSTANDING | `slot`, `try`, `job` (`none` = no job id), `since_ms` | (transition, slot, try) | Executor |
+| 13 | TRANSITION-STOPPED | `cause`, `open_slots` | transition | Executor |
+| 14 | TRANSITION-CLOSED | `slots`, `settled`, `noeffect` | transition | Executor |
+| 15 | IDENTITY | `slot`, `kind` (`vm|bios|disk`), `value`, `config` | (scope, kind, value) | Executor |
+| 16 | LAUNCHED | `launch`, `launch_seq`, `vm`, `record`, `schedule`, `receipt`, `epochs`, `commitments`, `attempts` | launch; (vm, launch_seq) | Executor |
+| 17 | MEDIUM-BUILT | `slot`, `launch`, `epoch`, `content`, `iso`, `path` | (launch, epoch) | Executor |
+| 18 | EPOCH-COMMITTED | `launch`, `epoch`, `operation` (`record|resume`), `launched`, `committed_at`, `not_after` | (launch, epoch) | Executor |
+| 19 | LAUNCH-TERMINAL | `launch`, `state` (`TERMINAL|UNACTIVATED`), `claims` (observation n), `epochs_committed`, `last_not_after` | launch | Executor |
+| 20 | EXPORT-SETTLED | `scope`, `attempt` (x<k>), `manifest`, `bytes` (`complete|incomplete`), `members` | (scope, attempt) | Executor |
+| 21 | DOCUMENT | `kind` (`receipt|plan|closure|final-receipt|final-plan|inputs|survivor|observation`), `path`, `sha256`, `copies` (`j,a,b`) | (kind, path) | Executor |
+| 22 | SCOPE-OPENED | `scope`, `guest`, `k`, `predecessors` | (history, k) | Executor |
+| 23 | SCOPE-CLOSED | `scope`, `revision`, `kind` (`evidence|abandoned`), `document`, `supersedes` (`none` permitted) (V-13) | (scope, revision) | Executor |
+| 24 | FINALITY | `original`, `slot`, `try`, `basis` (`exited-P|exited-H|job-terminal|returned-completed|vmms-restart|abandoned|pending`), `evidence` | (transition, original, slot, try) | Recovery |
+| 25 | RECONCILED | `original`, `slot`, `try`, `class` (`SETTLED-OK|NO-EFFECT|AMBIGUOUS`), `finality`, `observation` | (original, slot, try) | Recovery |
+| 26 | TRANSITION-RESOLVED | `original`, `settled`, `noeffect`, `ambiguous`, `remainder` (`none` or slot list) | original | Recovery |
+| 27 | CORRECTION-PROPOSED | `subject`, `condition`, `observed`, `preserved_path`, `preserved_sha256`, `recovery_record`, `finality`, `interpretation`, `evidence`, `result_state` (V-18) | subject | Recovery |
+| 28 | CORRECTION-ADOPTED | `proposal`, `owner` (OWNER n) | proposal | Recovery |
+| 29 | FINAL-SETTLED | `slots`, `noeffect`, `plan` (V-14) | history | Executor |
+| 30 | HISTORY-SEALED | `survivor`, `copies`, `head_settled` (V-15) | history | Executor |
+
+**Revision 2 types eliminated or consolidated** (about 22):
+
+| Revision 2 type or types | Revision 3 disposition |
+|---|---|
+| PLAN-CONFIRMED | → TRANSITION-OPEN, which binds `a` and thereby the plan |
+| LAUNCH-ATTACH-PENDING, ACTIVATION-* | → INTENT/SETTLED + EPOCH-COMMITTED |
+| SCOPE-RECORD-ADMITTED, PROVISION-RETIRED, CLOSURE-PRESERVED, SNAPSHOT-VERIFIED | → derived states (§16.3) |
+| FINAL-HANDOFF, FINAL-CONTINUATION, CONTINUATION-* | → none (no transfer) |
+| PROJECTION-* | → none |
+| DELEGATE-* | → INITIATED `by=effect-host` |
+| RECOVERY-OPEN | → TRANSITION-OPEN `operation=reconcile` |
+| TORN-TAIL, LOST-PREFIX | → SEGMENT-OPEN `torn` + CORRECTION |
+| Separate custody, inventory and target observation types | → OBSERVATION `kind` |
+
+### 18.4 R2 schedule (`schedule_format=4`)
+
+**Keys in order:** `schedule_format`, `classification`, `scope`, `guest`, then repeated `case` lines.
+
+**Case line:**
+```
+case=<case>|<attempt>|<phase list>
+```
+- Each phase-list element is `<phase>:<operation>:<phase_max_s>`, where operation is `record` or `resume`.
+- `phase_max_s` is 60–1,200.
+- The guest is named by **name only**: no VM GUID, BIOS or receipt (DI-1).
+- Joins: the record's `schedule` = SHA-256 of these bytes; LAUNCHED `attempts` ⊆ the case lines.
+
+### 18.5 R6 epoch medium (`medium_format=4`)
+
+**`EPOCH.txt` keys in order:** `medium_format`, `kind=epoch`, `history`, `launch`, `launch_seq`, `epoch`, `vm`,
+`record`, `schedule`, `receipt`, `launched`, `epoch_record`, `secret` (V-09).
+
+- File entries take the form `<file name>|<sha256>`.
+- **Files on the medium:** exactly `EPOCH.txt`, `record.txt`, `schedule.txt`, `enrolment.receipt`, `LAUNCHED.gj2` and
+  `EPOCH.gj2`.
+- **Guard joins (G2–G5):**
+  - each listed file's SHA-256 equals its entry;
+  - the record, schedule and receipt digests equal LAUNCHED's;
+  - the `LAUNCHED.gj2` and `EPOCH.gj2` chains verify;
+  - EPOCH-COMMITTED `launched` equals LAUNCHED's chain;
+  - SHA-256(`secret`) equals LAUNCHED `commitments`[epoch].
+
+### 18.6 R5 guest records (`claim_format=2`)
+
+| Kind | Keys in order |
+|---|---|
+| `epoch` | `claim_format`, `kind`, `launch`, `launch_seq`, `epoch`, `boot`, `pid`, `pstart`, `utc`, `uptime_ms`, `not_after`, `secret_sha256` |
+| `phase` | V-10 |
+| `outcome` | `claim_format`, `kind`, `launch`, `epoch`, `case`, `attempt`, `phase`, `outcome` (`success|failure|invalid|inconclusive|deadline`), `freeze` (`none|applied-released|unknown`), `utc` |
+| `status` | `claim_format`, `kind`, `launch`, `case`, `attempt`, `state`, `utc` |
+
+**Paths:** `gateb-claims/<launch_seq>/<epoch>/E.claim` and `gateb-claims/<launch_seq>/<epoch>/<case>/<attempt>/<phase>.{claim,outcome}`
+on the evidence volume, created with create-new.
+
+### 18.7 R7 custody manifest, R8 receipt, R9 plan, R10 closure
+
+| Family | Format | Contract |
 |---|---|---|
-| Keys (order) | `medium_format=3`; `kind=launch`; `history`; `launch`; `launch_seq`; `vm`; `record` (file name and SHA-256); `schedule`; `receipt`; `launched` (file name of the exact LAUNCHED line bytes) | `medium_format=3`; `kind=activation`; `history`; `launch`; `epoch`; `attached` (file name of the exact ATTACHED line bytes); `epoch_record` (file name of the exact EPOCH-COMMITTED line bytes); `secret` (64 hex) |
-| Other files | `record.txt`, `schedule.txt`, `enrolment.receipt`, `LAUNCHED.gj1` (exact bytes) | `ATTACHED.gj1`, `EPOCH.gj1` (exact bytes) |
-| Content digest | SHA-256 of the canonical listing `<name>|<size>|<sha256>` per file, ascending by name | same |
-| Forbidden | Any file not listed (unexpected file → G2 refusal) | same |
+| R7 custody manifest | `custody_format=2` | §14.3. The line kinds are `scope`, `export`, `launch`, `medium`, `attempt`, `member` (V-19), `absent`, `host`, `enrolment` and `obligation`. |
+| R8 retention receipt | `receipt_format=4` | **Header:** `receipt_format`, `kind` (`scope|final`), `history`, `scope`, `manifest`, `dest_a`, `dest_b`, `domains`. **Repeated `copy` lines:** `copy=<member listing digest>|<a sha256>|<b sha256>`. **Repeated `ack` lines** (V-17). The owner approves the receipt's SHA-256 through `GAS_GATEB_RETENTION_APPROVED`. |
+| R9 retirement plan | `plan_format=4` | **Header:** `plan_format`, `kind` (`provision|scoped|final`), `history`, `scope`, `inventory` (observation digest). **Repeated lines:** §15.6 grammar, each `<n>|<line kind>|<target>|<preconditions>|<expect>|<custody>`. A trailing `expect` line. |
+| R10 closure document | `closure_format=2` | `closure_format`, `scope`, `kind`, `revision`, `history`, `opened` (SCOPE-OPENED chain), `transitions` (list of TRANSITION-CLOSED chains), `export`, `receipt`, `plan`, `expect` (absent-resource listing digest), `dest_a`, `dest_b` (verified copy digests of this scope's preserved population), `supersedes` |
 
-### 20.8 R7 Custody manifest (`custody_format=1`)
+### 18.8 R11 survivor (`final_format=2`)
 
-Header keys: `custody_format=1`, `history`, `scope`, `level` (enum `export`, `scope`). Then the line kinds of §15.3,
-in the order given there, each as a `key=value` line whose value is a `|` composite in the field order of §15.3.
+**Keys:** V-16 (`final_format`, `history`, `genesis`, `prior`, `closures`, `final_plan`, `final_receipt`, `settled`,
+`journal`, `workspace_marker`, `workspace_id`, `copies`, `written_at`).
 
-### 20.9 R8 Receipt (`receipt_format=3`)
+**Rules:**
+- `workspace_marker` is `removed` or `retained`.
+- `journal` is `<first seq>|<settled seq>|<sha256 of the record bytes in that range>`.
 
-| Item | Content |
-|---|---|
-| Fact | Owner-approved statement of preserved custody and of the retirement eligibility of sources; authoritative when its SHA-256 equals `GAS_GATEB_RETENTION_APPROVED` |
-| Keys | `receipt_format=3`; `history`; `scope` (or `final`); `custody` (scope manifest SHA-256); `dest` (dest_identity SHA-256); `dest_volume`; `dest_disk`; `dest_marker`; `member` (repeated: `<dest path>|<size>|<sha256>`, ascending); `obligation` (repeated: `<attempt>|<class>|<disposition retain-source or ack:<id>>`); `ack` (repeated; fields per §16.4: `<id>|<attempt>|<class>|<disk id>|<vhdx path>|<size>|<vhdx sha256>|<preserved manifest sha256>|<missing listing sha256>|<unknown statement>|<consequence token>|<dest sha256>|<permitted plan-line digests>`) |
-| Rules | An `obligation` with `ack:<id>` requires exactly one matching `ack`. An `ack` without an obligation is refused. `consequence` must equal the fixed token `IRREVERSIBLE-ONLY-SOURCE-REMOVAL`. |
+### 18.9 R13 enrolment receipt and R18 `workspace.id` (unchanged)
 
-### 20.10 R9 Retirement plan (`plan_format=3`)
+The formats are unchanged. The join rules are §13.3 and §16.5. `workspace.id`'s Revision 2 field naming the journal
+location is ignored by Revision 3, because Revision 3 never locates history from it. The format number is unchanged
+because the bytes are unchanged; the meaning of the field is now **non-authoritative**. An owner selection between
+dropping the field (a format bump to 3) and keeping it is recorded as RD-07 detail.
 
-Header: `plan_format=3`; `history`; `scope`; `kind` (enum `scoped`, `provision`, `final`); `receipt` (or `none` for
-`provision`); `custody` (or `none`); `head`. Then `line=<n>|<line kind>|<fields of §17.2 joined by |>`, ascending by
-`n` from 1 without gaps. The plan's line list is its TPLAN.
+### 18.10 R15 effect-host protocol (EH1)
 
-### 20.11 R10 Closure document (`closure_format=1`)
+One line per message, LF-terminated, using the GJ2 value alphabet, at most 4,096 bytes. Any parse failure ends the
+session with no effect.
 
-Keys: `closure_format=1`; `history`; `scope`; `revision`; `kind`; `supersedes`; `opened` (SCOPE-OPENED chain);
-`launches` (list of LAUNCH-TERMINAL chains); `custody` (scope manifest SHA-256); `receipt`; `enrolment` (receipt
-SHA-256 or `none` for an abandoned scope); `retirement` (TRANSITION-CLOSED chain); `obligations` (list or `none`);
-`expect` (SHA-256 of the observed absence listing); `snapshot_to` (seq).
+| Direction | `op` | Fields |
+|---|---|---|
+| Executor → effect host | `hello` | `transition`, `k`, `pid`, `start` |
+| Executor → effect host | `effect` | `slot`, `try`, `kind`, `target`, `intent_seq`, `intent_c`, `params` |
+| Executor → effect host | `observe` | `n`, `kind`, `target` |
+| Executor → effect host | `go` | `slot`, `try`, `budget_ms` |
+| Executor → effect host | `refuse` | `slot`, `try`, `reason` |
+| Executor → effect host | `exit` | — |
+| Effect host → executor | `gate` | `slot`, `try` |
+| Effect host → executor | `refused` | `slot`, `try`, `reason` |
+| Effect host → executor | `initiated` | `slot`, `try`, `gate_ms`, `return_ms`, `job`, `late` |
+| Effect host → executor | `job` | `slot`, `try`, `id`, `state` |
+| Effect host → executor | `post` | `slot`, `try`, `observed` |
+| Effect host → executor | `observed` | `n`, `payload` |
 
-### 20.12 R11 Final closeout survivor (`final_format=1`)
-
-Keys: `final_format=1`; `history`; `genesis` (chain); `prior`; `closures` (list `S<k>:<document sha256>`);
-`handoff` (chain); `continuation` (destination path and SHA-256 at FINAL-SETTLED); `segments` (list
-`<n>:<length>:<sha256>`); `workspace_id` (SHA-256 of the preserved bytes); `final_plan`; `final_receipt`;
-`settled` (FINAL-SETTLED chain); `verified_at` (time). It is written create-new at `<dest>/<history>/FINAL-CLOSEOUT.txt`.
-
-### 20.13 R13 Enrolment receipt (`enrolment_format=2`; external)
-
-Keys: `enrolment_format=2`; `guest`; `vm` (host VMId); `bios` (SMBIOS UUID as reported by the guest, lowercase);
-`machine` (machine digest); `observed_output` (SHA-256 of the exact printed bytes); `operator`; `witness`;
-`boot_context` (enum `setup`); `executable` (`exec` tuple); `observed_at`. It is produced on the owner device; a
-read-only copy is placed at `<workspace>/Enrolment/<guest>-<vm>.receipt`, and the exact bytes travel on M_L.
-
-### 20.14 Other records
-
-| Record | Contract |
-|---|---|
-| R4 Identity projection `vm-ids.<seq>.txt` | Existing `vm-ids.txt` grammar, derived from IDENTITY; non-authoritative (§8.9) |
-| R16 TPLAN `tplan_format=1` | `slot=<n>|<kind>|<target or derivation rule>|<expected post-state>`, ascending; stored at `journal/tplan/<transition>.txt` |
-| R17 Delegation stdin | Exactly four LF-terminated lines: `k=<64 hex>`, `intent=<exact INTENT line, percent-encoded>`, `at=<segment path>|<offset>`, `params=<kind-specific document SHA-256>`. Nothing else is accepted. |
-| R18 `workspace.id` (`workspace_format=2`) | `workspace_format=2`; `history`; `volume` (UniqueId); `created_at` |
-| Executor lock | An OS object; empty file; carries no history (§9.2) |
-| Correction | Journal types CORRECTION-PROPOSED and CORRECTION-ADOPTED (§8.10, §20.3) |
+The exchange for one slot is V-11. An observe-only effect host (§9.2) accepts only `hello`, `observe` and `exit`.
 
 ---
 
-## 21. Canonical byte vectors (SD-IR-07) [PROP]
+## 19. Canonical vectors (CR-07 §15.4) [PROP]
 
-These are **specification vectors**, not implemented fixtures. Every identity, digest and secret is **manufactured**:
-`M(x)` denotes `SHA-256("manufactured:" + x)` and stands for a real digest. Nothing was executed against product or
-`gateb` code. The digests below were computed over the exact bytes shown, each ending with one LF, using a local
-hashing utility. A future implementation must reproduce them exactly in Java (host and guest) and, where PowerShell
-consumes or produces the form, in PowerShell 5.1 and 7 [IMPL, tests TM-C01–C06].
+### 19.1 Method
 
-### 21.1 Positive vectors
+Every vector below was generated and checked by a temporary script outside the repository. That script is not a
+deliverable and no project code was executed. Each byte count and SHA-256 is computed over the exact bytes shown,
+including the single final LF.
 
-#### V-01 Provision authority (genesis, first scope)
+**Manufactured values.** Values of the form SHA-256("manufactured:…") stand for digests of documents not reproduced
+here, and are labelled manufactured. The enrolment receipt digest `48c4784f…`, the installation media digests and the
+V-19 member are carried over from Revision 2 unchanged.
+
+**Joins verified by the script:**
+- V-02, V-03, V-04 and V-05 pins name the previous transition's last seq (Trace A, §22), and V-05 names the last
+  acknowledged record of the interrupted transition (V-08 seq 103);
+- V-06 `record_sha256` = SHA-256(V-03); V-06 `head` = V-03 `history_head`;
+- V-08: TRANSITION-OPEN seq = pin + 1; its `a` = SHA-256(V-06); each record's `prev` is the previous record's `c`;
+  each INTENT's `a` = TRANSITION-OPEN `a`; EPOCH-COMMITTED `launched` = LAUNCHED `c`;
+  SHA-256(secret) = LAUNCHED `commitments`;
+- V-09: the `launched` and `epoch_record` digests are SHA-256 of the exact V-08 LAUNCHED and EPOCH-COMMITTED lines;
+  `secret` hashes to the commitment;
+- V-10: `not_after` = EPOCH-COMMITTED `not_after`; `admit_by` = `not_after` − δ_guest (60 s) − `phase_max_s` (600 s);
+  `secret_sha256` = the commitment;
+- V-11: `intent_seq` and `intent_c` name V-08's attach INTENT; the `go` budget equals the INITIATED `budget_ms`;
+- V-05 `recovers` names V-08's TRANSITION-OPEN chain;
+- V-16 `genesis` = V-07 `c`; `settled` = V-14 seq and `c`; V-15 `survivor` = SHA-256(V-16); `head_settled` = V-14 seq.
+
+Eighty-four checks passed: 19 positive vectors, 22 negative vectors and the cross-record joins above. The check output
+is reported in the external assignment report.
+
+### 19.2 Positive vectors
+
+#### V-01 Genesis authority (`history-open`; Trace A, A01)
+
+Revised from Revision 2 V-01. One operation; `schedule=none-provision` is present with its exact value (CR-07); `history_head=genesis`; `prior=none`; `custody` binds destinations A and B from genesis.
 
 ```text
-record_format=3
+record_format=4
 classification=PERSISTENT-PREPARATION-OBSERVATION-NOT-GATE-B-EVIDENCE
 history=0f1e2d3c-4b5a-4968-8778-a1b2c3d4e5f6
 history_head=genesis
 generation=1
 stage=provision
-operations=history-open,media,provision,setup
+operation=history-open
+schedule=none-provision
+prior=none
+custody=1ade723c8b70f7a86fb70c58fb266d36966313a791efdc44a5c2dc982e74b2b0|74a74ad76251adfc04dc884f41efb81f52bf52ddbf7463559bae14aedefc9920|2fd42b33761604262ff8edc67c9691d710218ce4af8bcde42c597dae3cf3abd4
+exec=0d1ff97865911eb69eab1218e572b8b334ac030dd6538548df8384f14da5b871|176b7cd97fc019a3e3872fe5001cd55e91ac8b3b4d675d16698fb9fce6a52758|jdk-21.0.5|f87ff5fb1a0120754fdb4fb3139d911aa8dec5ed|0a401880af01fad9698f8cc3cc4be5f7b099cf7ac66411e2ceb42202f3561444
+limits=150323855360|32212254720|5368709120|1
+freshness=P2|600|120|30|30|900|1800|60|2|2
+valid_until=2027-01-04T18:00:00.000Z
+```
+
+Bytes: 819. SHA-256: `d91eaa07d7397c4e658d248b1105d557a187982eea232a96243eee99cab9ae2d`.
+
+#### V-02 Linux provision authority (Trace A, A02)
+
+New (split from Revision 2 V-01). Pinned at the head after A01, seq 12. `closures=none` because S1 has no predecessor.
+
+```text
+record_format=4
+classification=PERSISTENT-PREPARATION-OBSERVATION-NOT-GATE-B-EVIDENCE
+history=0f1e2d3c-4b5a-4968-8778-a1b2c3d4e5f6
+history_head=12|bbb2792aac263c2a725487c06b8cb8ef2be7dd097d976c5a4d2df222ff6ddecd
+generation=2
+stage=provision
+operation=provision
 scope=S1-gasgb-linux
 guest=gasgb-linux
 schedule=none-provision
 closures=none
-prior=none
 media=7d6740b115352ffdece555dbbd7b8e17534904108f13750d17dbc2ae1d11d2cf
+custody=1ade723c8b70f7a86fb70c58fb266d36966313a791efdc44a5c2dc982e74b2b0|74a74ad76251adfc04dc884f41efb81f52bf52ddbf7463559bae14aedefc9920|2fd42b33761604262ff8edc67c9691d710218ce4af8bcde42c597dae3cf3abd4
 exec=0d1ff97865911eb69eab1218e572b8b334ac030dd6538548df8384f14da5b871|176b7cd97fc019a3e3872fe5001cd55e91ac8b3b4d675d16698fb9fce6a52758|jdk-21.0.5|f87ff5fb1a0120754fdb4fb3139d911aa8dec5ed|0a401880af01fad9698f8cc3cc4be5f7b099cf7ac66411e2ceb42202f3561444
 limits=150323855360|32212254720|5368709120|1
-freshness=P1|600|120|30|1800
-valid_until=2027-01-04T18:00:00.000Z
-```
-
-Bytes: 749. SHA-256: `2d795b88ec01d65b13640b07d9b8cfff8e0d6c06d49f8359a636e075c5b93aac`.
-
-#### V-02 Record-stage authority
-
-```text
-record_format=3
-classification=PERSISTENT-PREPARATION-OBSERVATION-NOT-GATE-B-EVIDENCE
-history=0f1e2d3c-4b5a-4968-8778-a1b2c3d4e5f6
-history_head=41|eeedc4c34aaf8bbda426fa15dc83856bbb9dba974fa6df28cef380e5bc789c63
-generation=3
-stage=record
-operations=export,preserve,record,resume,setup
-scope=S1-gasgb-linux
-guest=gasgb-linux
-vm=5b0c7e1a-2d3f-4a6b-9c8d-0e1f2a3b4c5d
-bios=8e2f4a6c-1b3d-4e5f-a6b7-c8d9e0f1a2b3
-machine=e57e0f884543b6a3cc78abb8aaa06e54598ac7cdc174915a3671a06b6ddd87c3
-receipt=48c4784f7623ea3913c91c3b6a4be12396453580820f18facab47ac5e50e82fe
-schedule=8cbaf93c78fd5d514d8e5d2ce96a73ea4a9c67bffd85f724c521741bd96fa16d
-exec=0d1ff97865911eb69eab1218e572b8b334ac030dd6538548df8384f14da5b871|176b7cd97fc019a3e3872fe5001cd55e91ac8b3b4d675d16698fb9fce6a52758|jdk-21.0.5|f87ff5fb1a0120754fdb4fb3139d911aa8dec5ed|0a401880af01fad9698f8cc3cc4be5f7b099cf7ac66411e2ceb42202f3561444
-limits=150323855360|32212254720|5368709120|1
-freshness=P1|600|120|30|1800
-valid_until=2027-01-11T18:00:00.000Z
-```
-
-Bytes: 989. SHA-256: `5c8a045559acb8f9756d002da378c1c9c79ecfcc22b8515fdf6bfed5b1fce388`.
-
-#### V-03 Successor provision authority (schedule-free)
-
-```text
-record_format=3
-classification=PERSISTENT-PREPARATION-OBSERVATION-NOT-GATE-B-EVIDENCE
-history=0f1e2d3c-4b5a-4968-8778-a1b2c3d4e5f6
-history_head=212|128c13c1b915adcd296aff0f788ab2128183e9542726c89a1077a87d39f228ad
-generation=7
-stage=provision
-operations=media,provision,setup
-scope=S2-gasgb-windows
-guest=gasgb-windows
-schedule=none-provision
-closures=S1:a80eff46c4dfdf7175ad85d59418af35a37bf5204bde6eb162a253626031b9fc
-media=5d605f3cb612f50af63187541725d648ffd4025cd40238bf5258e309d313a8aa
-exec=0d1ff97865911eb69eab1218e572b8b334ac030dd6538548df8384f14da5b871|176b7cd97fc019a3e3872fe5001cd55e91ac8b3b4d675d16698fb9fce6a52758|jdk-21.0.5|f87ff5fb1a0120754fdb4fb3139d911aa8dec5ed|0a401880af01fad9698f8cc3cc4be5f7b099cf7ac66411e2ceb42202f3561444
-limits=150323855360|32212254720|5368709120|1
-freshness=P1|600|120|30|1800
-valid_until=2027-02-01T18:00:00.000Z
-```
-
-Bytes: 853. SHA-256: `63478302c266a0668f395f416b54c38a88c2b57fb72b6220e8a1d921e6e8cb85`.
-
-#### V-04 Recovery authority
-
-```text
-record_format=3
-classification=PERSISTENT-PREPARATION-OBSERVATION-NOT-GATE-B-EVIDENCE
-history=0f1e2d3c-4b5a-4968-8778-a1b2c3d4e5f6
-history_head=97|ca839e42ff8a6b10a46b0aea3008a9cb54e682c8750327d25585375d4497f18a
-generation=4
-stage=record
-operations=reconcile
-scope=S1-gasgb-linux
-guest=gasgb-linux
-vm=5b0c7e1a-2d3f-4a6b-9c8d-0e1f2a3b4c5d
-bios=8e2f4a6c-1b3d-4e5f-a6b7-c8d9e0f1a2b3
-machine=e57e0f884543b6a3cc78abb8aaa06e54598ac7cdc174915a3671a06b6ddd87c3
-receipt=48c4784f7623ea3913c91c3b6a4be12396453580820f18facab47ac5e50e82fe
-schedule=8cbaf93c78fd5d514d8e5d2ce96a73ea4a9c67bffd85f724c521741bd96fa16d
-exec=0d1ff97865911eb69eab1218e572b8b334ac030dd6538548df8384f14da5b871|176b7cd97fc019a3e3872fe5001cd55e91ac8b3b4d675d16698fb9fce6a52758|jdk-21.0.5|f87ff5fb1a0120754fdb4fb3139d911aa8dec5ed|0a401880af01fad9698f8cc3cc4be5f7b099cf7ac66411e2ceb42202f3561444
-limits=150323855360|32212254720|5368709120|1
-freshness=P1|600|120|30|1800
+freshness=P2|600|120|30|30|900|1800|60|2|2
 valid_until=2027-01-05T18:00:00.000Z
-recovers=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|0c64cb42de961eb44b6e8eced6aef9aeac41a8da80af276edaac829a5986b3b9
+after=none
 ```
 
-Bytes: 1074. SHA-256: `64c55133b800ea0720369d6953324423d72df52e6357e37900fba7cbe2f3294e`.
+Bytes: 1,000. SHA-256: `83bd020e7d06f8f713eef2c4fd786aeb1ffb7e263cd8e3792c9283871d1b4283`.
 
-#### V-05 Canonical A (launch transition under V-02)
+#### V-03 Linux record-stage authority (Trace A, A04)
 
-`record_sha256` is the SHA-256 of V-02 above, so the vector is internally consistent.
+Revised from Revision 2 V-02. One operation (`record`), pinned at seq 89, the head after setup A03 (CR-04). Binds the exact receipt, machine, VM and BIOS identities (§13).
 
 ```text
-a_format=1
+record_format=4
+classification=PERSISTENT-PREPARATION-OBSERVATION-NOT-GATE-B-EVIDENCE
 history=0f1e2d3c-4b5a-4968-8778-a1b2c3d4e5f6
-head=41|eeedc4c34aaf8bbda426fa15dc83856bbb9dba974fa6df28cef380e5bc789c63
-record=Authority/record-3.txt
-record_sha256=5c8a045559acb8f9756d002da378c1c9c79ecfcc22b8515fdf6bfed5b1fce388
-generation=3
+history_head=89|34c81b1f4df858231a472d45ad0eb2ae4d80429b18f9595cb0057ef9fe42f84f
+generation=4
 stage=record
 operation=record
 scope=S1-gasgb-linux
-host=8b0c87b5cbccd554b762aaf9e863824138c7a2ff9f00e2beee686dd940f2dcb2
-workspace=ab4cac334b49a8d51d3f1ab31a56452bc3640043eb4557b8de17fcfb0c829729
 guest=gasgb-linux
 vm=5b0c7e1a-2d3f-4a6b-9c8d-0e1f2a3b4c5d
 bios=8e2f4a6c-1b3d-4e5f-a6b7-c8d9e0f1a2b3
 machine=e57e0f884543b6a3cc78abb8aaa06e54598ac7cdc174915a3671a06b6ddd87c3
 receipt=48c4784f7623ea3913c91c3b6a4be12396453580820f18facab47ac5e50e82fe
-schedule=8cbaf93c78fd5d514d8e5d2ce96a73ea4a9c67bffd85f724c521741bd96fa16d
-predecessors=none
+schedule=90173c777e8b81030eb90e5adfa521c19b02ca897871bf8949b8ca4da4036600
+custody=1ade723c8b70f7a86fb70c58fb266d36966313a791efdc44a5c2dc982e74b2b0|74a74ad76251adfc04dc884f41efb81f52bf52ddbf7463559bae14aedefc9920|2fd42b33761604262ff8edc67c9691d710218ce4af8bcde42c597dae3cf3abd4
 exec=0d1ff97865911eb69eab1218e572b8b334ac030dd6538548df8384f14da5b871|176b7cd97fc019a3e3872fe5001cd55e91ac8b3b4d675d16698fb9fce6a52758|jdk-21.0.5|f87ff5fb1a0120754fdb4fb3139d911aa8dec5ed|0a401880af01fad9698f8cc3cc4be5f7b099cf7ac66411e2ceb42202f3561444
 limits=150323855360|32212254720|5368709120|1
-freshness=P1|600|120|30|1800
-valid_until=2027-01-11T18:00:00.000Z
+freshness=P2|600|120|30|30|900|1800|60|2|2
+valid_until=2027-01-08T18:00:00.000Z
+after=none
+```
+
+Bytes: 1,187. SHA-256: `5af1dca3491699dd6651a9d2eb215a385fcafd3a487a29b0479fbd4a786b966f`.
+
+#### V-04 Windows successor provision authority (Trace A, A09)
+
+Revised from Revision 2 V-03. Pinned at seq 314, the head after A08 closed S1. `closures` equals the S1 closure-document digest named by V-13.
+
+```text
+record_format=4
+classification=PERSISTENT-PREPARATION-OBSERVATION-NOT-GATE-B-EVIDENCE
+history=0f1e2d3c-4b5a-4968-8778-a1b2c3d4e5f6
+history_head=314|d8fae5416e2e0c95c8910d6b53f5b1ea380604324ed35757567357051e754328
+generation=9
+stage=provision
+operation=provision
+scope=S2-gasgb-windows
+guest=gasgb-windows
+schedule=none-provision
+closures=S1:f69fcf3e6a93fe9cf31772c26962b74a311012e213e22b5487af54bb037ec73c
+media=5d605f3cb612f50af63187541725d648ffd4025cd40238bf5258e309d313a8aa
+custody=1ade723c8b70f7a86fb70c58fb266d36966313a791efdc44a5c2dc982e74b2b0|74a74ad76251adfc04dc884f41efb81f52bf52ddbf7463559bae14aedefc9920|2fd42b33761604262ff8edc67c9691d710218ce4af8bcde42c597dae3cf3abd4
+exec=0d1ff97865911eb69eab1218e572b8b334ac030dd6538548df8384f14da5b871|176b7cd97fc019a3e3872fe5001cd55e91ac8b3b4d675d16698fb9fce6a52758|jdk-21.0.5|f87ff5fb1a0120754fdb4fb3139d911aa8dec5ed|0a401880af01fad9698f8cc3cc4be5f7b099cf7ac66411e2ceb42202f3561444
+limits=150323855360|32212254720|5368709120|1
+freshness=P2|600|120|30|30|900|1800|60|2|2
+valid_until=2027-02-01T18:00:00.000Z
+after=none
+```
+
+Bytes: 1,068. SHA-256: `589ff4cc0ded6a99a8d245d16ea09a0ff9680e3fffb979eeaec636411ded331f`.
+
+#### V-05 Reconcile authority (Trace B, generation 5)
+
+Revised from Revision 2 V-04. Pinned at seq 103, the last acknowledged record before the interruption. `recovers` binds the interrupted transition by the chain of its TRANSITION-OPEN (seq 90 in V-08). `supersedes_recovery` is consolidated into the `recovers` list (§18.1).
+
+```text
+record_format=4
+classification=PERSISTENT-PREPARATION-OBSERVATION-NOT-GATE-B-EVIDENCE
+history=0f1e2d3c-4b5a-4968-8778-a1b2c3d4e5f6
+history_head=103|90a92fd274266e9625e13bcb2ffc81fb397c41183bbb4b5dba355abe3bf17265
+generation=5
+stage=record
+operation=reconcile
+scope=S1-gasgb-linux
+guest=gasgb-linux
+vm=5b0c7e1a-2d3f-4a6b-9c8d-0e1f2a3b4c5d
+bios=8e2f4a6c-1b3d-4e5f-a6b7-c8d9e0f1a2b3
+machine=e57e0f884543b6a3cc78abb8aaa06e54598ac7cdc174915a3671a06b6ddd87c3
+receipt=48c4784f7623ea3913c91c3b6a4be12396453580820f18facab47ac5e50e82fe
+schedule=90173c777e8b81030eb90e5adfa521c19b02ca897871bf8949b8ca4da4036600
+custody=1ade723c8b70f7a86fb70c58fb266d36966313a791efdc44a5c2dc982e74b2b0|74a74ad76251adfc04dc884f41efb81f52bf52ddbf7463559bae14aedefc9920|2fd42b33761604262ff8edc67c9691d710218ce4af8bcde42c597dae3cf3abd4
+exec=0d1ff97865911eb69eab1218e572b8b334ac030dd6538548df8384f14da5b871|176b7cd97fc019a3e3872fe5001cd55e91ac8b3b4d675d16698fb9fce6a52758|jdk-21.0.5|f87ff5fb1a0120754fdb4fb3139d911aa8dec5ed|0a401880af01fad9698f8cc3cc4be5f7b099cf7ac66411e2ceb42202f3561444
+limits=150323855360|32212254720|5368709120|1
+freshness=P2|600|120|30|30|900|1800|60|2|2
+valid_until=2027-01-09T18:00:00.000Z
+recovers=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|bcdfd0a7bd54c65cd7abea7d2f62d0d146b335d70bddd9f072a16ff4d10a9e34
+adopts_correction=none
+```
+
+Bytes: 1,314. SHA-256: `9b26aa2fd1fdb8eb5f39589a4d473ea6ce1f35dcd54713499477f446117718ff`.
+
+#### V-06 Canonical A with its consolidated TPLAN (`a_format=2`; the A04 launch transition)
+
+Revised from Revision 2 V-05; the TPLAN (Revision 2 R16) is consolidated into A as `slot` lines (§18.2). `record_sha256` is the SHA-256 of V-03 and `head` equals V-03's pin.
+
+```text
+a_format=2
+history=0f1e2d3c-4b5a-4968-8778-a1b2c3d4e5f6
+head=89|34c81b1f4df858231a472d45ad0eb2ae4d80429b18f9595cb0057ef9fe42f84f
+record=authority/record-4.txt
+record_sha256=5af1dca3491699dd6651a9d2eb215a385fcafd3a487a29b0479fbd4a786b966f
+generation=4
+stage=record
+operation=record
+scope=S1-gasgb-linux
+host=7c75dcf5e9712c816382828b933e68f1340cf6f629617c517c38ee3c1adf0976
+workspace=103890bffcc1fb1a9d087defe8fdd4302d813014b5599740dad444b653742594
+guest=gasgb-linux
+vm=5b0c7e1a-2d3f-4a6b-9c8d-0e1f2a3b4c5d
+bios=8e2f4a6c-1b3d-4e5f-a6b7-c8d9e0f1a2b3
+machine=e57e0f884543b6a3cc78abb8aaa06e54598ac7cdc174915a3671a06b6ddd87c3
+receipt=48c4784f7623ea3913c91c3b6a4be12396453580820f18facab47ac5e50e82fe
+schedule=90173c777e8b81030eb90e5adfa521c19b02ca897871bf8949b8ca4da4036600
+predecessors=none
+custody=1ade723c8b70f7a86fb70c58fb266d36966313a791efdc44a5c2dc982e74b2b0|74a74ad76251adfc04dc884f41efb81f52bf52ddbf7463559bae14aedefc9920|2fd42b33761604262ff8edc67c9691d710218ce4af8bcde42c597dae3cf3abd4
+exec=0d1ff97865911eb69eab1218e572b8b334ac030dd6538548df8384f14da5b871|176b7cd97fc019a3e3872fe5001cd55e91ac8b3b4d675d16698fb9fce6a52758|jdk-21.0.5|f87ff5fb1a0120754fdb4fb3139d911aa8dec5ed|0a401880af01fad9698f8cc3cc4be5f7b099cf7ac66411e2ceb42202f3561444
+limits=150323855360|32212254720|5368709120|1
+freshness=P2|600|120|30|30|900|1800|60|2|2
+valid_until=2027-01-08T18:00:00.000Z
 recovers=none
 adopts=none
+after=none
 plan=none
 transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50
-tplan=eebba802be110f82f3a4f963307da68568e5ee5f1bbf4a7c0dcc5497fe7166cc
+epochs=1
+slot=1|medium-build|Media/c0ffee00-1111-4222-8333-444455556666/GASPV-1.iso|built|H|n
+slot=2|medium-attach|5b0c7e1a-2d3f-4a6b-9c8d-0e1f2a3b4c5d:SCSI:0:62|attached|J|y
+slot=3|vm-start|5b0c7e1a-2d3f-4a6b-9c8d-0e1f2a3b4c5d|Running|J|y
+slot=4|vm-stop|5b0c7e1a-2d3f-4a6b-9c8d-0e1f2a3b4c5d|Off|J|y
+slot=5|mount-ro|5b0c7e1a-2d3f-4a6b-9c8d-0e1f2a3b4c5d:evidence|mounted-ro|H|y
+slot=6|unmount|5b0c7e1a-2d3f-4a6b-9c8d-0e1f2a3b4c5d:evidence|unmounted|H|y
+slot=7|medium-detach|5b0c7e1a-2d3f-4a6b-9c8d-0e1f2a3b4c5d:SCSI:0:62|detached|J|y
 ```
 
-Bytes: 1303. SHA-256: `39c6deda0902af1e8d7e9f87a871e65d22241bdf4f794cd2cd393f7f8db9e078`.
+Bytes: 1,993. SHA-256: `a749c26b48bb654509fdff4928e453e06f70b3769ded7108a4ff27f9536bf2c7`.
 
-#### V-06 Journal INTENT (seq 55)
+#### V-07 GENESIS (seq 1)
 
-Lines V-06 to V-14 are one manufactured chain: each `prev` is the previous line's `c`. Seq 54's chain is the manufactured value `ca11ea0b2bd5df5e2e5a9d6bb7dae5631967bd6e3dc5370a26f3f235a7cd5716`.
+New. Binds the executor-lock identity and the two mirror destinations from the first record (§8, §9).
 
 ```text
-GJ1|55|ca11ea0b2bd5df5e2e5a9d6bb7dae5631967bd6e3dc5370a26f3f235a7cd5716|INTENT|transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|slot=7|try=1|kind=medium-attach|target=5b0c7e1a-2d3f-4a6b-9c8d-0e1f2a3b4c5d|expect=attached:SCSI:0:62|uses=medium.launch|obs=12,13|delegate=2a89cd382debbf5b61e8b017bbaaf502675cc312969d2d1fc93f4cf65da5b053|initiate_before=2027-01-04T10:15:30.000Z|executor_pid=4312|executor_start=2027-01-04T10:01:02.345Z|a=39c6deda0902af1e8d7e9f87a871e65d22241bdf4f794cd2cd393f7f8db9e078|c=7a635e75ab0ed06ed51e3737500943fb97497af3ae76557ae89aff5c19a17a42
+GJ2|1|0000000000000000000000000000000000000000000000000000000000000000|GENESIS|history=0f1e2d3c-4b5a-4968-8778-a1b2c3d4e5f6|prior=none|record=d91eaa07d7397c4e658d248b1105d557a187982eea232a96243eee99cab9ae2d|a=bea7f850a00a08e6f9d4378be2197bbe1ae9e93eb8540d3c6e2c3133e85ef7d3|lock=3a7f19c2-0000000000012f4e|mirror_a=1ade723c8b70f7a86fb70c58fb266d36966313a791efdc44a5c2dc982e74b2b0|mirror_b=74a74ad76251adfc04dc884f41efb81f52bf52ddbf7463559bae14aedefc9920|domains=2fd42b33761604262ff8edc67c9691d710218ce4af8bcde42c597dae3cf3abd4|c=a9f555fdaa8b5778e0e2ec0a39b18fef9f5eee34e8334fed9adb1d0c4dbc95b7
 ```
 
-Bytes: 565. SHA-256: `f5b55d33e3b95db073d0820a6e1c38b41bc6dddf1f04279ab1930d6b5c419126`.
+Bytes: 593. SHA-256: `ed6a81e9354868fba171c65f21b5474ef9803f71e91272e6b1c4172c563a846c`.
 
-#### V-07 Launch registration LAUNCHED (seq 56)
+#### V-08 Journal excerpt, seq 90 to 104 (A04 launch: open through settlement of the epoch-medium attachment)
 
-Epoch secrets (manufactured): s_1 = `e7e20e4c2b0d866b18630dd90917401057583956dd5a43624d7f046546abddad`, s_2 = `a919c98d8f0b4b790134bdb9e2b73c3eb8fa4f526a556a8356e2e1ed2199806d`. `commitments` = SHA-256 of the 32 secret bytes (hex-decoded).
+New consecutive excerpt replacing Revision 2 V-06 to V-11. Seq 90's `prev` is the manufactured pin chain of seq 89, which equals V-03's `history_head`; seq 90 is therefore exactly pin + 1 (§16.2). Each later `prev` is the previous line's `c`. TRANSITION-OPEN and both INTENT lines carry `a` = SHA-256(V-06).
 
 ```text
-GJ1|56|7a635e75ab0ed06ed51e3737500943fb97497af3ae76557ae89aff5c19a17a42|LAUNCHED|transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|launch=c0ffee00-1111-4222-8333-444455556666|launch_seq=1|vm=5b0c7e1a-2d3f-4a6b-9c8d-0e1f2a3b4c5d|record=5c8a045559acb8f9756d002da378c1c9c79ecfcc22b8515fdf6bfed5b1fce388|schedule=8cbaf93c78fd5d514d8e5d2ce96a73ea4a9c67bffd85f724c521741bd96fa16d|receipt=48c4784f7623ea3913c91c3b6a4be12396453580820f18facab47ac5e50e82fe|epochs=2|commitments=fc4632c7773f57d2d1ff1f7a51e3ec80e1b26752fad20dd29baef6aa125e28d7,8a50e6046af2f84ba27e162723016ebe911b22f911b010a49aadfae27e6189cc|attempts=D-8-identity/a1,D-8-linux-exclusion/a1|c=f99ee03302d53ce8d825e8489d0f9f6f3d0304dd2801135fc4e4468d7fdc8438
+GJ2|90|34c81b1f4df858231a472d45ad0eb2ae4d80429b18f9595cb0057ef9fe42f84f|TRANSITION-OPEN|transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|operation=record|generation=4|a=a749c26b48bb654509fdff4928e453e06f70b3769ded7108a4ff27f9536bf2c7|executor_pid=4312|executor_start=2027-01-04T10:01:02.345Z|boot=2027-01-04T07:58:40.000Z|effect_key=8137bd90d8b59d455a637f6317b7839956e4c9d1fe88f260e0bbfd4198655ec7|utc0=2027-01-04T10:01:03.000Z|margin_s=9774|c=bcdfd0a7bd54c65cd7abea7d2f62d0d146b335d70bddd9f072a16ff4d10a9e34
+GJ2|91|bcdfd0a7bd54c65cd7abea7d2f62d0d146b335d70bddd9f072a16ff4d10a9e34|OWNER|transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|n=1|kind=record|result=match|value=5af1dca3491699dd6651a9d2eb215a385fcafd3a487a29b0479fbd4a786b966f|sent_ms=120|c=a545d0ca3318aee930609f05b105557d8081d77c344b8809ff568262dc8dd692
+GJ2|92|a545d0ca3318aee930609f05b105557d8081d77c344b8809ff568262dc8dd692|LAUNCHED|transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|launch=c0ffee00-1111-4222-8333-444455556666|launch_seq=1|vm=5b0c7e1a-2d3f-4a6b-9c8d-0e1f2a3b4c5d|record=5af1dca3491699dd6651a9d2eb215a385fcafd3a487a29b0479fbd4a786b966f|schedule=90173c777e8b81030eb90e5adfa521c19b02ca897871bf8949b8ca4da4036600|receipt=48c4784f7623ea3913c91c3b6a4be12396453580820f18facab47ac5e50e82fe|epochs=1|commitments=fc4632c7773f57d2d1ff1f7a51e3ec80e1b26752fad20dd29baef6aa125e28d7|attempts=D-8-identity/a1,D-8-linux-exclusion/a1|c=fbdfb55d7848b1ba4423124fc81d5b151e3c1ada57572f95f4312cabf823477f
+GJ2|93|fbdfb55d7848b1ba4423124fc81d5b151e3c1ada57572f95f4312cabf823477f|OWNER|transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|n=2|kind=record|result=match|value=5af1dca3491699dd6651a9d2eb215a385fcafd3a487a29b0479fbd4a786b966f|sent_ms=2410|c=cd03294caa832f64f59d7d0905be2063c86508a4b272709e09e9a1ffe7a887e8
+GJ2|94|cd03294caa832f64f59d7d0905be2063c86508a4b272709e09e9a1ffe7a887e8|EPOCH-COMMITTED|transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|launch=c0ffee00-1111-4222-8333-444455556666|epoch=1|operation=record|launched=fbdfb55d7848b1ba4423124fc81d5b151e3c1ada57572f95f4312cabf823477f|committed_at=2027-01-04T10:01:06.000Z|not_after=2027-01-04T10:31:06.000Z|c=6462925f9821eb57c08cd28f5e2ee10a2ae12bf673ca47553d29ffb716cd149b
+GJ2|95|6462925f9821eb57c08cd28f5e2ee10a2ae12bf673ca47553d29ffb716cd149b|OBSERVATION|transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|n=1|kind=target|slot=1|sent_ms=2990|payload=fbbeb4c7fcfa4b1cc669298d1664bf250817a05a6a56181d54eeb108bff619b1|c=11e0263bb97b9fb83a87a2703555abbc8025da6295cb63ebb84525256bf09ce2
+GJ2|96|11e0263bb97b9fb83a87a2703555abbc8025da6295cb63ebb84525256bf09ce2|INTENT|transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|slot=1|try=1|kind=medium-build|target=Media/c0ffee00-1111-4222-8333-444455556666/GASPV-1.iso|expect=built|uses=epoch.1|obs=1|deadline_ms=32990|a=a749c26b48bb654509fdff4928e453e06f70b3769ded7108a4ff27f9536bf2c7|c=7bf93a47f085e0f531eec2c728fde987eb67c62d133d3d69c70b8bc354d88a64
+GJ2|97|7bf93a47f085e0f531eec2c728fde987eb67c62d133d3d69c70b8bc354d88a64|INITIATED|transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|slot=1|try=1|by=effect-host|budget_ms=29700|gate_ms=2|return_ms=8411|job=none|late=no|c=58906ebda140c5d4c082493d3c8e0b42b4fba69752c85ba509509e37762a5871
+GJ2|98|58906ebda140c5d4c082493d3c8e0b42b4fba69752c85ba509509e37762a5871|SETTLED|transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|slot=1|try=1|outcome=SETTLED|observed=dc364caf0c421cee220e14266a1ab1c5ee559639ba6a0020fdf9044af0eb8c40|c=164a565ea7c7b65d58bdc7b2c3eea2dcf1a7ba4b4488b5cd65f9370742d04bfc
+GJ2|99|164a565ea7c7b65d58bdc7b2c3eea2dcf1a7ba4b4488b5cd65f9370742d04bfc|MEDIUM-BUILT|transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|slot=1|launch=c0ffee00-1111-4222-8333-444455556666|epoch=1|content=b8e9fe876389a3b9176378345de5ecec3bdf19682538b9b5d8889a5048be911e|iso=14571d88df9c6759161c7f67629350460a64f5dce41d48db6321f968ceba0feb|path=Media/c0ffee00-1111-4222-8333-444455556666/GASPV-1.iso|c=814f4a6f5e3de8f9feb5e3da667916ba0118bfbfe0fdf15fabae2945da5bf54d
+GJ2|100|814f4a6f5e3de8f9feb5e3da667916ba0118bfbfe0fdf15fabae2945da5bf54d|OWNER|transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|n=3|kind=record|result=match|value=5af1dca3491699dd6651a9d2eb215a385fcafd3a487a29b0479fbd4a786b966f|sent_ms=12050|c=df9e3efaeed8838f06c8e47dcb7248dea7e397d73e27e9ca1de4cbcb432b6ebc
+GJ2|101|df9e3efaeed8838f06c8e47dcb7248dea7e397d73e27e9ca1de4cbcb432b6ebc|OBSERVATION|transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|n=2|kind=target|slot=2|sent_ms=12380|payload=d09193f24dcf4f109a5d741906a46b9073a3e9c1cd9a286597053673d7b286f8|c=c9d46219aaf5adc839bfbfb1bed8b46639ca404325f8dbbc50f6eb0d0388b8fe
+GJ2|102|c9d46219aaf5adc839bfbfb1bed8b46639ca404325f8dbbc50f6eb0d0388b8fe|INTENT|transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|slot=2|try=1|kind=medium-attach|target=5b0c7e1a-2d3f-4a6b-9c8d-0e1f2a3b4c5d:SCSI:0:62|expect=attached|uses=medium.1.1|obs=2|deadline_ms=42380|a=a749c26b48bb654509fdff4928e453e06f70b3769ded7108a4ff27f9536bf2c7|c=57b143495ddb69d39eff34b44e2a44412b9506cc269f35312d1def716552dbfc
+GJ2|103|57b143495ddb69d39eff34b44e2a44412b9506cc269f35312d1def716552dbfc|INITIATED|transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|slot=2|try=1|by=effect-host|budget_ms=29640|gate_ms=3|return_ms=412|job=none|late=no|c=90a92fd274266e9625e13bcb2ffc81fb397c41183bbb4b5dba355abe3bf17265
+GJ2|104|90a92fd274266e9625e13bcb2ffc81fb397c41183bbb4b5dba355abe3bf17265|SETTLED|transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|slot=2|try=1|outcome=SETTLED|observed=f372e189179ba94944fc2dddff017b28f17e41a8504b73b8bf0596feac73c373|c=b1d78756ac3a0baf1b6237f5be7b0dc35b6b496f0533fd33dddae54541210b7b
 ```
 
-Bytes: 711. SHA-256: `ebf297b3ba0e3688c91359f6cdf8039a2c111ad686ddafad56ba228802c5ac4e`.
+Whole excerpt: 5,542 bytes, SHA-256 `2c1d36bfa527447de50e38a8b9f81c5e96fced798289929c27670f3a608f4173`.
 
-#### V-08 Settlement SETTLED (seq 57)
+| Seq | Type | Bytes | SHA-256 of the line | `c` (body chain) |
+|---:|---|---:|---|---|
 
-```text
-GJ1|57|f99ee03302d53ce8d825e8489d0f9f6f3d0304dd2801135fc4e4468d7fdc8438|SETTLED|transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|slot=7|try=1|outcome=SETTLED|observed=1294c4d8d8d90f7192f5a916f62b21722a3357d4caa5204869ef3578d6a55e37|c=50a09d4a287436ab12f57256962a18cd3e68cf8740a4002dcad51bae2bbe327f
-```
+| 90 | TRANSITION-OPEN | 508 | `5471a2c34bec08d199e0e3d490af9e86bc5eeeff7b3deb77e4c452eff082566d` | `bcdfd0a7bd54c65cd7abea7d2f62d0d146b335d70bddd9f072a16ff4d10a9e34` |
 
-Bytes: 298. SHA-256: `aa643e44ddae6975d08f1dd5aa84cca15913f317431be0347aad681141cf4205`.
+| 91 | OWNER | 305 | `7aafb6ddd154a52eb59867fafac232cfb23225165abb5f31e3b76f373376aa7a` | `a545d0ca3318aee930609f05b105557d8081d77c344b8809ff568262dc8dd692` |
 
-#### V-09 Attachment ATTACHED (seq 58)
+| 92 | LAUNCHED | 646 | `a992432f6b7e7e5322c51afdacf77706d8e8d4451b28b06699b919fed492dd0e` | `fbdfb55d7848b1ba4423124fc81d5b151e3c1ada57572f95f4312cabf823477f` |
 
-```text
-GJ1|58|50a09d4a287436ab12f57256962a18cd3e68cf8740a4002dcad51bae2bbe327f|ATTACHED|transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|slot=7|launch=c0ffee00-1111-4222-8333-444455556666|vm=5b0c7e1a-2d3f-4a6b-9c8d-0e1f2a3b4c5d|location=SCSI:0:62|iso=842fbec34a55384837d30e6b2bf7092bd519066950c920730258b93a7aa907eb|c=850100c02bfb8f509e4b7ab47c44f42368f8d507c4947142889c69b338e58365
-```
+| 93 | OWNER | 306 | `71730062a8457425810e7b487aff6c37f8d3c69b710715222915230b4d6e0a7e` | `cd03294caa832f64f59d7d0905be2063c86508a4b272709e09e9a1ffe7a887e8` |
 
-Bytes: 375. SHA-256: `7ee79ae4cc336ee06053c41921b4f0a9b08a01f021fb4a8540b7ddb5526722ba`.
+| 94 | EPOCH-COMMITTED | 419 | `95822176d4128f9e0df20dce9881150dd737adc4cd2f991665af932effd922e3` | `6462925f9821eb57c08cd28f5e2ee10a2ae12bf673ca47553d29ffb716cd149b` |
 
-#### V-10 Activation EPOCH-COMMITTED (seq 59)
+| 95 | OBSERVATION | 308 | `f1989ee3f6b63af4a112a821434255e66e6012cd6f64dfb7a9542a16398f09fc` | `11e0263bb97b9fb83a87a2703555abbc8025da6295cb63ebb84525256bf09ce2` |
 
-```text
-GJ1|59|850100c02bfb8f509e4b7ab47c44f42368f8d507c4947142889c69b338e58365|EPOCH-COMMITTED|transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|launch=c0ffee00-1111-4222-8333-444455556666|epoch=1|operation=record|launched=f99ee03302d53ce8d825e8489d0f9f6f3d0304dd2801135fc4e4468d7fdc8438|attached=850100c02bfb8f509e4b7ab47c44f42368f8d507c4947142889c69b338e58365|committed_at=2027-01-04T10:16:00.000Z|not_after=2027-01-04T10:46:00.000Z|c=3ebcfed5abaaf0375fdf50296694498c69e1c3cc410de7ab8e0f58a9c5a0bf56
-```
+| 96 | INTENT | 404 | `96ea6c6afb1b431dc49e006401bfe63a8b3b5b506089453c240f113bbee54e6e` | `7bf93a47f085e0f531eec2c728fde987eb67c62d133d3d69c70b8bc354d88a64` |
 
-Bytes: 493. SHA-256: `86633383bcd3d51b2e9312db3f5af05d15b2ff5631dbf61707e85133f21aedb2`.
+| 97 | INITIATED | 283 | `952b4fe463aabe5d3d4ae2a32f90ddbce93018dd7587375226eb5236242cf175` | `58906ebda140c5d4c082493d3c8e0b42b4fba69752c85ba509509e37762a5871` |
 
-#### V-11 LAUNCH-TERMINAL (seq 60)
+| 98 | SETTLED | 298 | `6d08a05c98ceb769a953fde0ba7e87b692e9b68e898e829f7a26eebac016ad71` | `164a565ea7c7b65d58bdc7b2c3eea2dcf1a7ba4b4488b5cd65f9370742d04bfc` |
 
-```text
-GJ1|60|3ebcfed5abaaf0375fdf50296694498c69e1c3cc410de7ab8e0f58a9c5a0bf56|LAUNCH-TERMINAL|transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|launch=c0ffee00-1111-4222-8333-444455556666|snapshot=dbda56ee4c4068cd42928fe1181fdfd91215d57a7871fc88b8a67f0b7257a482|state=TERMINAL|c=312321a937881027fea669e009ad58d976f340df5b3ed2391489c8b96317ee1c
-```
+| 99 | MEDIUM-BUILT | 461 | `9072641ca8dff516578c345ecc1a4cdd4961a3fb3339d205d62276b5959d8bbf` | `814f4a6f5e3de8f9feb5e3da667916ba0118bfbfe0fdf15fabae2945da5bf54d` |
 
-Bytes: 336. SHA-256: `f04602e9c599045448b73e4700c1f9c0342f03b0bd1400955c9d969147a5b204`.
+| 100 | OWNER | 308 | `591c777e10f656b1f76ba5359325d741c32be2ebea89f9f9e4e795db63fcb9f6` | `df9e3efaeed8838f06c8e47dcb7248dea7e397d73e27e9ca1de4cbcb432b6ebc` |
 
-#### V-12 Preservation verification CUSTODY-VERIFIED (seq 61)
+| 101 | OBSERVATION | 310 | `bbae37f6368a314b5c6290081870cbcc107edfb60ad15a099ec929ebc389862c` | `c9d46219aaf5adc839bfbfb1bed8b46639ca404325f8dbbc50f6eb0d0388b8fe` |
 
-```text
-GJ1|61|312321a937881027fea669e009ad58d976f340df5b3ed2391489c8b96317ee1c|CUSTODY-VERIFIED|transition=b2d4f6a8-1c3e-4a5b-9d7f-0a2c4e6a8b1d|n=4|dest=7b1835b67e2895713f1f2e074babd616f233b0712405eeb57a7e37abadb6ac96|members=7276a4abdaab3b431ce6cb309212e1185d2e067468cb513fb94c69d8f0ea358c|count=38|for_slot=11|c=7187a53cc33082677c304bde6c1722871717edc18316f288cb10ef6ad7023e2a
-```
+| 102 | INTENT | 404 | `eb5de881c64e5406d310633498ba03a5b3de3e2ebb4f7e4f887f7fa5043618e7` | `57b143495ddb69d39eff34b44e2a44412b9506cc269f35312d1def716552dbfc` |
 
-Bytes: 372. SHA-256: `bc94b49bf2e074f2213431c2c7bf3b5c008a95274ef1fbfef1a2897a0262b23b`.
+| 103 | INITIATED | 283 | `21826cf048a39059ded3e31042e2cf234435ab59b5343bc2e47f4496663f5d58` | `90a92fd274266e9625e13bcb2ffc81fb397c41183bbb4b5dba355abe3bf17265` |
 
-#### V-13 SCOPE-CLOSED (seq 62)
+| 104 | SETTLED | 299 | `ae86ffa3129da35dfc9727c109fdd93cd959d5fac625dade27a7c7d2cbb90a23` | `b1d78756ac3a0baf1b6237f5be7b0dc35b6b496f0533fd33dddae54541210b7b` |
+
+
+
+#### V-09 Epoch medium descriptor `EPOCH.txt` (`medium_format=4`)
+
+Replaces Revision 2 V-15. `launched` and `epoch_record` are the SHA-256 of the exact V-08 line bytes for seq 92 and seq 94. `secret` is s_1, whose SHA-256 is the commitment in seq 92.
 
 ```text
-GJ1|62|7187a53cc33082677c304bde6c1722871717edc18316f288cb10ef6ad7023e2a|SCOPE-CLOSED|transition=d4e6a8b0-2c4e-4f6a-8b0d-2e4a6c8e0f2a|scope=S1-gasgb-linux|revision=1|kind=evidence|document=a80eff46c4dfdf7175ad85d59418af35a37bf5204bde6eb162a253626031b9fc|supersedes=none|c=5030617f89e522f89c1cee03a3e36254fe09f69ffdcecc0bd17b767c93a06fe7
-```
-
-Bytes: 336. SHA-256: `5f9b60dd0d553b9b0cf06313cddc7787bf9dbf22585f57253e1f07a86ecc70e7`.
-
-#### V-14 CORRECTION-PROPOSED (seq 63)
-
-```text
-GJ1|63|5030617f89e522f89c1cee03a3e36254fe09f69ffdcecc0bd17b767c93a06fe7|CORRECTION-PROPOSED|transition=e5f7a9b1-3d5f-4a7b-9c1e-3f5a7b9c1d3e|subject=segment:000004:offset:1048576:length:217|condition=TORN-TAIL|observed=301,302|preserved_path=journal/000004.gj|preserved_sha256=50e2ccd1592f25abe917cef101f5c07084aceb3e489769b3c7c7a5c0b0588783|recovery_record=62852198c9654517398ac4cb2cb1850c064da688cfd94d4b6e82f3c233eadbf4|finality=303|interpretation=NOT-A-COMMITTED-RECORD|evidence=301,302,303|result_state=CONTINUE|c=5c371470c5dd26dbe817345e022820933a0c14f764f4bc03c7e5269e3d9254e3
-```
-
-Bytes: 583. SHA-256: `e84aa1549885209803133f6879518f3b2a82a8f3881a2a0df86b26e3c191f1e0`.
-
-#### V-15 Activation medium descriptor ACTIVATION.txt
-
-The guest checks SHA-256(hex-decode(secret)) = the first `commitments` element of V-07: `fc4632c7773f57d2d1ff1f7a51e3ec80e1b26752fad20dd29baef6aa125e28d7`.
-
-```text
-medium_format=3
-kind=activation
+medium_format=4
+kind=epoch
 history=0f1e2d3c-4b5a-4968-8778-a1b2c3d4e5f6
 launch=c0ffee00-1111-4222-8333-444455556666
+launch_seq=1
 epoch=1
-attached=ATTACHED.gj1
-epoch_record=EPOCH.gj1
+vm=5b0c7e1a-2d3f-4a6b-9c8d-0e1f2a3b4c5d
+record=record.txt|5af1dca3491699dd6651a9d2eb215a385fcafd3a487a29b0479fbd4a786b966f
+schedule=schedule.txt|90173c777e8b81030eb90e5adfa521c19b02ca897871bf8949b8ca4da4036600
+receipt=enrolment.receipt|48c4784f7623ea3913c91c3b6a4be12396453580820f18facab47ac5e50e82fe
+launched=LAUNCHED.gj2|a992432f6b7e7e5322c51afdacf77706d8e8d4451b28b06699b919fed492dd0e
+epoch_record=EPOCH.gj2|95822176d4128f9e0df20dce9881150dd737adc4cd2f991665af932effd922e3
 secret=e7e20e4c2b0d866b18630dd90917401057583956dd5a43624d7f046546abddad
 ```
 
-Bytes: 246. SHA-256: `1885b4ca09d88760cbc0a273b1f44b0cccc6ef7fd26217156cc83cdff193359a`.
+Bytes: 685. SHA-256: `f224f8ffb3bc5c33c7e9d795cb47fc3dcfbe50b5190b241fcd26c9ea13be7d2a`.
 
-#### V-16 Guest phase claim
+#### V-10 Guest phase claim (`claim_format=2`)
+
+Revised from Revision 2 V-16. Adds `not_after`, `phase_max_s` and `admit_by` = `not_after` − guest skew (60 s) − `phase_max_s` (600 s) (§12.6).
 
 ```text
-claim_format=1
+claim_format=2
 kind=phase
 launch=c0ffee00-1111-4222-8333-444455556666
 launch_seq=1
 epoch=1
 case=D-8-identity
 attempt=a1
-phase=identity
+phase=record
 operation=record
-boot=3f9a1c2e-7b4d-4e8f-a1c3-5d7e9f1b3c5e
-pid=1207
-pstart=2027-01-04T10:19:41.112Z
-utc=2027-01-04T10:19:41.230Z
-uptime_ms=93117
+boot=6f1c2b9a-55d3-4e21-9c0b-7d8e9f0a1b2c
+pid=1873
+pstart=2027-01-04T10:04:41.210Z
+utc=2027-01-04T10:05:02.004Z
+uptime_ms=61377
+not_after=2027-01-04T10:31:06.000Z
+phase_max_s=600
+admit_by=2027-01-04T10:20:06.000Z
 predecessor=none
 receipt=48c4784f7623ea3913c91c3b6a4be12396453580820f18facab47ac5e50e82fe
+secret_sha256=fc4632c7773f57d2d1ff1f7a51e3ec80e1b26752fad20dd29baef6aa125e28d7
 ```
 
-Bytes: 370. SHA-256: `9e1d123ee32f096e5122ff37eeac4ad9127d9f3a9af223da6e84ea48e6f2ba72`.
+Bytes: 532. SHA-256: `a5bd3f1cc4144e23dce96f74a200d5bacd4714efa40ffb50ec8ffbd7b8caa0ee`.
 
-#### V-17 Unresolved-source acknowledgement line (receipt_format=3)
+#### V-11 Effect-host exchange (EH1; Java ↔ PowerShell)
 
-The unknown-population statement shows percent-encoding of space (%20) and `;` (%3B).
+Replaces Revision 2 V-19 (OBS1) and R17 (delegation stdin). `intent_c` is the chain of INTENT seq 102 in V-08. The `k` shown is a manufactured preimage; the TRANSITION-OPEN `effect_key` in V-08 is a separately manufactured digest, so this vector tests grammar, not that join.
 
 ```text
-ack=A1|D-8-linux-exclusion/a2|INTERRUPTED|6d1e3f5a-7b9c-4d1e-8f3a-5b7c9d1e3f5a|Guests/gasgb-linux-7b15bcd74b0735bfd22cc10fb8d2a645/evidence-7b15bcd74b0735bfd22cc10fb8d2a645.vhdx|4294967296|6c69d399dc5b510d658e99d2a6b627516a3b806e848af000d7ebc0c512102026|71ce05dc1144534d880ecb1aca757581620f64f44db38eee239c36526bfaa55c|5818b970c1f80209e9ea40b01bc7f6032ece763194921ad95ad01c02a2247e92|claims%20after%20snapshot%20seq%2087%20unknown%3B%20freeze%20state%20unknown|IRREVERSIBLE-ONLY-SOURCE-REMOVAL|7b1835b67e2895713f1f2e074babd616f233b0712405eeb57a7e37abadb6ac96|5f612f4f6158e978909e2a0b73b4d5d8fc7edc743a251f15c849c7b0930ebc36
+EH1|op=hello|transition=a1c3e5f7-0b2d-4f61-8a3c-5e7f9b1d3f50|k=9f2d4c6b8a0e1f3d5b7a9c1e3f5d7b9a1c3e5f7d9b1a3c5e7f9d1b3a5c7e9f10|pid=5120|start=2027-01-04T10:01:04.870Z
+EH1|op=effect|slot=2|try=1|kind=medium-attach|target=5b0c7e1a-2d3f-4a6b-9c8d-0e1f2a3b4c5d:SCSI:0:62|intent_seq=102|intent_c=57b143495ddb69d39eff34b44e2a44412b9506cc269f35312d1def716552dbfc|params=80f0dd28ad6675aa756f52c773a3242f16554d02b2f682840955c852e9cfe163
+EH1|op=gate|slot=2|try=1
+EH1|op=go|slot=2|try=1|budget_ms=29640
+EH1|op=initiated|slot=2|try=1|gate_ms=3|return_ms=412|job=none|late=no
+EH1|op=post|slot=2|try=1|observed=f372e189179ba94944fc2dddff017b28f17e41a8504b73b8bf0596feac73c373
 ```
 
-Bytes: 624. SHA-256: `2cda161676a14377766a564a96330acc36d262e93b1ff60d32f69df985c10049`.
+Bytes: 663. SHA-256: `3813bb349373adb849358aeb66aa29e9bd76744884146c2c5d7c8d863aa26f85`.
 
-#### V-18 Final closeout survivor FINAL-CLOSEOUT.txt
+#### V-12 Custody OBSERVATION (A07, dual destination)
+
+Replaces Revision 2 V-12 (CUSTODY-VERIFIED). Standalone line with a stated manufactured `prev`.
 
 ```text
-final_format=1
+GJ2|233|10a8482bab8e8c76020a6d18c10757a102d5425b2e6992c39d9b71a1425c83a4|OBSERVATION|transition=b2d4f6a8-1c3e-4a5b-8c7d-9e0f1a2b3c4d|n=4|kind=custody|slot=3|sent_ms=48211|payload=c710f8098dad74d3eec653e6ed3e5732eb56a552f13e026938ac3dbe090c829f|c=8b65b99c14f09ff5aa2569707b5653307b42a1bb401ea7a4a320636b1301be78
+```
+
+Bytes: 311. SHA-256: `ac73fe3de21c810c906f24967fe1c69fad1278c2536efae94596909bdf562279`.
+
+#### V-13 SCOPE-CLOSED (A08, seq 313)
+
+Revised from Revision 2 V-13. Standalone line with a stated manufactured `prev`.
+
+```text
+GJ2|313|3a5f9886d01e683b797ca61fb5a42d3d030a37c6d85636b1f2b6e2c935ac3e4d|SCOPE-CLOSED|transition=d4f6a8b0-3e5a-4c7d-8e9f-1a2b3c4d5e6f|scope=S1-gasgb-linux|revision=1|kind=evidence|document=f69fcf3e6a93fe9cf31772c26962b74a311012e213e22b5487af54bb037ec73c|supersedes=none|c=afe4f7219cf2d8675868b64337d3a232c31545cb719cf965a43847caf0a7abe5
+```
+
+Bytes: 337. SHA-256: `e8845f5e17f2ba384f2d4abdbc32b604bb462fdf95bd0e2848b4b0f8985b6e11`.
+
+#### V-14 FINAL-SETTLED (A17, seq 673)
+
+New. Standalone line with a stated manufactured `prev`.
+
+```text
+GJ2|673|35e55d32dc7f40c98c82e9db907ecca446fcafdc13794b9f46539be079805a87|FINAL-SETTLED|transition=e5a7b9c1-4f6b-4d8e-9fa0-2b3c4d5e6f70|slots=7|noeffect=0|plan=a4a3edf783db5f9b0366bff19c44727959fcd59aafcb730b45ee395463443fb8|c=843861ffe6c8e09df6a20d0ecfff6a3f8ea99b7cd0f868045efd1835d9f99500
+```
+
+Bytes: 291. SHA-256: `143323637d5f92cb431265bca6806bb3d4edd45fe0ea932abc1d299ba8c48122`.
+
+#### V-15 HISTORY-SEALED (A17, seq 683)
+
+New. `survivor` is the SHA-256 of V-16. Standalone line with a stated manufactured `prev`.
+
+```text
+GJ2|683|2d7a89af3484965012e1431d72e2d0799c801f4c3830ba4c925a1e8a34de8599|HISTORY-SEALED|transition=e5a7b9c1-4f6b-4d8e-9fa0-2b3c4d5e6f70|survivor=444425d42eccfbfd414b31c7583acf9a6a43ef87ab27f7977cb51df0b572c3b0|copies=a,b|head_settled=673|c=7d41dfd1504a0e5d7760d968c141a284610048ab3b828f8aeb715c4fc3270214
+```
+
+Bytes: 305. SHA-256: `aed084ece73b3826f1588cfa0ee3fd16a913297af21e469ae91c24946490ffc5`.
+
+#### V-16 Final survivor `FINAL-CLOSEOUT.txt` (`final_format=2`)
+
+Revised from Revision 2 V-18. No handoff or continuation fields: the journal never moves (§17). `settled` names V-14's seq and chain; `genesis` names V-07's chain.
+
+```text
+final_format=2
 history=0f1e2d3c-4b5a-4968-8778-a1b2c3d4e5f6
-genesis=31a3bc9cf5fe1a228f0d370e5b0d8bb776a9b80be52e3305b9a8d3e176aaf4f1
+genesis=a9f555fdaa8b5778e0e2ec0a39b18fef9f5eee34e8334fed9adb1d0c4dbc95b7
 prior=none
-closures=S1:a80eff46c4dfdf7175ad85d59418af35a37bf5204bde6eb162a253626031b9fc,S2:511f54a3541486dbbf08582baa88055e3a4cab44fb27dc8c1cd12064b214bb9a
-handoff=73753b9d949ca59430e14bcfc772b0df793a3fcf493f6dd7a7d7e9e6ec25923e
-continuation=0f1e2d3c-4b5a-4968-8778-a1b2c3d4e5f6/final/final-000001.gj|6197d96201155fac0f5d082ac73b229201f39d9a22f2968066d5304adc0be4a4
-segments=1:16777216:c8ceba0b9c91da6a8bd5023b4e725332235cf2a4eab803da355efe8a16b89c4b,2:9113040:aed4dc0c43a60195bee5fec01aa86440e741b8a8abdadf2b8a84e23fa774c3e7
-workspace_id=ab4cac334b49a8d51d3f1ab31a56452bc3640043eb4557b8de17fcfb0c829729
-final_plan=b3e9580d1a1a94e2803b322295b6ebc4c3431737366fa2230599b7ccc58f25f3
-final_receipt=c1e4cdef873180f8ac37127c041c18d59b6bda1c894f931967f27b5b6657add7
-settled=9c33d7d85d3e4686d6d4c6690f091789da6d160100b00fe6f98404ab88ea6cac
-verified_at=2027-03-02T15:40:12.004Z
+closures=S1:f69fcf3e6a93fe9cf31772c26962b74a311012e213e22b5487af54bb037ec73c,S2:72d4fc41a234cdde9d47afdcdf559d3354fb39c599a19b8641843b32f787df1e
+final_plan=a4a3edf783db5f9b0366bff19c44727959fcd59aafcb730b45ee395463443fb8
+final_receipt=dcc4cd662effaded279af082ae704965966d7550cbcd1a6571dedf3c55e31c9f
+settled=673|843861ffe6c8e09df6a20d0ecfff6a3f8ea99b7cd0f868045efd1835d9f99500
+journal=1|673|1724450908d9680a2611d88fe7822c4cf22cc0036f12979cee269ba8af6fbf4c
+workspace_marker=removed
+workspace_id=103890bffcc1fb1a9d087defe8fdd4302d813014b5599740dad444b653742594
+copies=1ade723c8b70f7a86fb70c58fb266d36966313a791efdc44a5c2dc982e74b2b0|74a74ad76251adfc04dc884f41efb81f52bf52ddbf7463559bae14aedefc9920
+written_at=2027-02-20T16:40:12.500Z
 ```
 
-Bytes: 1002. SHA-256: `6d56e52b8bc9969ac4d46eaa2a08dd5825c2cbc8bf9229a9f562548903c56809`.
+Bytes: 876. SHA-256: `444425d42eccfbfd414b31c7583acf9a6a43ef87ab27f7977cb51df0b572c3b0`.
 
-#### V-19 Delegate observation line (PowerShell → Java)
+#### V-17 Unresolved-source acknowledgement line (`receipt_format=4`)
+
+Revised from Revision 2 V-17. Names both destinations, because the acknowledgement does not waive dual custody of what is preserved (§15.5).
 
 ```text
-OBS1|slot=7|try=1|kind=medium-attach|phase=initiated|pid=5120|start=2027-01-04T10:15:11.020Z|job=none
+ack=A1|D-8-linux-exclusion/a1|INTERRUPTED|6a1f0c2e-7b3d-4c5e-9f8a-0b1c2d3e4f5a|Guests/gasgb-linux-cddc7ba6ce938b97f351db598f2a4bdf/evidence-3b0d5123a6a6a19025b8173cfdab7d62.vhdx|8589934592|eb02b55eb4a82bb447113955d7c9c4d27aaa4fc4f96be99a951264a861ce51a5|3410a6b30ea700f15f6053b475ceca612765c43adfe41c40e7ea0bc0553eb4fb|a051801606081fe27d7e71d3c76b98e201c96e6739eaf1a43aa8e0328400cad2|freeze%20state%20unknown%3B%20claims%20after%20snapshot%20unknown|IRREVERSIBLE-ONLY-SOURCE-REMOVAL|1ade723c8b70f7a86fb70c58fb266d36966313a791efdc44a5c2dc982e74b2b0|74a74ad76251adfc04dc884f41efb81f52bf52ddbf7463559bae14aedefc9920|a87d36ef8d6cbbad2143990221a22ece23818148b16e532245115e017326320f
 ```
 
-Bytes: 102. SHA-256: `980d8f1d5a814ed183edcafc4b0abd3ab07aeb5be290ea2dcb7ce1a0c03fb50f`.
+Bytes: 678. SHA-256: `16494c2f51c30149756f5c354236c1f2f653c3d3ffb67a3345a4dc72b84a7850`.
 
-#### V-20 UTF-8 path encoding
+#### V-18 CORRECTION-PROPOSED (Trace B final closeout, seq 683)
 
-The path `logs/Müller notes.txt` is NFC; `ü` is UTF-8 C3 BC, written `%C3%BC`; the space is `%20`.
+Revised from Revision 2 V-14. A torn tail in segment 1 of J after a power loss during the survivor write (§23.2); mirrors A and B are intact. Standalone line with a stated manufactured `prev`.
+
+```text
+GJ2|683|2d7a89af3484965012e1431d72e2d0799c801f4c3830ba4c925a1e8a34de8599|CORRECTION-PROPOSED|transition=f6b8c0d2-5a7c-4e9f-a0b1-3c4d5e6f7081|subject=segment-000001:offset-281344:length-361|condition=TORN-TAIL|observed=680,681|preserved_path=journal/000001.gj2|preserved_sha256=3cd618014cc905fa4aa6a1fd7a63fd2eae0a5e48fe5399c1c08bc0c70ee416da|recovery_record=676|finality=679|interpretation=NOT-A-COMMITTED-RECORD|evidence=680,681|result_state=CONTINUE|c=e060ca6a0f3dfbfdec702abf5949a712a34958e438c9672bfe78bcf1a03363da
+```
+
+Bytes: 519. SHA-256: `e7e9f55e842d0521db3f9283b1d63019d5f1e442e7e954f49c53f9f5e21790f2`.
+
+#### V-19 UTF-8 path encoding (custody manifest `member` line)
+
+**Preserved byte-identical from Revision 2 V-20** (122 bytes, same SHA-256). The `member` grammar is unchanged.
 
 ```text
 member=D-8-identity/a1|logs/M%C3%BCller%20notes.txt|1204|fae962e52801622880447d2eb9b5c16ba9813bee6a1b84c76cb84fffe330831c
@@ -2560,557 +2814,921 @@ member=D-8-identity/a1|logs/M%C3%BCller%20notes.txt|1204|fae962e52801622880447d2
 
 Bytes: 122. SHA-256: `e4a9fe11814a205b0aec292114aea7208f8896f90a6d3405c7cea7224f70e4e5`.
 
-### 21.2 Negative vectors (each must be refused; no effect, no write)
+### 19.3 Negative vectors
 
-| ID | Derived from | Mutation (exact) | Required refusal |
-|---|---|---|---|
-| NV-01 | V-01 | Line `stage provision` (no `=`) | Malformed line |
-| NV-02 | V-01 | `valid_until` line removed | Missing required key |
-| NV-03 | V-01 | `guest=gasgb-linux` appears twice | Duplicate key |
-| NV-04 | V-01 | `stage` and `generation` lines swapped | Reordered keys |
-| NV-05 | V-01 | `schedule=` + a SHA-256 with `stage=provision` | Conflicting shape: provision forbids a schedule |
-| NV-06 | V-02 | `closures=none` added | Forbidden key for the record stage |
-| NV-07 | V-01 | `record_format=4` | Unknown version |
-| NV-08 | V-01 | `record_format=2`; or a `schedule_format=1` file supplied at the provision stage | Legacy operative input (§7.1) |
-| NV-09 | V-06 | Prefix `GJ2` | Unknown journal version |
-| NV-10 | V-20 | `%c3%bc` (lowercase hex) | Noncanonical escape |
-| NV-11 | V-20 | `logs/M%C3%BCller%20notes.txt` written as `%6Cogs/…` (escaped unreserved `l`) | Noncanonical escape |
-| NV-12 | V-20 | `u%CC%88` (decomposed ü) in place of `%C3%BC` | Non-NFC text |
-| NV-13 | V-01 | Line terminator CR LF on any line | Forbidden byte (CR) |
-| NV-14 | V-01 | Leading EF BB BF | Forbidden bytes (BOM) |
-| NV-15 | V-01 | Final LF missing; or an extra empty line at the end | Framing |
-| NV-16 | V-20 | Path `logs/../a1/x.txt` | Path segment `..` |
-| NV-17 | receipt | Two `member` paths `Logs/A.txt` and `logs/a.txt` | Case-fold collision |
-| NV-18 | V-02 | `vm=5B0C7E1A-…` (uppercase GUID) | Noncanonical identifier |
-| NV-19 | V-06 | `slot=07` | Leading zero |
-| NV-20 | V-06 | One hex digit of `c=` changed | Chain mismatch |
-| NV-21 | V-07 | `prev` replaced by a chain other than V-06's `c` | Chain discontinuity |
-| NV-22 | V-07 | Seq 58 instead of 56 | Sequence gap |
-| NV-23 | V-07 | A second LAUNCHED with the same `vm` and `launch_seq=1` | Uniqueness conflict (CONFLICTING-APPEND) |
-| NV-24 | V-05 | `recovers=` line absent | Missing required key (A has every key) |
-| NV-25 | V-04 | `operations=cleanup,reconcile` | `reconcile` must stand alone |
-| NV-26 | V-15 | `secret` whose SHA-256 differs from the first commitment of V-07 | Guest G5 refusal |
-| NV-27 | V-16 | `predecessor=` an OUTCOME digest from another launch | Guest G8 refusal (splicing) |
-| NV-28 | V-17 | `consequence` token altered | Receipt refusal |
-| NV-29 | V-01 | `prior=` given as an empty value | Empty value: `none` required |
-| NV-30 | V-02 | `plan=none` added (optional key with value `none`) | `none` is never a valid optional value |
-| NV-31 | V-19 | `phase=post` before `phase=initiated` | Observation order |
-| NV-32 | V-19 | An extra field `note=x` | Unknown field |
+Each negative vector is a single mutation of the named positive vector. The *required refusal* column gives the scratch
+validator's result string, which illustrates the refusal class; the implementation's wording is not prescribed.
+
+| ID | From | Mutation | Required refusal (validator result) | Bytes | SHA-256 |
+|---|---|---|---|---:|---|
+| NV-01 | V-02 | `schedule` line removed | `missing required key schedule for provision` | 976 | `8cc77e73d10b06bac2114d64bd21cbf351669f9cb71272ab8306fa4316df1304` |
+| NV-02 | V-02 | `schedule=none` instead of `none-provision` | `none not permitted for schedule` | 990 | `090252e1380cd7bf66ac151d0321f9439fef80d4dc407506b91917ba83c63c0b` |
+| NV-03 | V-02 | `schedule=` a SHA-256 at `stage=provision` | `provision requires schedule=none-provision` | 1050 | `0ef84ab75f031e832e0cdc3f1518c2814d9f5598ac2f25ce62c95134288df2c1` |
+| NV-04 | V-03 | `closures=none` inserted after `schedule` | `forbidden key closures for record` | 1201 | `94331ed4dba304d800895d32a8b0287ca362e164d83040b38e6a3e48c7d1b8ab` |
+| NV-05 | V-01 | `operation=history-open` changed to `provision` (genesis pin kept) | `missing required key scope for provision` | 816 | `370fc4195094ca5a1fe8281c6861460063df939f0fdde6f280359a8f75ac2026` |
+| NV-06 | V-02 | `operation=history-open` with a seq pin (scope present) | `forbidden key scope for history-open` | 1003 | `4ac7b1f604880e1134c9f3bddb32f6d6ddd195e1f68dd448d4cc6672535ba1b8` |
+| NV-07 | V-03 | `stage=provision` with `operation=record` | `wrong stage for operation` | 1190 | `d79f4f3a1d5dab42cb4b5eb6cbbd36ee974d63b17df1a620770194363410fe98` |
+| NV-08 | V-03 | `operation=cleanup` without `plan` | `missing required key plan for cleanup` | 1188 | `5f3afff82f881cb595239d7e12ed57cf71a72715b716031b6084ade2d19a5242` |
+| NV-09 | V-03 | generation 4 presented when the journal high-water is 4 | `generation not strictly increasing` | 1187 | `5af1dca3491699dd6651a9d2eb215a385fcafd3a487a29b0479fbd4a786b966f` |
+| NV-10 | V-03 | pin one record behind the head (stale) | `stale or wrong pin` | 1187 | `5af1dca3491699dd6651a9d2eb215a385fcafd3a487a29b0479fbd4a786b966f` |
+| NV-11 | V-03 | `receipt` digest of another guest's receipt | Syntactically valid; refused by a join (see note) | 1187 | `6225dce8712e3de80f0852826c1be3aed68ad3cd3695eae6089066624de2b357` |
+| NV-12 | V-03 | `guest=gasgb-windows` in the S1 record | Syntactically valid; refused by a join (see note) | 1189 | `a347d32c1da948d2540d43207c4aa756fe0a14525e472d08870860fec5ce4941` |
+| NV-13 | V-02 | `guest=gasgb-linux` duplicated | `duplicate key` | 1018 | `0bca44748006a1bddf613244417993fab2462eeca0ab43b12a0c569622e676ed` |
+| NV-14 | V-01 | `record_format=3` | `unsupported version` | 819 | `5332bf84a9ad2a96381429962a176a1aa9f0cd74311ded727b9d8eeca62d0a83` |
+| NV-15 | V-01 | trailing empty line | `framing` | 820 | `0e3b8c9791a755d180e0c84986f9bfa2daa65be22a16ea6eea85c821319181df` |
+| NV-16 | V-01 | CR LF line ends | `forbidden byte CR` | 833 | `8cc3399317feabe9a203d5ec95976986264591e841d789d1e2677cb7474b5264` |
+| NV-17 | V-01 | `stage` and `generation` swapped | `reordered keys` | 819 | `768938ecf9dea91fe356ec62b282ae38963f93b9d9834c969abee74b5bba43cd` |
+| NV-18 | V-03 | `vm` in uppercase | `noncanonical identifier vm` | 1187 | `d0c26099bf18002eebe2c044e538434aaabfe1a01d705285d1f6c8b832ec22a0` |
+| NV-19 | V-03 | `plan=none` added (forbidden for record) | `forbidden key plan for record` | 1197 | `a4262b9f16803721e1ed35fe69824b7ea0dda8c47a2e64ce56b67b73422a1da7` |
+| NV-20 | V-05 | `recovers=none` and `adopts_correction=none` | `reconcile names nothing` | 1217 | `2984b883ff282557ebb56ae12b766e45108522143909a0aea8d2b7f39712c3d3` |
+| NV-21 | V-03 | `operations=record,export` (Revision 2 plural key) | `unknown key operations` | 1195 | `7fae47083ff3821be4b3bbdc9cdf9250a25eeae035f9098b4a1f981b244cdfdf` |
+| NV-22 | V-01 | `prior=` empty | `empty value` | 815 | `0f80f4902e6b58545d7024731753ccd3f6760aec1be4129438594dcae82417a8` |
+
+**Notes on the negative vectors:**
+- **NV-09 and NV-10 have the same bytes as V-03.** They are refused only in context: NV-09 when the journal's
+  highest generation is already 4; NV-10 when the acknowledged head has moved past seq 89.
+- **NV-11 and NV-12 are syntactically valid** and are refused by joins:
+  - NV-11 (substituted receipt): host C2 (receipt ≠ the scope's enrolment copy); guest G4 (digest of the medium's
+    receipt ≠ the record's `receipt`, or the machine/SMBIOS mismatch);
+  - NV-12 (wrong guest): host C2 (the scope's SCOPE-OPENED names `gasgb-linux`); guest G3/G4.
+- Every refusal occurs before any journal write: the authority checks run before TRANSITION-OPEN.
 
 ---
 
-## 22. Integrated lifecycle and transition table (DR-08) [PROP]
+## 20. Transition table and invariants (CR-07, CR-12) [PROP]
 
-Revision 1's S00–S24, P1–P2 and T01–T20 are **replaced**. Old state counts are not kept for appearance (§31 and the
-traceability document map them). All states are derived from committed journal records (§8). **Historical facts**
-(records) are kept separate from **current authorization** (the A of an open transition, which exists only while the
-transition is open).
+### 20.1 Transitions
 
-### 22.1 Scope and history states
+Each row is one transition under one authority (§16.2). Diagrams (§21) and traces (§22–§24) are derived from this
+table. **Common to every row:**
 
-| State | Derived from | Meaning |
+| Column | Common rule |
+|---|---|
+| Required authority | One owner-approved R1 record, with exactly the row's `operation`, pinned at the exact current head, at the next generation; owner channel `match` (§16.2, §18.1) |
+| Required ownership | E1 then E0 held by the executor (§9.2). Effect-host verbs run only in the transition's effect host, which holds E1 for life. `reconcile` runs an observe-only effect host. |
+| Applicable deadline | M_adm at TRANSITION-OPEN (§10.8); D_ctrl per slot at the gate (§10.3); guest `admit_by` and per-sub-effect deadlines (§12.6) |
+| Authoritative records | TRANSITION-OPEN; OWNER; OBSERVATION; INTENT, INITIATED, SETTLED / ABANDONED / OUTSTANDING per slot; TRANSITION-CLOSED or TRANSITION-STOPPED; plus the distinctive records below. All are acknowledged on J, A and B (§8.4). |
+| Permitted effects | Exactly the A slots (§11.3), each through C1–C10 (§11.2) |
+| Prohibited effects | Every effect not in A; any slot whose INTENT is not acknowledged; any initiation after D_ctrl − g; any effect while degraded or quarantined; any effect while another transition is open or a slot is OUTSTANDING (except `reconcile`); checkpoint, merge, Saved resume or discard, `Restart-VM` |
+| Settlement | SETTLED with the expected post-state positively attributed, or NO-EFFECT with finality; otherwise OUTSTANDING (§10.5) |
+| Interruption and recovery | The transition stays open. Recovery is a `reconcile` under a fresh pinned authority (§9.7). Its remainder runs under a new ordinary authority with `after=`. |
+
+**Per-operation specifics:**
+
+| Operation | Additional preconditions | Slots (A) | Distinctive records | Additional prohibited | Resulting state | Specific interruption handling |
+|---|---|---|---|---|---|---|
+| `history-open` | §16.5 false-first-scope checks; A and B identities and the domains declaration observed | Workspace root; `workspace.id` | GENESIS (seq 1, before TRANSITION-OPEN) | Any workspace byte before GENESIS is acknowledged | History open | Genesis recovery (§9.10) |
+| `provision` | Predecessor validation (§16.6); installation ISO digest observed = `media` | Nonce directory; define; configure (×3 groups); VHD create ×2; attach ×2; DVD attach | SCOPE-OPENED; IDENTITY ×4 | A VM without the creation tag; a path outside the nonce directory | PROVISIONED | Class-J finality; tag/nonce attribution (§9.6, §9.8); or `retire-provision` |
+| `setup` | VM Off; only the installation DVD attached | Start; Off observation (witnessed enrolment happens during the run); DVD detach | — | Any epoch medium; any recording authority | ENROLLED (receipt created off-host) | Off observed with finality; remainder detach |
+| `retire-provision` | §9.9 applicability; plan approved | Exactly the plan lines | — | Unattributed or ambiguous resources | Abandoned resources retired | Remainder plan lines |
+| `record` (launch) | Previous launch TERMINAL; receipt joins (§13.3) | Per epoch: build, attach, start, stop; then mount, claims, unmount, detach | LAUNCHED; EPOCH-COMMITTED; MEDIUM-BUILT; LAUNCH-TERMINAL | Medium build before EPOCH-COMMITTED is acknowledged; a second possibly active epoch | Launch TERMINAL | U8 → close-launch remainder (§12.4) |
+| `record` (close-launch remainder) | `after` = TRANSITION-RESOLVED | Mount, claims, unmount, detach | LAUNCH-TERMINAL | EPOCH-COMMITTED; start | Launch TERMINAL | Again a remainder |
+| `export` | §14.4 | Mount; claims; directory; batches; manifest; unmount | EXPORT-SETTLED | Overwrite or delete of an earlier attempt | EXPORTED | Partial attempt retained; next `x<k+1>` |
+| `preserve` | Export settled; A and B identities | Copies to A; copies to B; custody verification; receipt and plan documents | DOCUMENT; OBSERVATION `custody` | Overwrite at a destination | PRESERVED (receipt approved off-host) | Partial copies retained; new create-new names |
+| `cleanup` | Receipt approved; plan approved; §15.4 per source-removal slot | Exactly the plan lines | OBSERVATION `custody` | Source removal without two verified copies | RETIRED | Remainder after reconcile; degraded → restoration first |
+| `close-scope` | RETIRED; every launch TERMINAL; nothing OUTSTANDING | Closure document at J, A, B | SCOPE-CLOSED | — | CLOSED | Remainder |
+| `final-preserve` | Every scope CLOSED and VERIFIED (`closures`) | History verification; inputs; final receipt; final plan | DOCUMENT ×4 | Any retirement | FC2 | Remainder; COPY-RESTORED if a copy is missing |
+| `final-closeout` | Final receipt approved; plan approved | Plan lines; survivor at A; survivor at B | FINAL-SETTLED; DOCUMENT; HISTORY-SEALED | Any record after HISTORY-SEALED; retirement of J, A or B content | FC6 SEALED | §17.4 at every boundary |
+| `reconcile` | `recovers` or `adopts_correction` | Observe only | FINALITY; RECONCILED; TRANSITION-RESOLVED; CORRECTION-*; MIRROR-STATE | Every mutation | Classification only | A later `reconcile` lists it in `recovers` |
+| `reconcile` (restoration, §8.6) | Owner-approved `custody` naming B′ | Copy the history and documents to B′ (the only reconcile mutation: create-new at a new destination) | MIRROR-STATE `restored` | Any workspace, VM or source effect | Protection restored | Partial B′ copies retained; repeat |
+
+The restoration row is the only reconcile shape that creates anything, and what it creates is copies at a new
+destination. It never touches the workspace or VMs.
+
+### 20.2 Governing invariants I-1 to I-8 (preserved, re-mapped)
+
+| Invariant | Revision 3 enforcement | Section |
 |---|---|---|
-| H0 NO-HISTORY | No GENESIS; destination holds only `prior` histories | Genesis possible |
-| H1 HISTORY-OPEN | GENESIS | — |
-| S-OPEN | SCOPE-OPENED (k) | Provisioning in progress |
-| S-PROVISIONED | IDENTITY (vm, disks), every provisioning slot SETTLED | Setup possible |
-| S-RECORD | SCOPE-RECORD-ADMITTED | Recording authority in force for the scope |
-| S-LAUNCH | A LAUNCHED not yet LAUNCH-TERMINAL (launch states L0–L11, §13.4) | — |
-| S-QUIESCENT | Every launch TERMINAL (or AMBIGUOUS-resolved) | Export possible |
-| S-EXPORTED | EXPORT-SETTLED (any `x`), scope custody manifest computed | — |
-| S-PRESERVED | PRESERVED-COPY for the whole custody + receipt approved (owner channel) | Retirement plan derivable |
-| S-RETIRING | A `cleanup` transition open or resolved with a remainder | — |
-| S-RETIRED | Retirement TRANSITION-CLOSED, every slot SETTLED-OK, `expect` assertions hold | — |
-| S-CLOSED | SCOPE-CLOSED (latest revision) | Status 4 (§18.5) |
-| S-VERIFIED | CLOSURE-PRESERVED + SNAPSHOT-VERIFIED + owner `closures=` in a later record | Statuses 5–6 |
-| P-RETIRING / P-RETIRED | `retire-provision` transition / PROVISION-RETIRED | Abandoned provision |
-| S-ABANDONED-CLOSED | SCOPE-CLOSED `kind=abandoned` | — |
-| F-PRESERVED | FINAL-PRESERVED | — |
-| F-HANDED-OFF | FINAL-HANDOFF + FINAL-CONTINUATION | Destination journal authoritative |
-| F-SETTLED | FINAL-SETTLED + FINAL-SURVIVOR-WRITTEN | — |
-| F-ACKNOWLEDGED | Owner register entry | Terminal |
-| X-OPEN | A transition open without close, stop or resolution | Only `reconcile` |
-| X-SUSPENDED | RECOVERY-SUSPENDED (finality pending) | Only `reconcile` |
-| Q-QUARANTINED | CORRECTION-ADOPTED with `result_state=QUARANTINED` | Preservation and owner-decided retirement only |
+| I-1 Stage and lifecycle authority | R1 conditional grammar; one operation per authority; guest G3/G8 | §18.1, §12.5 |
+| I-2 Confinement | A slots; INTENT targets; effect-host H3; guest G4/G8 | §10.1, §9.3, §12.5 |
+| I-3 Immutable execution identity | A recomputed field by field at C2; derived fields bound before use | §10.1 |
+| I-4 Completeness | LAUNCHED; claims observation after the last Off; custody manifest; closure | §12.3, §14 |
+| I-5 Preservation before deletion | **Strengthened:** dual custody at A and B, verified, at every source-removal gate | §15.4 |
+| I-6 Adjacent resource and authority commitment | **Strengthened:** single D_ctrl carried to the initiator; round-trip gate | §10.3, §9.3 |
+| I-7 Installer and preparation prerequisites | Unchanged components | §32 |
+| I-8 Interruption and recovery | Fresh reconcile authority; finality per class; no mutation during recovery | §9.6, §9.7 |
 
-**Effect-level states** (per TPLAN slot, orthogonal):
+### 20.3 Derived invariants (Revision 2 DI-1 to DI-19, reassessed)
 
-PLANNED → INTENDED → (ABANDONED | INITIATED | NOT-INITIATED) → (SETTLED | NO-EFFECT | OUTSTANDING) →, after
-recovery, RECONCILED (SETTLED-OK | NO-EFFECT | AMBIGUOUS).
+| ID | Revision 3 statement | Disposition |
+|---|---|---|
+| DI-1 One authority per fact | Each fact has one record in J; mirrors are copies, not authorities; projections are disposable | Retained; snapshots removed |
+| DI-2 Activation and claim before evidence | No guest write of any kind precedes G1–G9 (claim) under an epoch whose EPOCH-COMMITTED is acknowledged and verifiable from the medium | **Revised** (one medium; commitment boundary) |
+| DI-3 Guest-verifiable enrolment association | Unchanged | Retained |
+| DI-4 Canonical A continuity | Unchanged, with TPLAN inside A | Retained |
+| DI-5 Exact effect population | A slots only; plan lines exactly for destructive transitions | Retained (PLAN-CONFIRMED consolidated) |
+| DI-6 Closed-scope succession | Unchanged | Retained |
+| DI-7 Distinct completeness concepts | C1–C9 (§14.1) | Retained, extended (C8 dual custody) |
+| DI-8 No implicit destructive authority | Unchanged | Retained |
+| DI-9 No automatic retry of ambiguous effects | Unchanged | Retained |
+| DI-10 Single live executor and no recovery while an effect host lives | E1-before-E0 ordering; the effect host holds E1 for life (§9.2) | **Revised** |
+| DI-11 Positive attribution | Unchanged; adequacy conditional on E-9 | Retained |
+| DI-12 Additive history | No byte of J or a mirror is edited, truncated or deleted, ever; the history is sealed, not handed off | **Revised** (no handoff) |
+| DI-13 Owner-pinned completeness | Pin = exact current head; one authority per transition | **Revised** (P1–P7) |
+| DI-14 Genesis before workspace | Unchanged, plus A and B prior-history check | Retained |
+| DI-15 Deadline-bounded initiation | No initiation after D_ctrl − g as measured by the initiator; late initiation detected and stops the transition | **Revised** |
+| DI-16 Bounded freshness | Host per §10.7; guest phases admitted only before `admit_by`; skew shortens | **Revised** |
+| DI-17 Dual continuing custody | Every source removal requires both A and B verified (≤ W_cust) and present (≤ W_tgt) | **Revised** |
+| DI-18 Verification inputs replaced first | Final inputs in `docs/` at J, A and B before any final retirement slot | Retained (simplified) |
+| DI-19 Finality before classification | Per class (§9.6); class J requires a job terminal, `returned-completed` or E-3-qualified VMMS restart | **Revised** |
+| DI-20 Acknowledgement before dependence (**new**) | No effect, guest release or later record depends on a record not acknowledged on all copies (or the degraded set) | New (§8.4) |
+| DI-21 Possibly active from commitment (**new**) | The host treats epoch e as possibly active from EPOCH-COMMITTED(e) until LAUNCH-TERMINAL, regardless of attachment | New (§12.1) |
+| DI-22 Single authoritative history (**new**) | J is the only writable history from GENESIS to HISTORY-SEALED; there is no transfer | New (§8.1) |
 
-### 22.2 Transition table
+Derived invariants: 22. Nine are revised, three are new, and ten are retained.
 
-Every transition has the same exclusive owner, the executor holding the lock (§9). The commitment boundary of every
-effect is §11.2 C5–C8, and every transition starts with TRANSITION-OPEN and ends with TRANSITION-CLOSED or STOPPED.
+---
 
-| T | Transition | Source → result | Authority (stage / operation) | Required records before | Exact preconditions | Permitted effects (EI) | Settlement |
+## 21. Diagrams (CR-12 §20) [PROP]
+
+### 21.1 Components and authorities
+
+```mermaid
+flowchart LR
+  OWN[Owner device<br/>register, receipts,<br/>history-report check] -- channel value --> GH[(gh owner channel)]
+  GH -- read-only query --> EX[Executor<br/>Java; holds E0]
+  EX -- EH1 stdin/stdout --> EH[Effect host<br/>PowerShell; holds E1]
+  EH -- WMI / cmdlets --> VMMS[Hyper-V VMMS]
+  EX -- in-process file I/O --> WS[(Workspace F:)]
+  EX -- append + flush --> J[(J: %ProgramData%<br/>history)]
+  EX -- mirror --> DA[(Destination A)]
+  EX -- mirror --> DB[(Destination B)]
+  VMMS --> VM[Guest VM]
+  VM -- reads --> MED[Epoch medium GASPV]
+  VM -- guard G1..G9 --> EV[(Evidence volume)]
+```
+
+### 21.2 Lock ranges and the initiation gate
+
+```mermaid
+sequenceDiagram
+  participant X as Executor (E0)
+  participant H as Effect host (E1)
+  participant V as VMMS
+  X->>X: tryLock E1, tryLock E0, verify lock id
+  X->>H: spawn; release E1
+  H->>H: lock E1 (≤ 2 s)
+  X->>H: hello k
+  X->>X: INTENT acknowledged (J, A, B)
+  X->>H: effect slot, intent_seq, intent_c
+  H->>H: H2 intent durable, H3 match, H4 observe
+  H->>X: gate (h1)
+  X->>X: C7 re-check; r = D_ctrl − now
+  X->>H: go budget_ms=r
+  H->>H: H6 tryLock E0 fails (parent alive); H7 now − h1 ≤ r − g
+  H->>V: invoke (one call)
+  H->>X: initiated gate_ms return_ms job late
+  X->>X: INITIATED acknowledged
+  H->>X: job …, post
+  X->>X: SETTLED acknowledged
+```
+
+### 21.3 Launch and epoch states
+
+```mermaid
+stateDiagram-v2
+  [*] --> U0: LAUNCHED
+  U0 --> U1: EPOCH-COMMITTED(e)<br/>possibly active from here
+  U1 --> U2: MEDIUM-BUILT
+  U2 --> U3: attach INTENT
+  U3 --> U4: attach SETTLED
+  U4 --> U5: start SETTLED
+  U5 --> U6: Off with finality
+  U6 --> U1: next epoch (Off, window done or E-claim seen)
+  U6 --> U7: LAUNCH-TERMINAL
+  U0 --> U8: interruption
+  U1 --> U8
+  U3 --> U8
+  U5 --> U8
+  U8 --> U7: reconcile + close-launch remainder
+  U5 --> U9: unauthorized change / rollback / Saved
+  U9 --> U7: owner plan
+  U7 --> U10: ISO retired
+```
+
+### 21.4 Acknowledgement
+
+```mermaid
+flowchart LR
+  E[encode line] --> W1{lengths = cached?}
+  W1 -- no --> STOP[stop; recovery only]
+  W1 -- yes --> J[write J, force, read back]
+  J --> A[write A, force, read back]
+  A --> B[write B, force, read back]
+  B --> ACK[acknowledged:<br/>dependants may start]
+  J -- fail --> STOP
+  A -- fail --> STOP
+  B -- fail --> STOP
+```
+
+### 21.5 Source-removal gate
+
+```mermaid
+flowchart TD
+  S[source-removal slot] --> P{A and B present,<br/>identity ≤ 30 s}
+  P -- no --> R[refuse; stop]
+  P -- yes --> C{every member of S verified<br/>at A and B ≤ 900 s}
+  C -- no --> R
+  C -- yes --> Q{receipt lists S with both digests;<br/>plan line in authority}
+  Q -- no --> R
+  Q -- yes --> O{fresh owner read ≤ 120 s}
+  O -- no --> R
+  O -- yes --> G[C7 gate; initiate]
+```
+
+### 21.6 Scope and history lifecycle
+
+```mermaid
+stateDiagram-v2
+  [*] --> HistoryOpen: GENESIS
+  HistoryOpen --> Opened: SCOPE-OPENED
+  Opened --> Provisioned
+  Provisioned --> Enrolled
+  Provisioned --> Retired: retire-provision
+  Enrolled --> Recording
+  Recording --> Exported
+  Exported --> Preserved
+  Preserved --> Retired: cleanup
+  Retired --> Closed: SCOPE-CLOSED
+  Closed --> Verified: owner names closure
+  Verified --> Opened: successor scope
+  Verified --> FC1: final-preserve
+  FC1 --> FC2
+  FC2 --> FC3: final-closeout
+  FC3 --> FC4: FINAL-SETTLED
+  FC4 --> FC5: survivor at A and B
+  FC5 --> FC6: HISTORY-SEALED
+  FC6 --> [*]
+```
+
+### 21.7 Recovery
+
+```mermaid
+flowchart TD
+  I[interruption] --> L{E1 acquirable?}
+  L -- no --> WAIT[refuse; effect host still live]
+  L -- yes --> E0{E0 acquirable?}
+  E0 -- no --> WAIT2[refuse; executor live]
+  E0 -- yes --> CMP[compare J, A, B<br/>torn / divergent?]
+  CMP --> F[FINALITY per slot]
+  F -- pending --> STP[TRANSITION-STOPPED finality-pending]
+  F -- established --> O[OBSERVATION]
+  O --> RC[RECONCILED]
+  RC --> RES[TRANSITION-RESOLVED remainder]
+  CMP -- torn/divergent --> CP[CORRECTION-PROPOSED]
+  CP --> AD[owner adoption: reconcile authority]
+  RES --> REM[remainder: ordinary authority with after=]
+```
+
+Diagrams: 7 (Revision 2: 12). The two delegate diagrams, the two-media diagram, the handoff diagram and the snapshot
+diagram are removed together with the mechanisms they depicted.
+
+---
+
+## 22. Trace A: complete cold Linux-to-Windows lifecycle (CR-08) [PROP; manufactured; nothing executed]
+
+### 22.1 Composition
+
+Trace A runs from genesis to sealed history: two closed scopes and no interruption. Every row is one transition under
+one owner authority. Each pin is the previous row's last seq, which the generator script verified (§19.1). Owner reads
+are the executor's automatic channel reads (open, designated and idle refresh) and are not owner actions (§16.4).
+
+| Row | Operation | Gen | Scope | Pin (`history_head` seq) | Seqs | Records | Owner reads | Principal records | Vector |
+|---|---|---:|---|---|---|---:|---:|---|---|
+| A01 | `history-open` | 1 | — | `genesis` | 1–12 | 12 | 1 | GENESIS (1); TRANSITION-OPEN (2) | V-01, V-07 |
+| A02 | `provision` | 2 | S1-gasgb-linux | 12 | 13–69 | 57 | 10 | SCOPE-OPENED; IDENTITY ×4 | V-02 |
+| A03 | `setup` | 3 | S1 | 69 | 70–89 | 20 | 9 | Start; Off; DVD detach (enrolment witnessed during the run) | — |
+| A04 | `record` | 4 | S1 | 89 | 90–138 | 49 | 13 | LAUNCHED 92; EPOCH-COMMITTED 94; MEDIUM-BUILT 99; LAUNCH-TERMINAL 136 | V-03, V-06, V-08 to V-11 |
+| A05 | `export` | 5 | S1 | 138 | 139–174 | 36 | 3 | EXPORT-SETTLED `x1` | — |
+| A06 | `preserve` | 6 | S1 | 174 | 175–220 | 46 | 2 | Copies to A and to B; custody; receipt and plan DOCUMENTs | — |
+| (owner) | Receipt approval S1 | — | — | — | — | — | — | Retention channel | — |
+| A07 | `cleanup` | 7 | S1 | 220 | 221–304 | 84 | 12 | OBSERVATION `custody` per source removal (233 for the evidence disk) | V-12 |
+| A08 | `close-scope` | 8 | S1 | 304 | 305–314 | 10 | 2 | SCOPE-CLOSED 313 | V-13 |
+| (owner) | Closure verification S1 (named in A09 `closures`) | — | — | — | — | — | — | — | — |
+| A09 | `provision` | 9 | S2-gasgb-windows | 314 | 315–371 | 57 | 10 | Predecessor validation; SCOPE-OPENED | V-04 |
+| A10 | `setup` | 10 | S2 | 371 | 372–397 | 26 | 15 | Longer Windows setup run (idle refreshes) | — |
+| A11 | `record` | 11 | S2 | 397 | 398–446 | 49 | 13 | Launch | — |
+| A12 | `export` | 12 | S2 | 446 | 447–482 | 36 | 3 | EXPORT-SETTLED | — |
+| A13 | `preserve` | 13 | S2 | 482 | 483–528 | 46 | 2 | A and B copies; receipt | — |
+| (owner) | Receipt approval S2 | — | — | — | — | — | — | — | — |
+| A14 | `cleanup` | 14 | S2 | 528 | 529–612 | 84 | 12 | Custody per source removal | — |
+| A15 | `close-scope` | 15 | S2 | 612 | 613–622 | 10 | 2 | SCOPE-CLOSED | — |
+| (owner) | Closure verification S2 (named in A16 `closures`) | — | — | — | — | — | — | — | — |
+| A16 | `final-preserve` | 16 | final | 622 | 623–642 | 20 | 2 | OBSERVATION `history`; inputs; final receipt; final plan | — |
+| (owner) | Final receipt approval | — | — | — | — | — | — | — | — |
+| A17 | `final-closeout` | 17 | final | 642 | 643–683 | 41 | 4 | FINAL-SETTLED 673; survivor at A and B; HISTORY-SEALED 683 | V-14 to V-16 |
+| (owner) | Final acknowledgement (register entry) | — | — | — | — | — | — | — | — |
+
+**Totals:** 683 records; 17 generations; 115 automatic owner-channel reads; 25 mandatory owner actions (§16.4).
+
+**How exact the record counts are.**
+- **A01, A04 and A17** are itemized exactly below.
+- **The other rows** are illustrative allowances built from the same components: TRANSITION-OPEN; OWNER; per slot,
+  OBSERVATION, INTENT, INITIATED and SETTLED; designated and idle OWNER refreshes; the transition-specific records;
+  TRANSITION-CLOSED. Their exact counts depend on observation and refresh timing, and on the member population of the
+  exports.
+- **What the trace demonstrates does not depend on those counts:** pin = previous last seq; strictly increasing
+  generation; one operation per authority; no generation reused.
+
+### 22.1a Per-transition walk against the transition table (§20.1)
+
+Each row satisfies the common rules of §20.1 and the per-operation row of its operation. Fields given once in §20.1 are
+not repeated:
+- **Ownership:** E1 + E0, plus an effect host for J/H slots.
+- **Initiation:** C7/H7 gate, then INITIATED.
+- **Settlement:** SETTLED per slot.
+- **Interruption:** the transition stays open, and recovery is a `reconcile` under a fresh pin.
+
+**Stages:**
+- A01–A03 and A09–A10 are `provision`;
+- A04–A08 and A11–A15 are `record`;
+- A16–A17 are `closeout`.
+
+**Controlling deadline of every slot:** D_ctrl (§10.3) under that row's `valid_until` and `freshness`
+`P2|600|120|30|30|900|1800|60|2|2`.
+
+The "Record identities" column names the identities the authority and its A bind (§18.1, §18.2).
+
+| Row | Source state | Record identities | Required observations | Effect population (A slots) | Designated (W_des) slots | Resulting head | Resulting state | Recovery disposition |
+|---|---|---|---|---|---|---:|---|---|
+| A01 | No history; workspace root absent | V-01; `custody` (A, B, domains); `exec`; `limits` | Inventory: J absent, A/B roots, workspace | Root dir; `workspace.id` | — | 12 | History open | Genesis recovery (§9.10) |
+| A02 | History open, no scope | V-02 (`guest`, `media`, `closures=none`) | Installation ISO digest; target per slot; resources per storage-increasing slot | Nonce dir; define; configure ×3; VHD create ×2; attach ×2; DVD attach | All VM-class slots | 69 | S1 PROVISIONED | Class-J finality; tag/nonce attribution; or `retire-provision` |
+| A03 | S1 PROVISIONED | Record gen 3 (`vm`, `bios`, `media`) | VM Off; installation DVD only | Start; Off observation; DVD detach | Start, detach | 89 | S1 ENROLLED; Linux receipt created off-host | Off observed; remainder detach |
+| A04 | S1 ENROLLED; receipt verified by the owner | V-03 (`vm`, `bios`, `machine`, `receipt`, `schedule`); V-06 A | Target per slot; VM Off; ISO re-hash before attach; claims after the last Off | Build; attach; start; stop; mount; claims; unmount; detach (V-06) | Attach, start, stop, mount, unmount, detach; EPOCH-COMMITTED | 138 | Launch 1 TERMINAL | U8 → close-launch remainder (Trace B1) |
+| A05 | Launch TERMINAL | Record gen 5 (same identities) | VM Off, not Saved; resources per batch | Mount; claims; dir; batches; manifest; unmount | Mount, unmount | 174 | S1 EXPORTED (`x1`) | Partial attempt retained; `x2` |
+| A06 | EXPORTED | Record gen 6 | Destination identities of A and B | Copies to A; copies to B; custody verification; receipt and plan documents | — | 220 | S1 PRESERVED; receipt approved off-host | Partial copies retained |
+| A07 | PRESERVED; receipt and plan approved | Record gen 7 (`plan`) | Custody (both destinations) ≤ 900 s; presence ≤ 30 s; targets | Exactly the plan lines (unregister, disks, ISO, export members, directories, projection) | Unregister and every source removal | 304 | S1 RETIRED | Remainder; degraded → restoration (Trace C) |
+| A08 | RETIRED | Record gen 8 | Closure inputs at A and B | Closure document | SCOPE-CLOSED | 314 | S1 CLOSED; verified by the owner off-host | Remainder |
+| A09 | S1 CLOSED and VERIFIED | V-04 (`closures` = S1) | Predecessor resources absent; closure documents at A and B | As A02 | As A02 | 371 | S2 PROVISIONED | As A02 |
+| A10 | S2 PROVISIONED | Record gen 10 | As A03 | As A03 | As A03 | 397 | S2 ENROLLED; Windows receipt off-host | As A03 |
+| A11 | S2 ENROLLED | Record gen 11 (S2 identities) | As A04 | As A04 | As A04 | 446 | Launch TERMINAL | As A04 |
+| A12–A15 | As A05–A08 for S2 | Gens 12–15 | As A05–A08 | As A05–A08 | As A05–A08 | 482, 528, 612, 622 | S2 EXPORTED → PRESERVED → RETIRED → CLOSED and VERIFIED | As A05–A08 |
+| A16 | Both scopes VERIFIED | Gen 16 (`closures` = S1, S2) | OBSERVATION `history` (J = A = B) | History verification; inputs to `docs/`; final receipt; final plan | — | 642 | FC2; final receipt approved off-host | §17.4 |
+| A17 | FC2; final receipt and plan approved | Gen 17 (`plan`, `final_receipt`) | Inventory; custody of the final inputs; targets | Plan lines; survivor at A; survivor at B | `workspace.id`; FINAL-SETTLED; survivors; seal | 683 | FC6 SEALED; then FC7 owner acknowledgement | §17.4; Trace B2 |
+
+**Walk result.** Every transition proceeds under the corrected rules, and **no transition is blocked**. The earliest
+transitions that could block are A04 and A11 (if E-8 fails) and any class-J interruption (if E-3 fails). Neither is
+part of the uninterrupted Trace A (§30.3).
+
+### 22.2 A01 itemized (seq 1–12)
+
+| Seq | Record | Note |
+|---:|---|---|
+| 1 | GENESIS | V-07; `record` = SHA-256(V-01); binds the lock, mirrors A and B, and domains |
+| 2 | TRANSITION-OPEN `history-open` gen 1 | Exception to P2 for genesis only: the pin is `genesis` and TRANSITION-OPEN follows GENESIS |
+| 3 | OWNER n=1 `match` | The read was taken before GENESIS was written; journaled here |
+| 4 | OBSERVATION `inventory` | J for the history absent before genesis; A and B roots hold no history (`prior=none`); the workspace root is absent |
+| 5 | OBSERVATION `target` slot 1 | — |
+| 6–8 | INTENT, INITIATED, SETTLED slot 1 | Workspace root directory create (P) |
+| 9–11 | INTENT, INITIATED, SETTLED slot 2 | `workspace.id` create-new (P) |
+| 12 | TRANSITION-CLOSED | — |
+
+### 22.3 A04 itemized (seq 90–138): the launch
+
+Seq 90 to 104 are V-08 exactly. They run from TRANSITION-OPEN through OWNER, LAUNCHED, OWNER and EPOCH-COMMITTED,
+then the medium build (OBSERVATION, INTENT, INITIATED, SETTLED, MEDIUM-BUILT), then the attach (OWNER, OBSERVATION,
+INTENT 102, INITIATED 103, SETTLED 104).
+
+| Seq | Record | Note |
+|---:|---|---|
+| 105–109 | OWNER, OBSERVATION, INTENT, INITIATED, SETTLED slot 3 | VM start (J, designated; V: Off, exactly the epoch medium) |
+| 110–114 | OWNER ×5 | Idle refresh every 300 s during the guest run |
+| 115–119 | OWNER, OBSERVATION, INTENT, INITIATED, SETTLED slot 4 | Graceful stop to Off (J). The executor then waits until `not_after` (10:31:06) has passed, which is a delay and not an effect. |
+| 120–124 | OWNER, OBSERVATION, INTENT, INITIATED, SETTLED slot 5 | Read-only mount (H) |
+| 125 | OBSERVATION `claims` | Claims after the last Off: E-claim, the P-claims and OUTCOMEs of D-8-identity/a1 and D-8-linux-exclusion/a1 |
+| 126–130 | OWNER, OBSERVATION, INTENT, INITIATED, SETTLED slot 6 | Unmount (H) |
+| 131–135 | OWNER, OBSERVATION, INTENT, INITIATED, SETTLED slot 7 | Epoch medium detach (J) |
+| 136 | LAUNCH-TERMINAL `state=TERMINAL` | All five terminal conditions hold (§12.3) |
+| 137 | OBSERVATION `inventory` | — |
+| 138 | TRANSITION-CLOSED | — |
+
+The 13 owner reads are 91, 93, 100, 105, 110–114, 115, 120, 126 and 131.
+
+### 22.4 A17 itemized (seq 643–683): final closeout
+
+| Seq | Record | Note |
+|---:|---|---|
+| 643 | TRANSITION-OPEN `final-closeout` gen 17 | Pin 642 |
+| 644 | OWNER n=1 | — |
+| 645 | OBSERVATION `inventory` | Final population equals the final plan |
+| 646–660 | Slots 1–5: INTENT, INITIATED, SETTLED each | Installation ISOs ×2, projection, two empty directories (P; not source removals) |
+| 661 | OWNER n=2 | Designated: source removal of `workspace.id` |
+| 662 | OBSERVATION `custody` | The preserved `workspace.id` bytes and final inputs verified at A and B |
+| 663 | OBSERVATION `target` slot 6 | — |
+| 664–666 | INTENT, INITIATED, SETTLED slot 6 | `workspace.id` delete (§17.3 conditions hold) |
+| 667 | OBSERVATION `target` slot 7 | — |
+| 668–670 | INTENT, INITIATED, SETTLED slot 7 | Workspace root delete (empty) |
+| 671 | OBSERVATION `inventory` | The plan's `expect` holds |
+| 672 | OWNER n=3 | Designated: covers FINAL-SETTLED and both survivor slots (each within W_des = 120 s of this read) |
+| 673 | FINAL-SETTLED | V-14 (`slots=7`) |
+| 674–676 | INTENT, INITIATED, SETTLED slot 8 | Survivor `FINAL-CLOSEOUT.txt` create-new at A. INTENT `expect` = SHA-256(V-16). |
+| 677–679 | INTENT, INITIATED, SETTLED slot 9 | Survivor create-new at B |
+| 680 | DOCUMENT `survivor` | `copies=j,a,b` |
+| 681 | OWNER n=4 | Designated for the seal |
+| 682 | OBSERVATION `history` | J, A and B identical through 681; survivor verified at A and B |
+| 683 | HISTORY-SEALED | V-15; the history's last record. The executor exits, and the OS releases E0 and E1. |
+
+### 22.5 What Trace A demonstrates
+
+| Property | Where |
+|---|---|
+| One authority per transition; exact pins | Every row: pin = the previous row's last seq |
+| Strictly increasing generation; no reuse | 1–17 |
+| Genesis | A01 (V-01, V-07) |
+| Provision bootstrap | A02 is pinned at A01's end (12), not at genesis |
+| Setup and enrolment | A03; receipt created off-host; joined in A04 (V-03 `receipt`) |
+| Launch, activation and claims | A04 (§22.3) |
+| Export and dual preservation | A05, A06 |
+| Cleanup and closure with separate pins | A07 pin 220, A08 pin 304 |
+| Successor validation | A09: `closures` = S1's closure (V-04); predecessor resources absent |
+| Final preservation and sealing | A16, A17 (§22.4) |
+| Owner actions | 25, sequential (§16.4) |
+
+---
+
+## 23. Trace B: interruptions, recovery and final closeout under failure (CR-09) [PROP; manufactured]
+
+Trace B branches from Trace A. A branch's records replace Trace A's from the branch point onward, so seq numbers
+coincide with Trace A's only before the branch point.
+
+### 23.1 B1: executor killed during the launch, after the attachment was initiated
+
+**Branch point:** after seq 103 (INITIATED, slot 2 attach, `job=none`). The executor process is killed before writing
+SETTLED. The VM is Off and the medium is attached; the effect host exits on broken stdout (§9.4).
+
+**Reconcile, generation 5** (V-05: pin `103|<chain>`, `recovers` = A04's TRANSITION-OPEN chain):
+
+| Seq | Record | Note |
+|---:|---|---|
+| — | Acquisition | E1 free (the effect host has exited), E0 free (the executor is dead). J, A and B are identical through 103. |
+| 104 | TRANSITION-OPEN `reconcile` gen 5 | — |
+| 105 | OWNER n=1 | — |
+| 106 | FINALITY slot 2 `basis=returned-completed` | INITIATED 103 recorded `job=none`, so the call returned completed (§9.6) |
+| 107 | OBSERVATION `vm-state` | VM Off; epoch medium attached at SCSI 0:62 with the ISO equal to MEDIUM-BUILT |
+| 108 | RECONCILED slot 2 `SETTLED-OK` | — |
+| 109 | TRANSITION-RESOLVED | `remainder` = close-launch: mount, claims, unmount, detach, terminal |
+| 110 | TRANSITION-CLOSED (reconcile) | A04 is resolved. Epoch 1 stays **possibly active** (committed at 94) until LAUNCH-TERMINAL. |
+
+**Original authority expired.** The interruption is discovered only after Gen 4's `valid_until`
+(2027-01-08T18:00:00.000Z) has passed. Generation 5 is its own authority (`valid_until` 2027-01-09T18:00:00.000Z) and
+never re-admits Gen 4's A (§9.7).
+
+**Generation 6** is an ordinary `record` authority with `after` = chain 109 (seq 111 onward):
+1. Its A contains only close-launch slots. It cannot commit an epoch, because the original s_1 is lost (§12.4).
+2. The executor observes the VM Off. It waits until `not_after` (10:31:06) has passed: the medium is attached, and a
+   start by anyone else would be an ANOMALY, but the wait closes the window whatever happens.
+3. Mount; claims observation (none: the VM never started); unmount; detach; LAUNCH-TERMINAL.
+4. The a1 attempts are classified `UNRESOLVED-NOT-CLAIMED`.
+
+**Generation 7** is a new `record` launch: `launch_seq=2` and new attempts a2. G7 refuses any medium of launch 1.
+
+**B1′ safe-refusal sub-branch.** The effect host dies at H8: the WMI call may have been made, but no `initiated` line
+was sent. So the journal holds INTENT 102 with no INITIATED and no job id.
+- Under reconcile, slot 2 is class J with no INITIATED. FINALITY `basis=pending` (§9.6).
+- Then TRANSITION-STOPPED `cause=finality-pending`. A04 stays open, and everything except `reconcile` refuses.
+- Finality can come only from a VMMS-restart observation under E-3, which needs a separately authorized restart.
+- This is the honest cost of affirmative finality (§30.3).
+
+**B1″ executor killed after EPOCH-COMMITTED (94), before the build settled.**
+- Finality for the build slot is class H. A partial ISO is classified by observation (AMBIGUOUS if it is present and
+  its digest is unknown).
+- The epoch is possibly active, but no medium can carry s_1 unless the build completed. If the build completed and
+  the ISO was never attached, no guest can read it.
+- The close-launch remainder proceeds as in B1, and the partial or complete ISO is retained, counted and listed as a
+  custody member.
+
+### 23.2 B2: interruptions during final closeout
+
+**Final-closeout boundaries.** §17.4 gives the authoritative history and recovery owner at every boundary. Those
+boundaries are:
+- final preservation (A16 slots);
+- final receipt (the owner approval between A16 and A17);
+- retirement intent and initiation (A17 slots 1–7);
+- interrupted retirement (B2a);
+- workspace identity removal (B2a);
+- final settlement (FINAL-SETTLED 673);
+- survivor creation (B2b);
+- lock release (exit after HISTORY-SEALED, §17.5);
+- owner acknowledgement (FC7).
+
+**Why the former handoff ambiguity cannot occur.** Revision 2's counterexample A required two candidate authoritative
+histories: the workspace journal and a destination continuation. Revision 3 has exactly one writable history (J),
+whose acknowledged prefix is also held at A and B. At no boundary is there a second history to select. Recovery
+records are appended to the same J and mirrored like every other record.
+
+**B2a: crash during the `workspace.id` delete.** Branch after seq 664 (INTENT slot 6, A17).
+- **Reconcile, generation 18** (pin 664):
+  - 665 TRANSITION-OPEN;
+  - 666 OWNER;
+  - 667 FINALITY slot 6 `exited-P` (E0 and E1 acquired);
+  - 668 OBSERVATION `target`: the marker is absent → 669 RECONCILED `SETTLED-OK`; if it were present → `NO-EFFECT`;
+  - 670 TRANSITION-RESOLVED, with `remainder` = slot 7 (root), FINAL-SETTLED, survivor ×2 and seal;
+  - 671 TRANSITION-CLOSED.
+- **Generation 19** is `final-closeout` with `after` = chain 670 and the same `plan` and `final_receipt`. Its A
+  contains the remainder.
+- **No workspace file is needed for any of this:** the history is located from the authority's `history` field, and
+  the marker's bytes have been in `docs/` since FC2.
+
+**B2b: power loss tears J during the survivor write.** Branch after seq 674 (INTENT slot 8, survivor at A,
+acknowledged). The executor creates the survivor at A, then power fails while INITIATED is being written to J. J
+holds 361 torn bytes after 674. Mirrors A and B end at 674, because W3 never ran for 675. The survivor file at A is
+complete, as observed in this branch.
+
+| Seq | Record | Note |
+|---:|---|---|
+| — | Acquisition | After host restart: E1 and E0 free. Comparison finds J = A = B through 674, plus J's torn tail (offset 281,344, length 361). All transitions except `reconcile` refuse. |
+| 675 | SEGMENT-OPEN (segment 2, in all three copies) | `torn=j:281344:361:<sha256>`; segment 1 of J is untouched |
+| 676 | TRANSITION-OPEN `reconcile` gen 18 (pin 674) | `recovers` = A17's TRANSITION-OPEN chain |
+| 677 | OWNER n=1 | — |
+| 678 | OBSERVATION `history` | Three-copy comparison; the torn bytes are listed |
+| 679 | FINALITY slot 8 `exited-P` | — |
+| 680 | OBSERVATION `target` (survivor at A) | Present; SHA-256 = INTENT 674 `expect` |
+| 681 | OBSERVATION `target` (survivor at B) | Absent (slot 9 never intended) |
+| 682 | RECONCILED slot 8 `SETTLED-OK` | — |
+| 683 | CORRECTION-PROPOSED `TORN-TAIL` | V-18: `recovery_record=676`, `finality=679`, `observed=680,681`, `result_state=CONTINUE` |
+| 684 | TRANSITION-RESOLVED | `remainder` = survivor at B, DOCUMENT, seal |
+| 685 | TRANSITION-CLOSED | — |
+
+**Generation 19 adopts the correction:** a `reconcile` authority with `adopts_correction` = chain 683.
+- 686 TRANSITION-OPEN;
+- 687 OWNER;
+- 688 CORRECTION-ADOPTED;
+- 689 TRANSITION-CLOSED.
+
+**Generation 20** is `final-closeout` with `after` = chain 684:
+- 690 TRANSITION-OPEN;
+- 691 OWNER (designated);
+- 692–694 survivor create-new at B. Its bytes are copied from A after verifying SHA-256 = V-16; they were already
+  fixed by INTENT 674.
+- 695 DOCUMENT `survivor`;
+- 696 OWNER;
+- 697 OBSERVATION `history`;
+- 698 HISTORY-SEALED.
+
+**Exactly one authoritative history at every point.** At each instant it is the acknowledged prefix of J, A and B.
+The torn bytes stay preserved in J's segment 1, and are named by SEGMENT-OPEN 675 and by CORRECTION 683.
+`FINAL-SETTLED` (673) is unchanged; the survivor's `settled` still names it.
+
+### 23.3 B3: other interruption branches (compact)
+
+| Branch | Point | Recovery | Remainder |
+|---|---|---|---|
+| IB-1 | A02, during VM define (job id recorded) | FINALITY `job-terminal` once the job is Completed; tag attribution → SETTLED-OK + IDENTITY | Provision remainder |
+| IB-2 | A02, define with the job lost | FINALITY pending → STOPPED (§9.6) | Requires E-3 + an authorized VMMS restart |
+| IB-3 | A05, copy batch 2 | FINALITY `exited-P`; partial member observed → AMBIGUOUS for the batch; `x1` retained | Export `x2` under a new authority (X_max) |
+| IB-4 | A06, copy to B | FINALITY `exited-P`; partial file at B → AMBIGUOUS; never deleted | New create-new name at B (`.r2`); custody recomputed |
+| IB-5 | A07, before the evidence-disk delete INTENT | Nothing to classify; TRANSITION-RESOLVED, remainder = the rest of the plan | Cleanup remainder |
+| IB-6 | A07, during VM unregister | FINALITY by job; post-state observed | Remainder |
+| IB-7 | A08, before SCOPE-CLOSED | TRANSITION-RESOLVED | close-scope remainder |
+| IB-8 | Between A15 and A16 | Nothing open | — |
+| IB-9 | A16, during the inputs copy to `docs/` | FINALITY `exited-P`; document copies compared; missing copy → CORRECTION `COPY-RESTORED` | final-preserve remainder |
+| IB-10 | After HISTORY-SEALED | Nothing | — |
+
+---
+
+## 24. Trace C: custody and retirement under destination failure (CR-10) [PROP; manufactured]
+
+**Starting conditions (manufactured):**
+
+| Item | Value |
+|---|---|
+| Original evidence population | S1 custody manifest (V-19 shows one `member` line). Attempts D-8-identity/a1 (`COMPLETE`) and D-8-linux-exclusion/a1 (`INTERRUPTED`); export `x1`; epoch ISO `GASPV-1.iso`; enrolment receipt `48c4784f…` |
+| Retained copy A and copy B | Every member, created create-new by A06 and read back with matching digests |
+| Failure-domain separation | GENESIS `domains` and the authority's `custody`: distinct observed disk serials; owner-attested enclosure, power and location |
+| Custody receipt | S1 receipt (`receipt_format=4`) with a `copy` line for both destinations and V-17's `ack`, approved through the retention channel |
+| Fresh retirement authority | Gen 7 `cleanup`, pinned at 220, `plan` = the S1 scoped plan |
+| Observations | Presence ≤ 30 s and custody ≤ 900 s for each source-removal slot (V-12 at 233) |
+
+**Setting:** A07, cleanup of S1.
+- The receipt was approved after A06, which verified every preserved member at both A and B.
+- Slot 3 is the evidence-disk delete (a source removal): OBSERVATION `custody` at seq 233 (V-12), OWNER designated,
+  INTENT, INITIATED, SETTLED.
+- Slot 4 is the epoch ISO delete, and slots 5–9 are local export member deletes. Each is a source removal.
+
+### 24.1 C1: destination B fails after verification, before removal initiation
+
+| Variant | Sequence | Result |
+|---|---|---|
+| C1a detected | B is unplugged after the custody observation (233) and before slot 3's INTENT | The next journal append (OWNER or INTENT) fails at W3 for mirror B. Nothing is acknowledged, the transition stops (W5), and no removal is initiated. |
+| C1b detected by the gate | B fails after INTENT is acknowledged, before C7 | The C7 T term (identity ≤ 30 s) requires a fresh presence observation for source removal; it fails → ABANDONED would need a journal write, which fails at W3 → stop with no initiation. Recovery classifies the slot as not initiated: FINALITY `exited-P` and the target is unchanged → NO-EFFECT. |
+| C1c undetected | B fails silently in the instant between C7 and the OS delete call | The delete proceeds. **A still holds every member of S(slot 3) verified** at 233. The next append (INITIATED) fails at W3, and the transition stops. |
+
+**Recovery for all three variants:**
+- reconcile → MIRROR-STATE `degraded`, `lost=b`;
+- every ordinary transition refuses, as do all further removals and SCOPE-CLOSED;
+- a restoration authority names B′ and copies the acknowledged history, the documents and every preserved member from
+  A (and J) to B′, verified;
+- MIRROR-STATE `restored`;
+- the cleanup remainder then runs under a new authority whose `custody` names A and B′.
+
+**What survives in every variant:** J plus mirror A hold the full history, and A holds every preserved member. The
+source is gone only in C1c, where it was removed while A's copy was verified.
+
+### 24.2 C2: destination B fails during the removal
+
+The delete of the evidence VHDX (64 GiB, D_max 300 s) is in progress when B fails.
+- The delete completes or fails. Either way the INITIATED or SETTLED append fails at W3, and the transition stops.
+- Recovery classifies the slot by finality (class P, `exited-P`) and observation: absent → SETTLED-OK; present →
+  NO-EFFECT; partial is impossible for a file delete.
+- The history is degraded and restored as in C1.
+- **Survivors:** A's verified copy of every member, and J + A for the history.
+
+### 24.3 C3: destination B fails immediately after retirement
+
+Slots 3–9 have all settled, and B fails before A08.
+- A08 (close-scope) refuses at open: the mirror is degraded and its first append fails.
+- Restoration proceeds as in C1, and then A08 runs.
+- **Survivors:** A's copies of every preserved member, the receipt (in `docs/` at J and A) and the journal (J and A).
+
+### 24.4 C4: partial multi-member retirement
+
+B fails after slot 3 (evidence disk) settled and before slot 4 (ISO).
+- Slot 4 cannot pass: its first append fails.
+- **State:** the evidence disk is retired; the ISO and the local export members remain. They are counted in
+  `accumulated`, listed in the inventory and still protected.
+- **Recovery:** degraded → restoration → a cleanup remainder authority naming slots 4–9.
+- The scope cannot close before the remainder completes (RETIRED requires every plan slot SETTLED-OK).
+
+### 24.5 Branch summary (CR-10 fields)
+
+| Field | C1 before removal | C2 during removal | C3 after retirement |
+|---|---|---|---|
+| Evidence that survives | Source + A (C1a/C1b); A only for removed members (C1c) | A | A |
+| Receipts that survive | `docs/` at J and A | Same | Same |
+| Authoritative history that survives | J + A (acknowledged prefix) | J + A | J + A |
+| May source removal initiate? | No (C1a/C1b: appends fail; the C7 presence check fails). C1c: yes, undetected, and A's verified copy survives | Already initiated | — |
+| May an initiated removal be observed to settlement? | — | Yes: by recovery (class P finality, observation) | — |
+| Subsequent effects that must refuse | Every ordinary transition until restoration (degraded, §8.6) | Same | Same, including A08 close-scope |
+| Must protection be restored? | Yes (B′) | Yes | Yes |
+| Fresh authority required | `reconcile` (MIRROR-STATE degraded); restoration authority naming B′; then a cleanup remainder authority | Same | Same; then `close-scope` |
+| Final closure status permitted | CLOSED only after restoration and remainder | Same | CLOSED only after restoration |
+
+**Survivability, not detection.** In C1c and C2 the design does not detect the failure before the irreversible effect
+completes. The property holds anyway, because A held verified copies of every removed member at the gate.
+
+### 24.6 C5: acknowledgement does not waive custody of other members
+
+S1 has attempt D-8-linux-exclusion/a1 `INTERRUPTED` (unresolved). The receipt carries V-17's `ack` for it, permitting
+plan line 3 (the evidence disk).
+- At slot 3's C3, the custody observation finds that B's copy of a **preserved** member of D-8-identity/a1 has a
+  different digest. B was altered or corrupted after approval.
+- **Result:** the slot is refused. The ack names only the unpreserved bytes of the interrupted attempt; it does not
+  permit removal while any preserved member on the disk has fewer than two verified copies (§15.5).
+- ANOMALY `verification`; MIRROR-STATE `degraded` for B's custody; restoration from A; a new receipt approval for the
+  replaced destination.
+- The ack is never extended, and the unresolved attempt stays classified as unresolved.
+
+---
+
+## 25. Scenario walkthroughs (CR-12) [PROP; design walkthroughs only, none executed]
+
+### 25.1 The 51 Revision 2 scenarios, reassessed
+
+The disposition codes are:
+- **=** retained (the Revision 2 result still holds under the Revision 3 contract);
+- **R** revised (the result now follows from a different contract);
+- **C→n** consolidated into scenario n.
+
+| # | Scenario | Disp. | Revision 3 result (contract) |
+|---|---|---|---|
+| 1 | Successful initial provisioning | R | A01 → A02: E1/E0; GENESIS on J + A + B before any workspace byte; SCOPE-OPENED; tagged IDENTITY (§22) |
+| 2 | Abandoned provisioning before enrolment | = | `retire-provision`; attributed population; then `close-scope` `abandoned` (§9.9) |
+| 3 | Interrupted provisioning after partial creation | R | Class-J finality (job terminal or E-3 VMMS restart), then tag attribution; unattributed resources preserved (§9.6, §9.8) |
+| 4 | Authority expiry before commitment | R | D_ctrl term V: refused at TRANSITION-OPEN (M_adm) or at the gate; ABANDONED (§10.3) |
+| 5 | Direct recorder invocation without registration | = | G2: no epoch medium → refused, no write (§12.5) |
+| 6 | Duplicate or replayed registration | = | LAUNCHED uniqueness (vm, launch_seq); G7/G8 (§12.5) |
+| 7 | Interruption after registration, before launch | R | U0: no EPOCH-COMMITTED, so no medium can exist; UNACTIVATED; attempts UNRESOLVED-NOT-ACTIVATED (§12.4) |
+| 8 | Interruption during an evidence phase | = | Claim without OUTCOME → INTERRUPTED; `freeze=unknown` (§12.6) |
+| 9 | Generation rollover between validation and effect | R | OWNER `replaced` → C7 `refuse` → ABANDONED; bounded by W_obs / W_des (§10.7) |
+| 10 | Resource change between admission and effect | R | D_ctrl term R: the observation must be ≤ 30 s old **at the gate**, not at intent (§10.3, §11.4) |
+| 11 | Successful complete export | = | EXPORT-SETTLED `bytes=complete`; custody classification separate (§14) |
+| 12 | Registered attempt or member missing | = | UNRESOLVED-*; `absent`; retries keep earlier attempts (§14.3) |
+| 13 | Failed or incomplete preservation | R | No receipt until A **and** B copies are verified; partial copies kept and named (IB-4) |
+| 14 | Retirement of the only source of unresolved evidence | R | Default retain; `ack` binds both destinations; does not waive dual custody of preserved members (§15.5, Trace C5) |
+| 15 | Destination change after receipt | R | Identity re-observed ≤ 30 s at each source-removal gate; a changed identity is a destination failure → degraded → restoration (§15.4) |
+| 16 | Successful Linux scoped retirement | R | `cleanup` (A07) then `close-scope` (A08) under separate pins (§22) |
+| 17 | Windows successor after Linux closure | R | A09 `schedule=none-provision`, `closures` = derived list; validated at TRANSITION-OPEN (§16.6) |
+| 18 | Final closeout across both scopes | R | A16 → A17; no handoff; FINAL-SETTLED → survivor at A and B → HISTORY-SEALED (§17) |
+| 19 | Checkpoint removal or merge | = | Plan derivation refuses (§15.7) |
+| 20 | Interrupted cleanup | R | Fresh `reconcile` → TRANSITION-RESOLVED → remainder with `after` (§9.7; IB-5, IB-6) |
+| 21 | Resource absent without attributable evidence | = | MISSING-RESOURCE → stop → reconcile → AMBIGUOUS (§15.6) |
+| 22 | Unsupported Saved resume | = | Refused; launch U9; discard deferred (§15.7) |
+| 23 | Authority withdrawal during a committed operation | R | Host: no new gate after O (≤ 600 s / 120 s); guest: bounded by `admit_by` (§10.7, §12.6) |
+| 24 | Concealment or relabelling of an adverse attempt | = | Entire-population manifest (§14.3) |
+| 25 | Stale transition lock after host crash | R | E0 and E1 released by the OS; the open transition forces `reconcile` (§9.2) |
+| 26 | Phase in a different launch than its predecessor | = | G8 (§12.5) |
+| 27 | Medium for one VM attached to another | R | G3 (record `vm`), G4 (machine, SMBIOS); host ANOMALY for an unplanned attachment (§12.7) |
+| 28 | Torn host ledger line | R | Torn tail in one copy; mirrors intact; SEGMENT-OPEN binding; CORRECTION `TORN-TAIL` (§8.7; B2b) |
+| 29 | Physical attachment before settlement (IR-01) | R | **Admissible within the window**: the epoch was already possibly active at EPOCH-COMMITTED; the host classifies the attachment and captures claims before terminal (§12.1, B1) |
+| 30 | Coherent stale activation | = | G6 `admit_by` passed or G7 claimed; host ANOMALY (§12.7) |
+| 31 | Concurrent recorder admission | = | G1 (§12.5) |
+| 32 | Live task during recovery | R | Class J: job not terminal → FINALITY pending → STOPPED; an orphaned effect host holds E1, so recovery cannot even start (§9.2, §9.6) |
+| 33 | Two recovery contenders | R | E1/E0 ordering: one wins, the other refuses with no write (§9.2) |
+| 34 | Expired original authority | = | Fresh reconcile authority (§9.7) |
+| 35 | Long non-VM deletion tail | R | Every slot under D_ctrl; source removals designated (§10.7) |
+| 36 | Authority rollover after intent | R | C7 `refuse`; ABANDONED; no `go` (§9.3) |
+| 37 | Resource pressure after observation | = | Quiescence boundary; NO-EFFECT or OUTSTANDING; never silent (§11.4) |
+| 38 | Missing predecessor | = | Derived list ≠ `closures` → refuse (§16.5) |
+| 39 | Forked successor | R | Copies diverge, or the pin matches one branch only → QUARANTINE (§16.5) |
+| 40 | Abandoned intervening provision | = | Must close `abandoned` first (§16.5) |
+| 41 | False first scope | R | J, A and B prior-history checks; `workspace.id` refusal (§16.5) |
+| 42 | Final closeout after record retirement | R | The journal is never in a plan; J is not in the workspace (§15.6) |
+| 43 | Custody loss after initial verification | R | Detected → refuse; undetected → the other destination survives (§15.3, Trace C1) |
+| 44 | Unrelated lookalike provision resource | = | UNATTRIBUTED; preserved (§9.8) |
+| 45 | Delayed asynchronous effect | R | Class-J finality prevents early classification (§9.6) |
+| 46 | Complete unacknowledged journal record | R | Committed but unacknowledged: classified as possibly initiated; authorizes nothing (§8.5) |
+| 47 | Lost committed prefix | R | Copy condition: COPY-RESTORED from an identical copy (§8.7) |
+| 48 | Partial mirror | R | Mirror write failure → nothing acknowledged → stop → degraded/restoration (§8.6) |
+| 49 | Torn journal with an outstanding task | R | Torn tail bound; class-J finality required before classification (§8.7, §9.6) |
+| 50 | Wrong guest enrolment receipt | = | Host C2; G4 (NV-11) |
+| 51 | Accumulated launch media and incomplete exports | R | Counted; L_max / X_max / E_max refuse before C5 (§11.4, §27.4) |
+
+### 25.2 Assignment 6 counterexamples and new compositions
+
+| # | Scenario (finding) | Sequence | Revision 3 result |
+|---|---|---|---|
+| 52 | Second-stage attach-then-die (SD-IR-01) | §5.1 | No second stage exists. The epoch is possibly active from EPOCH-COMMITTED; the attachment is classified by recovery; claims are captured at terminal (§12.1, B1) |
+| 53 | Parent dies after the delegate's check (SD-IR-02) | §5.2 | The effect host's H6 probe of E0 at the gate; recovery is excluded by E1 while the effect host lives (§9.2, §9.3) |
+| 54 | Initiation 45 s after a 30 s observation (SD-IR-03) | §5.3 | Budget 1 s at the gate → refusal (§10.3) |
+| 55 | Guest effect after expiry (SD-IR-03) | §5.3 | `admit_by` and per-sub-effect deadline; settlement-only writes after the deadline (§12.6) |
+| 56 | Generation reused across transitions (SD-IR-04) | §5.4 | P1–P4: consumed at TRANSITION-OPEN; the next transition needs a new generation at the new head (§16.2) |
+| 57 | Destination failure between verification and deletion (SD-IR-05) | §5.5 | The other destination's verified copy survives (Trace C1–C3) |
+| 58 | Final handoff interruption and invisible lost tail (SD-IR-06) | §5.6 | No handoff; acknowledgement on three devices; torn J tail recovered from the mirrors (B2b) |
+| 59 | Provision `schedule` contradiction (SD-IR-07) | §5.7 | One table: `none-provision` required (NV-01 to NV-03) |
+| 60 | Recovery while an orphaned effect host lives | B1 variant | Refused at E1, with no write |
+| 61 | Already-running guest with a hot-attached epoch medium | §12.7 | G6 `boot_wall` refusal |
+| 62 | Mirror destination fails mid-transition | Trace C1a | No acknowledgement → stop → degraded → restoration |
+| 63 | Host system device loss (J lost) | §8.5 | QUARANTINE → `JOURNAL-RESTORED` from A or B |
+
+Scenarios: 63 (51 reassessed: 19 retained, 32 revised, none consolidated away; 12 new).
+
+---
+
+## 26. Discriminating acceptance-test matrix (CR-12) [PROP; not implemented; not executed]
+
+### 26.1 Conventions
+
+The classes M-U, M-I, M-F, C, H, O and P and the absence assertions are retained from Revision 2 §28.1. Changes:
+
+- **Seam rule.** Seams may replace only these external things:
+  - Hyper-V and WMI verbs and their observations;
+  - IMAPI and mount;
+  - free-space and destination-identity observations;
+  - destination write failures;
+  - the owner-channel response;
+  - the clocks;
+  - process termination (killing the executor or effect host at a named step);
+  - power-loss truncation of a named copy;
+  - the guest's identity and time readings.
+
+  The executor, the effect-host protocol, the lock ranges, the guest guard, the writer protocol and every decision run
+  in production code.
+- **D now means discriminating against Revision 2.** The same row run against the Revision 2 contract would **fail**
+  for the stated reason.
+
+### 26.2 Disposition of the 92 Revision 2 rows
+
+| Revision 2 rows | Disposition | Reason |
+|---|---|---|
+| TM-P01, P05–P08, P10–P15 | **Revised** (same IDs) | New records, J and mirrors, one authority per transition |
+| TM-P02, P03, P04 | **Revised** | One epoch medium; commitment boundary; `resume` as an epoch operation |
+| TM-P09 | **Revised** | No handoff: sealed history and survivor at A and B |
+| TM-P16 | **Replaced** by TM-P16 (effect host) | Delegate runner eliminated |
+| TM-N01, N03, N05–N25, N26, N31, N33–N36, N40, N46–N52, N54, N56, N57 | **Revised** | Same intent; Revision 3 contracts and records |
+| TM-N02 | **Revised** | Epoch medium of launch 1 presented with the LAUNCHED bytes of launch 2 → G5 refusal |
+| TM-N04 | **Revised** | Driven by NV-01 to NV-22 |
+| TM-N27, N28, N29, N30, N32 | **Revised** | N27 now asserts admission **is** permitted within the window and that the host captures it (no longer a refusal) |
+| TM-N37 | **Revised** | Dual custody; refusal on detection; survival without detection is TM-N76 |
+| TM-N38, N39 | **Revised** | D_ctrl and the round-trip gate |
+| TM-N41, N44 | **Revised** | Acknowledgement on three copies |
+| TM-N42, N43 | **Revised** | Class finality; `recovers` list (replaces `supersedes_recovery`) |
+| TM-N45 | **Revised** | Projection is disposable and never read; the row asserts that no decision reads it |
+| TM-N53 | **Revised** | `admit_by`; δ shortens; uptime not credited |
+| TM-N55 | **Revised** | COPY-RESTORED replaces LOST-PREFIX |
+| TM-N58 | **Revised** | Effect-host key and parent check |
+| TM-C01, C02, C03, C05, C06 | **Revised** | GJ2; A with slots; plan v4; vectors V-01 to V-19 and NV-01 to NV-22 |
+| TM-C04 | **Replaced** | EH1 (V-11) replaces OBS1 |
+| TM-C07 | **Eliminated** | Delegation stdin no longer exists (consolidated into TM-C04) |
+| TM-H01 | **Revised** | Includes the C rows |
+| TM-O01 to O10 | **Revised** | E-item scope changes (§30) |
+
+### 26.3 New rows (discriminating against Revision 2 unless marked)
+
+| ID | Finding / invariant | Production path | Initial state; injected fault | Expected decisions and records | Prohibited effects | Class | D (why Revision 2 fails) |
 |---|---|---|---|---|---|---|---|
-| T01 | Genesis | H0 → H1 | provision / `history-open` | none (destination listing) | §18.2 genesis preconditions; lock held | EI-01, EI-02, EI-03 | GENESIS; `workspace.id` SETTLED |
-| T02 | Scope open and provision | H1 or all prior scopes S-VERIFIED → S-OPEN → S-PROVISIONED | provision / `provision`, `media` | GENESIS; for k > 1, every SCOPE-CLOSED and CLOSURE-PRESERVED in the expected population | Pin valid; `closures=` equals the derived list; predecessor resources observed absent | SCOPE-OPENED; EI-04 to EI-10 | IDENTITY records; slots SETTLED |
-| T03 | Setup | S-PROVISIONED → S-PROVISIONED | provision or record / `setup` | IDENTITY | V(Off); no launch medium attached | EI-09, EI-11, EI-12, EI-13 | STARTED/OBSERVED-STATE Off |
-| T04 | Provision retirement | S-OPEN or S-PROVISIONED → P-RETIRED → S-ABANDONED-CLOSED | provision / `retire-provision` (alone) + plan | No SCOPE-RECORD-ADMITTED, LAUNCHED or EXPORT-OPEN in the scope; no OUTSTANDING | Plan population positively attributed (§12.5) | Plan lines (§17.2) | PROVISION-RETIRED; then T14 (`kind=abandoned`) |
-| T05 | Record admission | S-PROVISIONED → S-RECORD | record / `setup` | IDENTITY; enrolment receipt verified by the owner | §14.4 host admission | Enrolment-copy place (EI-40 class, create-new) | SCOPE-RECORD-ADMITTED |
-| T06 | Launch open | S-RECORD or S-QUIESCENT → S-LAUNCH (L3) | record / `record` | SCOPE-RECORD-ADMITTED; earlier launches TERMINAL | Attempts not registered before; `launch_seq` next; ≤ L_max | EI-14, EI-15, EI-16 | LAUNCHED, MEDIUM-BUILT, ATTACHED |
-| T07 | Epoch activation | L3 or L8 → L6 | record / `record` (e = 1) or `resume` (e > 1); the same transition as T06 | ATTACHED; EPOCH-ENDED of e−1 | e ≤ E_max; V(Off) | EI-17 to EI-20 | EPOCH-COMMITTED, ACTIVATION-ATTACHED, STARTED |
-| T08 | Epoch end | L6 → L8 | (same transition) | STARTED | — | EI-21 | EPOCH-ENDED |
-| T09 | Launch terminal | L8 → L9; S-LAUNCH → S-QUIESCENT | (same transition) or a later ordinary transition after recovery | EPOCH-ENDED of the last epoch | V(Off) | EI-23 to EI-27 | CLAIM-SNAPSHOT, DETACHED ×2, LAUNCH-TERMINAL |
-| T10 | Export | S-QUIESCENT → S-EXPORTED | record / `export` | LAUNCH-TERMINAL for every launch | V(Off, not Saved); x ≤ X_max | EI-24 to EI-26, EI-28 to EI-30 | EXPORT-SETTLED |
-| T11 | Preservation | S-EXPORTED → S-PRESERVED (after owner approval) | record / `preserve` | EXPORT-SETTLED; scope custody manifest | Destination identity observed | EI-31, EI-32, EI-44 | PRESERVED-COPY, RECEIPT-WRITTEN; owner approval |
-| T12 | Scoped retirement | S-PRESERVED → S-RETIRED | record / `cleanup` + plan | Approved receipt; PLAN-WRITTEN; owner record names `plan=` | Custody C before each source-removal slot; V preconditions | EI-33, EI-34, EI-36 to EI-41 | TRANSITION-CLOSED; `expect` assertions |
-| T13 | Scope closure | S-RETIRED or P-RETIRED → S-CLOSED or S-ABANDONED-CLOSED | record or provision / `close-scope` | Eligibility (§18.5 status 3) | No open item in the scope | EI-42, EI-44 | SCOPE-CLOSED, CLOSURE-PRESERVED, SNAPSHOT-VERIFIED |
-| T14 | Closure verification | S-CLOSED → S-VERIFIED | Owner action; consumed by T02 or T15 through `closures=` | CLOSURE-PRESERVED | Owner verifies the document on the owner device | none | The next authority's `closures=` |
-| T15 | Final preservation | All S-VERIFIED → F-PRESERVED | closeout / `final-preserve` | Every SCOPE-CLOSED verified | F1 | EI-31, EI-32, EI-44 | HISTORY-VERIFIED, FINAL-PRESERVED, RECEIPT-WRITTEN |
-| T16 | Final closeout | F-PRESERVED → F-HANDED-OFF → F-SETTLED | closeout / `final-closeout` + plan + final receipt | Final receipt approved; PLAN-CONFIRMED | §19.3 F5 to F9 | EI-45 to EI-49 | FINAL-SETTLED, FINAL-SURVIVOR-WRITTEN |
-| T17 | Owner acknowledgement | F-SETTLED → F-ACKNOWLEDGED | Owner register | Survivor | §19.6 verification | none | Register entry |
-| T18 | Recovery | X-OPEN → resolved (or X-SUSPENDED) | as original / `reconcile` with `recovers=` | Open transition | Lock; §12.3 R1, R2 | `observe` only | TRANSITION-RESOLVED, RECOVERY-CLOSED |
-| T19 | Remainder | Resolved → as the original transition's result | as original + `after=` | TRANSITION-RESOLVED | TPLAN = remainder (or a new owner plan) | Those of the original kind | As the original |
-| T20 | Correction | any → CONTINUE, QUARANTINED or SUPERSEDED | as applicable / `reconcile`, then an authority with `adopts_correction` | CORRECTION-PROPOSED | §8.10 | none | CORRECTION-ADOPTED |
-| T21 | Export retry | S-EXPORTED (`bytes=incomplete`) → S-EXPORTED | record / `export` | EXPORT-SETTLED x | x + 1 ≤ X_max | as T10 into `x+1` | EXPORT-SETTLED x+1 (x retained) |
+| TM-P17 | All; §22 | Executor, effect host, guard | Empty host, two destination seams, owner seam answering V-01 to V-04 and their successors | Trace A: 17 transitions, pins and generations exactly as in §22.1; FINAL-SETTLED; survivor at A and B; HISTORY-SEALED | Any effect not in an A slot | M-I | **D**: Revision 2's Trace A reused Gen 3 |
+| TM-P18 | SD-IR-02, 06; §23 | Same | Trace A state at seqs 103, 664, 674 | B1, B2a, B2b exactly; CORRECTION adopted; sealed history identical across J, A, B | Mutation inside reconcile | M-F | **D**: Revision 2 had no transfer-free final recovery |
+| TM-P19 | SD-IR-05; §24 | Same | A07 with destination-B seam failures at C1a/b/c, C2, C3, C4, C5 | Trace C results; MIRROR-STATE degraded/restored | Removal with fewer than two verified copies at the gate | M-F | **D**: Revision 2 had a single destination |
+| TM-N59 | SD-IR-01; DI-21 | Executor; guard | Kill the executor after attach INITIATED, before SETTLED; seam starts the VM | Guest admits within the window; recovery classifies the attachment; LAUNCH-TERMINAL refused until the claims observation after the last Off; the claims are in the export population | Terminal before claims; treating an unsettled attach as non-consumption | M-F | **D**: Revision 2 required ACTIVATION-ATTACHED for admission |
+| TM-N60 | SD-IR-01; DI-20 | Executor | Mirror B write fails at EPOCH-COMMITTED | Not acknowledged; no ISO built; no secret on disk | Medium build | M-F | **D**: Revision 2 acknowledged on one device |
+| TM-N61 | SD-IR-01 | Guard G6 | Guest booted before `committed_at`; medium hot-attached | Refusal | Any guest write | M-U (G) | **D**: no `boot_wall` rule in Revision 2 |
+| TM-N62 | SD-IR-03; DI-16 | Guard G6, §12.6 | Clock seam at `admit_by` + 1 s; second case: a sub-effect at `not_after` − δ − g + 1 s | Phase refused; sub-effect refused; OUTCOME `deadline`, STATUS and freeze release still written | New sub-effects after the deadline | M-U (G) | **D**: Revision 2 admitted to `not_after` + δ |
+| TM-N63 | SD-IR-01 | Guard G7 | Reboot inside the window, unclaimed; then reboot after a claim | First admitted (same `not_after`); second refused | — | M-U (G) | — |
+| TM-N64 | SD-IR-02; DI-10 | Executor startup | Orphaned effect host holding E1; executor dead | Recovery refuses with no write | Any write | M-I (W) | **D**: Revision 2 enumerated markers |
+| TM-N65 | SD-IR-02 | Effect host H6 | Kill the parent between `go` and H6 | H6 acquires E0 → `refused`; no invocation | VMMS call | M-F (W) | **D**: Revision 2 checked the parent once, before |
+| TM-N66 | SD-IR-02 | Effect host H2 | INTENT present in J only (mirror lagging); wrong key; forged parent | Refused | VMMS call | M-I (W) | **D** |
+| TM-N67 | SD-IR-02; DI-19 | Reconcile R2 | (a) Class J INTENT with no INITIATED, target showing the expected state; (b) INITIATED with a recorded job id that is no longer enumerable and was never observed terminal (lost recorded job identity) | FINALITY pending; STOPPED; no classification | Classification | M-F | **D**: Revision 2 allowed boot-epoch finality without E-3 |
+| TM-N68 | SD-IR-02 | Lock ranges | A second executor starts during the spawn handover | The second fails at E0 and releases E1; the effect host obtains E1 within 2 s | Two E0 holders | M-I (W) | **D** |
+| TM-N69 | SD-IR-03; DI-15 | C7 / H7 | Resource observation at t=0, INTENT at t=25, gate at t=29, W_tgt 30, g 2 | Budget 1 s → effect host refuses → ABANDONED | Invocation | M-F | **D**: Revision 2 permitted the t=45 call |
+| TM-N70 | SD-IR-03 | INITIATED | Seam delays the call so `return_ms > budget` | `late=possible`; ANOMALY; settlement observed; STOPPED | Any further slot | M-F | **D** |
+| TM-N71 | SD-IR-03 | §10.3 | UTC regresses 10 min after open (clock regression); UTC steps forward 10 min; divergence beyond the anomaly threshold | No deadline extension; anomaly → expired | New effects | M-F | **D** |
+| TM-N72 | SD-IR-04; DI-13 | TRANSITION-OPEN | Gen 3 authority presented for the record transition (the §5.4 counterexample) | Refused (P2/P3), no write | — | M-U | **D**: Revision 2's trace required it |
+| TM-N73 | SD-IR-04 | TRANSITION-OPEN | The same authority presented twice | Second refused (P4) | — | M-U | **D** |
+| TM-N74 | SD-IR-04 | R1 grammar | An authority naming two operations (NV-21) | Refused | — | M-U | **D** |
+| TM-N75 | SD-IR-05; DI-17 | C7 + seam | B fails silently between C7 and the delete (C1c) | Delete proceeds; A verified; next append fails; degraded; restoration | Any further removal before restoration | M-F | **D**: Revision 2 could lose the last copy |
+| TM-N76 | SD-IR-05 | C3 custody | B's copy of a preserved member altered; an `ack` exists for another attempt (C5) | Refused | Removal | M-F | **D** |
+| TM-N77 | SD-IR-05 | Custody observation | A and B on the same physical disk serial | Refused at genesis and at every custody observation | — | M-U | **D** |
+| TM-N78 | SD-IR-06; DI-22 | Writer; reconcile | Power-loss truncation of J after INTENT 674 (B2b) | Mirrors intact; SEGMENT-OPEN binds the torn bytes; CORRECTION; survivor completed; sealed | Byte change in segment 1 | M-F | **D**: Revision 2 handoff ambiguity |
+| TM-N79 | SD-IR-06 | Startup | J missing entirely | QUARANTINE; restoration from A under `JOURNAL-RESTORED` | Ordinary transitions | M-F | **D** |
+| TM-N80 | SD-IR-06 | Final closeout | Crash during the `workspace.id` delete (B2a) | History located without the workspace; remainder completes | — | M-F | **D** |
+| TM-N81 | SD-IR-07 | Validators | NV-01 to NV-22; legacy formats `record_format=1..3` | Refused per vector; `inspect` reads legacy bytes without admitting | — | M-U + C | **D**: Revision 2 had two schedule rules |
+| TM-N82 | §15.6 | Plan derivation | A plan line for `journal-segment` or `enrolment-copy` | Refused (no such line kind) | — | M-U | — |
+| TM-N83 | §8.6 | Degraded mode | An ordinary authority while MIRROR-STATE is `degraded` | Refused | Any effect | M-I | — |
+| TM-P20 | SD-IR-04, 06; §17.6 | Verifier (`inspect`) | Only mirror A (then only B) plus the owner register; workspace and host absent | Chain GENESIS → HISTORY-SEALED verified; every scope closed; survivor digests and `workspace_id` match | Any read of the workspace or J | M-U | **D**: Revision 2 depended on the continuation |
+| TM-N84 | SD-IR-01 | Executor observation; guard | Seam starts the VM after EPOCH-COMMITTED, before the start slot (premature boot) | Guest may admit within the window; host ANOMALY `unauthorized-state-change`; U9; claims captured before terminal | Any further executor effect except observation | M-F | **D**: Revision 2 refused at G2/G5 and treated the launch as unconsumed |
+| TM-N85 | SD-IR-01; DI-2 | Each recorder entry point (§4.1) | `VmIdentityRecord`, `VmVhRecord`, `VhProbe`, `FreezeCli` invoked with each G2–G8 failure; a fifth case passes G9 then reaches the deadline | No attempt directory, admission file, log or freeze before G9; after the deadline only OUTCOME, STATUS and freeze release | Any ancillary write before G9; any new write after the deadline | M-I (G) | — |
+| TM-N86 | SD-IR-06; DI-20 | Writer; reconcile | LAUNCHED acknowledged, then J truncated by power loss before the medium build (invisible lost registered suffix) | Mirrors hold LAUNCHED; recovery finds it; launch U0 → UNACTIVATED; nothing certifies a history without it | A clean reconciliation that omits LAUNCHED | M-F | **D**: §5.6 counterexample B |
+| TM-C08 | R15 | Java ↔ PowerShell 5.1 and 7 | V-11 lines; malformed and over-length lines | Identical parse; refusals end the session | — | C | — |
+| TM-O11 | E-2 | Host | Effect-host parent identity; stdin isolation; cross-runtime byte-range lock interoperation (.NET `FileStream.Lock` ↔ Java `FileChannel.lock`) | Operational | — | O | — |
+| TM-O12 | E-19 | Destinations | Synchronous mirror flush, read-back and latency on the actual A and B devices; behaviour on disconnect | Operational | — | O | — |
 
-**Failure, interruption and prohibited alternatives:**
+### 26.4 Totals
 
-| T | Failure (no effect begun) | Interruption → recovery | Prohibited alternatives |
-|---|---|---|---|
-| T01 | Refuse; nothing written | Partial genesis → genesis `reconcile` (§12.7) | Creating `workspace.id` before GENESIS |
-| T02 | Refuse before SCOPE-OPENED | T18 → T19 or T04 | Supplying predecessors instead of deriving them; validating predecessors later |
-| T03 | Refuse | T18 | Starting with launch media attached |
-| T04 | Refuse; resources preserved | T18 → T19 | Name, path or time attribution; deleting unattributed resources |
-| T05 | VERIFICATION-FAILED | T18 | Host-only receipt reference |
-| T06 | Refuse | T18 → launch UNACTIVATED → T19 (detach) | Reusing a registered attempt; a medium built before LAUNCHED |
-| T07 | ABANDONED or STOPPED | T18; secrets lost → no further epoch | Start as activation; `Restart-VM` |
-| T08 | — | T18 | Stopping under withdrawn authority |
-| T09 | Refuse | T18 → T19 | Terminal without a read-only snapshot |
-| T10 | Refuse | T18; partial `x` retained | Overwriting an export; export with an open launch |
-| T11 | Refuse | T18; partial destination copies retained | Git-backed retention |
-| T12 | Custody failure → stop | T18 → T19 | `Remove-VM` with snapshots; retiring an unresolved source without `ack` |
-| T13 | Refuse | T18 | Closing with a retained source or an open item |
-| T15 | Refuse | T18 | — |
-| T16 | Custody failure → stop | §19.5 | Deleting a verification input before its replacement is verified; appending to the workspace journal after handoff |
-| T18 | FINALITY-PENDING → X-SUSPENDED | Interrupted recovery → T18 with `supersedes_recovery` | Mutation inside recovery; classification without finality |
-| T19 | Refuse | T18 | Automatic retry of AMBIGUOUS slots |
-| T20 | — | T18 | Editing or truncating journal bytes |
-| T21 | Refuse at X_max | T18 | Deleting `x` |
+| Class | Revision 2 | Revision 3 |
+|---|---:|---:|
+| Positive (TM-P) | 16 | 20 |
+| Negative (TM-N) | 58 | 86 |
+| Contract (TM-C) | 7 | 7 (C07 eliminated; C08 new) |
+| Hosted (TM-H) | 1 | 1 |
+| Operational (TM-O) | 10 | 12 |
+| **Total** | **92** | **126** |
 
-### 22.3 Transition ↔ record ↔ invariant cross-reference
+**Why the test count rises.** The count rises while the mechanisms are consolidated. Assignment 6 found composition
+seams that no Revision 2 row exercised, and CR-12 requires a discriminator for each. Of the 34 rows added, 28 are
+discriminating against Revision 2.
 
-| T | Records written (R3 types unless noted) | Records consumed | Invariants (§24) |
-|---|---|---|---|
-| T01 | GENESIS, TRANSITION-OPEN/CLOSED, INTENT/SETTLED, R18 | R1 | I-1, DI-12, DI-14 |
-| T02 | SCOPE-OPENED, IDENTITY, INTENT/INITIATED/SETTLED, RESOURCE-OBSERVED | R1, journal | I-1, I-6, DI-6, DI-11, DI-13, DI-14 |
-| T03 | STARTED, OBSERVED-STATE | R1 | I-2, I-6 |
-| T04 | PROVISION-RETIRED, plan slots | R1, R9 | I-5, DI-8, DI-11 |
-| T05 | SCOPE-RECORD-ADMITTED | R1, R13 | DI-3 |
-| T06 | LAUNCHED, MEDIUM-BUILT, ATTACHED | R1, R2, R13 | I-3, DI-2, DI-15 |
-| T07 | EPOCH-COMMITTED, ACTIVATION-ATTACHED, STARTED | journal | I-3, I-6, DI-2, DI-15, DI-16 |
-| T08 | EPOCH-ENDED | — | I-6 |
-| T09 | CLAIM-SNAPSHOT, DETACHED, LAUNCH-TERMINAL | R5 (read-only) | I-4, DI-2 |
-| T10 | EXPORT-OPEN, MEMBER-COPIED, EXPORT-SETTLED, R7 | R5, journal | I-4, DI-7 |
-| T11 | PRESERVED-COPY, RECEIPT-WRITTEN, SNAPSHOT-VERIFIED, R8 | R7 | I-5 |
-| T12 | PLAN-WRITTEN, PLAN-CONFIRMED, CUSTODY-VERIFIED, slots, R9 | R8 | I-5, DI-5, DI-8, DI-17 |
-| T13 | SCOPE-CLOSED, CLOSURE-PRESERVED, R10 | journal, R7, R8 | DI-6, DI-7 |
-| T15 | HISTORY-VERIFIED, FINAL-PRESERVED | journal, R10 | DI-18 |
-| T16 | FINAL-HANDOFF, FINAL-CONTINUATION, FINAL-SETTLED, FINAL-SURVIVOR-WRITTEN, R11 | R9, R8 | I-5, DI-17, DI-18 |
-| T18 | RECOVERY-OPEN, FINALITY, RECONCILED, TRANSITION-RESOLVED, RECOVERY-CLOSED | journal | I-8, DI-9, DI-10 |
-| T19 | as the original | TRANSITION-RESOLVED | I-8, DI-9 |
-| T20 | CORRECTION-PROPOSED/ADOPTED | journal | I-8, DI-12 |
-| T21 | as T10 | EXPORT-SETTLED | I-4 |
+### 26.5 Finding → discriminating tests
 
-**Checks against the DR-08 prohibitions.** No transition:
-- requires a record that cannot yet exist: LAUNCHED precedes M_L, and EPOCH-COMMITTED precedes M_A;
-- consumes an inadmissible schedule: provision and closeout carry `none-*`;
-- depends on expired authority: C4/F4 apply on every slot;
-- allows an uncommitted effect: C5;
-- permits unsafe replay: G7, uniqueness keys;
-- conceals an unresolved attempt: §15.2, the receipt obligation, and closure;
-- conceals an outstanding task: OUTSTANDING blocks all but T18;
-- retires verification inputs early: §19.3;
-- creates a successor before closure: T02 preconditions.
+| Finding | Discriminating tests |
+|---|---|
+| SD-IR-01 | TM-P02, P03, P17; N02, N27–N30, N32, N59–N61, N63, N84 |
+| SD-IR-02 | TM-P11, P16, P18; N20, N21, N42, N43, N51, N52, N57, N58, N64–N68 |
+| SD-IR-03 | TM-N06, N07, N38, N39, N56, N62, N69–N71 |
+| SD-IR-04 | TM-P01, P08, P09, P17, P20; N47–N50, N54, N72–N74 |
+| SD-IR-05 | TM-P06, P07, P19; N15, N37, N56, N75–N77 |
+| SD-IR-06 | TM-P13, P18, P20; N25, N41, N44, N45, N55, N78–N80, N86 |
+| SD-IR-07 | TM-N03, N04, N09, N46, N81; C05, C06, C08 |
 
----
+### 26.6 Required discriminating categories (CR-12 §20.2)
 
-## 23. Worked lifecycle traces (DR-09) [PROP; manufactured; nothing executed]
+| Required category | Rows |
+|---|---|
+| Activation attachment interruption | TM-N59; P18 (B1) |
+| Premature boot | TM-N84 |
+| Unclaimed reboot and replay | TM-N63, N28, N30 |
+| Actual recorder ancillary writes | TM-N85 |
+| Parent death after delegate check | TM-N65 |
+| Delayed external initiation | TM-N70 |
+| Lost recorded job identity | TM-N67 (b) |
+| Concurrent recovery | TM-N43, N64, N68 |
+| Actual observation expiry | TM-N69 |
+| Clock regression | TM-N71 |
+| Guest skew and phase sub-effects | TM-N62, N85 |
+| Owner withdrawal during final tail | TM-N38 |
+| Stale owner-pin reuse | TM-N72, N73 |
+| Complete fresh-pin succession | TM-P17 |
+| Omitted or forked predecessor | TM-N47, N48 |
+| Abandoned provision | TM-P10, N50 |
+| Single destination failure after verification | TM-N75; P19 (C1) |
+| Single destination failure during retirement | TM-P19 (C2, C4) |
+| Independent survivor verification | TM-P20 |
+| Invisible lost registered journal suffix | TM-N86 |
+| Final-closeout interruption | TM-N78, N80; P18 (B2) |
+| Canonical provision grammar | TM-N81 (NV-01 to NV-03) |
+| `history-open` consistency | TM-N81 (NV-05, NV-06) |
+| Substituted receipt | TM-N46, N81 (NV-11) |
+| Cross-language semantic agreement | TM-C01 to C06, C08 |
 
-All identities are manufactured (§21): history `0f1e2d3c-…`, Linux VM `5b0c7e1a-…`, Windows VM `9a8b7c6d-…`
-(manufactured). Journal sequence numbers are illustrative and increase monotonically. "Gen" is the authority
-generation.
+**Test kinds kept distinct:**
+- manufactured contract tests (M-U, M-I, M-F);
+- cross-language contract tests (C);
+- hosted tests (H);
+- future empirical verification and persistent operational tests (O);
+- formal Gate B evidence (P, never credited).
 
-### 23.1 Trace A: cold Linux-to-Windows succession
+No test is implemented or executed by this document.
 
-| # | Step | Authority (gen; stage / ops) | Authoritative records (type, illustrative seq) | State transition | History relationship |
-|---|---|---|---|---|---|
-| 1 | First history bootstrap | Gen 1; provision / `history-open,media,provision,setup`; `history_head=genesis`, `prior=none` (V-01) | GENESIS (1), TRANSITION-OPEN (2), OWNER-OBSERVED, INTENT/SETTLED `workspace.id` (3–8) | H0 → H1 | Root of the chain; destination holds no history |
-| 2 | Linux provision authority | Gen 1, as above | TRANSITION-OPEN carries A with `predecessors=none` | — | The same transition as step 1, or a new one pinned at seq 8 |
-| 3 | Workspace and guest provisioning | Gen 1 | SCOPE-OPENED S1 (9); per slot OBSERVATION, RESOURCE-OBSERVED, INTENT, INITIATED, SETTLED (10–40); IDENTITY vm/disks (tag, nonce paths) | H1 → S1 S-OPEN → S-PROVISIONED | IDENTITY bound by tags; `vm-ids.9.txt` projection |
-| 4 | Setup | Gen 1 / `setup` | INTENT/STARTED; OBSERVED-STATE Off (guest-initiated); DVD detach SETTLED (41–52) | S-PROVISIONED | — |
-| 5 | Witnessed enrolment | No host transition; the observation occurs during the step-4 setup boot | External R13 receipt (owner device) | — | Outside the journal; noncircular (§14.2) |
-| 6 | Exact receipt binding | Gen 3; record / `setup` (V-02 shape) naming `receipt`, `machine`, `vm`, `bios`; pin seq 52 | Enrolment-copy INTENT/SETTLED; SCOPE-RECORD-ADMITTED (53–58) | → S-RECORD | The owner pin includes the whole provision history |
-| 7 | Record-stage authority | Gen 3 / `record,resume,export,preserve,setup` | TRANSITION-OPEN with V-05 A | — | — |
-| 8 | Launch registration | Gen 3 / `record` | LAUNCHED (V-07 shape; seq 60): launch_seq 1, attempts `D-8-identity/a1`, `D-8-linux-exclusion/a1`, commitments c_1, c_2 | → L0 | — |
-| 9 | Medium construction and attachment | Gen 3 | MEDIUM-BUILT launch (62); INTENT (V-06 shape) / INITIATED / SETTLED (63–65); ATTACHED (66) | L1 → L3 | Attachment settled before any secret leaves memory |
-| 10 | Durable activation | Gen 3 | EPOCH-COMMITTED e=1 (67, F2 designated); MEDIUM-BUILT activation; ACTIVATION-ATTACHED; STARTED (68–75) | L4 → L6 | The M_A bytes contain frames 66 and 67 |
-| 11 | Guest phase claims | Guest guard | Guest `E-1-1.claim`; `P-1-1-D-8-identity-a1-identity.claim` (V-16); subsequent phase claims | — | The guest register mirrors launch and epoch |
-| 12 | Evidence-producing effects | Guest recorders after G9 | Attempt members; OUTCOME `success` for D-8-identity/a1. D-8-linux-exclusion/a1 phase 2 claim; the guest reboots unexpectedly → claim without OUTCOME | — | The host observes no state change (the guest stays Running): the reboot is invisible to the host. In-guest: epoch 1 refused for the new boot. |
-| 13 | Terminal launch | Gen 3 | EPOCH-ENDED (guest shutdown observed); read-only mount, CLAIM-SNAPSHOT, unmount; DETACHED ×2; LAUNCH-TERMINAL (80–95) | L6 → L9; S-LAUNCH → S-QUIESCENT | Epoch 2 was never committed, so c_2's secret is discarded |
-| 14 | Export, including an adverse attempt | Gen 3 / `export` | EXPORT-OPEN x1; MEMBER-COPIED; EXPORT-SETTLED `bytes=complete` (96–110). Custody manifest: `D-8-identity/a1 COMPLETE`, `D-8-linux-exclusion/a1 INTERRUPTED` (freeze `unknown`) | → S-EXPORTED | — |
-| 14a | Second launch for the interrupted case | Gen 3 / `record` | LAUNCHED launch_seq 2, attempt `D-8-linux-exclusion/a2` … LAUNCH-TERMINAL; export x2 `complete` (x1 retained) | → S-EXPORTED | Retry is a new attempt and a new export attempt; a1 stays adverse |
-| 15 | Independent preservation | Gen 3 / `preserve` | PRESERVED-COPY; scope custody manifest; RECEIPT-WRITTEN (receipt_format=3, obligation `D-8-linux-exclusion/a1 INTERRUPTED ack:A1` with the V-17 shape); SNAPSHOT-VERIFIED 1..140; owner sets the retention variable | → S-PRESERVED | The destination holds the journal prefix to 140 |
-| 16 | Exact scoped retirement | Gen 5; record / `cleanup`; `plan=<scoped plan>` | PLAN-WRITTEN, PLAN-CONFIRMED; per slot: dvd-detach, vm-unregister (expect-config, no snapshot), disk (system), disk (evidence; CUSTODY-VERIFIED ≤ 30 s, ack A1), medium files, export dirs (custody), enrolment copy (custody), dirs; TRANSITION-CLOSED (141–205) | → S-RETIRED | — |
-| 17 | Durable Linux closure | Gen 5 / `close-scope` | SCOPE-CLOSED S1 rev 1 (V-13 shape); closure document; CLOSURE-PRESERVED; SNAPSHOT-VERIFIED 1..212 | → S-CLOSED | — |
-| 18 | Complete predecessor verification | Owner verifies the closure document; Gen 7 record pins head 212 with `closures=S1:<digest>` (V-03) | TRANSITION-OPEN: derived list {S1} equals `closures=`; predecessor resources observed absent | S1 → S-VERIFIED | The pin makes the S1 history owner-attested |
-| 19 | Schedule-free Windows successor provision | Gen 7; provision / `media,provision,setup` | SCOPE-OPENED S2 (`predecessors=` digest of {S1}); provisioning slots; IDENTITY (213–260) | S2 S-OPEN → S-PROVISIONED | Successor chained after S1 closure; nothing adopted |
-| 20 | Windows enrolment and recording | Gen 9 (record admission, receipt Windows); Gen 9 launches with `record` epoch 1 and `resume` epoch 2 (cold restart between) | SCOPE-RECORD-ADMITTED S2; LAUNCHED (epochs 2); EPOCH-COMMITTED 1/2; claims; LAUNCH-TERMINAL | → S-QUIESCENT | — |
-| 21 | Windows export and preservation | Gen 9 / `export`, `preserve` | EXPORT-SETTLED x1; PRESERVED-COPY; receipt; SNAPSHOT-VERIFIED | → S-PRESERVED | — |
-| 22 | Windows scoped retirement | Gen 11 / `cleanup` + plan; then `close-scope` | Slots; SCOPE-CLOSED S2; CLOSURE-PRESERVED; SNAPSHOT-VERIFIED 1..420 | → S-CLOSED → S-VERIFIED (owner) | — |
-| 23 | Final closeout eligibility | Owner verifies S2; every scope S-VERIFIED; no open item | Derived | Eligible for T15 | The expected population {S1, S2} is complete up to the pin |
+### 26.7 Existing tests to preserve
 
-### 23.2 Trace B: final closeout
-
-| # | Step | Authority | Records (where) | Result |
-|---|---|---|---|---|
-| B1 | Complete history discovery | Gen 13; closeout / `final-preserve`; pin 420; `closures=S1:…,S2:…` | HISTORY-VERIFIED (workspace): GENESIS..420 valid; scopes {S1, S2} closed and verified | — |
-| B2 | Continuing custody obligations | Gen 13 | CUSTODY-VERIFIED for every scope custody manifest (S1 obligation A1 retired under its ack; S2 none) | No open obligation |
-| B3 | Shared-resource population | Gen 13 | OBSERVATION: `ISO/` installation media (2), projections, journal segments 1–2, `workspace.id`, workspace directories | Population fixed |
-| B4 | Final preservation | Gen 13 | PRESERVED-COPY `final/` (journal 1..h, `workspace.id` bytes, projections, history report); SNAPSHOT-VERIFIED; FINAL-PRESERVED; final receipt RECEIPT-WRITTEN; owner approval | F-PRESERVED |
-| B5 | External survivor (handoff) | Gen 15; closeout / `final-closeout`; `plan=`, `final_receipt=` | After F5: FINAL-HANDOFF (workspace, last workspace record); destination copy of segments verified; FINAL-CONTINUATION (destination seq h′+1) | F-HANDED-OFF |
-| B6 | Exact final retirement authority and plan | Gen 15 | PLAN-CONFIRMED (workspace, before handoff) | — |
-| B7 | Retirement of shared objects | Gen 15 | ISO and projection slots before handoff; journal segments, `workspace.id` and directories after handoff (destination journal), each with CUSTODY-VERIFIED | — |
-| B8 | Lock and marker handling | — | The lock is held throughout and released at process exit (F10); the durable marker (open transition) closes with TRANSITION-CLOSED in the destination continuation | — |
-| B9 | Workspace identity disposition | Gen 15 | `workspace.id` deleted last (custody against the F2 copy) | Workspace absent |
-| B10 | Final settlement | Gen 15 | FINAL-SETTLED; FINAL-CLOSEOUT.txt (V-18 shape); FINAL-SURVIVOR-WRITTEN; TRANSITION-CLOSED (destination) | F-SETTLED |
-| B11 | Owner acknowledgement | Owner | Register entry naming the survivor digest | F-ACKNOWLEDGED |
-| B12 | Independent verification after removal | Any verifier with the destination and the register | §19.6 checks | Verifiable |
-
-### 23.3 Interruption branches (both traces)
-
-Each branch names the point, what the journal shows, and the only permitted continuation. **No branch resumes an
-ambiguous effect or discards history.**
-
-| # | Interruption type | Trace A instance | Trace B instance | Journal shows | Continuation |
-|---|---|---|---|---|---|
-| IB-1 | Before intent | Step 9: resource observation for the M_L build shows the floor breached | B7: CUSTODY-VERIFIED fails for segment 1 | OBSERVATION; TRANSITION-STOPPED `resource` / VERIFICATION-FAILED | New transition after the cause is resolved; nothing to reconcile |
-| IB-2 | After intent, before initiation | Step 10: EPOCH-COMMITTED written, then the activation-attach INTENT; C7 finds W_des exceeded | B7: INTENT for deleting `workspace.id`; C7 finds the owner state indeterminate | INTENT + ABANDONED | Non-initiation established; new transition (new epoch requires a new launch, because secrets are memory-only per supervisor) |
-| IB-3 | During the external effect | Step 3: delegate dies during VM define (class J) | B7: delegate dies during a segment delete (class P) | INTENT, INITIATED, no settlement | T18: FINALITY (job terminal or boot epoch / delegate exited) → RECONCILED by tag or path; never retried automatically |
-| IB-4 | After the effect, before settlement | Step 16: VM unregistered, executor killed before SETTLED | B5: destination continuation written, executor killed | INTENT/INITIATED; resource absent or present | T18 classifies SETTLED-OK only with attribution and finality; remainder via T19 |
-| IB-5 | During journal commitment | Step 8: power loss while writing LAUNCHED | B10: torn FINAL-SETTLED in the destination continuation | Torn tail | T18 + CORRECTION `TORN-TAIL`; the torn LAUNCHED is not a record, so no medium could exist (medium follows LAUNCHED W5); FINAL-SETTLED is re-written by a new transition |
-| IB-6 | During independent preservation | Step 15: destination disconnected mid-copy | B4: partial `final/` copy | PRESERVED-COPY absent; partial destination files | Partial files preserved and named; recopy to new paths; no receipt until complete |
-| IB-7 | During retirement | Step 16: custody check fails before the evidence-disk slot | B7: segment 2 deleted, executor dies | Earlier slots SETTLED; stop or INTENT open | Stop → new plan for the remainder; or T18 → T19 |
-| IB-8 | During closure | Step 17: SCOPE-CLOSED committed, document write interrupted | B10: FINAL-SETTLED committed, survivor partial | SCOPE-CLOSED without CLOSURE-PRESERVED | T18; a new close transition writes the document to a new name; status 5 not reached until preserved |
-| IB-9 | During authority replacement | Step 12: owner issues gen 4 while epoch 1 is running | B7: owner replaces gen 15 mid-tail | OWNER-STATE `replaced` | No new effect; the guest bounded by `not_after`; in-flight slot settles; TRANSITION-STOPPED; continuation under the new authority (T19) |
-| IB-10 | During exclusive recovery acquisition | Step 3 recovery: two operators start `reconcile` | B5 recovery: recovery executor dies after RECOVERY-OPEN | One `tryLock` succeeds; the other refuses. An open RECOVERY-OPEN. | The second refuses with no write; the interrupted recovery is superseded by a new T18 naming `supersedes_recovery` |
+Unchanged from Revision 2 §28.7. The tests are:
+- the `gateb` selfchecks;
+- `gateb/vm-controls`;
+- the D4-42 FC-06 and D4-43 CP-04 synthetic controls;
+- the recorded hosted counts (CI 3,548; guarded 760 per OS; W16/W18 29 installer controls).
 
 ---
 
-## 24. Invariants (DR-10) [PROP]
-
-Every invariant is **proposed**. None is enforced until a future implementation establishes it at the named boundary
-and an independent review verifies it.
-
-### 24.1 Governing invariant families (preserved: I-1 to I-8)
-
-| ID | Statement | Governing basis | Authoritative record | Enforcing component | Transitions | Refusal | Recovery | Verification |
-|---|---|---|---|---|---|---|---|---|
-| I-1 Stage and lifecycle authority | Every transition occurs inside an explicitly authorized stage, operation, scope and guest | R-1; D4-45 CP-04 | R1; A (R14) | Executor C2; guest G3 | all | Refuse; nothing written beyond VERIFICATION-FAILED | Issue the correct authority | U, I tests (TM-N03, N06, N33) |
-| I-2 Confinement | No effect escapes the exact guest, machine, medium, operation, resource or evidence scope | R-1; FC-05/06 | A; TPLAN (R16); IDENTITY | Executor C1/C3; delegate target check; guest G4/G8 | T02–T16 | Refuse the slot | §12 | I, F tests (TM-N15, N27) |
-| I-3 Immutable execution identity | A and the bound derived fields cannot be substituted after TRANSITION-OPEN | D4-43 CP-04; FC-05 | TRANSITION-OPEN; MEDIUM-BUILT | Executor C2 per slot; guest G3/G5 | all | VERIFICATION-FAILED → stop | New transition | TM-N06 |
-| I-4 Completeness | Every registered attempt and member remains attributable, including adverse and interrupted ones | D4-44 CP-02; D4-45 CP-02 | LAUNCHED; R5; R7 | Export population; receipt; closure | T09–T13, T21 | Refuse closure; export marked incomplete | Classify, never erase | TM-N11, N24, N36 |
-| I-5 Preservation before deletion | Retiring an evidence-bearing source requires approved preservation, adjacent custody and exact retirement authority (including unresolved acknowledgement) | D4-44-IR-02; R-7; DIR AA | R8; CUSTODY-VERIFIED; R9 | Executor C3 (C) | T12, T16 | Stop before the slot | New receipt or plan | TM-N12, N13, N37 |
-| I-6 Adjacent resource and authority commitment | Every effect is initiated under a fresh valid A and adjacent resource state, within the initiation deadline | D4-43-IR-03; R-2; DIR Z | OWNER-OBSERVED; RESOURCE-OBSERVED; INTENT | Executor C2–C7; delegate deadline | all | ABANDONED or STOPPED | T18 / T19 | TM-N07, N08, N38–N40 |
-| I-7 Installer and preparation prerequisites | Accepted installer, distribution, identity, migration, layout, staging and execution prerequisites remain effective | Governing supplement; GAS-P4-008 | Governing documents | Unchanged components | outside | — | — | No change (§32.1) |
-| I-8 Interruption and recovery | Interruption never creates an authorized successor, erases unresolved state or converts ambiguity into success | D4-45 CP-05; DIR AE | Journal; RECONCILED; CORRECTION | Executor §12.1 detection; recovery | T18–T20 | Refuse all but `reconcile` | §12 | TM-N16, N25, N41–N44 |
-
-### 24.2 Derived invariants (DI-1 to DI-11 revised; DI-12 to DI-19 added)
-
-| ID | Statement | Basis | Authoritative record | Enforcing component and boundary | Transitions | Refusal / recovery | Verification |
-|---|---|---|---|---|---|---|---|
-| DI-1 One authority per fact | Each fact has exactly one authoritative record; the journal replaces the R3/R9 ledgers and `vm-ids.txt`; projections and snapshots never authorize | SD-IR-06 | Journal (R3) | Every consumer reads the journal; projection check (§8.9) | all | Divergent projection → stale, never used | TM-N45 |
-| DI-2 Activation and claim before evidence | No guest evidence, log, directory, freeze or unit effect exists without a verified two-medium activation and a prior durable phase claim by the same process | SD-IR-01; IR-02 | LAUNCHED; EPOCH-COMMITTED; R5 claims | Guest G1–G9; export cross-check | T06–T10 | Guest refusal; export classifies unclaimed files UNEXPECTED | TM-N01, N02, N26–N31 |
-| DI-3 Guest-verifiable enrolment association | Record-stage authority binds the exact receipt; the guest verifies it against its own identity; the host verifies the VM GUID | SD-IR-07; DIR AD | R1 `receipt`; R13 | Host C2; G4; export; closure | T05–T13 | Refuse | TM-N09, N46 |
-| DI-4 Canonical A continuity | Every slot's A recomputation equals the TRANSITION-OPEN A field by field | SD-IR-03 | TRANSITION-OPEN; R14 | Executor C2 | all | VERIFICATION-FAILED | TM-N06 |
-| DI-5 Exact effect population | Only TPLAN slots (the confirmed plan for destructive transitions) execute; indirect effects are enumerated; unsupported implicit effects refuse before commitment | D4-44-IR-02; DIR AB | R16; R9 | Executor C1; plan derivation | T04, T12, T16 | Refuse | TM-N15 |
-| DI-6 Closed-scope succession | A successor's first effect follows complete validation of the derived predecessor population; nothing is adopted | DIR X; D4-45D | SCOPE-OPENED; SCOPE-CLOSED; R1 `closures` | Executor C2 of T02 | T02 | Refuse | TM-N18, N19, N47–N50 |
-| DI-7 Distinct completeness concepts | C1–C9 (§15.1) are separate; none implies another | IR-02 g; DIR AA | R7; EXPORT-SETTLED | Export, receipt, closure | T10–T13 | — | TM-P05 |
-| DI-8 No implicit destructive authority | No destructive slot without an owner-approved plan digest and confirmation; resource pressure is never cleanup authority | existing | R1 `plan`; PLAN-CONFIRMED | Executor C1 | T04, T12, T16 | Refuse | TM-N14 |
-| DI-9 No automatic retry of ambiguous effects | An AMBIGUOUS slot blocks until an owner-approved plan names its handling | D4-45 CP-05 | RECONCILED | Executor | T19 | Refuse | TM-N16 |
-| DI-10 Single live executor, separate durable state | At most one executor holds the OS lock; open transitions are derived from the journal; the lock is never taken as history | SD-IR-02 | OS lock; TRANSITION-OPEN | Executor startup | all | Refuse (`tryLock`) | TM-N20, N51 |
-| DI-11 Positive attribution | Every created resource is attributable by a tag or nonce path recorded in the INTENT before creation | SD-IR-02; DIR AC | INTENT `target`; IDENTITY | Executor; recovery R4 | T02, T04, T18 | Unattributed → preserved | TM-N21, N52 |
-| DI-12 Additive history | No journal byte is edited, truncated or deleted before final handoff and verified preservation; corrections are additive and owner-approved | SD-IR-06; DIR AE | Journal; CORRECTION | Writer W1; recovery | all | Refuse | TM-N25, N41 |
-| DI-13 Owner-pinned completeness | Every transition's authority pins a committed head; no unexplained record follows the pin | SD-IR-04 | R1 `history_head` | Executor C2 | all | Refuse | TM-N48 |
-| DI-14 Genesis before workspace | No workspace state precedes GENESIS; genesis refuses over existing workspace or unnamed destination history | SD-IR-04 | GENESIS | T01 preconditions | T01 | Refuse | TM-N49 |
-| DI-15 Intent-bounded initiation | Initiation only within `initiate_before`, after C7; an intent is never later authority | SD-IR-03 | INTENT; ABANDONED | Executor C7; delegate | all | ABANDONED | TM-N39 |
-| DI-16 Bounded freshness | Host effects within W_obs/W_des and the expiry margin; guest phases within `not_after_e` + δ and uptime ≤ T_epoch | DIR Z | OWNER-OBSERVED; EPOCH-COMMITTED | Executor C4; guest G6 | all; guest | Refuse | TM-N07, N38, N53 |
-| DI-17 Continuing custody | Every source-removal slot relies on a CUSTODY-VERIFIED ≤ 30 s older than its initiation | SD-IR-05 | CUSTODY-VERIFIED | Executor C3/C7 | T12, T16 | Stop | TM-N37 |
-| DI-18 Verification inputs replaced first | No verification input is removed before its destination replacement is verified | SD-IR-04; DIR AE | FINAL-PRESERVED; SNAPSHOT-VERIFIED | Final plan derivation; C | T16 | Refuse | TM-N54 |
-| DI-19 Finality before classification | No slot is classified without finality of its executor, delegate and job | SD-IR-02 | FINALITY | Recovery R2 | T18 | FINALITY-PENDING | TM-N42, N43 |
-
----
-
-## 25. Diagrams (DR-10) [PROP]
-
-Diagrams A–H are revised to the Revision 2 contracts; I–L are new. Where a diagram and the text differ, the text governs.
-
-### Diagram A: Provisioning, attribution and provision retirement
-
-```mermaid
-flowchart TD
-  A0["Provision authority<br/>(pinned head, closures)"] --> A1["TRANSITION-OPEN<br/>A recomputed"]
-  A1 --> A2{"Predecessors derived<br/>equal closures=?"}
-  A2 -- no --> AR["Refuse<br/>(no effect)"]
-  A2 -- yes --> A3["SCOPE-OPENED"]
-  A3 --> A4["Per slot: observe, INTENT with nonce,<br/>C7, delegate, settle"]
-  A4 --> A5["IDENTITY by tag and nonce path"]
-  A5 --> A6["S-PROVISIONED"]
-  A4 -- "interrupted" --> A7["Recovery: finality,<br/>attribute by tag only"]
-  A7 --> A8{"Attributed?"}
-  A8 -- yes --> A9["RECONCILED SETTLED-OK"]
-  A8 -- "no, lookalike" --> A10["UNATTRIBUTED<br/>preserved"]
-  A6 --> A11["retire-provision authority<br/>(alone, plan=)"]
-  A9 --> A11
-  A11 --> A12["Planned slots, attributed only"]
-  A12 --> A13["PROVISION-RETIRED,<br/>SCOPE-CLOSED abandoned"]
-```
-
-### Diagram B: Witnessed enrolment and receipt binding
-
-```mermaid
-sequenceDiagram
-  participant W as Witness and operator
-  participant G as Guest (setup boot)
-  participant O as Owner device
-  participant H as Host executor
-  W->>G: run MachineDigestMain (read-only)
-  G-->>W: machine digest and SMBIOS UUID
-  W->>O: exact output, VM GUID, context
-  O->>O: create enrolment receipt and verify SHA-256
-  O->>H: record-stage authority with receipt, machine, vm, bios
-  H->>H: C2 verifies local receipt copy and VM GUID
-  H->>G: receipt bytes on launch medium
-  G->>G: G4 checks receipt against own identity
-```
-
-### Diagram C: Launch, activation and phase claims
-
-```mermaid
-sequenceDiagram
-  participant S as Launch supervisor
-  participant J as Journal
-  participant V as Hyper-V
-  participant G as Guest guard
-  S->>J: LAUNCHED (commitments to epoch secrets)
-  S->>V: build and attach launch medium (VM Off)
-  S->>J: ATTACHED
-  S->>J: EPOCH-COMMITTED e (durable)
-  S->>V: build and attach activation medium with secret
-  S->>V: start
-  G->>G: verify both media, preimage, receipt, window
-  G->>G: epoch claim for this boot, then phase claim
-  G->>G: evidence, OUTCOME, STATUS
-  V-->>S: Off observed
-  S->>J: EPOCH-ENDED, CLAIM-SNAPSHOT, DETACHED, LAUNCH-TERMINAL
-```
-
-### Diagram D: Export and the entire population
-
-```mermaid
-flowchart LR
-  D1["All launches TERMINAL"] --> D2["Read-only mount,<br/>CLAIM-SNAPSHOT"]
-  D2 --> D3["Join LAUNCHED attempts<br/>with claims and outcomes"]
-  D3 --> D4["Classify every attempt<br/>(COMPLETE ... UNEXPECTED)"]
-  D4 --> D5["Copy to Exports/label/x(k)<br/>create-new"]
-  D5 --> D6{"Bytes complete?"}
-  D6 -- yes --> D7["EXPORT-SETTLED complete"]
-  D6 -- no --> D8["EXPORT-SETTLED incomplete<br/>retained, retry x(k+1)"]
-  D7 --> D9["Scope custody manifest<br/>lists every export attempt"]
-  D8 --> D9
-```
-
-### Diagram E: Preservation, continuing custody and scoped retirement
-
-```mermaid
-flowchart TD
-  E1["PRESERVED-COPY at destination"] --> E2["Receipt v3 with obligations and acks"]
-  E2 --> E3["Owner approval (retention channel)"]
-  E3 --> E4["Plan v3 derived, owner plan=, confirmed"]
-  E4 --> E5{"Next slot removes a source?"}
-  E5 -- no --> E8["Ordinary C1 to C10"]
-  E5 -- yes --> E6["CUSTODY-VERIFIED (identity, presence, digests)"]
-  E6 --> E7{"Within 30 s and equal?"}
-  E7 -- no --> E9["Stop, retain all sources"]
-  E7 -- yes --> E8
-  E8 --> E5
-  E8 --> E10["TRANSITION-CLOSED, expect assertions"]
-```
-
-### Diagram F: Authority and resource commitment per effect
-
-```mermaid
-flowchart LR
-  F1["C1 ownership"] --> F2["C2 A field by field"]
-  F2 --> F3["C3 target, resource, custody"]
-  F3 --> F4["C4 freshness and expiry margin"]
-  F4 --> F5["C5 INTENT durable"]
-  F5 --> F6{"C7 still eligible<br/>within 30 s?"}
-  F6 -- no --> F7["ABANDONED (never spawned)"]
-  F6 -- yes --> F8["C8 delegate initiates once"]
-  F8 --> F9["C9 observe"]
-  F9 --> F10{"Expected and final?"}
-  F10 -- yes --> F11["SETTLED or NO-EFFECT"]
-  F10 -- no --> F12["OUTSTANDING, stop"]
-```
-
-### Diagram G: Sequential Linux and Windows lifecycle
-
-```mermaid
-flowchart LR
-  G0["GENESIS"] --> G1["S1 Linux: provision, record, export,<br/>preserve, retire"]
-  G1 --> G2["SCOPE-CLOSED S1,<br/>preserved, owner-verified"]
-  G2 --> G3["Owner pin plus closures=S1"]
-  G3 --> G4["S2 Windows: provision, record, export,<br/>preserve, retire"]
-  G4 --> G5["SCOPE-CLOSED S2"]
-  G5 --> G6["Final preservation, handoff,<br/>final closeout"]
-```
-
-### Diagram H: Interruption and reconciliation
-
-```mermaid
-flowchart TD
-  H1["Executor starts, takes lock"] --> H2{"Open transition, outstanding slot,<br/>torn tail or boot change?"}
-  H2 -- no --> H3["Ordinary transition"]
-  H2 -- yes --> H4["Only reconcile admitted"]
-  H4 --> H5["RECOVERY-OPEN recovers=chain"]
-  H5 --> H6{"Finality for every slot?"}
-  H6 -- no --> H7["FINALITY-PENDING,<br/>RECOVERY-SUSPENDED"]
-  H6 -- yes --> H8["Observe, RECONCILED per slot"]
-  H8 --> H9["TRANSITION-RESOLVED with remainder"]
-  H9 --> H10["New ordinary authority after=,<br/>remainder plan"]
-```
-
-### Diagram I (new): Live ownership and delegation
-
-```mermaid
-sequenceDiagram
-  participant E as Executor (holds OS lock)
-  participant J as Journal
-  participant D as Delegate (PowerShell)
-  participant X as Other process
-  E->>J: INTENT with digest of per-effect secret
-  E->>D: spawn with marker, secret on stdin
-  D->>D: check parent, intent bytes, secret digest, deadline
-  D->>D: initiate exactly one effect
-  D-->>E: OBS1 lines (initiated, job, post)
-  E->>J: INITIATED, SETTLED
-  X->>X: no lock, no secret
-  X--xD: cannot obtain effect authority
-```
-
-### Diagram J (new): Journal framing and recovery of a torn tail
-
-```mermaid
-flowchart LR
-  J1["Segment n: committed records"] --> J2["Torn bytes after last LF"]
-  J2 --> J3["Recovery: lock, finality"]
-  J3 --> J4["Segment n+1: SEGMENT-OPEN binds<br/>previous length, SHA-256, torn range"]
-  J4 --> J5["CORRECTION-PROPOSED TORN-TAIL"]
-  J5 --> J6["Owner adopts by chain"]
-  J6 --> J7["CORRECTION-ADOPTED"]
-```
-
-### Diagram K (new): Scope history and owner pins
-
-```mermaid
-flowchart LR
-  K1["GENESIS seq 1"] --> K2["SCOPE-OPENED S1"]
-  K2 --> K3["SCOPE-CLOSED S1"]
-  K3 --> K4["SNAPSHOT-VERIFIED 1..n<br/>at destination"]
-  K4 --> K5["Owner pin head n,<br/>closures=S1"]
-  K5 --> K6["SCOPE-OPENED S2<br/>predecessors derived"]
-```
-
-### Diagram L (new): Final closeout order
-
-```mermaid
-flowchart TD
-  L1["F1 history verified"] --> L2["F2 final preservation"]
-  L2 --> L3["F3 final receipt approved"]
-  L3 --> L4["F4 final plan confirmed"]
-  L4 --> L5["F5 shared non-verification objects retired"]
-  L5 --> L6["F6 FINAL-HANDOFF, destination continuation"]
-  L6 --> L7["F7 workspace journal segments retired"]
-  L7 --> L8["F8 workspace.id and root retired"]
-  L8 --> L9["F9 FINAL-SETTLED, survivor written"]
-  L9 --> L10["F10 lock released at exit"]
-  L10 --> L11["F11 owner acknowledgement"]
-```
-
----
-
-## 26. Scenario walkthroughs (DR-10) [PROP; design walkthroughs only, none executed]
-
-### 26.1 The 28 Revision 1 scenarios, reassessed
-
-"Rev 1 assumption" names what Revision 1 relied on. "Revision 2 result" follows from the contracts cited.
-
-| # | Scenario | Rev 1 assumption now obsolete | Revision 2 result (contract) | Inv |
-|---|---|---|---|---|
-| 1 | Successful initial provisioning | `TRANSITION.lock` in the workspace | T01 then T02. Lock taken before any workspace byte. GENESIS, SCOPE-OPENED, tagged IDENTITY. (§18.2, §12.5) | I-1, DI-11, DI-14 |
-| 2 | Abandoned provisioning before enrolment | Combined provision record with `retire-provision` | Separate `retire-provision`-only authority; attributed population only; SCOPE-CLOSED `abandoned` (§12.6) | I-5, DI-8, DI-11 |
-| 3 | Interrupted provisioning after partial creation | Attribution by name, path and time | Finality first (job terminal or boot epoch), then attribution by tag and nonce path; unattributed preserved (§11.4, §12.5) | I-8, DI-11, DI-19 |
-| 4 | Authority expiry before commitment | Commit-time check only | F4/F7: refused at TRANSITION-OPEN or at the slot; ABANDONED if after INTENT (§10.4) | I-6, DI-15 |
-| 5 | Direct recorder invocation without registration | Single medium carries the registration | No activation medium → G2 refusal; no write (§13.5) | DI-2 |
-| 6 | Duplicate or replayed registration | Medium descriptor correlation | LAUNCHED uniqueness (vm, launch_seq); attempts registered once; guest G7 refuses claimed epochs and older launches (§13.7) | I-3, I-4 |
-| 7 | Interruption after registration, before launch | LAUNCHED without ATTACHED → UNRESOLVED-NOT-LAUNCHED | Secrets lost; recovery marks the launch UNACTIVATED; attempts UNRESOLVED-NOT-ACTIVATED; carried to receipt obligations (§13.3, §15.2) | I-4, I-8 |
-| 8 | Interruption during an evidence phase | ADMISSION without STATUS | Claim without OUTCOME → INTERRUPTED; freeze `unknown`; retry is a new attempt in a new launch (§13.5) | I-4 |
-| 9 | Generation rollover between validation and effect | OC bound at VM-class lines | OWNER-STATE `replaced` at the next observation (≤ W_obs, or ≤ W_des for designated slots) → no new slot; TRANSITION-STOPPED; an INTENT already written but not initiated becomes ABANDONED (§10.4) | I-3, I-6 |
-| 10 | Resource change between admission and effect | RA before build and start | Fresh R at C3 for every storage-increasing slot, ≤ 30 s before initiation (C7); refusal → STOPPED (§11.6) | I-6 |
-| 11 | Successful complete export | `COMPLETE` marker | EXPORT-SETTLED `bytes=complete` + separate custody classification (§15) | I-4, DI-7 |
-| 12 | Registered attempt or member missing | — | UNRESOLVED-* classes; `absent reason=missing`; retry `x<k+1>` keeps `x<k>` (§15.3) | I-4 |
-| 13 | Failed or incomplete preservation | Destination re-verified once | No receipt until PRESERVED-COPY complete; partial files preserved (§16.1) | I-5 |
-| 14 | Retirement of the only source of unresolved evidence | `retain-source` / `retire-source-acknowledged` keyword | Default retain; retirement requires the exact `ack` block; scope cannot close while a source is retained (§16.4, §18.5) | I-5, DI-7 |
-| 15 | Destination change after receipt | Path or serial check at T16 | Adjacent custody before each removal: physical identity mismatch → stop (§16.3) | I-5, DI-17 |
-| 16 | Successful Linux scoped retirement | Plan v2 | Plan v3 with indirect effects and custody per source slot (§17) | I-5, DI-5 |
-| 17 | Windows successor after Linux closure | Successor schedule names closure digests | Schedule-free provision authority: pin + `closures=` equal to the derived population; validation before SCOPE-OPENED (§18.6) | DI-6, DI-13 |
-| 18 | Final closeout across both scopes | Final plan removing everything except a marker | §19 sequence with handoff and destination survivor (§19.3) | I-5, DI-18 |
-| 19 | Checkpoint removal or merge | Option N / Option M | Checkpoint-free minimum: a checkpoint present → plan derivation refuses (§17.6) | DI-5 |
-| 20 | Interrupted cleanup | Reconciliation of an R9 line | T18 with finality; remainder by T19 under a new plan (§12, §17.5) | I-8, DI-9 |
-| 21 | Resource absent without attributable evidence | Stop + ambiguous | MISSING-RESOURCE → stop → T18; AMBIGUOUS (§17.4) | I-2, I-8 |
-| 22 | Unsupported Saved resume | Refusal; SD-DEC-09 discard | Refusal; launch AMBIGUOUS; discard deferred (§13.7, §27.7) | I-8 |
-| 23 | Authority withdrawal during a committed operation | Next OC | F3: no new effect; in-flight slot observed to settlement; STOPPED; the guest bounded by `not_after` (§10.4, §13.6) | I-6 |
-| 24 | Concealment or relabelling of an adverse attempt | Gap-free numbering | Entire-population manifest; every LAUNCHED attempt appears once; UNEXPECTED files listed (§15.3) | I-4 |
-| 25 | Stale transition lock after host crash | Persistent lock blocks | The OS lock is released by the crash; the open transition (journal) forces T18; the lock file carries no state (§9) | DI-10, I-8 |
-| 26 | Phase in a different launch than its predecessor | `LAUNCH=` in admission | G8 requires the predecessor OUTCOME under the same launch; LAUNCHED cannot re-register an attempt (§13.7) | DI-2, I-3 |
-| 27 | Medium for one VM attached to another | Descriptor guest and machine | G3 (record `vm`) + G4 (receipt vs own identity); host ATTACHED names the VM (§13.5) | I-2, DI-3 |
-| 28 | Torn host ledger line | SD-DEC-13 correction | Torn tail → new segment binding the torn bytes → CORRECTION `TORN-TAIL`, owner-adopted (§8.7, §8.10) | I-8, DI-12 |
-
-### 26.2 Counterexamples from the Assignment 4 findings
-
-| # | Counterexample (finding) | Sequence | Result under the revised contracts |
-|---|---|---|---|
-| 29 | Physical attachment before settlement (IR-01) | LAUNCHED; M_L built; attach succeeds; supervisor killed before ATTACHED; operator starts the VM | No EPOCH-COMMITTED, no s_1 anywhere; guest refuses at G2 (no M_A) or G5 (wrong preimage). Recovery: UNACTIVATED; attempts UNRESOLVED-NOT-ACTIVATED (§13.3). |
-| 30 | Coherent stale activation (IR-01) | After LAUNCH-TERMINAL, an operator reattaches the original M_L and M_A and starts | G6 refuses (`not_after` passed, uptime fresh but wall clock beyond); G7 refuses if the epoch was claimed. Host: attach without INTENT → UNAUTHORIZED-STATE-CHANGE (§13.7). |
-| 31 | Concurrent recorder admission (IR-01) | Two recorder processes start phases of different attempts at once | The second blocks on G1; after the first claims, the second is checked against G8 and claims only if its own predecessor rules hold. No interleaved first writes (§13.5). |
-| 32 | Live task during recovery (IR-02) | Executor dies during VM define; VMMS job still running; operator starts `reconcile` | R2 finds the job not terminal → FINALITY-PENDING → RECOVERY-SUSPENDED; no classification; everything else refused (§12.3). |
-| 33 | Two recovery contenders (IR-02) | Two operators run `reconcile` together | One `tryLock` wins; the other refuses with no write (§12.4). |
-| 34 | Expired original authority (IR-02) | Original `valid_until` passed during the interruption | Recovery runs under its own fresh authority naming `recovers=<chain>`; the original A is never re-admitted (§12.2). |
-| 35 | Long non-VM deletion tail (IR-03) | A plan with 4,000 file deletions after the VM unregister | Each slot requires F1 (W_obs 600 s) and F4; source-removal slots require F2 (W_des 120 s) and custody; the refresh cadence (F8) keeps freshness or stops (§10.4). |
-| 36 | Authority rollover after intent (IR-03) | INTENT written; owner replaces the record before C7 | C7 sees OWNER-STATE `replaced` (refreshed at C4 for designated slots, or detected by the F8 refresh) → ABANDONED; delegate never spawned (§11.2). |
-| 37 | Resource pressure after observation (IR-03) | RESOURCE-OBSERVED; another process fills the volume within 30 s | Effect fails → NO-EFFECT with finality, or OUTSTANDING; next C3 refuses. The 30-s window is the stated quiescence boundary (§11.6). |
-| 38 | Missing predecessor (IR-04) | S2 authority supplies `closures=` omitting an abandoned S2′ | Derived population includes S2′ (SCOPE-OPENED); inequality → refuse (§18.4). |
-| 39 | Forked successor (IR-04) | A copy of the journal is used on a second workspace to open S2 twice | Pin chain matches one branch only; the second SCOPE-OPENED for k=2 conflicts at the destination snapshot (§18.4). |
-| 40 | Abandoned intervening provision (IR-04) | S2 provision abandoned without retirement, then S3 attempted | S2 has no SCOPE-CLOSED → successor ineligible; T04 must close S2 `abandoned` first (§18.5). |
-| 41 | False first scope (IR-04) | A genesis authority on a volume with an existing history | Genesis preconditions refuse (`workspace.id` present or destination history not in `prior`) (§18.2). |
-| 42 | Final closeout after record retirement (IR-04) | A final plan that deletes the journal before preserving it | Plan derivation refuses (DI-18); deletion slots require custody against the FINAL-PRESERVED copy (§19.3). |
-| 43 | Custody loss after initial verification (IR-05) | Receipt approved; destination unplugged; evidence-disk removal attempted | C3 custody fails → VERIFICATION-FAILED, no INTENT, stop (§16.3). |
-| 44 | Unrelated lookalike provision resource (IR-02) | A VM with the guest name but no tag exists after an interrupted define | Not attributed; UNATTRIBUTED-RESOURCE; preserved; abandoned closure blocked until owner-resolved (§12.5). |
-| 45 | Delayed asynchronous effect (IR-02) | VM define job completes after the executor's death and after an empty observation | Finality rule prevents classifying before the job is terminal or the boot epoch changes; the later observation finds the tagged VM → SETTLED-OK (§11.4). |
-| 46 | Complete unacknowledged journal record (IR-06) | INTENT fully written; executor dies before read-back | Committed by the bytes; slot possibly initiated; recovery requires finality (§8.5). |
-| 47 | Lost committed prefix (IR-06) | Segment 2 file deleted by an operator | Segment chain broken; pin not reproducible → refuse; CORRECTION `LOST-PREFIX` → QUARANTINED (§8.7). |
-| 48 | Partial mirror (IR-06) | Destination snapshot copy truncated | Projection check fails; new snapshot create-new; the partial one preserved; no authority effect (§8.9). |
-| 49 | Torn journal with outstanding task (IR-06) | Power loss tears the tail while a disk-create job runs | Torn tail and boot change → `reconcile` only; finality by boot epoch; torn bytes bound by SEGMENT-OPEN; slot classified by nonce path (§8.7, §11.4). |
-| 50 | Wrong guest enrolment receipt (IR-07) | Windows receipt placed for the Linux guest | Host C2 receipt digest ≠ record; G4 machine digest ≠ own → refuse (§14.4). |
-| 51 | Accumulated launch media and incomplete exports (IR-05, IR-03) | Twelve failed launches and three incomplete exports | Each counted in `accumulated`; L_max 16 and X_max 3 bounds refuse the 17th launch or 4th export before commitment; retirement removes them only after custody (§11.6, §27.4). |
-
----
-
-## 27. Resource model and deferred mechanisms (DR-11)
+## 27. Resource model and deferred mechanisms (CR-03 §11.7, CR-05 §13.7, CR-14)
 
 ### 27.1 Limits [REQ, unchanged]
 
@@ -3122,578 +3740,395 @@ flowchart TD
 | Active guests | One |
 | Stricter authenticated limits | Apply (`Get-GateBEffectiveLimits`) |
 
-None of these values is evidence of actual available storage.
-
 ### 27.2 Preserved modeled arithmetic [REQ; FACT from `PHASE-4-WP1-GATE-B-CHECKPOINT-FREE-WINDOWS-PROCEDURE.md`]
 
-| Quantity | GiB | Bytes |
-|---|---:|---:|
-| Linux peak (L1–L4) | 64.0 | 68,719,476,736 |
-| Linux peak with the optional checkpoint (not in the minimum lifecycle) | 106.0 | 113,816,633,344 |
-| Windows conditional peak W4 | 118.5 | 127,238,406,144 |
-| Additional saved-state reserve when concurrently counted | 6.0 | 6,442,450,944 |
-| Qualified combined Windows peak | 124.5 | 133,680,857,088 |
-| Ceiling margin at the qualified peak | 15.5 | 16,642,998,272 |
-| Ceiling margin without the extra 6 GiB | 21.5 | 23,085,449,216 |
+Unchanged from Revision 2 §27.2:
 
-**The 15.5 GiB margin is a ceiling margin, not free space.** Every storage-increasing effect re-observes actual
-values (§11.6).
+| Quantity | Bytes |
+|---|---:|
+| Linux peak | 68,719,476,736 |
+| Windows conditional peak W4 | 127,238,406,144 |
+| Qualified combined Windows peak | 133,680,857,088 |
+| Ceiling margin at the qualified peak | 16,642,998,272 |
 
-### 27.3 Coexistence (Alternative C check, unchanged) [PROP, modeled]
+The 15.5 GiB margin is a ceiling margin, not free space.
 
-| Case | GiB | Bytes | Against the ceiling |
-|---|---:|---:|---|
-| Both guests provisioned, two exports, ISOs, headroom | 156.0 | 167,503,724,544 | Exceeds by 16 GiB (17,179,869,184 B) |
-| The same after removing the Linux local export | 152.0 | 163,208,757,248 | Exceeds by 12 GiB (12,884,901,888 B) |
+### 27.3 Coexistence [PROP, modeled; unchanged]
 
-Succession is therefore resource-necessary. A scope that retains its evidence source (§16.4) cannot be followed by a
-successor (§18.5), consistent with this arithmetic.
+| Case | Total | Against the ceiling |
+|---|---:|---|
+| Both guests provisioned, with exports, ISOs and headroom | 167,503,724,544 B | Exceeds by 17,179,869,184 B |
+| The same after removing the Linux local export | 163,208,757,248 B | Exceeds by 12,884,901,888 B |
 
-### 27.4 Cumulative growth (new) [PROP, modeled bounds]
+Succession remains resource-necessary.
 
-| Term | Bound per scope | Bytes | Basis |
-|---|---|---:|---|
-| Launch and activation media | L_max = 16 launches × (16 MiB M_L + E_max 4 × 1 MiB M_A) | 335,544,320 | §13.2 size bounds; retained until scoped retirement |
-| Media build overlap (temporary + final) | ×2 of one medium, during the build only | ≤ 33,554,432 | Counted as `worst_case` at EI-15/EI-18 |
-| Repeated exports | X_max = 3 attempts; two beyond the first counted at the 4 GiB per-attempt admission | 8,589,934,592 | §15.4; incomplete attempts retained |
-| Incomplete copies | Inside the export attempt bound (partial members are retained in place, never promoted) | 0 extra | §15.3 |
-| Temporary or promoted overlap | None: no rename promotion | 0 | §11.6 |
-| Journal growth | Allowance per open scope; lines ≤ 16 KiB | 67,108,864 | §8.2 |
-| Retained local receipts, plans, observation documents, projections | Allowance | 16,777,216 | — |
-| Mount metadata (indirect) | Allowance per mount | 67,108,864 | [EMP E-13] |
-| External survivor material | At the destination only; not counted against the workspace ceiling | — | Destination capacity is an owner prerequisite [EMP E-7] |
-| **Cumulative allowance** (excluding the build overlap, which is transient) | | **9,076,473,856** (8.453125 GiB) | — |
+### 27.4 Cumulative workspace allowance (revised) [PROP, modeled bounds]
+
+| Term | Bound per scope | Bytes |
+|---|---|---:|
+| Epoch media | 16 launches × 4 epochs × 4 MiB | 268,435,456 |
+| ISO build overlap (transient; counted as `worst_case` only) | 2 × 4 MiB | (8,388,608) |
+| Repeated exports beyond the first | 2 × 4 GiB | 8,589,934,592 |
+| Mount metadata | Allowance | 67,108,864 |
+| Journal, documents, receipts, plans, enrolment copy | **Moved to J** (host system volume) | 0 |
+| Projections | Disposable; inside the mount and media allowance | 0 |
+| **Cumulative workspace allowance** | | **8,925,478,912 (8.3125 GiB)** |
 
 Applied to the modeled peaks:
 
-| Scope | Peak + cumulative allowance | Bytes | Remaining ceiling margin |
-|---|---|---:|---:|
-| Linux | 64 GiB + allowance | 77,795,950,592 | 72,527,904,768 B (67.546875 GiB) |
-| Windows (W4) | 118.5 GiB + allowance | 136,314,880,000 | 14,008,975,360 B (13.046875 GiB) |
-| Windows qualified (with 6 GiB) | 124.5 GiB + allowance | 142,757,330,944 | 7,566,524,416 B (7.046875 GiB) |
+| Scope | Peak + allowance | Remaining ceiling margin |
+|---|---:|---:|
+| Linux | 77,644,955,648 | 72,678,899,712 |
+| Windows W4 | 136,163,885,056 | 14,159,970,304 |
+| Windows qualified | 142,606,336,000 | 7,717,519,360 |
 
-**Bounded admission.** A new launch beyond L_max, an export attempt beyond X_max, or any storage-increasing effect whose
-adjacent observation fails R refuses **before** commitment. These bounds are proposed numbers (§30 RD-11). They are a
-**modeled** feasibility statement, not an observation of free space, and they do not reduce any live check.
+**Outside the workspace:**
+- J on the host system volume: ≤ 268,435,456 per history.
+- Each destination: 26,575,110,144, as in §15.8.
+
+These are modeled statements. They are not observations of free space, and no feasibility credit is taken
+[DIR D4-46AQ].
 
 ### 27.5 Clone estimates (unchanged, not authorized) [REQ]
 
-| Scenario | GiB | Bytes |
-|---|---:|---:|
-| Full copy | 188.0 | 201,863,462,912 |
-| Full copy plus export allowance | 192.0 | 206,158,430,208 |
-| Clone alongside the W3/W4 state | 200.5 | 215,285,235,712 |
-| Largest modeled method | 268.0 | 287,762,808,832 |
-| Conditional frozen-parent child allowance | 19.5 or 13.5 | 20,937,965,568 or 14,495,514,624 |
-
-None is established feasible within the limits. Clone, stalled-copy calibration and storage acquisition stay
-deferred and unauthorized.
+Unchanged from Revision 2 §27.5. Clone, stalled-copy calibration and storage acquisition remain deferred and
+unauthorized.
 
 ### 27.6 Identity requirements [REQ]
 
-D-8 identity and Linux exclusion schedules, V-H(5) and V-H(6) clone lineage are preserved. A rebuilt guest in a
-successor scope is a new guest (new tag, new VM GUID, new enrolment), never a clone or continuation.
+These are preserved:
+- the D-8 identity and Linux exclusion schedules;
+- V-H(5);
+- V-H(6) clone lineage;
+- GAS-P4-017.
 
-### 27.7 Deferred mechanisms (the seven Revision 1 areas)
+A rebuilt guest in a successor scope is a new guest, never a clone or continuation.
 
-| # | Area | Revision 2 supported behaviour | Deferred or refused | Governing basis | Required refusal | Owner decision |
-|---|---|---|---|---|---|---|
-| 1 | Cross-generation continuation | Closed-scope succession by derived population and pinned closures (§18) | General continuation and adoption: **deferred** | D4-45D; DIR X | `supersedes` and adoption refused; successor without verified closures refused | None new (DIR X approved the direction) |
-| 2 | Saved-state resume | Cold start only | Resume: **prohibited**. Saved discard: **deferred** | D4-45 CP-03; DIR AB | Unexpected Saved refuses everything but observation | A future discard authority would need its own commission |
-| 3 | Interrupted cleanup | Stop, recover with finality, remainder plan (§12, §17.5) | Automatic retry of ambiguous effects: refused | D4-45 CP-05 | AMBIGUOUS blocks | RD-05/RD-06 (mechanisms) |
-| 4 | Git-backed durability | — | **Deferred and refused** | D4-45 CP-05; D4-46F | Git receipt refused | None |
-| 5 | Provisioning recovery | `retire-provision` authority (§12.6) | — | D4-44-IR-01 residual; DIR AC | Unattributed or ambiguous resources preserved | Prerequisite before live Model A |
-| 6 | Two-schedule final closeout | §18–§19 | — | D4-44-IR-02; DIR AE | Final closeout without verified closures refused | RD-07 (`workspace.id`), RD-10 (survivor) |
-| 7 | Enrolment receipt binding | Record-level binding plus guest verification (§14) | — | D4-45 CP-08; DIR AD | Record-stage authority without a receipt refused | None new |
+### 27.7 Deferred and refused mechanisms
+
+| Area | Revision 3 supported behaviour | Deferred or refused |
+|---|---|---|
+| Cross-generation continuation | Closed-scope succession | General continuation **deferred** (D4-45D) |
+| Saved state | Cold start only | Resume **prohibited**; discard **deferred** |
+| Interrupted cleanup | Stop, reconcile, remainder | Automatic retry of ambiguous effects **refused** |
+| Git-backed durability | — | **Refused** |
+| Provisioning recovery | `retire-provision` | — |
+| Final closeout | Sealed enduring journal; survivor at A and B | Journal transfer **eliminated** |
+| Enrolment binding | Record-level plus guest verification | — |
+| Campaign or multi-transition authorities | — | **Deferred** (P7, D4-46AN) |
+| Restart-to-obtain-finality | — | Separate owner authorization; not granted here |
+| Common-mode destination failure | — | **Not supported** (§15.3) |
 
 **Minimum usable lifecycle [PROP].** It has these properties:
-- cold start only;
-- checkpoint-free for both guests;
+- cold start;
+- checkpoint-free;
 - Saved refused;
 - closed-scope succession;
-- stop-and-recover;
-- owner-channel receipts only;
+- stop-and-reconcile;
+- owner-channel receipts;
 - provision retirement;
 - bound enrolment receipts;
-- two-medium activation;
-- the journal as the single authority.
-
-**Design readiness versus feasibility.** This section establishes design-level bounds only. Actual storage, device,
-timing and Hyper-V behaviour remain unobserved (§32.2). No measurement, acquisition or calibration was performed.
+- one epoch medium per epoch;
+- an enduring journal mirrored to A and B;
+- dual-destination custody;
+- one pinned authority per transition.
 
 ---
 
-## 28. Discriminating acceptance-test matrix (DR-12) [PROP; not implemented; not executed]
+## 28. Simplification classification and complexity comparison (CR-11 §19.1) [PROP]
 
-### 28.1 Conventions
+### 28.1 Mechanism classification (CR-11; CR-02 §10.2)
 
-| Class | Meaning | Credit |
+The labels are the commission's: RETAINED, SIMPLIFIED, CONSOLIDATED, REPLACED, ELIMINATED, NEW — REQUIRED FOR AN
+APPROVED PROPERTY.
+
+| Mechanism | Classification | Revision 3 and justification |
 |---|---|---|
-| **M-U** | Manufactured pure/unit: Java decisions on manufactured inputs | Mechanism only |
-| **M-I** | Manufactured integration through the production composition; seams replace external observations and effects only | Mechanism only |
-| **M-F** | Manufactured fault injection at a durable boundary (crash, torn write, observation change) | Mechanism only |
-| **C** | Cross-language contract (Java host ↔ Java guest ↔ PowerShell 5.1 and 7) using the §21 vectors | Contract only |
-| **H** | Hosted regression (CI, Windows and Linux runners) | Regression only |
-| **O** | Future named persistent operational verification; requires separate owner authorization | Operational, `NOT GATE B EVIDENCE` |
-| **P** | Formal Gate B proof evidence | **Never credited by this subsystem** |
+| Two media per launch (M_L, M_A); two DVD locations | CONSOLIDATED | One epoch medium per epoch; one DVD location. The guest needs only the commitment fact (D4-46AK). |
+| Launch states L0–L11 with ATTACHED / ACTIVATION-ATTACHED as admission facts | SIMPLIFIED | U0–U10; attachment is a host custody fact (§12.3) |
+| Per-effect PowerShell delegate runner for file effects | ELIMINATED | Java performs file effects in-process; no process boundary is needed (§9.1, D4-46AL) |
+| Java child delegates | ELIMINATED | Same reason |
+| PowerShell delegates for VM, ISO and mount verbs | CONSOLIDATED | One effect host per transition (§9.3) |
+| Per-effect delegation secret | SIMPLIFIED | One per-transition key |
+| Marker-enumeration ownership | REPLACED | E0/E1 byte ranges with a fixed acquisition order (§9.2) |
+| Freshness windows F1–F9 checked at different points | CONSOLIDATED | One D_ctrl, checked at the gate (§10.3) |
+| `initiate_before` UTC deadline at the delegate | REPLACED | Budget on the initiator's own monotonic clock, from its gate request |
+| PLAN-CONFIRMED | CONSOLIDATED | A binds the plan (§10.1) |
+| TPLAN family R16 | CONSOLIDATED | Into A (R14) |
+| `media`, `resume` operations | CONSOLIDATED | Into provision observation and epoch operation |
+| `operations` list per authority; generation reuse | REPLACED | One `operation`; P1–P7 (§16.2) |
+| SCOPE-RECORD-ADMITTED, PROVISION-RETIRED, CLOSURE-PRESERVED, SNAPSHOT-VERIFIED | ELIMINATED | The facts are derivable from existing records (§16.3) |
+| Workspace journal with destination snapshots | REPLACED | Enduring J with synchronous mirrors (§8) |
+| FINAL-HANDOFF, destination continuation, continuation recovery | ELIMINATED | No transfer exists (D4-46AP; §17) |
+| Identity projection R4 as an input | ELIMINATED | A disposable output (§8.10) |
+| LOST-PREFIX, LOST-TAIL-SUSPECTED, PROJECTION-DIVERGENCE | CONSOLIDATED | COPY-RESTORED, JOURNAL-RESTORED |
+| OBS1 (R12) and the R17 delegate request | CONSOLIDATED | EH1 (R15) |
+| Single-destination adjacent custody | REPLACED | Dual A/B custody (D4-46AO; §15) |
+| Boot-epoch finality for class J | REPLACED | VMMS-restart finality conditional on E-3 (§9.6) |
+| δ extending the guest window | REPLACED | δ shortens it (§10.6) |
+| Creation tag and nonce attribution; `retire-provision`; witnessed enrolment; custody manifest; acknowledgement; plan grammar; checkpoint-free minimum; additive correction; GJ framing | RETAINED | §9.8, §9.9, §13, §14, §15.5–§15.7, §8.3, §8.8 |
+| Mirrors at A and B, three-copy acknowledgement | NEW — REQUIRED FOR AN APPROVED PROPERTY | Required so that an acknowledged record survives one device loss without transfer (D4-46AP; counterexample B) |
+| MIRROR-STATE and restoration | NEW — REQUIRED FOR AN APPROVED PROPERTY | Required to restore protection after one destination failure (D4-46AO) |
+| Effect-host gate round trip and E0 probe | NEW — REQUIRED FOR AN APPROVED PROPERTY | Required for actual-initiation authority (D4-46AM) and parent-death safety (D4-46AL) |
+| Late-initiation detection (`late`) | NEW — REQUIRED FOR AN APPROVED PROPERTY | Required to address scheduling delay without claiming atomicity (CR-03 §11.3) |
+| Claims observation after the last Off as a terminal condition | NEW — REQUIRED FOR AN APPROVED PROPERTY | Required to capture consumption independently of attachment settlement (D4-46AK) |
+| `admit_by` and per-sub-effect guest deadline | NEW — REQUIRED FOR AN APPROVED PROPERTY | Required for "no new effect after expiry" in the guest (D4-46AM) |
 
-**Seam rule [PROP].** Seams may replace only these external things:
-- Hyper-V and WMI verbs and their observations;
-- filesystem free-space and destination-identity observations;
-- the owner-channel response;
-- the clocks;
-- process enumeration;
-- the guest's identity readings.
+**Historical alternatives.** No Revision 2 state machine remains normative. Revision 2 mechanisms are named only in
+this table, in §5 and in "replaces" notes, and always as historical.
 
-Every admission, A recomputation, commitment, freshness, classification, attribution, custody and settlement decision
-runs in production code. A fixture that decides is a test defect.
+### 28.2 Complexity comparison (CR-11 §19.1)
 
-**Absence assertions.** Every row asserts the absence of every effect outside the "permitted" list, using the seam
-effect log. Every row also asserts that no journal or guest file exists beyond the listed records.
+Counting conventions are the same for both revisions. An increase is marked with the requirement that justifies it.
 
-**PASS criterion.** A row passes only if all of these hold:
-- the exact decisions and records are observed;
-- the absence assertions hold;
-- for rows marked **D** ("discriminating"), the same row run against the Revision 1 contract would **fail**, for the
-  reason given.
+| Measure | Revision 2 | Revision 3 | Change and justification |
+|---|---:|---:|---|
+| Document bytes | 328,356 | see §28.3 | Reported externally (§28.3) |
+| Document lines | 3,724 | see §28.3 | Reported externally |
+| Authoritative record families | 18 | 14 | −4 (R4, R12, R16, R17) |
+| Journal record types | ≈ 52 | 30 | −22 |
+| Authoritative writable histories (over the lifetime) | 2 (workspace journal, then destination continuation) | 1 (J) | −1 |
+| Ordinary transition types | 15 (T01–T13, T15, T16; T19 and T21 as variants) | 11 operations (`record` has launch and close-launch shapes) | −4 |
+| Recovery transition types | 2 (T18 recovery, T20 correction) | 1 (`reconcile`, in recover, adopt and restoration shapes) | −1 |
+| Effect classes | 4 (N, P, J, G) | 5 (N, P, H, J, G) | +1: in-process file effects (P) and effect-host synchronous verbs (H) have different finality producers (§9.6) |
+| Mutation delegation paths | 2 (PowerShell delegate, Java child) | 1 (effect host; VM, ISO and mount only) | −1 |
+| Guest activation stages | 2 media plus attachment settlement (three facts) | 1 (EPOCH-COMMITTED) | −2 |
+| Journal authority transfers | 1 (FINAL-HANDOFF) | 0 | −1 |
+| Required owner approvals (minimum lifecycle) | 8 authority issuances in its Trace A (invalid under its own pin rule) + 3 receipts | 17 issuances + 3 receipts + 2 closure verifications + 2 enrolment receipts + 1 acknowledgement = 25 | +9 issuances: one authority per transition (D4-46AN) |
+| Independent custody destinations | 1 | 2 | +1 (D4-46AO) |
+| Diagrams | 12 | 7 | −5 |
+| Scenarios | 51 | 63 | +12: the A6 counterexamples and new compositions |
+| Acceptance-test rows | 92 | 126 | +34: CR-12 §20.2 required discriminators |
+| Empirical prerequisites | 18 | 19 | +1: E-19 (mirror destinations, D4-46AP/AO) |
+| Derived invariants | 19 | 22 | +3 (DI-20 to DI-22) |
+| Owner decisions RD | 14 | 14 | 0 |
 
-### 28.2 Disposition of the 48 Revision 1 rows
+**Assessment.** The mechanisms are reduced:
+- one history instead of two;
+- one delegation path instead of two;
+- one activation fact instead of three;
+- no transfer;
+- one deadline;
+- four fewer families and twenty-two fewer journal types.
 
-| Rev 1 rows | Disposition | Reason |
-|---|---|---|
-| TM-P01, P05, P06, P07, P08, P09, P10, P11, P12 | **Revised** (same IDs) | Records, authority shapes and custody changed |
-| TM-P02, P03, P04 | **Revised** | Single-medium registration replaced by two-medium activation and claims |
-| TM-N01, N02, N05, N09, N10, N11, N12, N13, N14, N16, N17, N18, N19, N22, N23, N24 | **Revised** | Same intent; new contracts |
-| TM-N03, N04 | **Revised** | Now driven by the §21 negative vectors |
-| TM-N06, N07, N08 | **Revised** | Field-by-field A; F1–F7; C7 |
-| TM-N15 | **Revised** | Checkpoint-free refusal replaces Option N/M |
-| TM-N20 | **Replaced** by TM-N51 and TM-N20 (revised) | The lock is an OS lock; a persistent marker no longer blocks |
-| TM-N21 | **Revised** | Attribution by tag replaces "intent before identity" timing |
-| TM-N25 | **Revised** | Journal torn tail replaces ledger torn line |
-| TM-N26 | **Revised** | `Restart-VM` is retired; cold-epoch restart only |
-| TM-C01 | **Replaced** | PowerShell no longer writes authoritative records; journal grammar is Java-only, and PS↔Java contracts are OBS1 and delegation |
-| TM-C02 | **Replaced** by TM-C02 (A recomputation parity, host and guest) | A echo is replaced by recomputation |
-| TM-C03, C05 | **Revised** | Plan v3; vectors |
-| TM-C04 | **Replaced** by TM-C07 | Write-through parity no longer applies (one writer); delegation stdin replaces it |
-| TM-O01 | **Replaced** | Option N premise is moot (checkpoint-free); replaced by Hyper-V job finality (TM-O06) |
-| TM-O02 to O05 | **Revised** | Timing now validates D_max and W bounds |
+The increases are confined to owner issuances (an approved owner direction), a second destination (an approved owner
+direction), and verification material (scenarios, tests, one prerequisite). No count was redefined to manufacture a
+reduction.
 
-### 28.3 Positive and transition rows
+### 28.3 Document size
 
-| ID | Req / finding / inv | Production path | Initial state and inputs | Injected | Expected decisions and durable records | Permitted (P) / prohibited (X) effects | Retained evidence; recovery | Class |
-|---|---|---|---|---|---|---|---|---|
-| TM-P01 | R-1, DIR X; SD-IR-04; DI-14 | Executor T01 → T02 | Empty volume; V-01 record; owner seam returns its digest | — | GENESIS (seq 1) before any directory except journal; SCOPE-OPENED; IDENTITY with tag | P: EI-01, EI-04 to EI-10. X: any effect before the lock; any `workspace.id` before GENESIS | Journal; — | M-I |
-| TM-P02 | SD-IR-01; DI-2 | T06, T07 | S-RECORD; V-02 | — | LAUNCHED → MEDIUM-BUILT → ATTACHED → EPOCH-COMMITTED → activation MEDIUM-BUILT → ACTIVATION-ATTACHED → STARTED, in that order | P: EI-14 to EI-20. X: activation build before EPOCH-COMMITTED W5 | Media files; — | M-I **D** (Rev 1 has no activation medium) |
-| TM-P03 | SD-IR-01; DI-2 | Guest guard G1–G9 | Manufactured M_L, M_A (V-15), register empty | — | Epoch claim, then phase claim, then attempt directory | P: claim files, attempt writes. X: any write before G9 | Register | M-U+I (G) **D** |
-| TM-P04 | SD-IR-01 | T07 epoch 2 (`resume`) | Epoch 1 ended Off | — | EPOCH-COMMITTED e=2 `resume`; guest accepts the `resume` phase only | P: cold stop/start. X: `Restart-VM` | — | M-I |
-| TM-P05 | DI-7; SD-IR-05 | Export population | Attempts in every §15.2 class | — | Custody manifest lines per §15.3, all classes distinct; EXPORT-SETTLED `bytes` independent of classes | X: any class merged | Manifest | M-U |
-| TM-P06 | SD-IR-05; I-4 | T10 → T21 | x1 interrupted | Crash in copy | x1 retained `incomplete`; x2 `complete`; scope manifest lists both | X: deletion or overwrite of x1 | x1, x2 | M-I+F **D** (Rev 1 export refuses an existing destination) |
-| TM-P07 | DIR AA; SD-IR-05 | T11 → T12 → T13 | S-PRESERVED; manufactured approved receipt | — | CUSTODY-VERIFIED precedes every source-removal INTENT; TRANSITION-CLOSED; SCOPE-CLOSED; CLOSURE-PRESERVED | X: `Remove-VMSnapshot`; combined VM effect | Closure doc | M-I **D** (Rev 1 has no per-removal custody) |
-| TM-P08 | DIR X; DI-6 | T02 (successor) | S1 closed and preserved; V-03 | — | Predecessor derivation equals `closures=`; SCOPE-OPENED S2 after validation | X: any effect before validation | — | M-I **D** (Rev 1 validated only supplied digests) |
-| TM-P09 | DIR AE; DI-18 | T15 → T16 | Two verified scopes | — | §19.3 order exactly; FINAL-HANDOFF before segment deletes; survivor last | X: segment delete before destination copy verification | Destination final set | M-I **D** (Rev 1 had no survivor) |
-| TM-P10 | DIR AC | T04 | S-PROVISIONED, tagged VM | — | Only attributed resources in the plan; PROVISION-RETIRED; SCOPE-CLOSED `abandoned` | X: deletion of an untagged lookalike | — | M-I **D** |
-| TM-P11 | SD-IR-02; DI-19 | T18 → T19 | Open transition; INTENT/INITIATED; job seam terminal | Executor crash after effect | FINALITY; RECONCILED SETTLED-OK; TRANSITION-RESOLVED; remainder under a new authority | P: `observe` only in T18 | — | M-F |
-| TM-P12 | DIR AD; DI-3 | T05; G4 | Manufactured receipt (R13) | — | SCOPE-RECORD-ADMITTED; guest G4 passes | — | Receipt copy | M-U+I **D** |
-| TM-P13 | DIR AE; DI-12 | T18 + T20 | Torn tail | Torn write | New SEGMENT-OPEN with torn binding; CORRECTION-PROPOSED; owner adoption; CORRECTION-ADOPTED | X: any byte change in the old segment | Old segment | M-F (new) |
-| TM-P14 | DI-13 | `history-report`; C2 pin | Journal head 212 | — | Report reproduces head; C2 accepts a matching pin | — | — | M-U (new) |
-| TM-P15 | SD-IR-01 | T09 | Epoch ended | — | CLAIM-SNAPSHOT from a read-only mount; DETACHED ×2; LAUNCH-TERMINAL | X: terminal while a medium remains attached | Snapshot | M-I (new) |
-| TM-P16 | SD-IR-02 | Delegate runner | INTENT + secret | — | Delegate initiates exactly once, reports OBS1 | — | — | M-I (W) (new) |
+The size of this document is reported in the traceability document and the assignment report, because the document
+cannot state its own final byte count without changing it. It is longer than a pure consolidation would suggest,
+because it adds:
+- three complete traces with itemized sequence ranges;
+- the full R1 presence table and the 30-type catalog;
+- the custody failure model;
+- 34 new test rows.
 
-### 28.4 Negative rows
+These are explanatory and verification material. They do not add normative mechanisms.
 
-All rows: inputs manufactured; expected result is refusal or stop with the named record; **no effect** beyond those
-listed; class as stated. Revision 1 IDs keep their numbers (revised); TM-N27 onward are new.
+### 28.4 Engineering assessment (ENGINEERING-DESIGN-INSTRUCTIONS simplicity gate) [PROP]
 
-| ID | Req / finding / inv | Production path | Initial state; injected fault | Expected decision and records | Prohibited effects | Recovery expectation | Class | D |
-|---|---|---|---|---|---|---|---|---|
-| TM-N01 | SD-IR-01; DI-2 | Guest guard | Setup boot, no media | G2 refusal | Any guest write | — | M-U (G) | |
-| TM-N02 | SD-IR-01 | Guest guard | M_L of launch U1 with M_A of U2 | G5 refusal | Any write | — | M-U (G) | **D** |
-| TM-N03 | SD-IR-07 | All parsers | NV-07, NV-08, NV-09 | Unknown or legacy version refusal | — | — | M-U + C | **D** (Rev 1 admitted v1 schedules) |
-| TM-N04 | SD-IR-07 | All parsers | NV-01 to NV-06, NV-10 to NV-32 | Refusal per vector | — | — | M-U + C | **D** |
-| TM-N05 | SD-IR-01 | LAUNCHED; G8 | Attempt already registered or claimed | Refusal | — | — | M-U | |
-| TM-N06 | SD-IR-03; DI-4 | C2 | Record file replaced mid-transition; entry script digest changed; limits changed | VERIFICATION-FAILED field named; STOP | Any later slot | New transition | M-I+F | **D** (Rev 1 compared the digest only) |
-| TM-N07 | DIR Z; DI-16 | C4/F4 | Clock seam crosses `valid_until − D_max − 120 s` | No INTENT; TRANSITION-STOPPED `expiry-margin` | Initiation | New authority | M-F | **D** |
-| TM-N08 | SD-IR-03 | C3 R | Free-space seam drops below the floor | Refusal; STOPPED `resource` | Initiation | — | M-F | |
-| TM-N09 | DIR AD | C2; G4 | Receipt missing, digest differs, machine or VM differs | VERIFICATION-FAILED / G4 refusal | — | — | M-U+I | **D** |
-| TM-N10 | SD-IR-05 | Receipt / plan | x1 incomplete only | Plan refuses to retire the source | Deletion | — | M-U+I | |
-| TM-N11 | IR-02 | Population | Required member missing; registered attempt without claims | `absent reason=missing`; UNRESOLVED-NOT-CLAIMED | — | — | M-U | |
-| TM-N12 | DIR AA | C3 custody | Destination byte altered after approval | VERIFICATION-FAILED; stop | Source removal | New receipt | M-I+F | |
-| TM-N13 | DIR AA | Custody | Destination identity differs (other disk serial) | Stop | Source removal | — | M-I | |
-| TM-N14 | DI-8 | C1 | No plan; plan digest mismatch; unresolved source without `ack` | Refusal | Any deletion | — | M-I | |
-| TM-N15 | DIR AB; DI-5 | Plan derivation | Checkpoint present; AVHDX present; Saved; unexpected attachment | Plan refusal | `Remove-VMSnapshot`, merge | — | M-I | **D** |
-| TM-N16 | DI-9 | T19 | Slot AMBIGUOUS | Refusal of automatic retry | Repeat effect | Owner plan | M-F | |
-| TM-N17 | I-8 | C3 | Planned file absent before its slot | MISSING-RESOURCE; stop | — | T18 | M-F | |
-| TM-N18 | DIR X | T02 C2 | Closure digest differs; closure unpreserved | Refusal | Any provisioning effect | — | M-U | |
-| TM-N19 | D4-45D | C2 | `supersedes` present; adoption attempted | Refusal (unknown key) | — | — | M-U | |
-| TM-N20 | DI-10 | Startup | Open transition in journal, lock free | Only `reconcile` admitted | Ordinary effects | T18 | M-I | **D** |
-| TM-N21 | DI-11 | T18 | Crash between define and IDENTITY | Tag attribution → SETTLED-OK + IDENTITY by recovery | — | — | M-F | **D** |
-| TM-N22 | DIR AB | V precondition | Guest Saved | Refusal; launch AMBIGUOUS | Start | Owner decision | M-I | |
-| TM-N23 | DIR AE | T15/T16 | One scope unverified; open item; destination mismatch | Refusal | — | — | M-U+I | |
-| TM-N24 | DIR AC | T04 | LAUNCHED present for the VM | Refusal of `retire-provision` | Deletion | — | M-I | |
-| TM-N25 | SD-IR-06 | Startup | Torn tail | `reconcile` only | Any byte change | T18 + T20 | M-F | |
-| TM-N26 | SD-IR-01 | Operation set | `Restart-VM` requested | Refusal (no such effect) | Restart | — | M-I | |
-| TM-N27 | SD-IR-01 | T06/T07; guest | Supervisor killed after physical attach, before ATTACHED; seam starts the VM | Guest refuses (no M_A); recovery UNACTIVATED | Any guest evidence | T18 | M-F | **D** |
-| TM-N28 | SD-IR-01 | Guest G6/G7 | Old M_L + M_A reattached after TERMINAL | Refusal | Writes | — | M-U (G) | **D** |
-| TM-N29 | SD-IR-01 | Guest G1 | Two recorder processes concurrently | Second waits or refuses; one claim | Interleaved first writes | — | M-I (G) | **D** |
-| TM-N30 | SD-IR-01 | Guest G7 | Reboot inside an epoch | Refusal for the new boot; old claim INTERRUPTED | — | New epoch | M-U (G) | **D** |
-| TM-N31 | SD-IR-01 | Guest G8 | Phase 2 under launch U2, phase 1 under U1 | Refusal | — | — | M-U (G) | |
-| TM-N32 | SD-IR-01 | Host snapshot comparison | Register missing a snapshotted claim | REGISTER-ROLLBACK refusal | New launch | Owner | M-I | **D** |
-| TM-N33 | DIR AB | C2 | `operations` contains `checkpoint` or `authority` | Refusal | — | — | M-U | |
-| TM-N34 | DIR AB | Observation | VM becomes Saved during an epoch | UNAUTHORIZED-STATE-CHANGE; AMBIGUOUS | Any effect but observation | Owner | M-F | |
-| TM-N35 | SD-IR-01 | Guest G8 | Predecessor OUTCOME `failure` | Refusal; UNRESOLVED-PREDECESSOR-FAILED | — | — | M-U (G) | |
-| TM-N36 | SD-IR-05 | Export | x2 attempted with x1 deleted by the seam | MISSING-RESOURCE; stop | — | T18 | M-I | |
-| TM-N37 | SD-IR-05; DI-17 | C3 custody | Destination disconnected after approval | VERIFICATION-FAILED before INTENT | Removal | — | M-F | **D** |
-| TM-N38 | SD-IR-03; DIR Z | C4 | 4,000-file tail; owner seam stops answering at file 1,200 | OWNER-STATE `indeterminate`; STOPPED | File 1,201 onward | New authority | M-F | **D** |
-| TM-N39 | SD-IR-03; DI-15 | C7 | Owner seam changes value after INTENT | ABANDONED; delegate never spawned | Initiation | — | M-F | **D** |
-| TM-N40 | SD-IR-03 | C3/C7 | Free space falls within the 30-s window | NO-EFFECT or OUTSTANDING; next C3 refuses | Retry | T18 | M-F | |
-| TM-N41 | SD-IR-06 | Writer W5 | Crash after a complete INTENT write, before read-back | INTENT committed; slot possibly initiated | Classification without finality | T18 | M-F | **D** |
-| TM-N42 | SD-IR-02; DI-19 | T18 R2 | Job seam not terminal | FINALITY-PENDING; RECOVERY-SUSPENDED | Classification | Later T18 | M-F | **D** |
-| TM-N43 | SD-IR-02 | T18 R1 | Two contenders; and an interrupted recovery | One acquires; `supersedes_recovery` required | Second writer | — | M-I+F | **D** |
-| TM-N44 | SD-IR-06 | T18 | Torn tail while a job is outstanding | Finality via boot epoch or job; torn binding | Classification before finality | — | M-F | **D** |
-| TM-N45 | DI-1 | Projection check | Truncated `vm-ids.<seq>.txt` / snapshot | Stale projection; no authority effect | Use of projection | Regenerate | M-U | **D** |
-| TM-N46 | SD-IR-07 | C2; G4 | Windows receipt for the Linux guest | Refusal at host and guest | — | — | M-U+I | **D** |
-| TM-N47 | SD-IR-04 | T02 C2 | `closures=` omits an abandoned scope | Refusal | — | — | M-U | **D** |
-| TM-N48 | SD-IR-04; DI-13 | C2 pin | Pin from a forked journal | Refusal | — | — | M-U | **D** |
-| TM-N49 | SD-IR-04; DI-14 | T01 | `workspace.id` present; unnamed destination history | Refusal | Any write | — | M-I | **D** |
-| TM-N50 | SD-IR-04 | T02 | Intervening unretired provision; duplicate SCOPE-OPENED k | Refusal | — | — | M-U | **D** |
-| TM-N51 | SD-IR-02 | Startup | Second executor while the first is live | `tryLock` refusal; no write | Any write | — | M-I (W) | **D** |
-| TM-N52 | SD-IR-02; DIR AC | T18 R4 | Untagged lookalike VM; job completes after the observation | Not attributed; no classification before finality | Deletion | Owner | M-F | **D** |
-| TM-N53 | DIR Z | Guest G6 | Guest clock past `not_after` + δ; uptime > T_epoch | Refusal | Claims | — | M-U (G) | **D** |
-| TM-N54 | DIR AE; DI-18 | Final plan derivation | Plan deleting the journal before FINAL-PRESERVED | Refusal | Deletion | — | M-U | **D** |
-| TM-N55 | SD-IR-06 | Validator | Segment 2 missing | Refusal; CORRECTION `LOST-PREFIX` path | Ordinary transitions | Quarantine | M-F | **D** |
-| TM-N56 | SD-IR-05/03 | C3 R; bounds | 17th launch; 4th export | Refusal before commitment | — | — | M-U | **D** |
-| TM-N57 | SD-IR-02 | T18 | Original authority expired | Recovery under its own authority proceeds; original A not re-admitted | Ordinary effects | — | M-I | **D** |
-| TM-N58 | SD-IR-02 | Delegate | Delegate invoked without secret, or with a forged parent | Refusal | Effect | — | M-I (W) | **D** |
-
-### 28.5 Cross-language contract, hosted and operational rows
-
-| ID | Contract or purpose | Path | Class |
-|---|---|---|---|
-| TM-C01 | Journal GJ1 grammar: Java writer, Java validator, `inspect` agree on V-06 to V-14 and NV-09, NV-19 to NV-23 | Java ↔ Java | C |
-| TM-C02 | A recomputation: host and guest Java produce byte-identical V-05 from the same inputs | Java host ↔ Java guest | C |
-| TM-C03 | Plan v3 lines: Java derivation ↔ PowerShell delegate kinds; an unknown kind refuses in PowerShell | Java ↔ PS 5.1 and 7 | C |
-| TM-C04 | OBS1 lines: PowerShell output (V-19) parsed identically; NV-31 and NV-32 refused | PS ↔ Java | C |
-| TM-C05 | GUID, hash, time, integer and path canonicalization (V-20, NV-10 to NV-18) identical in Java and PowerShell | both | C |
-| TM-C06 | Every §21 positive vector reproduces its SHA-256 in Java and PowerShell; every negative vector is refused | both | C |
-| TM-C07 | Delegation stdin (R17): exactly four lines; any other form refused | Java ↔ PS | C |
-| TM-H01 | Focused hosted regression: `gateb` selfchecks, `gateb/vm-controls`, plus TM-C01 to C07, on hosted Windows and Linux | CI | H |
-| TM-O01 | OS lock release on crash and `TerminateProcess` (E-1); delegate stdin isolation (E-2) | Host | O |
-| TM-O02 | Effect timings against D_max; owner-channel latency against W_obs/W_des (E-12) | Host | O |
-| TM-O03 | Model A provisioning and `retire-provision` on owner-authorized disposable resources | Host | O |
-| TM-O04 | Model B launch, activation, recording, export, preservation, retirement and closure | Host + guest | O |
-| TM-O05 | Destination identity and durability (E-7) | Owner | O |
-| TM-O06 | Hyper-V job observability and termination across a host reboot (E-3) | Host | O |
-| TM-O07 | WMI DefineSystem tag atomicity (E-9) | Host | O |
-| TM-O08 | Guest clock, uptime, boot id and SMBIOS UUID representation (E-8, E-14, E-15) | Guest | O |
-| TM-O09 | Flush and namespace durability on the actual devices (E-5, E-6) | Host | O |
-| TM-O10 | Read-only mount side effects (E-13) | Host | O |
-
-**Totals.** 16 positive + 58 negative + 7 contract + 1 hosted + 10 operational = **92** rows. Of the 48 Revision 1
-rows: 43 are revised in place and 5 are replaced (TM-N20, which is split into a revised TM-N20 and the new TM-N51;
-TM-C01; TM-C02; TM-C04; TM-O01). Rows marked **D** are discriminating against Revision 1.
-
-### 28.6 Finding → discriminating tests
-
-| Finding | Discriminating tests |
-|---|---|
-| SD-IR-01 | TM-P02, P03, N02, N27, N28, N29, N30, N32, N53 |
-| SD-IR-02 | TM-N20, N21, N42, N43, N51, N52, N57, N58, P11 |
-| SD-IR-03 | TM-N06, N07, N38, N39, N56 |
-| SD-IR-04 | TM-P01, P08, P09, N47, N48, N49, N50, N54 |
-| SD-IR-05 | TM-P06, P07, N15, N37, N56 |
-| SD-IR-06 | TM-N41, N44, N45, N55, P13 |
-| SD-IR-07 | TM-N03, N04, N09, N46, C05, C06 |
-| D4-43-IR-02 (future closure) | SD-IR-01 set + TM-P05, N11, O04 |
-| D4-43-IR-03 (future closure) | SD-IR-02 and SD-IR-03 sets + O01, O02, O06 |
-| D4-44-IR-02 (future closure) | SD-IR-04 and SD-IR-05 sets + O03, O04, O05 |
-
-### 28.7 Existing tests to preserve
-
-These are unchanged from Revision 1 §22.6:
-- the `gateb` selfchecks;
-- `gateb/vm-controls`;
-- the D4-42 FC-06 and D4-43 CP-04 synthetic controls;
-- the recorded hosted counts (CI 3,548; guarded 760 per OS; W16/W18 29 installer controls).
-
-They may change only where a contract version legitimately changes, and each such change must be recorded.
+- **Convergence.** Revision 3 is the third design round (Revision 1, Revision 2 and Revision 3).
+- **Escalation.** The owner commissioned this consolidation under D4-46AJ precisely to address the convergence
+  concern. Revision 3 reduces mechanisms rather than adding to them.
+- **Builder gate view.** **READY FOR IMPLEMENTATION REVIEW** is **not** claimed. The proposed status is
+  CONTINUE, pending independent re-verification (Assignment 8, not released).
+- **If re-verification finds further composition defects** of the same class, the builder recommends RECONSIDER at
+  the owner level rather than a Revision 4 of the same shape.
 
 ---
 
-## 29. Implementation impact and package structure (DR-13) [PROP; no package is authorized]
+## 29. Owner decisions RD-01 to RD-14 (CR-13 §21.1) [PROP; none approved by this document]
 
-### 29.1 Methodology [DIR D4-46AF]
+**Readiness labels** (from the commission):
+- APPROVED POLICY — IMPLEMENTATION NOT AUTHORIZED;
+- CONDITIONAL DESIGN DIRECTION;
+- READY FOR OWNER SELECTION AFTER INDEPENDENT REVIEW;
+- EMPIRICAL VERIFICATION REQUIRED BEFORE FINAL SELECTION;
+- DESIGN DEFICIENCY REMAINS;
+- DEFERRED;
+- REJECTED.
 
-There is one coordinated future implementation assignment. It has three internal milestones (WP-A, WP-B and WP-C, in
-that order), a package-specific verification at each milestone, and **one** independent review of the whole
-composition at the end. Separate review rounds per package are not proposed.
+"A6" is the Assignment 6 classification.
 
-### 29.2 Packages
-
-| | WP-A: Canonical records, journal, ownership, recovery and commitment | WP-B: Activation, launch and phase ownership, enrolment binding, population | WP-C: Custody, exact retirement, scope history, final closeout |
-|---|---|---|---|
-| Contracts owned | §7 Canon; R3 journal; R14 A; R15 OBS1; R16 TPLAN; R17 delegation; executor lock; §11.2 sequence; §12 recovery and attribution; F1–F9 | R5 guest records; R6 and R6b media; R13 receipt binding; G1–G9; §15 population and R7 manifest | R8 receipt; R9 plan; R10 closure; R11 survivor; §16 custody; §17 grammar; §18 history; §19 final |
-| Expected source impact | New `gateb/src/gateb/journal/*` (canonical codec, journal writer and validator) and an executor entry point; `PersistentGuard` (format 3 record, operations, shapes); `EvidenceMain` reduced to executor subcommands; `GateBVm.psm1` split into delegate kinds; `gateb/vm/*.ps1` become thin launchers; new `Invoke-GateBDelegate.ps1` | `PersistentRequests` (guard G1–G9, claims); recorder classes (call the guard before any effect: `VmIdentityRecord`, `VmVhRecord`, `FreezeCli`, `VhProbe`); `EvidenceSchedule` (schedule v3, population); `MachineDigestMain` (SMBIOS UUID output) | `EvidenceSchedule` and `EvidenceMain` (receipt v3, plan v3, closure, survivor, history report); `06-ExportEvidence.ps1`, `09-Cleanup.ps1` as launchers; `05-Checkpoint.ps1` refusal stub; `gateb/vm/README.md` procedure |
-| Expected test impact | TM-P01, P11, P13, P14, P16; N06–N08, N17, N20, N21, N25, N33, N38–N45, N51, N52, N55, N57, N58; C01, C02, C04, C05, C06, C07 | TM-P02–P05, P12, P15; N01–N05, N09, N11, N22, N26–N32, N34–N35, N46, N53 | TM-P06–P10; N10, N12–N16, N18, N19, N23, N24, N36, N37, N47–N50, N54, N56; C03 |
-| Dependencies | — | WP-A | WP-A; WP-B (population) |
-| Shared contracts | Canon, journal, A, TPLAN and delegation are consumed by WP-B and WP-C | Population consumed by WP-C | — |
-| Compatibility | None with earlier operative formats (§7.1) | Same | Same |
-| Historical read-only behaviour | `inspect` reads v1/v2 bytes without admitting | Same for v1/v2 admissions and STATUS | Same for v1 receipts and plans |
-| Migration of operative formats | None needed: no persistent operation has occurred; manufactured fixtures are regenerated | Same | Same |
-| Safe rollback limits | Before any persistent operation: revert the commits; no live state exists. **After** any journal is written: rollback must never delete or rewrite journal records. A reverted tool refuses the GJ1 journal (unknown format) rather than ignoring it. | Same: guest claim registers are never deleted | Same: destination records are never deleted |
-| Internal milestone | A: canonical records, journal, executor, delegation and recovery pass their rows through the production composition | B: guest guard and media pass their rows; two-medium end-to-end manufactured launch | C: manufactured two-scope sequence through T01–T17, including Trace A interruption branches IB-1 to IB-10 |
-| Package-specific verification | M-U, M-I, M-F, C rows above | Same | Same |
-
-**Whole-composition verification.** Run all 92 rows' manufactured and contract classes, plus TM-H01 on hosted Windows
-and Linux, plus a manufactured replay of Trace A and Trace B with every interruption branch. The O rows stay future
-operational work.
-
-**Required regression scope.** TM-H01 (focused: `gateb` only). `deploy/` and installer evidence are not touched, so
-W16/W18 are not repeated (§32.1).
-
-**New dependencies.** None: no service, database, daemon, orchestration engine, network component or third-party
-library. Java NIO file locks, SHA-256 and WMI through PowerShell are already available.
-
-**Additional owner decisions required before implementation.** RD-01 to RD-14 (§30) and an owner release of the
-implementation assignment. Assignment 6 re-verification comes first (D4-46AH).
-
----
-
-## 30. Owner decisions (DR-14)
-
-### 30.1 The fourteen Revision 1 decisions mapped to D4-46W–AH
-
-| Rev 1 decision | Approved disposition | Incorporation in Revision 2 | Remaining |
-|---|---|---|---|
-| SD-DEC-01 Design basis B | D4-46X: independently closed scopes as the candidate basis | §5 (B with the journal as scope index) | RD-12 |
-| SD-DEC-02 Closed-scope succession boundary | D4-46X: no adoption; complete predecessor validation before any successor effect | §18.4–§18.6 | None |
-| SD-DEC-03 Registration delivery | D4-46Y: evaluate A and B; per-launch medium a candidate only | §13.1–§13.3 | RD-01 |
-| SD-DEC-04 Reconfirmation granularity | D4-46Z: reconfirmation before designated effects plus a finite deadline for all | §10.4 F1–F2 | RD-02 |
-| SD-DEC-05 Expiry policy (2-hour margin) | D4-46Z: in-flight may settle; no new effect; 2 h not approved | §10.4 F3–F7 | RD-03, RD-04 |
-| SD-DEC-06 Unresolved disposition | D4-46AA: retain-source default; exact acknowledgement | §16.4; R8 | None |
-| SD-DEC-07 Checkpoints | D4-46AB: no Linux checkpoints in the minimum lifecycle | §17.6 | None |
-| SD-DEC-08 Scoped retirement population | D4-46AA: retire local exports and media only after continuing custody | §16.3, §17.3 | RD-08 |
-| SD-DEC-09 Saved guests | D4-46AB: resume prohibited; unexpected Saved refuses; discard deferred | §13.7, §27.7 | Deferred |
-| SD-DEC-10 Provision recovery and attribution by observation | D4-46AC: separate authority; positive attribution; name, path and time never suffice | §12.5–§12.6 | RD-13 |
-| SD-DEC-11 Enrolment receipt binding in the schedule | D4-46AD: bind into the recording authority; guest-verifiable | §14.3 (record-level, not schedule-level) | None |
-| SD-DEC-12 Final closeout acknowledgement and `workspace.id` | D4-46AE: specify; recommend one policy | §19 | RD-07, RD-10 |
-| SD-DEC-13 Stale lock and torn ledger | D4-46AE: journal recovery and additive correction | §8.7, §8.10, §9, §12 | RD-05, RD-06, RD-09 |
-| SD-DEC-14 Package granularity | D4-46AF: one coordinated assignment | §29 | None |
-
-### 30.2 Decision-ready proposals (none is approved)
-
-Readiness classes: **R** = ready for owner consideration; **CD** = conditional on another design decision; **CE** =
-conditional on empirical evidence; **DR** = deferred and refused; **NR** = not ready.
-
-| ID | Decision | Proposal (builder recommendation) | Alternatives and consequences | Class | Smallest next decision |
+| ID | Decision | A6 | Owner direction | Revision 3 proposal | Revision 3 readiness |
 |---|---|---|---|---|---|
-| RD-01 | Launch activation mechanism | Alternative A: two media, epoch preimages, guest claim register (§13) | B: start as activation; requires unenforceable start-path exclusions; fail-open | R; implementation **CE** on E-8, E-14, E-15 | Approve A as the basis for Assignment 6 re-verification |
-| RD-02 | Freshness policy and numbers | W_obs 600 s; W_des 120 s; refresh every 300 s; Δi 30 s; T_epoch 1,800 s; δ 300 s; clock anomaly 2 s + 0.5 % | W_obs 300/900; W_des 60; T_epoch 900/3,600. Shorter values add owner-channel queries and stop risk. | R (numbers provisional; **CE** E-12 for corroboration only) | Choose the four numbers |
-| RD-03 | Admission margin | M_adm = Σ D_max(TPLAN) + epochs × T_epoch + 900 s, computed and journaled per transition | A fixed margin (the unapproved 2 h) over- or under-protects depending on the plan | R | Approve the formula |
-| RD-04 | Effect initiation and duration limits | §10.4 D_max table; per-effect expiry margin D_max + 120 s; timeout → OUTSTANDING | Larger D_max: fewer stops, more exposure | R; **CE** E-12 | Approve as provisional ceilings |
-| RD-05 | Live execution exclusion | OS exclusive lock on `%ProgramData%\GAS-GateB\executor.lock`, held for the executor's lifetime; delegates authenticated by per-effect secret | A named mutex (also released on exit, but not visible to Java without native code); a service (rejected: new infrastructure) | **CE** E-1, E-2 | Approve subject to TM-O01 |
-| RD-06 | Recovery ownership | Recovery authority naming the original by chain; lock; finality first; observation-only recovery; mutation only by later ordinary transitions | Allowing mutation inside recovery (rejected: conflates classification and action) | **CD** on RD-05 | Approve with RD-05 |
-| RD-07 | `workspace.id` disposition | Remove last at F8 after preservation | Retain as tombstone | R | Choose remove or retain |
-| RD-08 | Continuing custody | Adjacent targeted re-verification ≤ 30 s before each source removal; single-failure model | Dual destination (stronger after the boundary; second device); WORM complement | R; **CE** E-7 | Approve (b), optionally add (c) |
-| RD-09 | Journal commitment and correction | GJ1 single-writer hash-chained segments; commit by bytes; two-step owner-adopted correction with closed enumerations | Separate ledgers (rejected by SD-IR-06) | R; durability **CE** E-5, E-6 | Approve |
-| RD-10 | Final closeout survivor | Destination continuation after FINAL-HANDOFF + FINAL-CLOSEOUT document + owner register entry | Survivor only (no continuation): loses recovery records during the tail | **CD** on RD-09 | Approve |
-| RD-11 | Cumulative bounds | L_max 16; X_max 3; E_max 4; allowance per §27.4 | Lower bounds reduce retry ability; higher bounds reduce the Windows margin | R | Choose numbers |
-| RD-12 | Scope index | The journal's scope records plus owner head pins (Alternative B) | A′ bounded campaign index (a second record of the same facts) | R | Approve B |
-| RD-13 | Provision attribution | WMI DefineSystem with a Notes tag; nonce-bearing paths | Name, path and time (rejected by DIR AC) | **CE** E-9 | Approve subject to TM-O07 |
-| RD-14 | New stage and operations | `stage=closeout`; operations `history-open`, `retire-provision`, `reconcile`, `preserve`, `close-scope`, `final-preserve`, `final-closeout`; retire `checkpoint` and `authority` | Reuse the record stage for closeout (mixes recording and final authority) | R (feasibility-level; no governing amendment, §32.1) | Approve |
-| — | Saved-state discard | Not proposed | — | DR (deferred) | — |
-| — | Git-backed durability | Not proposed | — | DR (refused) | — |
-| — | General cross-generation continuation | Not proposed | — | DR (deferred, D4-45D) | — |
-| — | Model C trust | Not proposed | — | NR | — |
+| RD-01 | Activation mechanism | DESIGN REVISION REQUIRED | D4-46AK | Authenticated epoch commitment; one epoch medium per epoch; attachment as a custody fact (§12) | READY FOR OWNER SELECTION AFTER INDEPENDENT REVIEW; implementation conditional on E-8, E-10, E-14, E-15 |
+| RD-02 | Freshness numbers | DESIGN REVISION REQUIRED | D4-46AM | `P2|600|120|30|30|900|1800|60|2|2` (§10.7) | READY FOR OWNER SELECTION AFTER INDEPENDENT REVIEW (numbers; E-12 corroborates only) |
+| RD-03 | Admission margin | READY WITH CONDITIONS | D4-46AM (methodology approved conditionally) | M_adm formula (§10.8) | CONDITIONAL DESIGN DIRECTION |
+| RD-04 | D_max ceilings | READY WITH CONDITIONS | D4-46AM | §10.8 table, plus a gate allowance g = 2 s | READY FOR OWNER SELECTION AFTER INDEPENDENT REVIEW (provisional; E-12) |
+| RD-05 | Live exclusion | EMPIRICAL VERIFICATION REQUIRED BEFORE FINAL SELECTION | D4-46AL | E0/E1 byte ranges; the effect host holds E1; E0 probe (§9.2) | EMPIRICAL VERIFICATION REQUIRED BEFORE FINAL SELECTION (E-1, E-2) |
+| RD-06 | Recovery ownership | READY WITH CONDITIONS | D4-46AL | Fresh `reconcile` authority; observation only; class finality (§9.6–§9.7) | READY FOR OWNER SELECTION AFTER INDEPENDENT REVIEW (with RD-05) |
+| RD-07 | `workspace.id` disposition | READY WITH CONDITIONS | D4-46AP | Conditional removal; otherwise retained as a recorded tombstone (§17.3) | READY FOR OWNER SELECTION AFTER INDEPENDENT REVIEW |
+| RD-08 | Custody arrangement | DESIGN REVISION REQUIRED | D4-46AO | Two destinations A and B in distinct failure domains; owner-attested domains with observed serials (§15.2) | EMPIRICAL VERIFICATION REQUIRED BEFORE FINAL SELECTION (E-7, E-19; physical availability is an owner prerequisite) |
+| RD-09 | Journal commitment | DESIGN REVISION REQUIRED | D4-46AP | Enduring J outside the workspace; synchronous mirrors; three-copy acknowledgement (§8) | READY FOR OWNER SELECTION AFTER INDEPENDENT REVIEW; durability conditional on E-5, E-6, E-19 |
+| RD-10 | Final survivor | DESIGN REVISION REQUIRED | D4-46AP | Seal in place; survivor at A and B; no transfer (§17) | READY FOR OWNER SELECTION AFTER INDEPENDENT REVIEW (with RD-09) |
+| RD-11 | Cumulative bounds | READY WITH CONDITIONS | D4-46AQ (envelope conditionally approved) | L_max 16, X_max 3, E_max 4; J allowance 256 MiB; host free space ≥ 1 GiB; `dest_reserve` 1 GiB | CONDITIONAL DESIGN DIRECTION (envelope); READY FOR OWNER SELECTION AFTER INDEPENDENT REVIEW (J allowance, host free space, `dest_reserve`) |
+| RD-12 | Scope index and pins | DESIGN REVISION REQUIRED | D4-46AN | One authority per transition; exact head pin; 25 mandatory owner actions (§16) | READY FOR OWNER SELECTION AFTER INDEPENDENT REVIEW |
+| RD-13 | Provision attribution | EMPIRICAL VERIFICATION REQUIRED BEFORE FINAL SELECTION | D4-46AC, D4-46AL | Notes tag and nonce path (§9.8) | EMPIRICAL VERIFICATION REQUIRED BEFORE FINAL SELECTION (E-9) |
+| RD-14 | Stages, operations and schema | READY WITH CONDITIONS | D4-46AR | 12 operations; 14 families; conditional R1 grammar (§18) | READY FOR OWNER SELECTION AFTER INDEPENDENT REVIEW |
+| — | Saved-state discard | — | D4-46AB | Not proposed | DEFERRED |
+| — | Git-backed durability | — | R-7 | Not proposed | REJECTED |
+| — | General cross-generation continuation | — | D4-45D | Not proposed | DEFERRED |
+| — | Model C trust | — | D4-46F | Not proposed | DEFERRED |
+| — | Campaign or multi-transition authority | — | D4-46AN | Not proposed (P7) | DEFERRED |
+| — | Restart to obtain class-J finality | — | D4-46AL | Separate operational authorization | DEFERRED (not granted) |
 
-No proposal repeats a requirement the owner already approved. Approved directions are incorporated, not re-asked.
-
----
-
-## 31. Design finding correction matrix (DR-15)
-
-The builder dispositions below are the only ones the commission permits. **No finding is declared closed.** Closure
-of any design finding is for independent re-verification (Assignment 6, on hold) and the owner.
-
-### 31.1 D4-46-SD-IR-01 (BLOCKING): Guest admission cannot establish settled current launch
-
-| Field | Content |
-|---|---|
-| 1 Original finding | The guest cannot distinguish a medium attached before settlement from one attached after it. Stale coherent media and restored guests can present valid bytes. There is no canonical launch-terminal record. Per-phase files do not enforce predecessor settlement, a single owner or a high-water after rollback. |
-| 2 Failure sequence | LAUNCHED → build → attach → host failure before ATTACHED → the guest boots and admits |
-| 3 Revised sections | §13 (all), §14.4, §15.2, §22 (T06–T09), §23 |
-| 4 Records | LAUNCHED (commitments), MEDIUM-BUILT, ATTACHED, EPOCH-COMMITTED, ACTIVATION-ATTACHED, STARTED, EPOCH-ENDED, CLAIM-SNAPSHOT, LAUNCH-TERMINAL; R5 claims and outcomes; R6/R6b media |
-| 5 Transitions | T06–T09 |
-| 6 Invariants | I-2, I-3, DI-2, DI-15, DI-16 |
-| 7 Scenarios | 5–8, 26, 27, 29–31 |
-| 8 Tests | TM-P02, P03, P04, P15; N01, N02, N05, N26–N32, N34, N35, N53 |
-| 9 Owner decisions | RD-01, RD-02 (T_epoch, δ) |
-| 10 Empirical prerequisites | E-8 (guest clock and uptime), E-14 (boot identity), E-15 (SMBIOS UUID representation), E-10 (guest medium reading) |
-| 11 Builder disposition | **DESIGN CORRECTION PROPOSED — PENDING INDEPENDENT RE-VERIFICATION** |
-| 12 Independent verification required | That the epoch preimage makes activation unforgeable without durable EPOCH-COMMITTED; that G1–G9 precede every recorder effect; that the stated residual (a reboot before the first claim, bounded by the wall clock under E-8) is acceptable |
-
-### 31.2 D4-46-SD-IR-02 (BLOCKING): Transition and recovery ownership lacks a live exclusion contract
-
-| Field | Content |
-|---|---|
-| 1 Original finding | A persistent marker does not exclude live callers. Recovery cannot prove that the prior executor or a Hyper-V task is terminal. Release creates a dead end. Name, path and time attribution misattributes. |
-| 2 Failure sequence | Create or unregister still running → recovery sees the pre-state unchanged → classifies as failed → conflicting retry |
-| 3 Revised sections | §9, §11.4, §12 |
-| 4 Records | Executor lock (OS object); TRANSITION-OPEN executor identity; INTENT `delegate`; INITIATED; OUTSTANDING; RECOVERY-OPEN; FINALITY; RECONCILED; TRANSITION-RESOLVED; R17 |
-| 5 Transitions | T18, T19, T04 |
-| 6 Invariants | DI-10, DI-11, DI-19, I-8 |
-| 7 Scenarios | 3, 25, 32–34, 44, 45 |
-| 8 Tests | TM-P11, P16; N20, N21, N42, N43, N51, N52, N57, N58 |
-| 9 Owner decisions | RD-05, RD-06, RD-13 |
-| 10 Empirical prerequisites | E-1 (lock release), E-2 (delegate isolation and parent identity), E-3 (job finality and reboot), E-9 (creation tag atomicity) |
-| 11 Builder disposition | **DESIGN CORRECTION PROPOSED — PENDING INDEPENDENT RE-VERIFICATION** |
-| 12 Independent verification required | That the lock, delegation secret and finality rule close every ownership gap within the trusted-operator boundary, and that the fallbacks when E-1, E-3 or E-9 fail are fail-closed |
-
-### 31.3 D4-46-SD-IR-03 (BLOCKING): Final effect commitment does not bind complete authority, withdrawal and resources
-
-| Field | Content |
-|---|---|
-| 1 Original finding | No canonical A or derived-medium rule. Withdrawal is bounded only at VM-class lines. Effects are missing from the inventory. One RA at batch entry. Margin semantics ambiguous. |
-| 2 Failure sequence | A long file-deletion tail after the last VM line continues after withdrawal; record rollover across separately admitted phases |
-| 3 Revised sections | §10, §11 |
-| 4 Records | R14 A; TPLAN; OWNER-OBSERVED; OWNER-STATE; RESOURCE-OBSERVED; INTENT; ABANDONED; CLOCK-ANOMALY; VERIFICATION-FAILED |
-| 5 Transitions | All |
-| 6 Invariants | I-1, I-3, I-6, DI-4, DI-15, DI-16 |
-| 7 Scenarios | 4, 9, 10, 23, 35–37 |
-| 8 Tests | TM-N06, N07, N08, N38, N39, N40, N56 |
-| 9 Owner decisions | RD-02, RD-03, RD-04, RD-11 |
-| 10 Empirical prerequisites | E-11 (host clocks), E-12 (timings and latency), E-17 (resource drift) |
-| 11 Builder disposition | **DESIGN CORRECTION PROPOSED — PENDING INDEPENDENT RE-VERIFICATION** |
-| 12 Independent verification required | Completeness of the EI-01 to EI-51 and EG-01 to EG-05 inventory; the enforceability of F1–F9; the soundness of the quiescence statement |
-
-### 31.4 D4-46-SD-IR-04 (BLOCKING): Succession cannot establish complete predecessor history or finalize itself
-
-| Field | Content |
-|---|---|
-| 1 Original finding | A successor provision cannot consume a schedule. Supplied digests cannot detect omission or forks. Settlement and closure are conflated. Final closeout destroys its own inputs. |
-| 2 Failure sequence | Windows provision omits an unclosed Linux obligation; final closeout deletes the ledger before producing its closure |
-| 3 Revised sections | §5, §8 (journal as scope index), §18, §19 |
-| 4 Records | GENESIS, SCOPE-OPENED, SCOPE-RECORD-ADMITTED, PROVISION-RETIRED, SCOPE-CLOSED, CLOSURE-PRESERVED, SNAPSHOT-VERIFIED, HISTORY-VERIFIED, FINAL-*; R1 `history_head`, `closures`, `prior`; R10; R11; R18 |
-| 5 Transitions | T01, T02, T13–T17 |
-| 6 Invariants | DI-6, DI-13, DI-14, DI-18 |
-| 7 Scenarios | 17, 18, 38–42 |
-| 8 Tests | TM-P01, P08, P09, P14; N18, N23, N47–N50, N54 |
-| 9 Owner decisions | RD-07, RD-10, RD-12, RD-14 |
-| 10 Empirical prerequisites | E-5, E-6 (durability), E-7 (destination) |
-| 11 Builder disposition | **DESIGN CORRECTION PROPOSED — PENDING INDEPENDENT RE-VERIFICATION** |
-| 12 Independent verification required | That the owner head pin is a sufficient independent completeness boundary; that the §19.3 order never destroys an input before its replacement; that handoff recovery is consistent |
-
-### 31.5 D4-46-SD-IR-05 (BLOCKING): Retained evidence can lose its last verified copy during retirement
-
-| Field | Content |
-|---|---|
-| 1 Original finding | The destination is checked once before the batch. Unresolved dispositions are not bound to physical sources. Manifests are incomplete. Unregister's indirect effects are observed only afterwards. |
-| 2 Failure sequence | Destination verified → plan authorized → destination disconnects → source removed |
-| 3 Revised sections | §15, §16, §17 |
-| 4 Records | R7 custody manifest; R8 receipt v3 (`obligation`, `ack`); R9 plan v3; CUSTODY-VERIFIED; PRESERVED-COPY |
-| 5 Transitions | T10–T13, T16, T21 |
-| 6 Invariants | I-4, I-5, DI-5, DI-7, DI-17 |
-| 7 Scenarios | 11–16, 19, 24, 43, 51 |
-| 8 Tests | TM-P05, P06, P07; N10–N15, N36, N37, N56 |
-| 9 Owner decisions | RD-08, RD-11 |
-| 10 Empirical prerequisites | E-7 (destination identity, durability), E-18 (checkpoint-free feasibility) |
-| 11 Builder disposition | **DESIGN CORRECTION PROPOSED — PENDING INDEPENDENT RE-VERIFICATION** |
-| 12 Independent verification required | That adjacent targeted re-verification within 30 s satisfies DIR AA under the stated single-failure model; completeness of the manifest; plan grammar coverage |
-
-### 31.6 D4-46-SD-IR-06 (MAJOR): Durable journal commitment and interruption recovery are underspecified
-
-| Field | Content |
-|---|---|
-| 1 Original finding | Complete unacknowledged records are ambiguous. Rename durability is assumed. Mirrors diverge. Lost prefixes are undetectable. Correction has no grammar. |
-| 2 Failure sequence | A complete line on disk with the writer dead before read-back; a torn line with a live effect |
-| 3 Revised sections | §8, §12, §20.3 |
-| 4 Records | GJ1 framing; SEGMENT-OPEN; CORRECTION-PROPOSED/ADOPTED; SNAPSHOT-VERIFIED; projections R4 |
-| 5 Transitions | T18, T20 |
-| 6 Invariants | DI-1, DI-12, DI-19, I-8 |
-| 7 Scenarios | 28, 46–49 |
-| 8 Tests | TM-P13; N25, N41, N44, N45, N55; C01 |
-| 9 Owner decisions | RD-09 |
-| 10 Empirical prerequisites | E-5, E-6 |
-| 11 Builder disposition | **DESIGN CORRECTION PROPOSED — PENDING INDEPENDENT RE-VERIFICATION** |
-| 12 Independent verification required | That commitment by bytes, the lost-tail detection means and the correction contract give one interpretation to every interrupted state |
-
-### 31.7 D4-46-SD-IR-07 (MAJOR): Record grammar and enrolment association do not support all consumers
-
-| Field | Content |
-|---|---|
-| 1 Original finding | The guest cannot prove the receipt association. Schemas are incomplete. Records are used without contracts. A v1 schedule fallback is contradictory. |
-| 2 Failure sequence | A verifier reads only the machine value and admits without the receipt binding |
-| 3 Revised sections | §7, §14, §20, §21 |
-| 4 Records | R1–R18 |
-| 5 Transitions | T05, and all (parsing) |
-| 6 Invariants | DI-1, DI-3 |
-| 7 Scenarios | 27, 50 |
-| 8 Tests | TM-P12; N03, N04, N09, N46; C02–C07 |
-| 9 Owner decisions | RD-14 |
-| 10 Empirical prerequisites | E-15 (SMBIOS UUID representation) |
-| 11 Builder disposition | **DESIGN CORRECTION PROPOSED — PENDING INDEPENDENT RE-VERIFICATION** |
-| 12 Independent verification required | Catalog completeness against every record named in §8–§19; vector correctness; the stated clone limit |
-
-### 31.8 Future closure criteria for the engineering findings (all remain PARTIALLY CLOSED)
-
-| Finding | Implementation required | Independent evidence | Operational evidence |
-|---|---|---|---|
-| **D4-43-IR-02** | WP-B and the WP-C population: G1–G9 before every recorder effect; two-medium activation; LAUNCH-TERMINAL; entire-population manifest; unresolved obligations enforced before retirement | TM-P02–P05, P15; N01, N02, N05, N11, N26–N32, N35, N53 through production paths; an independent trace of every recorder class (`VmIdentityRecord`, `VmVhRecord`, `FreezeCli`, `VhProbe`) and every launch path | Yes, for operational closure: TM-O04 and TM-O08. Manufactured or hosted evidence supports engineering closure of the mechanism only. |
-| **D4-43-IR-03** | WP-A: canonical A, executor lock, delegation, §11.2 sequence, F1–F9, resource commitment | TM-P11, P16; N06–N08, N20, N38–N40, N42, N43, N51, N57, N58; C01–C07; reviewer confirms no inventory effect lacks C1–C10 | Partially: TM-O01, O02, O06 corroborate E-1, E-3 and E-12 |
-| **D4-44-IR-02** | WP-C: plan v3 with indirect effects, custody, receipt v3, scope history, closure and final closeout, `retire-provision` | TM-P06–P10, P13; N10, N12–N15, N18, N23, N24, N36, N37, N47–N50, N54; manufactured Trace A and B replay with IB-1 to IB-10 | Yes: TM-O03, O04, O05, O07, O09 |
-
-D4-44-IR-01 remains CLOSED within its accepted historical scope. The engineering register remains 43 CLOSED, 16
-PARTIALLY CLOSED, 0 OPEN (59). The seven design findings are a separate population, all OPEN pending
-re-verification.
+No row is labelled APPROVED POLICY. The owner directions D4-46AK–AR approve **directions and conditional policies**,
+not these mechanisms or numbers. No row is labelled DESIGN DEFICIENCY REMAINS in the builder's assessment. That
+assessment is itself pending independent re-verification.
 
 ---
 
-## 32. Governing preservation and empirical prerequisites (DR-16)
+## 30. Empirical prerequisites E-1 to E-19 (CR-13 §21.2–§21.3) [EMP; none observed; no credit taken]
+
+### 30.1 Classification
+
+**Disposition codes:** RET = RETAINED; MOD = MODIFIED; CON = CONSOLIDATED; ELIM = ELIMINATED THROUGH EQUIVALENT DESIGN.
+The A6 labels are carried over from Assignment 6.
+
+| ID | Subject | A6 labels | Disp. | Revision 3 dependency | Acceptance condition | Consequence if not established |
+|---|---|---|---|---|---|---|
+| E-1 | Lock release | 2, 4 | MOD | Two byte ranges of one file; release on exit, `TerminateProcess` and crash, for both ranges independently; Java ↔ .NET byte-range interoperation | Each range released in every case; contention fails | RD-05 not approvable; no executor may run |
+| E-2 | Effect-host behaviour | 2, 4 | MOD | Parent identity (pid + creation time); stdin isolation; the E0 probe as parent-liveness | All hold | No effect-host verb may run; VM, ISO and mount effects refused |
+| E-3 | VMMS job finality | 2, 4 | MOD | Job observability to terminal; **whether jobs survive a VMMS service restart**, per job class | Observable; none survive | Class-J slots without job evidence stay OUTSTANDING permanently (§30.3) |
+| E-4 | Boot controls | 1 | RET | `AutomaticStartAction=Nothing` honoured | VM stays Off | Not needed for activation authenticity; an unexpected start → ANOMALY → U9 |
+| E-5 | Flush durability | 2, 4 | MOD | `force(true)` / FlushFileBuffers durability on the **host system device** (J) | Acknowledged records survive power loss | Acknowledgement still requires the mirrors; J loss → restoration from a mirror (§8.5) |
+| E-6 | Namespace durability | 1, 4 | MOD | New files and directories on J and the mirrors survive power loss after flush | Survive | Missing files restored from an identical copy (COPY-RESTORED); availability only |
+| E-7 | Destination identity and custody | 2, 3, 4 | MOD | Stable identity tuple for **two** destinations; observed disk serials distinct; capacity | Stable, distinct, sufficient | Preservation and source removal refused; Model B not established |
+| E-8 | Guest clock | 2, 3, 4 | MOD | Guest time synchronization status is observable and its error is ≤ δ_guest = 60 s | Holds on both guest OSes | G6 refuses every claim; recording infeasible (§30.3) |
+| E-9 | WMI tag atomicity | 2, 4 | RET | Notes present from first observability | Never observed untagged | Attribution by nonce path only; untagged VMs preserved |
+| E-10 | Medium label and ISO | 1 | MOD | One label `GASPV`; IMAPI ISO build under PowerShell 5.1; content stable | Found; stable | Medium located by fixed controller path |
+| E-11 | Host clock | 2, 4 | MOD | Per-process monotonic clocks non-regressing; σ_host ≤ 2 s; anomaly threshold under normal sync | Holds | Larger σ_host (shorter windows) or anomalies stop transitions |
+| E-12 | Latency and timings | 1, 2 | RET | `gh` latency; D_max corroboration; gate allowance g | Within bounds | Numbers revisited; timeouts → OUTSTANDING; late initiation detected |
+| E-13 | Read-only mount effects | 2, 4, 5 | RET | No VHDX modification; drive letter; services | No modification | Host-side copy of the VHDX instead (more storage) |
+| E-14 | Guest boot id | 2, 3, 4 | RET | Unique per boot; uptime resets on boot | Holds | Claims bind to uptime and LastBootUpTime; one phase per epoch if still ambiguous |
+| E-15 | SMBIOS mapping | 2, 3, 4 | RET | Guest SMBIOS UUID ↔ host BIOS GUID | Deterministic | Receipt carries the guest form only; host uses VMId alone |
+| E-16 | Credential | 1, 4 | RET | Read-only owner credential under the guard environment | Holds | No live authority admitted |
+| E-17 | Resource drift | 1, 2, 4 | RET | Actual free space and expansion within modeled bounds | Holds | Admissions refuse |
+| E-18 | Checkpoint-free feasibility | 1, 4 | RET | `CheckpointType=Disabled` honoured; Windows procedure needs no checkpoint | Both | Minimum lifecycle not feasible as specified; owner decision |
+| **E-19** | **Mirror destination availability and durability (new)** | — | **New** | Synchronous create, append, flush and read-back on A and B within the journal D_max (15 s); behaviour on disconnect (an error, never a silent success); durability after flush | Holds on the actual devices | No record can be acknowledged → no transition can run; degraded mode only |
+
+Totals:
+- RETAINED: 9 (E-4, E-9, E-12–E-18);
+- MODIFIED: 9 (E-1, E-2, E-3, E-5, E-6, E-7, E-8, E-10, E-11);
+- New: 1 (E-19);
+- CONSOLIDATED: 0;
+- ELIMINATED THROUGH EQUIVALENT DESIGN: 0.
+
+The Revision 2 dependency on reboot finality is narrowed to VMMS restart within E-3. The GASPA label dependency is
+removed from E-10 together with the second medium.
+
+### 30.2 Safe verification paths (none performed; each needs separate owner authorization)
+
+| ID | Path | Why it is safe |
+|---|---|---|
+| E-1, E-2 | A purpose-written probe on a host with no Gate B history: two processes lock ranges of a scratch file in `%TEMP%`; kill with `TerminateProcess`; observe release; cross-runtime locking | No Gate B lock file, VM, credential or workspace |
+| E-3 | A disposable VM with no evidence: define, VHD create, attach; observe `Msvm_ConcreteJob`; restart VMMS only under its own authorization | Disposable resources; outside every Gate B history |
+| E-4 | A disposable VM; host restart under its own authorization | No evidence |
+| E-5, E-6, E-19 | Scratch files on the actual devices; power interruption only under separate owner authorization and with no Gate B data present | Scratch data only |
+| E-7 | Read-only identity queries on the candidate destinations, plus owner attestation of the domains | Read-only |
+| E-8, E-14, E-15 | Read-only queries inside disposable guests | No evidence volume |
+| E-9 | `DefineSystem` of a disposable VM with Notes; poll during the job | Disposable |
+| E-10 | IMAPI build of a scratch ISO with non-secret content; read by label in a disposable guest | Non-secret content |
+| E-11, E-12 | Passive timing observation; `gh` query of a non-authority value | Read-only |
+| E-13 | Mount a disposable VHDX read-only; compare its hash before and after | Disposable |
+| E-16 | Covered by the existing future credential requirement | — |
+| E-17, E-18 | The existing checkpoint-free procedure measurements under their own authorization | Existing governance |
+
+### 30.3 Feasibility-limiting refusals
+
+Two empirical outcomes would make the minimum lifecycle **infeasible as specified**, rather than merely slower or
+more conservative:
+1. **E-3 fails.** If VMMS jobs can survive a VMMS restart, or their termination is unobservable, any class-J effect
+   whose job evidence is lost has no affirmative finality. The slot stays OUTSTANDING and its scope cannot close.
+   Normal operation (job ids recorded, jobs observed terminal) is unaffected; only interruption cases are blocked.
+2. **E-8 fails.** If guest clock synchronization status cannot be established, G6 refuses every phase claim and no
+   recording can occur.
+
+E-7 and E-19 are **availability** prerequisites: without two suitable destinations nothing can be acknowledged.
+That is a precondition the owner either meets or does not, rather than a design limitation.
+
+---
+
+## 31. Design finding correction matrix (commission §23) [builder dispositions only]
+
+**Builder dispositions.** These are the only ones the commission permits:
+- PROPOSED CORRECTION — PENDING INDEPENDENT RE-VERIFICATION;
+- PARTIAL — SPECIFIED DEFICIENCY REMAINS;
+- BLOCKED — SPECIFIED LIMITATION.
+
+**Status.** Every finding remains **PARTIALLY CLOSED** in the independent register. No finding is closed here. The
+complete 17-item traceability for each finding is in
+`docs/PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-7-DESIGN-CONSOLIDATION-TRACEABILITY.md`.
+
+| Finding | Severity | Corrected contract (single statement) | Counterexample disposition | Discriminating tests | Builder disposition |
+|---|---|---|---|---|---|
+| D4-46-SD-IR-01 | BLOCKING | §12: authenticated epoch commitment; one epoch medium; possibly active from commitment; terminal after claims post-Off; G1–G9 inside `admit` | §5.1 cannot occur: no second stage; attachment is not an admission fact; consumption captured | TM-N59–N63, P17 | PROPOSED CORRECTION — PENDING INDEPENDENT RE-VERIFICATION |
+| D4-46-SD-IR-02 | BLOCKING | §9: in-process file effects; one effect host per transition holding E1; E0 probe at the gate; recovery excluded while E1 is held; class finality | §5.2 cannot occur: a parent death before the boundary refuses at H6; after the boundary, recovery cannot start until the effect host exits | TM-N64–N68, P18 | PROPOSED CORRECTION — PENDING INDEPENDENT RE-VERIFICATION |
+| D4-46-SD-IR-03 | BLOCKING | §10.3–§10.5, §11.2, §12.6: D_ctrl at the gate, measured by the initiator; δ shortens; per-sub-effect guest deadline; late initiation detected | §5.3 cannot occur: budget 1 s → refusal; guest admission ends at `admit_by` | TM-N62, N69–N71 | PROPOSED CORRECTION — PENDING INDEPENDENT RE-VERIFICATION |
+| D4-46-SD-IR-04 | BLOCKING | §16.2: one authority per transition; exact head; strictly increasing generation | §5.4 cannot occur: Gen 3 is consumed by setup; the record transition uses Gen 4 at seq 89 | TM-N72–N74, P17 | PROPOSED CORRECTION — PENDING INDEPENDENT RE-VERIFICATION |
+| D4-46-SD-IR-05 | BLOCKING | §15: two verified copies (A, B) in distinct domains at every source-removal gate | §5.5 cannot cause loss: the other copy survives any single failure at any moment | TM-N75–N77, P19 | PROPOSED CORRECTION — PENDING INDEPENDENT RE-VERIFICATION |
+| D4-46-SD-IR-06 | MAJOR | §8, §17: enduring J, three-copy acknowledgement, no transfer, sealed in place | §5.6 cannot occur: there is no handoff; no acknowledged record exists on fewer than three devices | TM-N78–N80, P18 | PROPOSED CORRECTION — PENDING INDEPENDENT RE-VERIFICATION |
+| D4-46-SD-IR-07 | MAJOR | §7, §18: one conditional schema per family; `schedule=none-provision`; one operation table | §5.7 cannot occur: one rule; NV-01–NV-03 | TM-N81, C08 | PROPOSED CORRECTION — PENDING INDEPENDENT RE-VERIFICATION |
+
+**Engineering findings (future closure only).** D4-43-IR-02, D4-43-IR-03 and D4-44-IR-02 remain **PARTIALLY CLOSED**.
+Their future closure criteria are those of Revision 2 §31.8, re-pointed to these sections:
+- D4-43-IR-02: §12, §14;
+- D4-43-IR-03: §9, §10, §11;
+- D4-44-IR-02: §15–§17.
+
+The following stay unchanged:
+- D4-44-IR-01 stays CLOSED within its accepted historical scope.
+- The engineering register stays **43 CLOSED / 16 PARTIALLY CLOSED / 0 OPEN (59)**.
+
+---
+
+## 32. Governing preservation and implementation packaging (CR-14 §22)
 
 ### 32.1 Governing preservation
 
-| Requirement | Preservation |
+Revision 2 §32.1 is retained without change in any row:
+- Architecture C;
+- Gate A;
+- complete six-field token comparisons;
+- process-identity observation;
+- installation fencing;
+- automatic-takeover protection;
+- Proof 2(f) and 2(q);
+- AU-5, AU-6, AU-7 and AU-9;
+- OD-R5 and OD-R10;
+- B-7;
+- D-8;
+- V-H(6);
+- the execution prerequisites;
+- the stalled-copy and native-rename obligations;
+- formal proof eligibility;
+- the regression protections.
+
+Two rows are restated:
+
+| Requirement | Revision 3 |
 |---|---|
-| Architecture C (retained with specified conditions) | Untouched: this subsystem is test-only Gate B preparation tooling; no product, worker or publication semantics change |
-| Gate A acceptance | Unchanged |
-| Complete six-field token comparisons (T-1/T-4/T-6 `IS NOT DISTINCT FROM`; T-3 unchanged) | Untouched |
-| Conservative process-identity observation and refusal | Untouched. The executor's process identity checks (§9.3, §12.3) are Gate B preparation tooling mechanisms, unrelated to product process-identity decisions. |
-| Installation fencing; transaction and locking requirements | Untouched. The executor lock is a preparation exclusion object, unrelated to product fencing or database locking. |
-| Automatic-takeover protection | Untouched |
-| Proof 2(f), Proof 2(q) | Untouched; preparation results remain `NOT GATE B EVIDENCE` |
-| AU-5 (limited), AU-6, AU-7 (deferred NFS), AU-9 (not authorized) | Untouched; the guard still refuses AU-9 and shakedown contexts |
-| OD-R5, OD-R10 | Untouched |
-| B-7 deferral | Preserved |
-| D-8 | Preserved as Linux-scope cases; outstanding |
-| V-H(6) clone lineage | Preserved; a rebuild is never a clone; clone deferred |
-| Execution prerequisites (supplement) | Preserved (I-7) |
-| Independent retention | Strengthened (§16) |
-| Windows stalled-copy and native-rename obligations | Separate obligations; unchanged; not satisfied by this design |
-| Formal proof eligibility | Unchanged; nothing here is eligibility |
-| Accepted regression protections | Preserved (§28.7); W16 hosted Windows lifecycle evidence is not repeated, because no package touches `deploy/` |
-| Governing amendment | **None required.** New stages, operations and record formats are feasibility-level contracts (RD-14). The governing plan and prerequisites at `b2cbd58` name neither stage nor operation vocabulary. |
+| Independent retention | **Strengthened** to two destinations (§15) |
+| Executor lock | Still a preparation exclusion object, unrelated to product fencing; now two byte ranges |
 
-### 32.2 Empirical prerequisites [EMP; none observed; no credit taken]
+**Governing amendment: none required.** The new and changed stages, operations and formats are feasibility-level
+contracts (RD-14). The enduring journal lives in `%ProgramData%`, which is host configuration and not an archival
+Storage Volume. It stores preparation records, not archival Files. Its location is installation configuration, as the
+v1 hosting rule requires.
 
-| ID | Dependency | Future observation (separately authorized) | Acceptance condition | Consequence if not established |
-|---|---|---|---|---|
-| E-1 | Host exclusion primitive | Java `FileChannel.tryLock` on the host JDK: release on normal exit, `TerminateProcess`, crash; contention refusal | Released in all three; second `tryLock` fails while held | RD-05 not approvable; all transitions refused (no executor may run) |
-| E-2 | Delegated process behaviour | Parent identity via `Win32_Process` (pid + creation time) is stable and unforgeable by a non-admin; stdin pipe unreadable by others | Both hold | Delegation secret transport changed (for example a per-effect ACL-protected file); until then refuse |
-| E-3 | Hyper-V task observability and finality | `Msvm_ConcreteJob` reporting for define, VHD create, attach, destroy; job states after caller death; jobs after host reboot | Jobs observable to terminal; none survive reboot | Class-J effects stay OUTSTANDING until host reboot is observed (boot-epoch finality only); if jobs survive reboot, J effects are unsupported and refused |
-| E-4 | Host boot and activation controls | `AutomaticStartAction=Nothing` honoured across host restart | VM remains Off | Not needed for activation authenticity (RD-01 A); if it fails, unexpected starts are detected as UNAUTHORIZED-STATE-CHANGE and the launch becomes AMBIGUOUS |
-| E-5 | Filesystem and device durability | FlushFileBuffers on the F: device and controller survives power loss | Records acknowledged after W3 survive | Treat every power event as a possible lost tail (§8.7): full reconciliation and QUARANTINE on any discrepancy |
-| E-6 | Namespace durability | New file directory entries after flush survive power loss | Survive | Availability loss only: missing files refused, never assumed (§8.6) |
-| E-7 | Independent destination identity and custody | Stable volume UniqueId, disk serial and marker; read-after-write across disconnect; destination flush durability; capacity | Stable and distinct; durable | Preservation and retirement refused; Model B not established |
-| E-8 | Guest clock behaviour | Hyper-V time synchronization accuracy; `CLOCK_BOOTTIME` / `GetTickCount64` behaviour across Saved (refused anyway) and reboot | Skew ≤ δ; uptime resets on boot | Reduce T_epoch and δ, or require the uptime bound only (refuse any claim not within T_epoch of boot) |
-| E-9 | WMI creation tag atomicity | `DefineSystem` with Notes set in the embedded instance | VM never observed without its Notes | Provision attribution via nonce config path only; VMs not attributable are preserved |
-| E-10 | Named medium admission | Guest finds GASPV and GASPA by label on both guest OSes; ISO builder output | Labels found; content digests stable (ISO byte digests may vary and are observed) | Medium location by fixed controller path instead of label |
-| E-11 | Host clock behaviour | Monotonic vs UTC under time synchronization | Divergence within the anomaly threshold under normal sync | Anomaly threshold adjusted; anomalies stop transitions |
-| E-12 | Owner-channel latency, secure credential access, effect timings | `gh` query latency under the guard's minimal environment; D_max corroboration | Within 30 s; D_max not exceeded under normal operation | Freshness numbers revisited (RD-02, RD-04); timeouts lead to OUTSTANDING, not to unsafe continuation |
-| E-13 | Read-only mount side effects | `Mount-VHD -ReadOnly`: no write to the VHDX; drive letter assignment; host services | No VHDX modification | Read-only mount replaced by host-side copy of the VHDX file (more storage) |
-| E-14 | Guest boot identity | Linux `/proc/sys/kernel/random/boot_id`; Windows boot identity derivation | Unique per boot | Epoch claims bind to uptime-at-claim + LastBootUpTime; if still ambiguous, one phase per epoch |
-| E-15 | Named host/guest identity | SMBIOS UUID as read in the guest vs the host BIOS GUID representation | Deterministic mapping | Receipt carries the guest-observed form only; host check uses VMId alone |
-| E-16 | Secure credential access | Owner-associated read-only credential under the guard's environment (existing future requirement) | Read-only, owner login | No live authority can be admitted |
-| E-17 | Resource drift and peak capacity | Actual free space, dynamic expansion, saved-state reserve | Within the modeled bounds | Admissions refuse; no feasibility claim |
-| E-18 | Checkpoint-free lifecycle feasibility | `CheckpointType=Disabled` honoured; the Windows procedure needs no checkpoint | Both | The minimum lifecycle is not feasible as specified; an owner decision would be required |
+### 32.2 Packaging (retained: one coordinated assignment, D4-46AF)
+
+| | WP-A | WP-B | WP-C |
+|---|---|---|---|
+| Contracts | §7 canon; §8 J and mirrors; R14 A; R15 EH1; §9 ownership, effect host, recovery, attribution; §10–§11 | §12 guard and epoch medium; §13 receipt joins; §14 population | §15 custody; §16 pins and history; §17 final closeout; R8–R11 |
+| Expected source impact | New `gateb/src/gateb/journal/*`; the executor entry point; `PersistentGuard` (format 4, operation table); `Invoke-GateBEffectHost.ps1` replacing the per-script effects in `GateBVm.psm1`; `gateb/vm/*.ps1` become launchers | `PersistentRequests.admit` (G1–G9); recorder classes call `admit` first; `EvidenceSchedule` (format 4, `phase_max_s`); `MachineDigestMain` (SMBIOS UUID) | `EvidenceSchedule` / `EvidenceMain` (receipt, plan, closure, survivor, `history-report`); `05-Checkpoint.ps1` refusal stub |
+| Tests | Rows of §26 for SD-IR-02, 03, 06, 07 | Rows for SD-IR-01 | Rows for SD-IR-04, 05; P17–P19 |
+| New dependencies | None. Java NIO byte-range locks, SHA-256, PowerShell Hyper-V/WMI and IMAPI already exist. | None | None |
+
+One independent review of the whole composition takes place at the end. Implementation is **not authorized**.
 
 ---
 
@@ -3701,24 +4136,28 @@ re-verification.
 
 | Risk or limitation | Effect | Mitigation | Tag |
 |---|---|---|---|
-| Trusted-operator boundary | An administrator acting outside Gate B tooling can create, start or delete resources | Detection (unattributed, unauthorized change, rollback, custody); fail-closed | [REQ] |
-| Hostile guest kernel outside the model | Forged guest records | Host CLAIM-SNAPSHOT and export cross-checks; not claimed to defeat | [REQ] |
-| Guest reboot before the first claim | Exposure bounded by the wall clock and δ only | E-8; RD-02 numbers | [PROP] |
-| Perfect clone with identical BIOS UUID and VMId | Undetectable guest-side and host-side | Clone lineage deferred; outside the supported model | [PROP] stated limit |
-| Simultaneous destination and source failure within 30 s | Last copy may be lost | Single-failure model stated; dual destination option (RD-08) | [PROP] |
-| Lost journal tail after a power loss without durable flush | Undetectable from the journal alone | Boot-epoch rule, pins, snapshots, unattributed-resource refusal; QUARANTINE | [EMP E-5] |
-| Many empirical prerequisites | The design may need adjustment after observation | Each has a fail-closed fallback (§32.2) | [EMP] |
-| Larger implementation than Revision 1 | Implementation cost and review effort | One coordinated assignment; no new infrastructure | [PROP] |
-| Design not yet re-verified | Latent defects | Assignment 6 (on hold) | — |
+| Trusted-operator boundary | Administrator activity outside Gate B tooling | Detection; fail-closed | [REQ] |
+| Hostile guest kernel | Forged guest records | Host claims observation and export cross-checks; not claimed to defeat | [REQ] |
+| Gate-to-invocation scheduling delay | One possibly late invocation | Gate allowance g; detection; stop (§10.4) | [PROP] |
+| Offline guest after withdrawal | Up to T_epoch of guest activity | Stated bound; `admit_by` | [PROP] |
+| Common-mode or double destination failure | Loss of retained copies | Not supported; owner-attested domains; restoration after a first failure | [PROP] stated limit |
+| Destination availability | Every transition needs both mirrors connected | Degraded mode allows recovery only | [EMP E-19] |
+| E-3 or E-8 failure | Minimum lifecycle infeasible as specified (§30.3) | Fail-closed; owner decision | [EMP] |
+| Perfect clone (BIOS UUID, machine digest, VMId) | Undetectable | Clone lineage deferred | [PROP] stated limit |
+| Owner workload | 25 sequential mandatory actions; no advance issuance | Deliberate (D4-46AN); optimization deferred | [PROP] |
+| Third design round | Convergence risk | Consolidation; RECONSIDER recommended if the same class recurs (§28.4) | [PROP] |
+| Design not re-verified | Latent defects | Assignment 8 (not released) | — |
 | Thirteen broader partial findings | Readiness not implied | No claim made | [REQ] |
 
 ---
 
 ## Appendix A. Builder observation (no finding identifier)
 
-G-15 remains a documentation observation in `issues.md`: the stale D4-42 class comment in `PersistentGuard.java:50–54`
-about provision-stage operations, superseded by :79–91 and :110. It does not change the 59-finding register. The source
-comment was not edited. Any correction belongs to a future authorized implementation package (WP-A touches
-`PersistentGuard`).
+G-15 remains a documentation observation in `issues.md`. It concerns the stale D4-42 class comment in
+`PersistentGuard.java:50–54` about provision-stage operations, superseded by :79–91 and :110.
+- It does not change the 59-finding register.
+- The source comment was not edited.
+- Any correction belongs to a future authorized implementation package. WP-A touches `PersistentGuard`.
 
-*End of proposed design (Revision 2).*
+*End of proposed design (Revision 3). PROPOSED — NOT APPROVED FOR IMPLEMENTATION — PENDING INDEPENDENT
+RE-VERIFICATION.*

@@ -528,3 +528,29 @@ D4-46C design is independently reviewed and accepted (D4-46C, D4-46G).
   Assignment 8 as the next stage; it is **not released**.
 - Readiness classes (§8.3) are unchanged. E-1 to E-18 remain UNVERIFIED. No empirical, operational or Gate B credit
   is taken. Engineering register unchanged: 43 / 16 / 0 (59).
+
+## 15. D4-46 Assignment 7: proposed Revision 3 (2026-12-16; builder record)
+
+- The subsystem design is now **Revision 3**: **PROPOSED — NOT APPROVED FOR IMPLEMENTATION — PENDING INDEPENDENT
+  RE-VERIFICATION**. Traceability is in
+  [`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-7-DESIGN-CONSOLIDATION-TRACEABILITY.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-7-DESIGN-CONSOLIDATION-TRACEABILITY.md).
+  Revision 3 consolidates Revision 2:
+  - one writable history with no transfer;
+  - one mutation delegation path;
+  - one guest activation fact;
+  - one controlling deadline;
+  - 14 record families.
+
+  It adds a second retention destination and one pinned authority per transition, as the owner directed.
+- **Design findings.** SD-IR-01 to SD-IR-07 remain **PARTIALLY CLOSED** (independent, Assignment 6). Builder
+  disposition: PROPOSED CORRECTION — PENDING INDEPENDENT RE-VERIFICATION.
+- **Minimum lifecycle, builder determination:** completable *conditionally* (Trace A, design §22).
+  - Feasibility-limiting empirical outcomes: E-3 for interruption finality and E-8 for guest clock assurance.
+  - Availability prerequisites: two independent retention destinations (E-7, E-19).
+- **Readiness classes (§8.3) are unchanged.** Specifically:
+  - E-1 to E-19 remain UNVERIFIED, and RD-01 to RD-14 remain owner selections;
+  - no empirical, operational or Gate B credit is taken;
+  - corrective implementation, persistent operations, trust verification, enrolment, recording, export, retention,
+    cleanup and storage acquisition remain NOT AUTHORIZED;
+  - Assignment 8 is approved but **not released**;
+  - the engineering register is unchanged: 43 / 16 / 0 (59).
