@@ -1448,3 +1448,25 @@ independent re-verification (Assignment 6, on hold) and the owner can change it.
 §31; the mapping is in `PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-5-DESIGN-REVISION-TRACEABILITY.md`. The engineering
 register is unchanged (43 / 16 / 0, 59). The `PersistentGuard.java` builder observation is unchanged and still has no
 finding identifier; the source comment was not edited.
+
+### Assignment 6 independent dispositions (2026-12-16)
+
+The Assignment 6 focused independent re-verification
+([`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-6-FOCUSED-INDEPENDENT-SUBSYSTEM-DESIGN-REVERIFICATION-REPORT.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-6-FOCUSED-INDEPENDENT-SUBSYSTEM-DESIGN-REVERIFICATION-REPORT.md),
+verdict REVISIONS REQUIRED, owner-accepted under D4-46AI) supersedes the status column of the table above. The
+earlier rows are kept as recorded. Finding text belongs to the reviewer and is not restated here.
+
+| ID | Residual severity | Current status |
+|---|---|---|
+| D4-46-SD-IR-01 | BLOCKING | PARTIALLY CLOSED (Assignment 6); Revision 3 correction pending (Assignment 7) |
+| D4-46-SD-IR-02 | BLOCKING | PARTIALLY CLOSED (Assignment 6); Revision 3 correction pending (Assignment 7) |
+| D4-46-SD-IR-03 | BLOCKING | PARTIALLY CLOSED (Assignment 6); Revision 3 correction pending (Assignment 7) |
+| D4-46-SD-IR-04 | BLOCKING | PARTIALLY CLOSED (Assignment 6); Revision 3 correction pending (Assignment 7) |
+| D4-46-SD-IR-05 | BLOCKING | PARTIALLY CLOSED (Assignment 6); Revision 3 correction pending (Assignment 7) |
+| D4-46-SD-IR-06 | MAJOR | PARTIALLY CLOSED (Assignment 6); Revision 3 correction pending (Assignment 7) |
+| D4-46-SD-IR-07 | MAJOR | PARTIALLY CLOSED (Assignment 6); Revision 3 correction pending (Assignment 7) |
+
+New finding IDs from Assignment 6: none. Only an independent review can close these findings (Assignment 8 is
+approved but not released). The engineering register is unchanged at 43 CLOSED, 16 PARTIALLY CLOSED, 0 OPEN (59). The
+`PersistentGuard.java` builder observation is unchanged, still has no finding identifier, and the source comment was
+not edited.

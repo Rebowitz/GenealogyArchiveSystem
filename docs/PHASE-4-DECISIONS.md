@@ -1032,6 +1032,43 @@ from the 59 engineering findings. The Assignment 5 commission, with its completi
   RE-VERIFICATION. No design or engineering finding is closed. Engineering register unchanged: 43 / 16 / 0 (59).
 - Assignment 6: HOLD PENDING EXPLICIT RELEASE.
 
+### D4-46AI–AT — Assignment 6 accepted; Revision 3 directions; Assignment 7 authorized (owner-approved, 2026-12-16)
+
+The Assignment 6 focused independent re-verification is preserved byte-exactly at
+[`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-6-FOCUSED-INDEPENDENT-SUBSYSTEM-DESIGN-REVERIFICATION-REPORT.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-6-FOCUSED-INDEPENDENT-SUBSYSTEM-DESIGN-REVERIFICATION-REPORT.md)
+(50,487 bytes, SHA-256 `aaebcf91f1e66e82daf921f742dbecd3e32748c9953e6b279a6986b68322607d`, text conversion unset).
+Its verdict is REVISIONS REQUIRED. The Assignment 7 commission is preserved at
+[`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-7-DESIGN-CONSOLIDATION-COMMISSION.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-7-DESIGN-CONSOLIDATION-COMMISSION.md).
+It was received as segmented pastes; its preservation note states the limitation.
+
+| Part | Decision (owner-approved text, summarised; the preserved commission §6 holds the full text) |
+|---|---|
+| **D4-46AI** | Accept the Assignment 6 verdict **REVISIONS REQUIRED**: seven design findings PARTIALLY CLOSED (5 residual BLOCKING, 2 residual MAJOR); no new finding IDs; engineering dispositions unchanged; the review's administrative conclusions accepted within their reviewed scope; the stated limitation on the original Assignment 5 commission provenance accepted. Preserve the exact report. Revision 2 is **not accepted** for implementation. |
+| **D4-46AJ** | Retain Architecture C with its specified conditions and closed-scope succession as the candidate design. Revision 3 must **consolidate** mechanisms and resolve composition contradictions rather than routinely expand the design. General cross-generation continuation stays unauthorized. |
+| **D4-46AK** | (RD-01) Prefer **authenticated epoch commitment** as the candidate guest-visible activation boundary; classify later physical attachment settlement separately as a host custody and recovery fact. Require a coherent contract for guest-observable authorization, replay prevention, exact identity, expiry, launch interruption, phase ownership, terminal attempts and host attachment recovery. Final mechanism selection **deferred**. |
+| **D4-46AL** | (RD-05, RD-06, RD-13) Prefer eliminating unnecessary delegation. Approve as **conditional design policies**: fresh reconcile-only recovery authority; exclusive recovery ownership; affirmative task finality; positive resource attribution; separate authorization of later ordinary effects. Final lock, delegation and creation-attribution mechanisms **deferred** pending corrected design and empirical verification. A missing process, missing job, timeout or unchanged resource is never sufficient proof of finality. |
+| **D4-46AM** | (RD-02, RD-03, RD-04) Require the earliest applicable controlling deadline at actual effect initiation; conservative treatment of clock uncertainty; no new effect after expiry; a distinction between new effects and settlement of initiated ones; enforceable observation freshness and resource commitment. Approve the admission-margin **calculation methodology** (conditional) and candidate effect ceilings **for design purposes only**. Final numerical windows, initiation limits, duration limits and margins **not approved**. |
+| **D4-46AN** | (RD-12) Require **fresh, strictly increasing owner-pinned authority for each separately authorized ordinary transition** in the minimum design. Preserve complete predecessor discovery. Quantify owner interactions for the complete lifecycle. No multi-transition authority optimization in the minimum design; any such optimization **deferred**. |
+| **D4-46AO** | (RD-08) **Reject** adjacent verification of a single destination as sufficient for intentional source retirement. Require survivability of **one independent destination failure** during source retirement; prefer two independently verified retained copies in distinct failure domains, or a demonstrably equivalent protected arrangement. Apply this to evidence, adverse and incomplete exports, receipts, authoritative history and final closeout records. Failure-domain independence is never inferred from directories or volume labels. No storage purchase, evidence movement or operational retention authorized. |
+| **D4-46AP** | (RD-07, RD-09, RD-10) Prefer an **enduring authoritative journal outside disposable workspace state from genesis**; evaluate eliminating authoritative journal transfer. Final journal and survivor mechanisms subject to independent review and owner selection. Workspace-marker removal approved **only conditionally**, after independently verified survival and safe final settlement; otherwise retain the marker and refuse incompatible operations. |
+| **D4-46AQ** | (RD-11) Conditional **planning envelope** of 16 launches, 3 exports and 4 epochs: candidate bounds, not operational limits. Require exact cumulative accounting (retries, transient allocations, abandoned objects, journal growth, independent retention capacity, stricter authenticated limits). No operational feasibility credit. |
+| **D4-46AR** | (RD-14) One authoritative conditional schema. Schedule-free provision uses `schedule=none-provision` with no schedule file or recording authority. Consistent `history-open` vocabulary. Exact stage-specific operation and authority bindings. Historical formats inspection-only. |
+| **D4-46AS** | Authorize **Assignment 7**: one coordinated documentation-only Revision 3 (report preservation, decision record, corrected normative contracts, consolidation, corrected lifecycle traces, updated verification specifications) and the bounded publication of commission §27. No implementation or empirical operation. |
+| **D4-46AT** | Require **focused independent re-verification** of Revision 3 against the seven findings, these decisions, the integrated lifecycle, affected dependent contracts and affected test specifications. **Assignment 8 is approved as the next stage but requires a separate explicit release.** Accepted historical engineering or archive verification is not repeated without a demonstrated dependency. |
+
+**Status after D4-46AI–AT:**
+- Design findings SD-IR-01 to SD-IR-07: **PARTIALLY CLOSED** (independent, Assignment 6); residual 5 BLOCKING,
+  2 MAJOR. Engineering register unchanged: 43 CLOSED, 16 PARTIALLY CLOSED, 0 OPEN (59); D4-43-IR-02, D4-43-IR-03
+  and D4-44-IR-02 remain design-inadequate; D4-44-IR-01 remains CLOSED within its historical scope.
+- Revision 2: NOT ACCEPTED FOR IMPLEMENTATION. Assignment 7: AUTHORIZED — DOCUMENTATION ONLY. Revision 3: to be
+  PROPOSED, pending independent review. Assignment 8: APPROVED AS NEXT STAGE — NOT RELEASED.
+- RD-01 to RD-14: conditional directions as above; no final mechanism or numerical selection approved. E-1 to E-18:
+  UNVERIFIED.
+- Unchanged holds: Gate A ACCEPTED; Architecture C RETAINED WITH SPECIFIED CONDITIONS; closed-scope succession
+  RETAINED AS CANDIDATE; corrective implementation NOT AUTHORIZED; persistent operations NOT AUTHORIZED; AU-9 NOT
+  AUTHORIZED; Gate B UNACCEPTED; Gate C NOT AUTHORIZED; WP2 HOLD; implementation transfer DEFERRED; additional paid
+  expenditure NOT AUTHORIZED.
+
 ---
 
 ## Decision trail (preserved; superseded where the approved record differs)

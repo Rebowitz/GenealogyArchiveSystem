@@ -515,3 +515,16 @@ D4-46C design is independently reviewed and accepted (D4-46C, D4-46G).
 - Owner decisions RD-01 to RD-14 are pending. Corrective implementation, persistent operations, trust verification,
   enrolment, recording, export, retention and cleanup remain NOT AUTHORIZED. The engineering register is unchanged at
   43 / 16 / 0 (59).
+
+## 14. D4-46 Assignment 6 conclusion and Assignment 7 release (2026-12-16)
+
+- The Assignment 6 focused independent re-verification
+  ([`PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-6-FOCUSED-INDEPENDENT-SUBSYSTEM-DESIGN-REVERIFICATION-REPORT.md`](PHASE-4-WP1-GATE-B-D4-46-ASSIGNMENT-6-FOCUSED-INDEPENDENT-SUBSYSTEM-DESIGN-REVERIFICATION-REPORT.md))
+  returned **REVISIONS REQUIRED**, which the owner accepted (D4-46AI). The seven design findings are PARTIALLY
+  CLOSED (5 BLOCKING, 2 MAJOR). Revision 2 is not accepted for implementation.
+- D4-46AJ–AR set the Revision 3 directions (consolidation, authenticated epoch commitment, eliminated delegation,
+  earliest controlling deadline, fresh owner pin per transition, two-failure-domain custody, enduring journal,
+  planning envelope, one conditional schema). D4-46AS authorizes Assignment 7 (documentation only). D4-46AT approves
+  Assignment 8 as the next stage; it is **not released**.
+- Readiness classes (§8.3) are unchanged. E-1 to E-18 remain UNVERIFIED. No empirical, operational or Gate B credit
+  is taken. Engineering register unchanged: 43 / 16 / 0 (59).
