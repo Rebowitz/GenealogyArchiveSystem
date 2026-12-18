@@ -1103,6 +1103,93 @@ It was received as segmented pastes; its preservation note states the limitation
 
 ---
 
+## Administrative cross-reference (2026-12-18): D4-47 adopted on `phase-4`
+
+**Administrative only (D4-46 Assignment 18).** This entry is not an owner decision, grants no authority, and
+changes no entry above. The entries above remain accurate records of their historical state. The governing record
+of D4-47 is the `phase-4` register, not this register.
+
+- **Adopted governing authority.** The owner adopted **D4-47** (WP1 Gate B preparation, evidence-recording and
+  attended-step authorization policy) on 2026-12-18. It was prepared under D4-46 Assignment 12 (2026-12-17) and
+  corrected under Assignments 14 and 16 (2026-12-18). It was published by documentation-only adoption under
+  Assignment 18.
+- **Adopted governing commit.** `phase-4` `0c62130c23956580e04e30036a765219b2f94aed` (parent
+  `b2cbd5836e9a761e9a971c76abb035cea06a5740`). The changed governing documents are `docs/PHASE-4-DECISIONS.md` (blob
+  `25233c2c76f6a8c04aeb58c76c34d057a78234a0`), `docs/PHASE-4-WP1-GATE-B-PLAN.md` Revision 8 (blob
+  `c6f2ac80b5eca77ebfd049f721f329cf8909e86c`) and `docs/PHASE-4-WP1-GATE-B-EXECUTION-PREREQUISITES.md` Revision 2 (blob
+  `af274ffc5ae9e52620b6996da8134915c97a3959`). The Architecture C boundary contract is unchanged at Draft 8 (blob
+  `e3982b9798b602009282358e2b734d62b0241513`). The executable baseline is unchanged at
+  `f87ff5fb1a0120754fdb4fb3139d911aa8dec5ed`, and the adoption establishes no new executable baseline.
+- **Accepted independent review.** Assignment 17
+  `Gate-B-D4-46-Assignment-17-Focused-Independent-Residual-Clause-Reverification-Report.md` (35,806 bytes, SHA-256
+  `e2c8c69d16840b1a4baed88ed20cf3f12e7b63f3bf63b6a88e83d3b360cfffe8`), with the verdict **ACCEPT — READY FOR OWNER
+  CONSIDERATION OF GOVERNING ADOPTION**. The owner accepted it. Its dispositions are GR-IR-01 to GR-IR-11 **CLOSED**
+  (0 partially closed, 0 open, 0 not verified, no new material finding).
+- **Superseded authority, in scope only (D4-47F governs; this is a pointer, not a restatement):**
+  - **D4-46Z** and **D4-46AM** required authority to be valid at actual physical initiation. That requirement is
+    superseded only within the exact scope of a validly admitted AD2 operation (D4-47C, D) and of an exact attended
+    AD1, AD5 or AD6 step validly released under D4-47E. Within that scope, the deferred numerical windows of D4-46AM
+    are replaced by the expected execution period stated in each record. Everywhere else, both apply unchanged.
+  - **D4-46AK**: guest expiry re-evaluation is replaced on the qualified new AD2 path only. The epoch-commitment
+    mechanism preference lapses with Revision 3.
+  - **D4-46C**, **D4-45H** and **D4-46AF** are modified in release granularity only, by D4-47G. Independent
+    design-boundary acceptance before implementation and the final composition review are retained.
+  - Strategic directions change only as listed in §5 of
+    `Gate-B-D4-46-Assignment-12-Governing-Authorization-Revision-Report.md` (Assignment 16 corrected copy; 39,436
+    bytes, SHA-256 `fdf8ac8ad8de9657b34510e0c915251f494979f738a6267879b5fffe059aa632`). All other strategic directions
+    are retained. No other decision is superseded, and there is no blanket repeal.
+- **Surviving feasibility findings and duties.**
+  - Retained under D4-47F:
+    - **D4-46Z** and **D4-46AM**, retained parts: fail-closed owner state at the decision; conservative clock
+      treatment; no new admission or release after expiry or effective withdrawal; prevention of an invalid new
+      claim; resource and eligibility protection; the distinction between new effects and settlement; the
+      non-approval of the original two-hour margin.
+    - **D4-46AK**, retained parts: authenticated activation, attributable attachment, exact identity, replay refusal,
+      launch interruption, terminal attempts and host attachment recovery.
+    - **D4-46AL**, in full.
+    - **D4-46AN**, expressly.
+    - **D4-46AO** and **D4-46AP**.
+  - Also retained:
+    - **D4-46AA**, **AB**, **AC**, **AD**, **X** and **G**.
+    - The principles of **D4-46Y**, **AE**, **AQ** and **AR**. Revision 3's mechanism selections do not apply to
+      them, and the AQ envelope remains conditional planning only.
+  - The following are historical and are not reopened:
+    - The Assignment 8–11 conclusions, including Assignment 11's **NO CREDIBLE PATH ESTABLISHED**.
+    - The Assignment 13 and 15 independent reviews and the Assignment 14 and 16 corrections.
+    - Revision 7's acceptance (D4-46U).
+  - Revision 3 remains an UNACCEPTED historical reference. Revision 4 is NOT COMMISSIONED.
+- **Continuing implementation and empirical obligations.** The registers are unchanged:
+  - Engineering: 43 CLOSED, 16 PARTIALLY CLOSED and 0 OPEN (59). D4-44-IR-01 remains CLOSED.
+  - Design findings: SD-IR-01 to SD-IR-07 remain PARTIALLY CLOSED (5 BLOCKING, 2 MAJOR residual).
+  - Empirical prerequisites: E-1 to E-19 remain NOT VERIFIED.
+  - GAS-P4-007 remains a historical nonblocking partial finding. It gets targeted follow-up only if it recurs or new
+    attributable evidence appears.
+  - IO-1, IO-2, the ledger, the owner channel, persistence, anti-replay transport, guest capability, VMMS exclusion,
+    restart reconciliation, resource enforcement, retention topology and empirical qualification remain assigned to
+    the Development Resumption Plan increments. None is selected.
+  - Adoption gives no implementation, empirical or closure credit.
+- **Continuing operational and owner-release holds:**
+
+  | Item | Status |
+  |---|---|
+  | Gate A | ACCEPTED |
+  | Architecture C | RETAINED WITH SPECIFIED CONDITIONS |
+  | D4-45 engineering | REVISIONS REQUIRED |
+  | D4-45H design | Required, subject to the adopted D4-47 supersession and surviving obligations |
+  | Gate B | UNACCEPTED |
+  | Increment 1 bounded design | AWAITING SEPARATE OWNER AUTHORIZATION |
+  | Persistent preparation | HOLD |
+  | Corrective implementation | NOT AUTHORIZED |
+  | Empirical verification | NOT AUTHORIZED |
+  | Storage acquisition | NOT AUTHORIZED |
+  | AU-9 | NOT AUTHORIZED |
+  | Gate C | NOT AUTHORIZED |
+  | WP2 | HOLD |
+  | Implementation transfer | DEFERRED |
+  | Additional expenditure | NOT AUTHORIZED |
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 
