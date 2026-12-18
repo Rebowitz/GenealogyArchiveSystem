@@ -1,5 +1,12 @@
 # Phase 4 owner-decision register (People, Dates and Places)
 
+> **D4-47 ADOPTED (owner, 2026-12-18; documentation-only adoption under D4-46 Assignment 18).** This revision was
+> prepared under D4-46 Assignment 12 (2026-12-17) and corrected under D4-46 Assignments 14 and 16 (2026-12-18). Base:
+> `phase-4` `b2cbd5836e9a761e9a971c76abb035cea06a5740`, blob `4fb9c865c0e3caff79d9e629edf06ff36c27c2bc` (89,354 bytes,
+> SHA-256 `57293ec8733c99bd3b8167e1ae69bfa3e6582fa973cd0771e1c8311625216909`). Relative to that base, the only changes
+> are this notice, the D4-47 status line in the header and the D4-47 section before the decision trail. Every other
+> line is the base text.
+
 **Status: APPROVED by the owner on 2026-11-15**, for all 30 decisions and open items U-1…U-3, with the choices below. Architecture: [ADR-0012](architecture/ADR-0012-people-dates-places.md), accepted (architectural planning) on 2026-11-15. The approval includes
 the applicable architectural refinements in [`PHASE-4-ARCHITECTURAL-CLARIFICATIONS.md`](PHASE-4-ARCHITECTURAL-CLARIFICATIONS.md).
 **D4-28 was approved as modified** and **D4-30 as B (deferral)**.
@@ -24,6 +31,11 @@ consolidated corrective work) and **D4-40** (2026-12-07: consolidated final prep
 feasibility-branch approvals D-1…D-9) were approved by the owner and recorded on branch
 `phase-4-gate-b-feasibility`; they are transcribed below administratively under D4-41G (2026-12-09). None of
 them accepts Gate B, authorizes AU-9 or transfers feasibility implementation.
+**D4-47** (WP1 Gate B preparation, evidence-recording and attended-step authorization policy) was **ADOPTED** by
+the owner on 2026-12-18 (D4-46 Assignment 12, 2026-12-17; corrected under Assignments 14 and 16, 2026-12-18;
+independently accepted by Assignment 17; adopted under Assignment 18); see its section below. The owner approved
+policy decisions OD-12-1 to OD-12-4 on 2026-12-18. Adoption releases no implementation, empirical verification,
+persistent preparation, AU-9, Gate B acceptance, Gate C or WP2 work (D4-47I).
 
 Approval of the decisions does **not** authorize implementation. Phase 4 coding still requires a separate owner
 instruction. See [`PHASE-4-PLAN.md`](PHASE-4-PLAN.md).
@@ -609,6 +621,108 @@ verification and owner acceptance remain required.
 
 **Holds (unchanged):** Gate A ACCEPTED; Architecture C RETAINED WITH SPECIFIED CONDITIONS; AU-9 NOT AUTHORIZED; Gate B
 UNACCEPTED; Gate C NOT AUTHORIZED; WP2 HOLD; implementation transfer DEFERRED; persistent operations NOT AUTHORIZED.
+
+---
+
+## Adopted decision (owner, 2026-12-18): D4-47 WP1 Gate B preparation, evidence-recording and attended-step authorization policy
+
+**Status: ADOPTED (owner, 2026-12-18; documentation-only adoption under D4-46 Assignment 18).** Prepared by the builder (Claude Code) under D4-46 Assignment 12 (2026-12-17) and
+corrected under D4-46 Assignment 14 (2026-12-18) to resolve the Assignment 13 findings GR-IR-01 to GR-IR-11, then
+under D4-46 Assignment 16 (2026-12-18) only for GR-IR-02 and GR-IR-04, which the Assignment 15 reverification found
+PARTIALLY CLOSED (the other nine were found CLOSED). On
+2026-12-18 the owner approved the four policy decisions OD-12-1 to OD-12-4, each with the exact modification
+specified in Assignment 13 §7; this entry implements them. That approval is a policy decision. It is not adoption of
+this entry or of the revised governing documents, which requires focused independent reverification, owner approval
+of the corrected revision and a separately authorized documentation-only adoption. This entry had no effect until
+then; those conditions were met on 2026-12-18 (adoption record below). Supporting records: `Gate-B-D4-46-Assignment-12-Governing-Authorization-Revision-Report.md` (Assignment 16
+corrected copy), `Gate-B-D4-46-Development-Resumption-Plan.md` (Assignment 16 corrected copy),
+`Gate-B-D4-46-Assignment-14-Targeted-Governing-Revision-Correction-Report.md` and
+`Gate-B-D4-46-Assignment-16-Final-Targeted-Governing-Clause-Correction-Report.md`.
+
+**Adoption record (administrative, D4-46 Assignment 18, 2026-12-18).**
+- **Independent review.** Assignment 17 report
+  `Gate-B-D4-46-Assignment-17-Focused-Independent-Residual-Clause-Reverification-Report.md` (35,806 bytes, SHA-256
+  `e2c8c69d16840b1a4baed88ed20cf3f12e7b63f3bf63b6a88e83d3b360cfffe8`): **ACCEPT — READY FOR OWNER CONSIDERATION OF
+  GOVERNING ADOPTION**. The owner accepted Assignment 17 and its verdict.
+- **Governing findings (Assignment 17 independent dispositions, accepted by the owner).** GR-IR-01 to GR-IR-07
+  (original severity BLOCKING), GR-IR-08 to GR-IR-10 (MAJOR) and GR-IR-11 (MINOR): all **CLOSED**. Totals: 11 CLOSED,
+  0 PARTIALLY CLOSED, 0 OPEN, 0 NOT VERIFIED; no new material governing finding. These dispositions are Assignment
+  17's, not this adoption's.
+- **Approved revision.** The owner approved the exact Assignment 16 package (aggregate 368,608 bytes) for adoption:
+  - `PHASE-4-DECISIONS.md` draft: 108,700 bytes, SHA-256
+    `fc56a27bd23ea3ac35cc5ea6bfa4b0252ce41af4ba1b3c301ada587a209cf5ad`;
+  - `PHASE-4-WP1-GATE-B-EXECUTION-PREREQUISITES.md` draft: 61,329 bytes, SHA-256
+    `edfb2422f8ed7ecefbb5b6b9f3f024540bbb4dafa2dbde44b56167cfe51b7d1a`;
+  - `PHASE-4-WP1-GATE-B-PLAN.md` draft: 76,384 bytes, SHA-256
+    `ddb9230fb1100c22eda8e78913a4370c3408f21adbdf105e9b4d85a8a575b7ad`;
+  - `Gate-B-D4-46-Assignment-12-Governing-Authorization-Revision-Report.md` (Assignment 16 corrected copy; its §5 is
+    the strategic-direction supersession list referred to in D4-47F): 39,436 bytes, SHA-256
+    `fdf8ac8ad8de9657b34510e0c915251f494979f738a6267879b5fffe059aa632`;
+  - `Gate-B-D4-46-Development-Resumption-Plan.md` (Assignment 16 corrected copy): 42,140 bytes, SHA-256
+    `9d66111f90e76486e0408fa30333af151c48ef178d743629c28fc391e8c9572a`;
+  - `Gate-B-D4-46-Assignment-16-Final-Targeted-Governing-Clause-Correction-Report.md`: 40,619 bytes, SHA-256
+    `61dd685bb73e8a1de9cea826472ca9c5e4951e417063f8a421b5e9a45a61a596`.
+- **Adopted text.** This register, [`PHASE-4-WP1-GATE-B-PLAN.md`](PHASE-4-WP1-GATE-B-PLAN.md) Revision 8 and
+  [`PHASE-4-WP1-GATE-B-EXECUTION-PREREQUISITES.md`](PHASE-4-WP1-GATE-B-EXECUTION-PREREQUISITES.md) Revision 2 are the
+  three approved drafts with administrative adoption changes only (status labels, this record and adoption
+  cross-references). No normative requirement is changed, and the OD-12-1 to OD-12-4 quotations in D4-47C, D, E and G
+  are unchanged. The Architecture C boundary contract stays at Draft 8, unchanged. The executable baseline stays
+  `f87ff5fb1a0120754fdb4fb3139d911aa8dec5ed`; documentation adoption establishes no new executable baseline.
+- **Adopted commit.** The `phase-4` commit that publishes this adoption is identified in the D4-47 cross-reference
+  entry of the feasibility register (`phase-4-gate-b-feasibility`), which also records the scoped supersession and the
+  surviving feasibility duties.
+- **Effect.** Adoption changes only D4-47's governing status. It releases nothing (D4-47I). Increment 1 bounded design
+  awaits a separate owner authorization.
+
+- **Identifier.** D4-47 was confirmed unused before drafting (Assignment 12; not found in the governing or feasibility
+  register at the reviewed objects, Assignment 13 §4). The last recorded D4-46 part is D4-46AT (feasibility register at
+  `398c6eb`). A new number is used because the next suffix, "D4-46AU", is easily confused with authorization AU-9.
+- **Where the affected decisions are recorded.** D4-46W to D4-46AT, including D4-46Z, AK, AL, AM and AN, are recorded
+  only in the feasibility register (`phase-4-gate-b-feasibility`). The HS-01–24, RS-01–36 and PS-01–36 strategic
+  directions and the Assignment 8–11 conclusions are recorded in no repository register. On adoption, a
+  cross-reference entry is made in the feasibility register naming the exact adopted governing commit, the changed
+  lines of authority and the surviving protections.
+
+**Basis.**
+- Assignment 11 report
+  `Gate-B-D4-46-Assignment-11-Minimum-Effect-Preparation-Architecture-Feasibility-Investigation-Report.md`
+  (51,265 bytes, SHA-256 `6ae37f94d1ea8bd64211e24e13f25fd91800de3f3fc49f6956592b90bbe8b00b`): **NO CREDIBLE PATH
+  ESTABLISHED**, mandatory early stop at M2. No documented producer enforces the owner's deadline at the actual
+  material initiation of the indispensable first recording write (check at 27 s, expiry at 30 s, write at 35 s).
+- Assignments 8 (REVISIONS REQUIRED), 9 and 10 (RECONSIDERATION REQUIRED), with identities as verified in the
+  Assignment 11 report §4.
+- The owner's Assignment 12 commission (2026-12-17): acceptance of Assignment 11, selection of Option A, and the
+  approved AD2 policy direction, including possible delayed physical initiation after valid admission.
+- Assignment 13 report
+  `Gate-B-D4-46-Assignment-13-Focused-Independent-Governing-Revision-and-Development-Resumption-Review.md`
+  (47,088 bytes, SHA-256 `c09f3da22011e399f353f4cd5f851224cca73bd1efa628e7b8b6f7bf87a10a45`): **REVISIONS REQUIRED**,
+  7 BLOCKING, 3 MAJOR, 1 MINOR, 2 implementation observations; accepted by the owner, with OD-12-1 to OD-12-4
+  approved with specified modification (Assignment 14 commission, 2026-12-18).
+- Assignment 15 report
+  `Gate-B-D4-46-Assignment-15-Focused-Independent-Governing-Revision-Reverification-Report.md`
+  (41,709 bytes, SHA-256 `f9a229ee1d97943bb67eeddb60e9ca01f6ed9ec45ecf7bd346f56fb323f6daa6`): **REVISIONS REQUIRED —
+  narrow correction only**; GR-IR-01, 03 and 05–11 CLOSED, GR-IR-02 and GR-IR-04 PARTIALLY CLOSED, no new material
+  finding; accepted by the owner (Assignment 16 commission, 2026-12-18).
+
+| Part | Decision |
+|---|---|
+| **D4-47A** | Record the owner's acceptance of Assignment 11 (**NO CREDIBLE PATH ESTABLISHED**) and selection of Option A, and the owner's acceptance of Assignment 13 (**REVISIONS REQUIRED**) and approval of OD-12-1 to OD-12-4 with the exact modifications quoted in D4-47C, D, E and G. The conclusions of Assignments 8–11 are preserved; the owner's decisions change the governing authorization direction and do not invalidate those investigations. Preparation architecture investigation ends. |
+| **D4-47B** | Adopt [execution-prerequisites supplement](PHASE-4-WP1-GATE-B-EXECUTION-PREREQUISITES.md) Part B (Revision 2), with the amended Prerequisites 6 and 8, and Gate B plan Revision 8 (status and revision rows, §§4.6, 7, 10). Finite authority bounds the **AD2 logical admission decision** (D4-47C) and, only for the exact attended steps of D4-47E, the **step release decision**. A validly admitted AD2 operation may be accounted, dispatched and executed, and its effects may begin, after expiry; a validly released exact step may be dispatched, begin and complete later. Such delay is observed, classified and disclosed (supplement B.5); it is not claimed to be prevented. No continuing protection is relaxed. Revision 7 of the Plan, whose own status text reads "DRAFT — NOT APPROVED" and whose revision row reads "verification and acceptance pending", was accepted as part of the governing baseline `b2cbd58` by **D4-46U**; that wording is historical and the decision trail is not rewritten. |
+| **D4-47C** | **AD2 admission timing (OD-12-1, approved with specified modification).** Owner-approved text: "For AD2 the expiry deadline governs one serialized logical admission decision. At that decision, under approved uncertainty u, t_A−u shall be at or after not-before and t_A+u at or before expiry. Bind authority, one-use claim, ordered effective withdrawal, continuing applicable facts, and exact scope and predecessor eligibility to that decision. Durable accounting must precede dispatch, may finish after expiry, and cannot establish an admission retrospectively. Failed or uncertain accounting permits no dispatch or reuse across restart and blocks potentially conflicting work until affirmatively classified." The decision also binds the current owner pin, a strictly increasing generation, the qualified clock state, complete predecessor discovery and potentially overlapping or conflicting operations (supplement B.3.4). Missing, invalid, unqualified or anomalous clock state refuses. An absent ADMITTED record alone never establishes that authority is unused or that nothing was dispatched; a recoverable spent or pending state, or an effective refusal fence, holds until authoritative reconciliation (B.3.6). The owner accepts late accounting, dispatch and physical commencement following valid AD2 admission. No ledger technology is prescribed. |
+| **D4-47D** | **Host admission boundary and preventive nonreplay (OD-12-2, approved with specified modification).** Owner-approved text: "Use a host authority boundary outside guest-restorable state. Admit exact named stage/operation after required host observations, durably account, perform attributable bound dispatch, and admit at the guest only after exact medium and point-of-use binding plus preventive current authorization/nonreplay of the exact active dispatch and attempt. Do not re-evaluate expiry in the guest on the qualified new path. Refuse any governed effect before this proof, including direct invocation and copied or restored claim state." The trust chain is staged chronologically (supplement B.3.3; Prerequisite 6), and each stage applies as the operation's actual executing location and constituents require: host observations and authority verification, the logical admission decision, durable accounting and attributable bound dispatch apply to every AD2 operation; authority-medium construction and attachment and guest verification with preventive nonreplay apply when the operation, or a constituent, executes in a guest; point-of-use binding applies at the executing guest or host component; later export, preservation and cleanup verification follow. No stage requires an observation that only a later stage produces. A **host-executed** operation (for example non-destructive export) requires its own exact admission and scope, durable accounting, attributable host dispatch binding, exact input, source, destination and target identity, preventive one-use and nonreplay enforcement before its governed effects, and continuing eligibility, resource, custody and predecessor controls, and verifies the applicable originating guest, record, medium and evidence chain of its inputs; it requires no guest medium or guest admission of its own, and the originating chain never substitutes for its own admission and dispatch (B.4.4). In the guest, preventive operation-level and dispatch-level nonreplay applies to every guest-executed operation, recording or not; for an operation with no frozen recording schedule, the nonreplay of "the exact active dispatch and attempt" is that of the operation's single admitted execution under its active dispatch, and no recording-attempt claim is invented for it; each recording constituent additionally requires its eligible, unconsumed enumerated recording-attempt claim before its corresponding effect, and no route reaches a recording effect without it (B.4.2). Recording binds the frozen schedule, enumerated attempts and expected members; non-recording preparation and non-destructive export or preservation bind their actual named stage, inputs, targets, output population and provenance (B.3.1). Separate admissions, input and evidence joins are maintained. Checks at export supplement prevention and never replace it. Cancellation of an unclaimed dispatch right and its first release or claim have one ordered winner across every construction, attach, start, host-dispatch and alternative executor path (B.4.1). Release for authority-medium construction or attachment is a first release: thereafter the operation is previously dispatched and outstanding, requires execution exclusion and settlement, and is never cancelled as unclaimed, even if no guest has started; unclaimed cancellation means that no dispatch constituent was released or claimed (B.4.1, B.7.2). Until the new route's dependent controls are composed and released it stays disabled, unavailable or synthetic-only and existing safeguards stay in force (B.12). The anti-replay transport and claim storage are not selected here. |
+| **D4-47E** | **Attended infrastructure, retirement and recovery steps (OD-12-3, approved with specified modification and explicit additional owner approval).** Owner-approved text: "Only for each separately authorized, exactly identified, owner-invoked or owner-attended AD1, AD5 or AD6 step enumerated under the approved procedure, finite authority bounds a recorded and non-replayable step release decision, conservatively timed and ordered against effective withdrawal. An already released exact step may be dispatched, begin and complete later. No subsequent step is covered. Pending unclaimed work is withheld on withdrawal; claimed or uncertain work requires affirmative exclusion and settlement. Exact target, exclusive control, protected resources and any destructive eligibility including independently verified custody shall remain valid through the destructive operation; loss or inability to assure them forbids enabling it. No uncertain destructive step is repeated. AD6 reconciliation itself is observe-only; a corrective mutation requires separate fresh exact authority." The owner expressly accepts delayed dispatch, physical commencement and completion after a valid exact-step release decision, including commencement after a withdrawal request but before affirmative execution exclusion. The owner does not accept loss of continuing destructive-operation eligibility, loss of required independent evidence custody, unrestricted automation, reuse of an earlier release for another step, manual attendance as a substitute for technical prevention, repetition of an uncertain destructive operation, or unrelated recovery under an earlier authorization (supplement B.11). No hard deadline applies to the later invocation of a validly released step. Domains are assigned by operation (B.2): authority-medium construction and attachment and any VM start that releases an AD2 dispatch right are **AD2**, whoever performs or attends them; AD1 is reserved for independent infrastructure steps; AD5, AD6 and AD3 remain separate; mixed operations are enumerated by constituent. Operations outside this exact scope keep the existing requirements and, where they cannot meet them, remain held. |
+| **D4-47F** | **Supersession, in scope only.** (1) **D4-46Z** and **D4-46AM**: their requirement that authority be valid at actual physical initiation is superseded only within the exact scope of a validly admitted AD2 operation (D4-47C, D) and of an exact attended AD1, AD5 or AD6 step validly released under D4-47E. Retained: fail-closed owner state at the decision; conservative clock treatment (both endpoints with `u`); no new admission or release after expiry or effective withdrawal; prevention of an invalid new claim; resource and eligibility protection; the distinction between new effects and settlement of initiated ones; empirical observation never substitutes for an enforceable bound where one is still required; the non-approval of the original two-hour margin. The deferred numerical windows of D4-46AM are replaced by the expected execution period stated in each record (supplement B.8). Everywhere else D4-46Z and D4-46AM apply unchanged. (2) **D4-46AK**: its guest expiry re-evaluation is replaced on the qualified new AD2 path only; the epoch-commitment mechanism preference lapses with Revision 3 (D4-47G). Retained: authenticated activation, attributable attachment, exact identity, refusal of replay, launch interruption, terminal attempts and host attachment recovery. (3) **D4-46AL**: retained in full, including exclusive reconciliation ownership, affirmative external finality and fresh exact corrective authority. (4) **D4-46AN**: retained, expressly: strictly increasing, current owner-pinned authority for each separately authorized operation, one operation per approval, and complete predecessor discovery (supplement B.3.1, B.3.4). (5) **D4-46AO**, **AP**: retained (one-independent-loss custody; enduring independently verifiable history). Strategic directions are changed only as listed individually in the supporting report §5; all others are retained. No other decision is superseded. |
+| **D4-47G** | **Incremental engineering methodology (OD-12-4, approved with specified modification).** Owner-approved text: "Replace the comprehensive design-acceptance gate with a coordinated sequence of separately released increments. Before enabling each increment's implementation, independently review its bounded design note for governing boundaries, safe intermediate state and discriminating controls, then obtain explicit owner release. Independently review the implementation with the affected regressions. Correct only material defects and dependencies. Keep final integrated review before persistent/formal release and separate formal results review." For each increment: (1) bounded design note; (2) focused independent design checkpoint (governing boundaries, safe intermediate state, essential protections, discriminating acceptance criteria); (3) explicit owner implementation release; (4) authorized implementation and testing; (5) focused independent implementation review with affected regressions; (6) owner disposition and any targeted correction of material defects and dependencies. No duplicate comprehensive design round, no standing design commission for routine engineering choices, and no automatic release after any review or test. Revision 3 remains an unaccepted historical reference and is not resumed; Revision 4 is not commissioned. The D4-45H and D4-46C requirement for independent acceptance of safety-critical design boundaries before implementation is met by step (2) and the owner release in step (3), increment by increment. D4-46AF's single coordinated implementation assignment is replaced in release granularity only; its independent review of the complete composition is retained as the final integrated review before persistent or formal release, followed by the separate formal results review. Empirical qualification, persistent prerequisite observations, AU-9 formal execution and Gate B acceptance are separately released in that order; AU-9 gates formal execution only. |
+| **D4-47H** | **Findings.** The engineering register is unchanged: 43 CLOSED, 16 PARTIALLY CLOSED, 0 OPEN (59). SD-IR-01 to SD-IR-07 remain PARTIALLY CLOSED, and E-1 to E-19 remain NOT VERIFIED. Nothing is closed, removed or downgraded, and no readiness or qualification credit is given. GAS-P4-007 is carried forward as a historical nonblocking regression item, still PARTIALLY CLOSED, with targeted follow-up only on recurrence or new attributable evidence. A superseded requirement cannot certify an implementation or close a finding; closure needs independent review of implemented work. |
+| **D4-47I** | **Authority.** D4-47 authorizes no implementation, empirical verification, persistent preparation, recording, export, cleanup, retirement, storage acquisition, AU-9 execution, Gate C or WP2 work. Each increment, each empirical qualification, each persistent observation, AU-9 and Gate B acceptance requires its own separate owner release. |
+
+**Holds (unchanged by this decision; status after adoption):** Gate A ACCEPTED; Architecture C RETAINED WITH
+SPECIFIED CONDITIONS; D4-45 engineering REVISIONS REQUIRED; D4-45H design required, subject to adopted D4-47
+supersession and surviving obligations (met increment by increment as D4-47G provides); Revision 3 UNACCEPTED;
+Revision 4 NOT COMMISSIONED; D4-47 ADOPTED (2026-12-18); GR-IR-01 to GR-IR-11 CLOSED (Assignment 17); Gate B
+UNACCEPTED; Increment 1 bounded design AWAITING SEPARATE OWNER AUTHORIZATION; persistent preparation HOLD; corrective implementation NOT AUTHORIZED; empirical verification NOT
+AUTHORIZED; storage acquisition NOT AUTHORIZED; AU-9 NOT AUTHORIZED; Gate C NOT AUTHORIZED; WP2 HOLD; implementation
+transfer DEFERRED; additional expenditure NOT AUTHORIZED.
 
 ---
 
