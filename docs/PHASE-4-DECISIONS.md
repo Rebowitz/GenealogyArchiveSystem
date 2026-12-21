@@ -1190,6 +1190,53 @@ of D4-47 is the `phase-4` register, not this register.
 
 ---
 
+## Administrative cross-reference (2026-12-21): D4-48 adopted on `phase-4`
+
+**Administrative only (D4-46 Assignment 32).** This entry is not an owner decision, grants no authority,
+and changes no entry above. The entries above remain accurate records of their historical state. The governing record
+of D4-48 is the `phase-4` register, not this register.
+
+- **Adopted governing authority.** The owner adopted **D4-48** (WP1 Gate B targeted governing reconciliation:
+  attended release, bounded unattended execution and mechanism-neutral continuity on the revised AD2 route) on
+  2026-12-21. It was prepared under D4-46 Assignment 30 (2026-12-20) and supplementally aligned before adoption. It
+  was published by documentation-only adoption under Assignment 32.
+- **Adopted governing commit.** `phase-4` `6965b8ec2c1219689f5441fa706265ae6f02094d` (parent
+  `0c62130c23956580e04e30036a765219b2f94aed`). The changed governing documents are:
+  - `docs/PHASE-4-DECISIONS.md` (blob `50832962e9f5a8c6e97a4f163c9e9effe577b847`);
+  - `docs/PHASE-4-WP1-GATE-B-PLAN.md` Revision 9 (blob `6565466f6c83925f2c201791a8de71db5a44acf8`);
+  - `docs/PHASE-4-WP1-GATE-B-EXECUTION-PREREQUISITES.md` Revision 3 (blob `4923c1eb89e79d35959e73b982ba14cd7ef50ee6`).
+
+  The Architecture C boundary contract is unchanged at Draft 8 (blob `e3982b9798b602009282358e2b734d62b0241513`).
+  The executable baseline is unchanged at `f87ff5fb1a0120754fdb4fb3139d911aa8dec5ed`.
+- **Accepted independent review.** Assignment 31
+  `Gate-B-D4-46-Assignment-31-Focused-Independent-Governing-Reconciliation-Review-Report.md` (33,299 bytes, SHA-256
+  `7b11ee8bd2fa25620bb9e19c4f9bea4a735a700cb8620e1b45d99116dc426f55`), with the verdict **ACCEPT — READY FOR OWNER
+  GOVERNING ADOPTION CONSIDERATION**. The owner accepted it. It identified no material governing defect, no material
+  owner-policy conflict and one nonblocking observation.
+- **Superseded authority, in scope only (D4-48F governs; this is a pointer, not a restatement):**
+  - On the revised ordinary AD2 route only, under the owner's explicit prospective policy disposition D4-48F(7),
+    D4-47C's universal finite AD2 window and current owner pin are replaced. D4-46Z and D4-46AM are extended in scope
+    accordingly. D4-46AN's "owner-pinned" authority becomes ordered release authority. D4-47C continues to govern the
+    existing route.
+  - The owner-approved B+2 continuity direction ceases to be the required mechanism. It is replaced by the
+    mechanism-neutral requirements of supplement B.9.1. All nine B+2 conditions apply if B+2 is selected. The owner
+    expressly superseded the mandatory preferred B+2 provider and per-transition mechanism direction of the
+    Assignment 23 supplemental owner authorization within D4-48G's scope; that supersession is recorded in the D4-48
+    adoption record on `phase-4`. No continuity mechanism is selected, configured, qualified or procured.
+  - Strategic directions are superseded only to the precise extent of conflict with the three subjects of
+    D4-48F(7), as recorded in D4-48F(8). There is no blanket repeal.
+- **Retained:** D4-46AA, AB, AC, AD, AE, AL, AO, AP, AR, X, G; the principles of D4-46Y and AQ; D4-46AK as retained
+  under D4-47F(2); every existing-route safeguard until qualified release (supplement B.0, B.12).
+- **Registers unchanged:**
+  - D1-IR-01 and D1-IR-05 PARTIALLY CLOSED — BLOCKING; B1, F1, F2 and L1 PARTIALLY CLOSED — BLOCKING; B2 CLOSED.
+  - Engineering 43 / 16 / 0 (59). SD-IR-01 to SD-IR-07 PARTIALLY CLOSED. GR-IR-01 to GR-IR-11 historically CLOSED.
+  - E-1 to E-19 NOT VERIFIED. E-20 proposed, unadopted, NOT VERIFIED.
+- **Holds:** adoption releases nothing (D4-48L). Architectural development and routine correction remain suspended
+  unless separately released. Persistent preparation and WP2 HOLD. AU-9, Gate C, empirical qualification,
+  operational execution and additional expenditure NOT AUTHORIZED.
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 
