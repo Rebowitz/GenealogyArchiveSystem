@@ -231,6 +231,15 @@ final class ReleaseControls {
         for (Map.Entry<String, Approvals> e : bad.entrySet()) {
             check(refuses(base(Stage.CHECK, Mode.CONTROL, control, "L16", e.getValue()), null), "K-5 review record refuses: " + e.getKey());
         }
+        String four = "[{\"state\":\"approved\",\"comment\":\"" + ok + "\",\"environments\":[" + String.join(",",
+                java.util.Collections.nCopies(4, "{\"id\":31693150358,\"name\":\"gate-b-formal\"}")) + "],\"user\":{\"login\":\"Rebowitz\"}}]";
+        check(ReleaseDecision.evaluate(base(Stage.CHECK, Mode.CONTROL, control, "L16", Approvals.of(JsonParse.parse(four)))).admit(),
+                "K-5 the platform's shape (one environment listed once per pending job) with the exact comment would admit");
+        check(refuses(base(Stage.CHECK, Mode.CONTROL, control, "L16", Approvals.of(JsonParse.parse(four.replace("\"comment\":\"" + ok + "\"",
+                "\"comment\":\"\"")))), "comment"), "K-5 the hosted record of run 51005724273 (empty comment) refuses");
+        check(refuses(base(Stage.CHECK, Mode.CONTROL, control, "L16", Approvals.of(JsonParse.parse(four.replaceFirst(
+                "\"id\":31693150358,\"name\":\"gate-b-formal\"", "\"id\":1,\"name\":\"gate-b-formal\"")))), "two environments"),
+                "K-5 two distinct environments both called gate-b-formal refuse");
         check(refuses(base(Stage.CHECK, Mode.CONTROL, control, "L16", Approvals.of(record("approved", ReleaseDecision.OWNER,
                 ReleaseDecision.ENVIRONMENT, ReleaseDecision.expectedComment("20000000000", R, sha(control))))), "comment"),
                 "K-6 the approval comment of another run refuses");

@@ -195,8 +195,22 @@ public final class ReleaseDecision {
                 return "approval record " + n + " is by '" + (u instanceof Map<?, ?> um2 ? um2.get("login") : u) + "', not the owner " + OWNER;
             }
             Object envs = r.get("environments");
-            if (!(envs instanceof List<?> el) || el.size() != 1 || !(el.get(0) instanceof Map<?, ?> em) || !ENVIRONMENT.equals(em.get("name"))) {
-                return "approval record " + n + " does not name exactly the environment " + ENVIRONMENT;
+            // The platform lists the approved environment once per pending job (hosted control run 51005724273: four
+            // identical entries for four jobs). The rule is on the SET of environments: it must be exactly {gate-b-formal},
+            // one environment identity, with no other environment (D4-46 Assignment 44 correction).
+            if (!(envs instanceof List<?> el) || el.isEmpty()) {
+                return "approval record " + n + " names no environment";
+            }
+            Object envId = null;
+            for (Object e : el) {
+                if (!(e instanceof Map<?, ?> em) || !ENVIRONMENT.equals(em.get("name"))) {
+                    return "approval record " + n + " does not name exactly the environment " + ENVIRONMENT;
+                }
+                Object id = em.get("id");
+                if (envId != null && !envId.equals(id)) {
+                    return "approval record " + n + " names two environments called " + ENVIRONMENT;
+                }
+                envId = id;
             }
             if (!expected.equals(r.get("comment"))) {
                 return "approval record " + n + " comment differs from the expected release comment (it must name this run, "

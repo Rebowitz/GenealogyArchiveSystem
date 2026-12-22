@@ -1,9 +1,0 @@
-GAS-GATEB-SCOPE v1
-kind=control
-label=RC-20261222-01-FAILAFTER
-executable=e3843ebc81df2b13faab8161acfb13604c5f3062
-cells=L16,L18,W16,W18
-partition=gateb/formal/partition-full.txt
-partition-sha256=b8d5635e8f478596613d053efc1bdc1fcc35a4b9962d0e70365bca67ca2fb3f2
-period=2026-12-22 control only (proof-disabled; D4-46 Assignment 44 K-3/K-4/K-6/K-15)
-preserve=F:/Claude/GenealogyArchiveSystem/D4-46-Assignment-44/evidence (control; no evidence produced)
