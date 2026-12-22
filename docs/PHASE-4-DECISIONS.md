@@ -1,5 +1,14 @@
 # Phase 4 owner-decision register (People, Dates and Places)
 
+> **D4-49 ADOPTED (owner, 2026-12-21; documentation-only adoption under D4-46 Assignment 38).** This revision was
+> prepared under D4-46 Assignment 34 (2026-12-21), corrected under Assignment 36 (2026-12-21) for the findings of the
+> Assignment 35 focused independent governing review, and accepted by the Assignment 37 focused correction
+> reverification. It appends the decision D4-49. Base: `phase-4` `6965b8ec2c1219689f5441fa706265ae6f02094d`, blob
+> `50832962e9f5a8c6e97a4f163c9e9effe577b847` (144,888 bytes, SHA-256
+> `90c475fc4bc346d22ae434a0bfe60522eed73ed4941e4de04471eb515f873240`). Relative to that base, the only changes are this
+> notice, the D4-49 status line in the header and the D4-49 section after D4-48. D4-48 and every earlier decision,
+> notice and trail entry are unchanged.
+>
 > **D4-48 ADOPTED (owner, 2026-12-21; documentation-only adoption under D4-46 Assignment 32).** This revision was
 > prepared under D4-46 Assignment 30 (2026-12-20), supplementally aligned before adoption under the owner's Assignment
 > 30 supplemental commission (2026-12-20) and independently accepted by Assignment 31. It appends the decision D4-48.
@@ -50,6 +59,10 @@ mechanism-neutral continuity on the revised AD2 route) was **ADOPTED** by the ow
 30, 2026-12-20; supplementally aligned under the owner's Assignment 30 supplemental commission, 2026-12-20;
 independently accepted by Assignment 31; adopted under Assignment 32); see its section below. Adoption releases no
 implementation, empirical verification, persistent preparation, AU-9, Gate B acceptance, Gate C or WP2 work (D4-48L).
+**D4-49** (WP1 Gate B supervised hosted verification and partial-acceptance path) was **ADOPTED** by the owner on
+2026-12-21 (D4-46 Assignment 34, corrected under Assignment 36; independently reviewed by Assignments 35 and 37; adopted under
+Assignment 38); see its section
+below. Adoption releases no design, implementation, AU-9 execution, Gate B acceptance, Gate C or WP2 work (D4-49K).
 
 Approval of the decisions does **not** authorize implementation. Phase 4 coding still requires a separate owner
 instruction. See [`PHASE-4-PLAN.md`](PHASE-4-PLAN.md).
@@ -854,6 +867,62 @@ Alternative B PROPOSED — NOT ADOPTED; D1 NOT ACCEPTED; Gate B NOT ACCEPTED; ar
 routine correction SUSPENDED; implementation transfer DEFERRED; persistent preparation HOLD; WP2 HOLD; operational
 execution NOT AUTHORIZED; empirical qualification NOT AUTHORIZED; AU-9 and Gate C NOT AUTHORIZED; additional
 expenditure NOT AUTHORIZED.
+
+---
+
+## Adopted decision (owner, 2026-12-21): D4-49 WP1 Gate B supervised hosted verification and partial-acceptance path
+
+**Status: ADOPTED by the owner on 2026-12-21 (D4-46 Assignment 34, corrected under Assignment 36; independently reviewed by Assignments 35 and 37;
+adopted under Assignment 38).**
+
+**Adoption record (administrative, D4-46 Assignment 38, 2026-12-21).**
+- **Independent review.** Assignment 35
+  `Gate-B-D4-46-Assignment-35-Focused-Independent-Supervised-Gate-B-Governing-Review-Report.md` (14,550 bytes,
+  SHA-256 `91d47443fb1101b66b194472e030e799f05618db0c876ba52892e8ad528e8624`): CORRECTIONS REQUIRED (findings 35-01 to
+  35-06), retained as historical. Assignment 37
+  `Gate-B-D4-46-Assignment-37-Focused-Governing-Correction-Reverification-Report.md` (7,905 bytes, SHA-256
+  `52c5843e61cc20dbe75b10d2cfc498e2bd0a6ae5ae7c8942d7ffe86e55ab3170`): **ACCEPT — READY FOR OWNER GOVERNING ADOPTION
+  CONSIDERATION**; all six findings closed at the documentary gate and no new material defect. The owner accepted
+  Assignment 37 and its verdict. These results are the reviewers', not this adoption's.
+- **Approved texts.** The owner approved the exact Assignment 36 package and DRP Revision 2:
+  - `Gate-B-D4-46-Assignment-36-Corrected-Supervised-Gate-B-Governing-and-Plan-Simplification-Package.md`: 54,613
+    bytes, SHA-256 `c4f64045c6c1cfefc3b64e9aee83b54159c2b210a37914420dcd9f949bba8928`;
+  - `Gate-B-D4-46-Assignment-36-Corrected-Proposed-Development-Resumption-Plan-Revision-2.md`: 13,463 bytes, SHA-256
+    `e1f0e206e31fa9fcdfaa675e0715bdd1207fe0ed9149f2407448c96f71eaeb32`;
+  - with `Gate-B-D4-46-Assignment-36-Correction-and-Identity-Record.md`: 8,955 bytes, SHA-256
+    `aaec6a5680a70d242e050fe418d0e5e66545cf99bf84b6e5bb029a0c42541974`.
+- **Adopted text.** This register, [`PHASE-4-WP1-GATE-B-PLAN.md`](PHASE-4-WP1-GATE-B-PLAN.md) Revision 10 and
+  [`PHASE-4-WP1-GATE-B-EXECUTION-PREREQUISITES.md`](PHASE-4-WP1-GATE-B-EXECUTION-PREREQUISITES.md) Revision 4 are the
+  base texts with package amendments R-1, R-2, S-1 to S-7 and P-1 to P-7 applied exactly, plus administrative
+  adoption changes only (status labels, the adoption date, review and adoption references, the register notice and
+  this record). D4-49A to D4-49K are unchanged. The Architecture C boundary contract stays at Draft 8, unchanged. The
+  Engineering Design Instructions are unchanged. The executable baseline stays
+  `f87ff5fb1a0120754fdb4fb3139d911aa8dec5ed`; documentation adoption establishes no new executable baseline.
+- **Controlling development plan (D4-49I).** DRP Revision 2 is the Assignment 36 file identified above, preserved
+  unmodified outside the repository; its own "PROPOSED — NOT ADOPTED" status line is historical wording, and this
+  record is its adoption. The Assignment 18 DRP (44,281 bytes, SHA-256
+  `aa7fd9372205f5e092160f4aa05df1f54eb62474bd8d486f9058b6d99589861b`) and the Assignment 30 addendum (15,711 bytes,
+  SHA-256 `c8a0e6c945774940edb6846a4e83e39832806ce599c8ba4ba76f5a8df193e82e`) are historical and preserved unmodified.
+- **Cross-reference.** The adoption commit is recorded administratively in the `phase-4-gate-b-feasibility`
+  register. Adoption releases nothing (D4-49K).
+
+| ID | Decision |
+|---|---|
+| **D4-49A** | **Record.** Record the owner's policy directions OD-33-1 to OD-33-6, issued on Assignment 33 (Minimum Supervised Verification Path Assessment, 47,240 bytes, SHA-256 `f6e631177da41717573a058871d2f56f7c66becd65de7f0e42a668ab41ff0ceb`). AU-7 is unchanged. Assignment 29's verdict and dispositions (21 PASS, 3 FAIL: C12, C21, C22), the cumulative architectural nonconvergence and every historical disposition are preserved and not reset. |
+| **D4-49B** | **Hosted formal execution is not AD2 (OD-33-1).** Formal Gate B execution of the frozen schedule on the disposable GitHub-hosted cells L16, L18, W16 and W18 (D4-37 AU-4) is domain **HF, hosted formal execution** (supplement B.2, Part C). It is not an AD2 operation. Neither the existing route nor the revised AD2 route governs it, and B.3–B.5 and B.7–B.13 do not apply to it as such; the execution-ownership and evidence-origin outcomes of B.4.5 items 1 and 3 apply to HF as Part C.5 states them, without persistent admission, medium, claim or coordination mechanics. Part C states its requirements. Part B is unchanged for every persistent operation: every applicable persistent host-executed, guest-executed or mixed operation, dispatch constituent, export and preservation remains in its domain under its existing safeguards, and attendance does not change a domain (B.2). Adopt supplement Revision 4 and Gate B Plan Revision 10. |
+| **D4-49C** | **Hosted eligibility (OD-33-2).** Hosted formal execution does not depend on: "independently authorised persistent readiness" (Prerequisite 7); the persistent observations of Plan §10; persistent preparation; or the former DRP Increment 5 ordering. A formal case whose validity depends on a persistent observation is recorded NOT RUN. Prerequisites 1–5, Prerequisite 7 (other than persistent readiness), the Prerequisite 8 check of protected Windows application executable directories through privileged use (alone, on each hosted Windows cell), and Plan §7 per-case and per-cell eligibility apply unchanged at the exact formal commit. The rest of Prerequisite 8, including strict authenticated resource admission, the inventory at every storage transition and its preventive limits, applies in full to persistent operations. Hosted platform capacity and schedule fit are planned separately at readiness and are not Prerequisite 8 resource admission. |
+| **D4-49D** | **Track P deferred; partial acceptance (OD-33-3).** The following are deferred and reported NOT RUN in Gate B: V-H(5) and (6); D-8; B-7 persistent reboot, interruption and restoration evidence; the Windows Proof 2 (g) real stalled copy. Windows (b) remains a labelled Java seam under OD-R5. AU-7 items remain NOT RUN. Gate B may be accepted in part (Plan §8.5). A partial acceptance names every item and cell that is not accepted, with its outcome, and the contract fail-closed route that remains in force. D-1 and D-3 remain conditional approvals. The OD-8 condition remains unverified. Persistent preparation and D4-37 AU-4 persistent VM use remain on HOLD. Any later persistent verification needs its own owner policy decision, governing amendment and separate release, including where it is performed within Gate C platform verification. A Gate C transition decision explicitly dispositions or excludes every affected unaccepted capability (package §2.3 G-2). |
+| **D4-49E** | **Hosted V-H prerequisite (OD-33-4).** For each Proof 1 binding case on a hosted cell, the V-H prerequisite is V-H points (1)–(4) PASS on that cell, in the same execution, at the tested commit. This is an explicitly approved exemption under Plan §7, limited to that scope. V-H is never reported PASS on this basis. It is reported "V-H (1)–(4): [outcome]; V-H: NOT PASSED — (5), (6) NOT RUN". A binding case whose required observation depends on identifier stability across reboot, service restart, OS update or clone remains NOT RUN. |
+| **D4-49F** | **One attended authorization per exact formal run (OD-33-5).** AU-9 is granted per run (Part C.3). Each formal run requires one attributable, attended owner authorization that binds: a unique run-authorization identity; the full executable commit SHA; the cells; and the exact schedule, items and cases, with no shakedown filter. Execution without such an authorization, and any replay, is refused **preventively** before the first proof effect. "Replay" means any repeated attempt of the released run, including a platform re-run or resume, and any reuse of its authorization, including where its consumption is uncertain. A genuinely new run, including one at the same commit, is not replay only if it carries its own distinct attended authorization, issued after any required Part C.4 classification of earlier attempts. Every prior attempt is preserved. The refusal mechanism is a design acceptance requirement (Part C.3), selected at Milestone 2. It may not depend on a paid GitHub feature, a locally restorable state or voluntary restraint. |
+| **D4-49G** | **Evidence provenance and preservation.** Each run's SHA-256 manifest is anchored in the platform's server-retained run record as well as in the evidence artifact. Committed evidence is verified against both. Every attempt is preserved, including adverse, interrupted, invalid and refused attempts. Sanitized evidence is committed under AU-10 and preserved, verified, in a second independent location before the platform's artifact or log retention expires, each by a separately authorized step (Part C.6). Naming a destination grants no access or destructive authority; the hosted run has no access to owner storage, hosts or credentials. Evidence not produced under a matching valid run authorization, or whose actual legitimate producer, bound inputs and truthful completion are not established, is never formal evidence, whatever its digest agreement (B.6 applied by Part C.5). No formal evidence is deleted before the owner's Gate B disposition. |
+| **D4-49H** | **Preserved.** Unchanged: the contract (Draft 8), INV-1 to INV-10 and A-1 to A-8; proof populations, schedules, required observations and acceptance criteria; outcome categories (Plan §4.6); F-R timing (D4-35); AU-6 identities; Plan §8.6 (no automatic redesign); and every fail-closed consequence of unverified behavior. Synthetic, shakedown or analytical material never substitutes for formal evidence. |
+| **D4-49I** | **Development planning (OD-33-6).** On adoption, DRP Revision 2 (Assignment 34, as corrected under Assignment 36) replaces the Assignment 18 DRP and the Assignment 30 addendum as the controlling development planning artifact. The five-increment critical path is withdrawn. Increments 1–4, Alternative B and Revisions 1–3 of the Increment 1 design are historical, are not resumed, and their findings are preserved. D4-47G applies to the single hosted-readiness increment. Its focused implementation review, conducted at the exact formal commit, serves as the final integrated review before formal release. This supersedes D4-48J only for the statement that the Assignment 18 DRP remains controlling. |
+| **D4-49J** | **Findings and registers (unchanged).** As D4-48K. E-1 to E-19 remain NOT VERIFIED and are allocated to Track P (none applies to Track H; package §4.1). E-20 remains proposed, unadopted and NOT VERIFIED. No finding is closed, removed or downgraded by this decision, and no readiness or qualification credit is given. |
+| **D4-49K** | **Authority.** D4-49, proposed or adopted, authorizes none of the following: design, implementation, tests, empirical qualification, persistent activity, AU-9 execution, Gate B acceptance, Gate C, WP2 work or expenditure. Adoption requires a focused independent governing review, owner approval of the exact text and a documentation-only adoption. Each milestone activity requires its own owner release. |
+
+**Holds after adoption:** as after D4-48. The DRP holds are replaced by DRP Revision 2. Persistent preparation:
+HOLD. Gate B: NOT ACCEPTED. AU-9: NOT AUTHORIZED until a run authorization under Part C.3. Gate C: NOT AUTHORIZED.
+WP2: HOLD. Expenditure: NOT AUTHORIZED.
 
 ---
 

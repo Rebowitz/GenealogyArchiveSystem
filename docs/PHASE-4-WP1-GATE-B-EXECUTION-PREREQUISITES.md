@@ -1,5 +1,16 @@
 # Phase 4 WP1 Gate B execution prerequisites
 
+> **ADOPTED — Revision 4 (owner decision D4-49, 2026-12-21; prepared under D4-46 Assignment 34, corrected under
+> Assignment 36; independently reviewed by Assignments 35 and 37; documentation-only adoption under D4-46 Assignment 38).** Base: Revision 3 at
+> `phase-4` `6965b8ec2c1219689f5441fa706265ae6f02094d` (blob `4923c1eb89e79d35959e73b982ba14cd7ef50ee6`, 98,631 bytes,
+> SHA-256 `90674360536b23c27241993794d06aaf0193207d42d01d33e1dfa8cfe85a8cd1`). Revision 4 implements owner policy directions OD-33-1 to OD-33-5. Changed: this notice, the
+> introduction (one sentence), Prerequisite 7 (one appended paragraph), Prerequisite 8 (appended sentences), B.0 (one
+> phrase), B.2 (AD2 row, one phrase and one sentence; new HF row) and the new Part C. Every other clause of
+> Revision 3 is unchanged. Part B is unchanged for every persistent operation. This supplement authorizes nothing
+> (D4-49K).
+>
+> *Revision 3 notice (historical, preserved unchanged):*
+>
 > **ADOPTED — Revision 3 (owner decision D4-48, 2026-12-21; prepared under D4-46 Assignment 30, 2026-12-20;
 > documentation-only adoption under D4-46 Assignment 32).** Revision 3 implements the owner-approved reconsideration directions
 > AR-01 to AR-14 and the owner-accepted Proposed Governing Reconciliation Memorandum (63,831 bytes, SHA-256
@@ -39,7 +50,7 @@
 > GR-IR-11 CLOSED), and on 2026-12-18 the owner approved it and adopted D4-47; this revision governs in place of the
 > base text. This supplement authorizes nothing (D4-47I).
 
-This supplement governs readiness for the applicable stages in the [Gate B plan](PHASE-4-WP1-GATE-B-PLAN.md#10-owner-decisions-and-authorizations-required-before-execution). The [Architecture C boundary contract](PHASE-4-WP1-ARCHITECTURE-C-BOUNDARY-CONTRACT.md) and accepted ADRs define system behavior, and the Plan defines schedules and authorization. Part B of this supplement defines how a separately granted preparation or evidence-recording authorization, and a separately authorized attended infrastructure, retirement or recovery step, is admitted or released, executed, withdrawn and settled (D4-47, as amended by D4-48). Part B, B.0, states which requirements apply to the existing route, to the revised AD2 route or to both. Apply these requirements with those documents. Any conflict or unclear applicability stops the affected activity for owner clarification. This supplement grants no authority and contains no assertion of actual execution or proof credit.
+This supplement governs readiness for the applicable stages in the [Gate B plan](PHASE-4-WP1-GATE-B-PLAN.md#10-owner-decisions-and-authorizations-required-before-execution). The [Architecture C boundary contract](PHASE-4-WP1-ARCHITECTURE-C-BOUNDARY-CONTRACT.md) and accepted ADRs define system behavior, and the Plan defines schedules and authorization. Part B of this supplement defines how a separately granted preparation or evidence-recording authorization, and a separately authorized attended infrastructure, retirement or recovery step, is admitted or released, executed, withdrawn and settled (D4-47, as amended by D4-48). Part B, B.0, states which requirements apply to the existing route, to the revised AD2 route or to both. Apply these requirements with those documents. Any conflict or unclear applicability stops the affected activity for owner clarification. Part C governs formal execution on the disposable GitHub-hosted cells (domain HF, D4-49), which is not an AD2 operation. This supplement grants no authority and contains no assertion of actual execution or proof credit.
 
 ## Part A. Execution prerequisites
 
@@ -134,8 +145,13 @@ and none broadens authority.
    scope and mechanism must remain attributable. Require verified distribution, approved AU-6 digests, approved
    migration bytes and Linux effective layout, staging parent protection, settled applicable prerequisites, and
    independently authorised persistent readiness. Record any qualifying missing prerequisites as NOT RUN."
+
+   *Hosted formal execution (D4-49, Part C):* "independently authorised persistent readiness" applies to persistent
+   operations and to formal cases whose validity depends on a persistent observation. It is not a prerequisite of
+   hosted formal execution. Each such dependent case is recorded NOT RUN with its reason. "Every E-1 subject" here
+   means the contract's E-1 automatic-reclaim decision (Plan §3.1, §4.6), not empirical prerequisite E-1.
 8. **Protected application directories, strict resource admission and persistent evidence binding (D4-44 §50).**
-   Before the affected stage, verify protected Windows application executable directories through privileged use, and ensure resource admission applies the stricter of governing and authenticated record limits using a complete, attributable inventory at every storage transition. Those limits are **preventively** protected under Part B, B.10.1, by a justified and continuously effective bound from admission through actual consumption and settlement; a declared maximum, a fixed or capped virtual disk or a post-transition inventory alone does not satisfy this, and a transition whose bound cannot be established refuses. The preventive bound need not be a check at the physical start of each write, provided it remains effective throughout. The narrow detective-protection exception of Part B, B.10.2, applies only to an identified disposable, non-enabling intermediate verification object or operation, and never to these resource limits, protected installations, custody, destructive eligibility or the evidence that enables export, cleanup or any later stage. The post-transition inventory is verified and recorded; any divergence is an exception under B.8 and never a substitute for prevention. Before evidence-bearing persistent recording, freeze the authorized schedule, attempt identities, expected members, VM identity and authority generation. Before marking export complete, require exact coverage and verify provenance for every expected record. Before cleanup, reconcile all authorized attempts against independently approved durable preservation receipts and verify the preserved bytes. From before each destructive step through its actual removal, maintain continuing destructive eligibility, including independently verified protection of the complete retained population against one independent destination failure (B.11.3). Actual host identity, guest identity, attached medium and execution inputs require a separately authorized admission observation.
+   Before the affected stage, verify protected Windows application executable directories through privileged use, and ensure resource admission applies the stricter of governing and authenticated record limits using a complete, attributable inventory at every storage transition. Those limits are **preventively** protected under Part B, B.10.1, by a justified and continuously effective bound from admission through actual consumption and settlement; a declared maximum, a fixed or capped virtual disk or a post-transition inventory alone does not satisfy this, and a transition whose bound cannot be established refuses. The preventive bound need not be a check at the physical start of each write, provided it remains effective throughout. The narrow detective-protection exception of Part B, B.10.2, applies only to an identified disposable, non-enabling intermediate verification object or operation, and never to these resource limits, protected installations, custody, destructive eligibility or the evidence that enables export, cleanup or any later stage. The post-transition inventory is verified and recorded; any divergence is an exception under B.8 and never a substitute for prevention. Before evidence-bearing persistent recording, freeze the authorized schedule, attempt identities, expected members, VM identity and authority generation. Before marking export complete, require exact coverage and verify provenance for every expected record. Before cleanup, reconcile all authorized attempts against independently approved durable preservation receipts and verify the preserved bytes. From before each destructive step through its actual removal, maintain continuing destructive eligibility, including independently verified protection of the complete retained population against one independent destination failure (B.11.3). Actual host identity, guest identity, attached medium and execution inputs require a separately authorized admission observation. For hosted formal execution (Part C), only the verification of protected Windows application executable directories through privileged use applies, alone, on each hosted Windows cell. Every other requirement of this prerequisite, including the stricter governing and authenticated resource admission, the complete inventory at every storage transition and its preventive limits, governs persistent operations and the preparation workspace in full. Hosted platform capacity and schedule fit are planned separately at readiness and are not resource admission under this prerequisite.
 
 Record future readiness results, adverse attempts and applicable exact commits in the separately maintained feasibility evidence records. Do not change this supplement when an observation changes. Changes to requirements require a governing owner decision. B-7, D-8, AU-7, separate persistent authorities, implementation-transfer holds, and the AU-9 requirement remain applicable as recorded in the Plan and owner decisions.
 
@@ -150,7 +166,7 @@ Part B distinguishes two preparation routes. Every requirement of Part B applies
 | **Existing route** | The preparation path as it exists at the executable baseline, and any path not yet qualified and separately released under B.12. | Every existing active-path safeguard remains in force and unchanged until the revised route is qualified and released (B.12), including guest-side expiry re-evaluation and the owner-pin observation through the admitted GitHub client. Where a clause of Part B states a requirement "on the existing route", the Revision 2 wording quoted there continues to govern. D4-46Z and D4-46AM apply outside the scopes of B.1. Persistent use remains on HOLD. |
 | **Revised AD2 route** | The AD2 admission route defined by B.3, B.4 and B.9.1 of this revision. It replaces the Revision 2 formulation of the new AD2 route, which was never implemented, qualified or released. | B.3–B.10 and B.13 as amended by D4-48. It is not active in any persistent path until B.12 is satisfied. |
 
-**Requirements that apply to both routes and to every domain:** Prerequisites 1–5, 7 and 8; the domain separation of
+**Requirements that apply to both routes and to every domain except HF (Part C states the requirements that apply to HF):** Prerequisites 1–5, 7 and 8; the domain separation of
 B.2; the formal evidence rules of B.6; the withdrawal, exclusion and settlement states of B.7 and B.7.1; the preventive
 resource protection of B.10.1; the attended AD1, AD5 and AD6 step rules and continuing custody and destructive
 eligibility of B.11; the transition safeguards of B.12; the Architecture C boundary contract (Draft 8) and accepted
@@ -227,11 +243,12 @@ Domains are assigned by **operation**, not by who performs or attends it.
 | Domain | What it covers | Governing rule |
 |---|---|---|
 | **AD1 Independent owner infrastructure** | Owner-performed host, Hyper-V, storage and network steps that are **not** constituents of an AD2 dispatch: for example VM creation and registration, virtual-disk creation for a new guest, network-posture configuration, enrolment, provisioning of retention destinations. | Documented owner procedures with attributable ledgered actions where Prerequisite 6 or 8 requires them. A step enumerated under the approved procedure and separately authorized follows B.11 (OD-12-3). Any other AD1 step keeps the existing requirements. |
-| **AD2 Preparation and evidence recording** | Separately authorized persistent preparation (guest setup stages, guarded extraction, authenticated migration in a persistent guest); evidence-bearing recording of a frozen schedule; non-destructive export and preservation copying. Includes every **dispatch constituent** of an admitted AD2 operation: authority-medium construction and attachment, and any VM start that releases its dispatch right, whoever performs or attends them. | **Part B, B.3–B.10, B.12 and B.13, on the route that applies (B.0).** |
+| **AD2 Preparation and evidence recording** | Separately authorized persistent preparation (guest setup stages, guarded extraction, authenticated migration in a persistent guest); evidence-bearing recording of a frozen schedule, whether host-executed, guest-executed or mixed; non-destructive export and preservation copying. Only domain HF (D4-49: hosted formal execution and the separately authorized commitment and preservation of its sanitized evidence) is excluded. Includes every **dispatch constituent** of an admitted AD2 operation: authority-medium construction and attachment, and any VM start that releases its dispatch right, whoever performs or attends them. | **Part B, B.3–B.10, B.12 and B.13, on the route that applies (B.0).** |
 | **AD3 Product operations** | Everything the product does, including the real pending writes, native renames, refusals, interruptions, terminations and recoveries that the proofs observe. | Architecture C contract, accepted ADRs and decisions. **Unchanged.** No Part B timing concession applies. |
 | **AD4 Formal evidence admissibility** | Classification and acceptance of results. | Plan §§4.6, 7, 8.5, 9 and 10, and B.6. |
 | **AD5 Destructive retirement and cleanup** | Deletion, source retirement, VM retirement, virtual-disk removal. | Separate authority and affirmative eligibility (Prerequisite 8, D4-46AA, D4-46AC, D4-46AO); B.11. |
 | **AD6 Exceptional recovery** | Observe-only reconciliation of an uncertain, interrupted or contained operation; any corrective mutation under separate fresh exact authority. | Separate authority (D4-46AL); B.9 and B.11. |
+| **HF Hosted formal execution** (D4-49) | One AU-9 formal run of the frozen schedule on the disposable GitHub-hosted cells L16, L18, W16 and W18 (D4-37 AU-4), under one run authorization, and the separately authorized commitment and preservation of its sanitized evidence (Part C.6). Not AD2. Product effects inside the run remain AD3; classification remains AD4. Every other recording, export and preservation, and every persistent host, guest or mixed operation and dispatch constituent, remains in its domain under its existing safeguards; attendance does not change a domain. | **Part C.** B.3–B.5 and B.7–B.13 do not apply as such; Part C.5 states the B.4.5 outcomes that apply. Any actual persistent preparation operation remains governed by Part B. |
 
 An authorization belongs to exactly one domain. An AD2 authorization never authorizes an AD1, AD3, AD5 or AD6
 effect. A **mixed operation** is enumerated by constituent, and each constituent is governed in its own domain under
@@ -1025,3 +1042,123 @@ qualified revised route.
 | QD-18 | Revised route incomplete; direct invocation of the legacy or revised mode | The revised persistent route is unavailable. Existing expiry and other safeguards remain active. There is no bypass through an old mode or a historical record. |
 
 These discriminators grant no qualification, closure or readiness credit.
+
+## Part C. Hosted formal execution (D4-49)
+
+### C.1 Scope
+
+Part C governs domain HF (B.2): formal Gate B execution of the frozen schedule on the disposable GitHub-hosted cells
+of D4-37 AU-4, and the separately authorized commitment and preservation of its sanitized evidence (C.6). HF is not
+an AD2 operation and belongs to neither route of B.0. B.3–B.5 and B.7–B.13 do not apply to it as such; C.5 states the
+B.4.5 outcomes that apply. Nothing in Part C relaxes any requirement of Part A or Part B for a persistent operation,
+and any actual persistent preparation operation remains governed by Part B under its own authorization. Hosted
+execution uses no owner host, owner credential or owner storage. No production resource, genealogy data or other
+sensitive data is used anywhere in HF, including commitment and preservation (Plan §4.7).
+
+### C.2 Applicable requirements
+
+At the exact formal commit, and per case and per cell:
+- the Gate B Plan, §§4–9, including §7 eligibility;
+- AU-4, AU-6 and AU-10;
+- Prerequisites 1–5;
+- Prerequisite 7, as qualified for HF;
+- from Prerequisite 8, only the verification of protected Windows application executable directories through
+  privileged use, on each hosted Windows cell;
+- B.6, as applied by C.5;
+- the Architecture C boundary contract (Draft 8) and every hold recorded in the Plan and the owner decisions.
+
+A prerequisite not verified is recorded NOT RUN and the dependent execution does not start.
+
+### C.3 One attended authorization per exact formal run
+
+AU-9 is granted per formal run. Each formal run requires its own attributable, attended owner authorization. The
+authorization binds:
+1. a unique run-authorization identity;
+2. the full executable commit SHA;
+3. the cells;
+4. the exact frozen schedule (items and cases), which contains no shakedown filter;
+5. the expected execution period and the identity of the preservation destinations (identification only; C.6).
+
+The owner releases it deliberately after observing the exact commit. A schedule that must be split across runs has one
+authorization per run. An authorization is used once. A repeated attempt of the released run, including a platform
+re-run or resume, and any reuse of its authorization, including where its consumption is uncertain, refuses. A
+genuinely new run, including one at the same commit, requires its own distinct attended authorization, issued after
+any required C.4 classification of earlier attempts.
+
+**Design acceptance requirements.** The mechanism is selected at the separately released hosted-readiness increment.
+Its design checkpoint and implementation review must demonstrate each of the following:
+- **DA-1.** A run that lacks a current, matching, unconsumed authorization refuses before the first proof effect, at
+  every actual direct and alternate entry (workflow, job, manual dispatch, re-run or direct runner invocation). A
+  push, a re-run or a manual dispatch never supplies one.
+- **DA-2.** One-use binding distinguishes a **repeated attempt of the released run** (including a platform re-run or
+  resume), which refuses, from a **genuinely new run against the same commit**, which proceeds only with its own
+  distinct authorization. A second run under an already consumed authorization refuses, and an authorization whose
+  consumption is uncertain is treated as consumed, even when the first run's outcome is unknown.
+- **DA-3.** A different commit, cell set or schedule, a shakedown filter, or a decision-level record without a run
+  identity refuses.
+- **DA-4.** Consumption is established preventively before the first proof effect. It does not depend on locally
+  restorable state, on voluntary restraint or on attendance alone. Reverting or re-pushing records cannot restore an
+  unconsumed authorization.
+- **DA-5.** The mechanism does not depend on a paid GitHub feature or on paid capacity. A platform feature is used only
+  where it is available to the repository at no incremental cost. Its absence leaves DA-1 to DA-4 satisfied.
+- **DA-6.** The attribution and integrity of the authorization rest on stated repository permissions and the
+  platform's server-side run record. The basis is reviewed and is not credited as E-16.
+- **DA-7.** Each requirement has a discriminating negative control, executed without proof execution.
+
+### C.4 Supervision, interruption and replay
+
+The owner observes the run to completion. There is no automatic retry. A cancelled, interrupted, timed-out or
+infrastructure-failed run, or a run with uncertain state, is classified by attended, observe-only review of the run
+record and its outputs before any further authorization. It is never resumed. Further work is a genuinely new run
+under its own distinct authorization (C.3), which may be at the same commit. Platform re-runs and resumes are refused
+under C.3 and are never credited. Every earlier attempt is preserved (C.6).
+
+### C.5 Formal evidence and provenance
+
+B.6 applies to HF, with "valid admission" read as "a matching valid run authorization under C.3". The per-run SHA-256
+manifest is emitted to the platform's server-retained run record and written into the evidence artifact. Committed
+evidence is verified against both, and against a platform artifact digest where one is available at no cost.
+
+**Execution ownership (B.4.5 outcomes carried into HF).** Only the authorized components of the authorized run, at
+the bound commit and with the bound inputs, may cause the bound proof effects. Every actual direct and alternate
+entry refuses an unauthorized or replayed proof effect before it occurs (C.3 DA-1). Evidence is relied on as formal
+evidence only where the actual legitimate producer, the bound inputs (commit, cells, schedule and AU-6 artifacts)
+and truthful completion are established before reliance. Digest or manifest agreement, a matching authorized run,
+correlation, matching strings and harness self-report are each necessary where required and never sufficient: an
+output substituted inside an authorized run is not formal evidence. The hosted-readiness design checkpoint and
+implementation review demonstrate this basis with discriminating negative controls (DA-7). The persistent admission,
+authority-medium, guest and recording-attempt claim, dispatch-right and host-guest coordination mechanics of B.3 and
+B.4.1–B.4.4 do not apply to HF.
+
+Evidence produced outside a matching valid authorization, evidence whose producer, inputs or completion are not
+established under this clause, and evidence from a refused or replayed run is never formal evidence. It is preserved
+and classified as adverse or invalid, and it never becomes successful evidence because a later run passed (B.6).
+
+### C.6 Preservation
+
+All attempts are preserved, including adverse, invalid, interrupted and refused attempts, with their evidence and run
+logs, before the platform's artifact or log retention expires. Preservation is separate from hosted execution:
+- sanitized evidence (no secret, credential, production or other sensitive data) and run logs are committed to the
+  repository under AU-10;
+- they are copied, with verification, to a second independent preservation location approved under AU-10, by a
+  separately authorized, non-destructive preservation step.
+
+The hosted run and its runner have no access to that location. Naming a destination in a run authorization (C.3
+item 5) or a schedule grants no access, credential or destructive authority to anyone. No formal evidence or run
+record is deleted before the owner's Gate B disposition. HF has no destructive step. Any actual persistent
+preparation operation remains governed separately (Part B).
+
+### C.7 Proof dependencies and deferred populations
+
+For each Proof 1 binding case on a hosted cell, the V-H prerequisite is V-H (1)–(4) PASS on that cell, in the same
+execution, at the tested commit. This is an explicit Plan §7 exemption. V-H is never reported PASS on that basis. The
+following are recorded NOT RUN in HF, with their contract fail-closed routes in force:
+- V-H (5) and (6);
+- D-8;
+- B-7 persistent schedules;
+- the Windows Proof 2 (g) real stalled copy;
+- AU-7 items;
+- any binding case whose observation depends on identifier stability across reboot, service restart, OS update or
+  clone.
+
+Windows Proof 2 (b) runs only as the labelled Java seam (OD-R5).
