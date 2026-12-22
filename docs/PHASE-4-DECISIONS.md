@@ -1237,6 +1237,45 @@ of D4-48 is the `phase-4` register, not this register.
 
 ---
 
+## Administrative cross-reference (2026-12-21): D4-49 adopted on `phase-4`
+
+**Administrative only (D4-46 Assignment 38).** This entry is not an owner decision, grants no authority,
+and changes no entry above. The entries above remain accurate records of their historical state. The governing record
+of D4-49 is the `phase-4` register, not this register.
+
+- **Adopted governing authority.** The owner adopted **D4-49** (WP1 Gate B supervised hosted verification and
+  partial-acceptance path) on 2026-12-21. It was prepared under D4-46 Assignment 34, corrected under Assignment 36 and
+  published by documentation-only adoption under Assignment 38.
+- **Adopted governing commit.** `phase-4` `0b714dc69501f1fe014ce87c2e9f6ff6f647bd3a` (parent
+  `6965b8ec2c1219689f5441fa706265ae6f02094d`). The changed documents are:
+  - `docs/PHASE-4-DECISIONS.md` (blob `3f3617a31c993093560cba7b4e21d3df4addf374`);
+  - `docs/PHASE-4-WP1-GATE-B-PLAN.md` Revision 10 (blob `5bdc09e90f233dad3d272bbfdd181dbbc619a48a`);
+  - `docs/PHASE-4-WP1-GATE-B-EXECUTION-PREREQUISITES.md` Revision 4 (blob `988e338aeae45c0d635be42ada18409fc8a5b33d`);
+  - `CLAUDE.md`, one administrative status clause (blob `76d04cf4ce4be0c8e9c8a5c2320a7ea7f49c0a88`).
+
+  The Architecture C boundary contract is unchanged at Draft 8 (blob `e3982b9798b602009282358e2b734d62b0241513`).
+  The executable baseline is unchanged at `f87ff5fb1a0120754fdb4fb3139d911aa8dec5ed`.
+- **Accepted independent review.** Assignment 37
+  `Gate-B-D4-46-Assignment-37-Focused-Governing-Correction-Reverification-Report.md` (7,905 bytes, SHA-256
+  `52c5843e61cc20dbe75b10d2cfc498e2bd0a6ae5ae7c8942d7ffe86e55ab3170`), with the verdict **ACCEPT — READY FOR OWNER
+  GOVERNING ADOPTION CONSIDERATION**. The owner accepted it. The Assignment 35 verdict (CORRECTIONS REQUIRED) is
+  retained as historical.
+- **Controlling development plan (D4-49I; pointer only).** DRP Revision 2,
+  `Gate-B-D4-46-Assignment-36-Corrected-Proposed-Development-Resumption-Plan-Revision-2.md` (13,463 bytes, SHA-256
+  `e1f0e206e31fa9fcdfaa675e0715bdd1207fe0ed9149f2407448c96f71eaeb32`), replaces the Assignment 18 DRP and the
+  Assignment 30 addendum, which are preserved as historical. No run-authorization mechanism is selected, and the
+  hosted-readiness increment (Milestone 2) is not released for implementation.
+- **Registers unchanged:**
+  - D1-IR-01 and D1-IR-05 PARTIALLY CLOSED — BLOCKING; B1, F1, F2 and L1 PARTIALLY CLOSED — BLOCKING; B2 CLOSED.
+  - Engineering 43 / 16 / 0 (59). SD-IR-01 to SD-IR-07 PARTIALLY CLOSED. GR-IR-01 to GR-IR-11 historically CLOSED.
+  - E-1 to E-19 NOT VERIFIED. E-20 proposed, unadopted, NOT VERIFIED.
+- **Holds:** adoption releases nothing (D4-49K). Assignment 29's findings and the cumulative nonconvergence stand;
+  Alternative B is not adopted or resumed. Persistent preparation and WP2 HOLD. Gate B NOT ACCEPTED. AU-9 NOT
+  AUTHORIZED until a run authorization under supplement Part C.3. Gate C, empirical qualification, operational
+  execution and additional expenditure NOT AUTHORIZED.
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 
