@@ -13,8 +13,9 @@ feasibility proofs (`docs/PHASE-4-WP1-GATE-B-PLAN.md` Revision 6, D4-36; prepara
 - The production-side prototype (`org.genealogyarchive.data.EffectOwnerTokens`, `OutermostTransactions`,
   `GatebPrototypeHooks`, `org.genealogyarchive.preservation.EffectIntervals` and the marked call sites) is **inert
   unless a Gate B harness installs it**; production startup never does, so the regular suite runs accepted behaviour.
-- **No proof is executed by anything here unless AU-9 is recorded** (see
-  `.github/workflows/gate-b-feasibility.yml` and `gateb/AU-9-GUARD.md`).
+- **No proof is executed by anything here except a released run**: the owner's attended approval of one identified
+  GitHub run of a release commit (D4-49; D4-46 Assignment 44). The decision-level AU-9 authority is retired and
+  refuses. See `.github/workflows/gate-b-feasibility.yml`, `gateb/AU-9-GUARD.md` and `gateb/FORMAL-RUN-PROCEDURE.md`.
 
 | Path | Content |
 |---|---|
@@ -25,7 +26,7 @@ feasibility proofs (`docs/PHASE-4-WP1-GATE-B-PLAN.md` Revision 6, D4-36; prepara
 | `vm/` | Owner-run setup instructions and scripts for the V-H persistence VMs (D4-37 AU-4, OD-R3 Option A). |
 | `harness/gateb/db` | `GatebFlyway` (authentic chain plus `sql/migration`); `MigrationWiringCheck` (non-proof). |
 | `harness/gateb/maint` | Maintenance-tool prototype (contract §6.4–§7.6, §9.2; OD-5 dedicated-table stand-in). |
-| `harness/gateb/run` | `GateBRunner` dispatcher (`--readiness` lists every item's runner state), `FrRunner`, `VhProbe`. Every proof entry point calls the AU-9 guard first. |
+| `harness/gateb/run` | `GateBRunner` dispatcher (`--readiness` lists every item's runner state), `FrRunner`, `VhProbe`. `GateBRunner` is the only formal entry; it consumes the run's one-use release verdict first (`FrRunner` refuses). |
 | `tools/` | Sysinternals Handle pin and its fail-closed fetch-and-verify script (GAS-GB-PREP-005). |
 | `ci/`, `legacy/` | Proof-job helper (track_commit_timestamp) and the AU-6 legacy-artifact build script. |
 

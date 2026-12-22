@@ -1,21 +1,18 @@
 package gateb.guard;
 
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
- * TEST-ONLY. Fail-closed AU-9 execution guard (D4-37 AU-3). Every feasibility-proof entry point calls
- * {@link #requireAuthorized(Path)} before doing anything. Proof execution needs BOTH:
- * <ol>
- *   <li>a committed record {@code gateb/AU-9.authorization} containing {@code decision=<ID>} (for example
- *       {@code decision=D4-nn}), which can only arrive by a reviewed commit after the owner grants AU-9; and</li>
- *   <li>the environment variable {@code GAS_GATEB_AU9} equal to the same decision ID, supplied by the
- *       workflow from a repository variable that only the owner can set in the repository settings.</li>
- * </ol>
- * Anything else, including a missing, unreadable, malformed or mismatching value, refuses.
+ * TEST-ONLY. The <b>retired</b> decision-level AU-9 authority (D4-37 AU-3, superseded by the per-run release of
+ * supplement Part C.3 / D4-49F; D4-46 Assignment 40 §2, HD-03; implemented under Assignment 44).
+ * <p>
+ * Formerly, proof execution needed a committed {@code gateb/AU-9.authorization} with {@code decision=D4-nn} and the
+ * repository variable {@code GAS_GATEB_AU9} naming the same decision. That bound no run, so it is retired: formal
+ * execution is admitted only by {@link ReleaseDecision} (the owner's review record for the identified run) and
+ * {@link ReleaseVerdict} (one in-process consumption). The old record and variable now <b>never authorize</b>; their
+ * presence is ambiguous authority and makes the release decision refuse (DA-3). Their names stay here because the
+ * shakedown and persistent guards refuse them too.
  */
 public final class Au9Guard {
 
@@ -24,40 +21,30 @@ public final class Au9Guard {
     /** D4-41 CP-06: the persistent-preparation record and variable (equal to PersistentGuard's; self-checked). */
     public static final String PERSISTENT_RECORD = "gateb/PERSISTENT-PREPARATION.authorization";
     public static final String PERSISTENT_ENV = "GAS_GATEB_PV";
-    private static final Pattern DECISION = Pattern.compile("(?m)^decision=(D4-[0-9]{2,3})\\s*$");
-    private static final Pattern ID = Pattern.compile("D4-[0-9]{2,3}");
 
     private Au9Guard() {
     }
 
-    /** The decision, or the reason for refusal. */
+    /** The decision, or the reason for refusal. Never authorized under the retired mechanism. */
     public record Verdict(boolean authorized, String detail) {
     }
 
+    /** Always refuses: decision-level authority binds no run (HD-03). States which retired input, if any, is present. */
     public static Verdict evaluate(String recordContent, String envValue) {
-        if (recordContent == null) {
-            return new Verdict(false, "AU-9 record " + RECORD + " is absent: proof execution NOT AUTHORIZED");
-        }
-        // D4-41 CP-06: a persistent-preparation record (or its fields) never satisfies AU-9.
-        if (recordContent.contains("record=PV-") || recordContent.contains("classification=PERSISTENT")
-                || recordContent.contains("owner_decision=")) {
+        if (recordContent != null && (recordContent.contains("record=PV-") || recordContent.contains("classification=PERSISTENT")
+                || recordContent.contains("owner_decision="))) {
             return new Verdict(false, "AU-9 record carries persistent-preparation fields; persistent authority never satisfies AU-9");
         }
-        Matcher m = DECISION.matcher(recordContent);
-        if (!m.find()) {
-            return new Verdict(false, "AU-9 record has no decision=D4-nn line");
+        if (recordContent != null) {
+            return new Verdict(false, "retired decision-level record " + RECORD + " is present: it never authorizes and is ambiguous "
+                    + "authority (DA-3); formal execution requires a run-specific release (" + ReleaseScope.PATH + " plus the owner's "
+                    + "review of the identified run)");
         }
-        String decision = m.group(1);
-        if (m.find()) {
-            return new Verdict(false, "AU-9 record names more than one decision");
+        if (envValue != null && !envValue.isBlank()) {
+            return new Verdict(false, "retired variable " + ENV + " is set: it never authorizes and is ambiguous authority (DA-3)");
         }
-        if (envValue == null || !ID.matcher(envValue.strip()).matches()) {
-            return new Verdict(false, ENV + " is not set to a decision ID");
-        }
-        if (!envValue.strip().equals(decision)) {
-            return new Verdict(false, ENV + " does not match the committed AU-9 record");
-        }
-        return new Verdict(true, "AU-9 recorded by " + decision);
+        return new Verdict(false, "decision-level AU-9 authority is retired; formal execution requires a run-specific release "
+                + "(supplement Part C.3; " + ReleaseScope.PATH + " and the owner's review of the identified run)");
     }
 
     public static Verdict evaluate(Path repositoryRoot) {
@@ -65,23 +52,13 @@ public final class Au9Guard {
         String content;
         try {
             content = Files.isRegularFile(record) ? Files.readString(record) : null;
-        } catch (IOException e) {
-            return new Verdict(false, "AU-9 record unreadable: " + e.getClass().getSimpleName());
+        } catch (java.io.IOException e) {
+            content = "unreadable";
         }
         if (System.getenv(PERSISTENT_ENV) != null || Files.exists(repositoryRoot.resolve(PERSISTENT_RECORD))) {
             return new Verdict(false, "a persistent-preparation context (" + PERSISTENT_RECORD + " or " + PERSISTENT_ENV
                     + ") is present; formal execution refuses it (D4-41 CP-06)");
         }
         return evaluate(content, System.getenv(ENV));
-    }
-
-    /** Exits the JVM with status 3 unless AU-9 is recorded. */
-    public static void requireAuthorized(Path repositoryRoot) {
-        Verdict v = evaluate(repositoryRoot);
-        if (!v.authorized()) {
-            System.err.println("GATE-B GUARD: REFUSED. " + v.detail());
-            System.exit(3);
-        }
-        System.err.println("GATE-B GUARD: " + v.detail());
     }
 }

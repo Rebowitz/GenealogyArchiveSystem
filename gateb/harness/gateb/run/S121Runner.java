@@ -383,8 +383,8 @@ public final class S121Runner implements ItemRunner {
                 fails.add("A-10: unexpected row changes: " + diff);
             }
             ctx.cases().evidence().event("12.1 A " + run, e);
-            Files.copy(tl1, ctx.cases().runDir().resolve("12.1-A-" + run + "-W1-timeline.tsv"));
-            Files.copy(tl2, ctx.cases().runDir().resolve("12.1-A-" + run + "-W2-timeline.tsv"));
+            ctx.cases().emit(item(), "A", run + "-W1-timeline", tl1);
+            ctx.cases().emit(item(), "A", run + "-W2-timeline", tl2);
             r.launcher.send(w2, "release-held");
             r.launcher.send(w2, "halt");
             String basis = "R=" + rPid + "; A-2 acquired " + lockedAtA2 + "; A-3 R alive after W1's confirmed exit; A-4 " + ra + " / " + rb

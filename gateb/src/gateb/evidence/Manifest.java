@@ -14,7 +14,7 @@ import java.util.stream.Stream;
 /**
  * TEST-ONLY per-run SHA-256 manifest (D4-37 AU-10). Writes {@code MANIFEST.sha256} in {@code sha256sum} format
  * ({@code <hex>  <relative/path>}), sorted by path, covering every regular file in the run directory except
- * the manifest itself. Verifiable with {@code sha256sum -c MANIFEST.sha256}.
+ * the manifest itself (nested manifests of sub-runs are covered like any other file). Verifiable with {@code sha256sum -c MANIFEST.sha256}.
  */
 public final class Manifest {
 
@@ -28,7 +28,7 @@ public final class Manifest {
         List<Path> files;
         try (Stream<Path> s = Files.walk(runDir)) {
             files = s.filter(Files::isRegularFile)
-                    .filter(p -> !p.getFileName().toString().equals(NAME))
+                    .filter(p -> !p.equals(runDir.resolve(NAME)))
                     .sorted()
                     .toList();
         }

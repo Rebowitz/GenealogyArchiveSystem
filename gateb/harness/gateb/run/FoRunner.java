@@ -214,7 +214,7 @@ public final class FoRunner implements ItemRunner {
             e.put("unclassified", v.unclassified().size() > 20 ? v.unclassified().subList(0, 20) : v.unclassified());
             e.put("pathsExercised", paths);
             ctx.cases().evidence().event("F-O paths", e);
-            Files.copy(r.timeline(w2), ctx.cases().runDir().resolve("F-O-paths-W2-timeline.tsv"));
+            ctx.cases().emit(item(), "paths", "W2-timeline", r.timeline(w2));
             Outcome o = Outcome.valueOf(v.outcome());
             if (o == Outcome.PASS && !missing.isEmpty()) {
                 o = Outcome.INCONCLUSIVE;
@@ -269,7 +269,7 @@ public final class FoRunner implements ItemRunner {
             e.put("violations", v.violations());
             e.put("classes", v.classes());
             ctx.cases().evidence().event("F-O opposite", e);
-            Files.copy(r.timeline(w), ctx.cases().runDir().resolve("F-O-opposite-timeline.tsv"));
+            ctx.cases().emit(item(), "opposite", "timeline", r.timeline(w));
             boolean established = waiting != null;
             boolean ok = r1.equals("COMMITTED") && r2.equals("COMMITTED") && v.violations().isEmpty() && !r1.contains("40P01")
                     && !r2.contains("40P01");
@@ -317,7 +317,7 @@ public final class FoRunner implements ItemRunner {
             e.put("violations", v.violations());
             e.put("classes", v.classes());
             ctx.cases().evidence().event("F-O renewal", e);
-            Files.copy(r.timeline(w), ctx.cases().runDir().resolve("F-O-renewal-timeline.tsv"));
+            ctx.cases().emit(item(), "renewal", "timeline", r.timeline(w));
             boolean established = renewer != null && atBarrier != null && edtWaiting != null;
             boolean ok = r1.equals("COMMITTED") && r2.equals("COMMITTED") && v.violations().isEmpty();
             ctx.cases().record(item(), "renewal", !established ? Outcome.INVALID : ok ? Outcome.PASS : Outcome.FAIL,
@@ -376,7 +376,7 @@ public final class FoRunner implements ItemRunner {
                 r.launcher.send(w2, "halt");
                 FoAnalyzer.Verdict v1 = FoAnalyzer.evaluate(Files.readAllLines(r.work.resolve("W1st.timeline"), StandardCharsets.UTF_8));
                 FoAnalyzer.Verdict v2 = FoAnalyzer.evaluate(Files.readAllLines(r.timeline(w2), StandardCharsets.UTF_8));
-                Files.copy(r.timeline(w2), ctx.cases().runDir().resolve("F-O-stale-cas-" + (order.startsWith("EDT") ? "edt" : "cas") + "-W2-timeline.tsv"));
+                ctx.cases().emit(item(), "stale-cas", (order.startsWith("EDT") ? "edt" : "cas") + "-W2-timeline", r.timeline(w2));
                 boolean no40 = !(edtResult + casResult).contains("40P01");
                 boolean ok = no40 && v1.violations().isEmpty() && v2.violations().isEmpty() && !edtResult.startsWith("ERROR")
                         && !casResult.startsWith("ERROR") && edtResult.equals("COMMITTED");
@@ -460,7 +460,7 @@ public final class FoRunner implements ItemRunner {
             e.put("fixture", "op " + op + "'s claim ended and claimant " + late + " inserted at the same target by the harness while W2 "
                     + "was held before the rename (after discovery)");
             ctx.cases().evidence().event("F-O late", e);
-            Files.copy(r.timeline(w2), ctx.cases().runDir().resolve("F-O-late-W2-timeline.tsv"));
+            ctx.cases().emit(item(), "late", "W2-timeline", r.timeline(w2));
             boolean ok = cleanRollback && rediscovered.size() == 1 && "false".equals(lateClaim) && v.violations().isEmpty()
                     && !result.contains("40P01") && q.contains("QUARANTINED");
             ctx.cases().record(item(), "late", ok ? Outcome.PASS : Outcome.FAIL, "late claimant " + late + " after discovery: settlement EDT "
@@ -759,7 +759,7 @@ public final class FoRunner implements ItemRunner {
                 fails.add("(6) analyzer control: " + analyzerControl);
             }
             ctx.cases().evidence().event("F-O cross-operation repair", e);
-            Files.copy(r.timeline(w2), ctx.cases().runDir().resolve("F-O-cross-operation-W2-timeline.tsv"));
+            ctx.cases().emit(item(), caseId, "W2-timeline", r.timeline(w2));
             Outcome o = !fails.isEmpty() ? Outcome.FAIL : !invalid.isEmpty() ? Outcome.INVALID : Outcome.PASS;
             ctx.cases().record(item(), caseId, o, "real REPAIR " + repair + " and PRIOR claimant " + prior
                     + " (labelled fixture) held by live owner pid " + owner.pid + ": " + e

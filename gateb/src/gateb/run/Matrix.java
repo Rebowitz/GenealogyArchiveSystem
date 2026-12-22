@@ -27,7 +27,56 @@ public final class Matrix {
     public record Case(String item, String id, String claim, State state, String note) {
     }
 
+    /** When an output requirement applies (D4-46 Assignment 42 §2.3; owner supplement, Assignment 44 §4). */
+    public enum When {
+        /** Required whenever the case executes. */
+        EXECUTED,
+        /** Required only when the named {@link Condition} is established applicable by bound observations. */
+        CONDITIONAL
+    }
+
+    /**
+     * One reviewed output requirement of a case: an identifier, an exact path relative to the item directory (no
+     * wildcard), and when it applies. A conditional requirement names its {@link Condition}.
+     */
+    public record Output(String id, String path, When when, String condition) {
+    }
+
+    /**
+     * A conditional requirement's applicability rule over <b>bound observations</b> (owner supplement, Assignment 44):
+     * the requirement is <b>applicable</b> when at least one chained event of type {@code eventType} lies in the case's
+     * span of its item stream (after the previous {@code case-result} event, up to and including its own). Applicability
+     * is <b>established false</b> only when the span is complete and bound, contains no such event, and the case's own
+     * bound {@code case-result} outcome is INVALID or NOT RUN (the producer did not reach the analysis that yields the
+     * output, and the case earns no credit). Any other combination (no such event but a PASS, FAIL or INCONCLUSIVE
+     * outcome; no bound case-result; a span that cannot be delimited) is <b>insufficient</b>, and an event present
+     * together with a claimed absence is <b>contradicted</b>; both withhold credit and preserve the original outcome.
+     */
+    public record Condition(String name, String eventType) {
+    }
+
     private static final Map<String, List<Case>> ITEMS = new LinkedHashMap<>();
+    private static final Map<String, List<Output>> OUTPUTS = new LinkedHashMap<>();
+    private static final Map<String, Condition> CONDITIONS = new LinkedHashMap<>();
+    private static final Map<String, List<String>> SUPPLEMENTARY = new LinkedHashMap<>();
+    /** Dispatcher records that are not plan cases (no output contract; bound by the observation stream only). */
+    public static final List<String> PSEUDO_CASES = List.of("prerequisites", "service lifecycle", "*");
+
+    private static void output(String item, String caseId, String id, String path) {
+        OUTPUTS.computeIfAbsent(item + "\u0000" + caseId, k -> new ArrayList<>()).add(new Output(id, path, When.EXECUTED, null));
+    }
+
+    private static void conditional(String item, String caseId, String id, String path, String condition, String eventType) {
+        CONDITIONS.putIfAbsent(condition, new Condition(condition, eventType));
+        if (!CONDITIONS.get(condition).eventType().equals(eventType)) {
+            throw new IllegalStateException("condition " + condition + " redefined");
+        }
+        OUTPUTS.computeIfAbsent(item + "\u0000" + caseId, k -> new ArrayList<>()).add(new Output(id, path, When.CONDITIONAL, condition));
+    }
+
+    private static void supplementary(String item, String... ids) {
+        SUPPLEMENTARY.computeIfAbsent(item, k -> new ArrayList<>()).addAll(List.of(ids));
+    }
 
     private static void add(String item, String id, String claim, State state, String note) {
         ITEMS.computeIfAbsent(item, k -> new ArrayList<>()).add(new Case(item, id, claim, state, note));
@@ -131,6 +180,35 @@ public final class Matrix {
 
         add("F-R", "acceptance", "100 uploads, I = 5 s, >= 60 intervals, zero missed deadlines", State.IMPLEMENTED, "FrRunner");
         add("P3", "all", "NAS data and namespace completion on NFS", State.DEFERRED_AU7, "NFS deferred (AU-7)");
+
+        // ---- D4-46 Assignment 42 §2.3 output contract: every write into a run's item directory at the executable commit
+        // (crosswalked in the Assignment 44 implementation and readiness record). No subtree wildcard is permitted.
+        output("F-O", "paths", "W2-timeline", "F-O-paths-W2-timeline.tsv");
+        output("F-O", "opposite", "timeline", "F-O-opposite-timeline.tsv");
+        output("F-O", "renewal", "timeline", "F-O-renewal-timeline.tsv");
+        output("F-O", "stale-cas", "edt-W2-timeline", "F-O-stale-cas-edt-W2-timeline.tsv");
+        output("F-O", "stale-cas", "cas-W2-timeline", "F-O-stale-cas-cas-W2-timeline.tsv");
+        output("F-O", "late", "W2-timeline", "F-O-late-W2-timeline.tsv");
+        conditional("F-O", "cross-operation repair", "W2-timeline", "F-O-cross-operation-W2-timeline.tsv",
+                "fo-cross-operation-analysed", "F-O cross-operation repair");
+        for (String branch : List.of("UNVERIFIED", "ABSENT", "CANCELLED_COPY")) {
+            output(p2f, "(m)", branch + "-W2-timeline", "Proof2-m-" + branch + "-W2-timeline.tsv");
+        }
+        for (String run : List.of("success", "timeout")) {
+            for (String w : List.of("W1", "W2")) {
+                conditional(s121, "A", run + "-" + w + "-timeline", "12.1-A-" + run + "-" + w + "-timeline.tsv",
+                        "s121-a-" + run + "-analysed", "12.1 A " + run);
+            }
+        }
+        output("F-R", "acceptance", "fr-sub-manifest", "fr-acceptance/MANIFEST.sha256");
+
+        // Records that runners make in addition to the plan cases (labelled diagnostics, candidates, experiments). Each
+        // may appear at most once; any other record outside the schedule is an extra record (Assignment 40 §3.4(3)).
+        supplementary(p1, "1-3 baseline-java (diagnostic)", "5 baseline-java (diagnostic)", "6 baseline-java (diagnostic)");
+        supplementary(p1f, "(g) CW-3 vendor-layout candidate");
+        supplementary(p2f, "(g) Windows rename oplock experiment (D-5)", "(f) ADR-0010 placement controls");
+        // D4-49C / Part C.2: the hosted Prerequisite 8 check, a dispatcher pre-stage record on each hosted Windows cell.
+        supplementary("Prerequisite 8", "protected application executable directory (privileged use)");
     }
 
     private Matrix() {
@@ -142,6 +220,29 @@ public final class Matrix {
 
     public static List<Case> cases(String item) {
         return ITEMS.getOrDefault(item, List.of());
+    }
+
+    /** The reviewed output requirements of a case (empty for pseudo-cases and cases without outputs). */
+    public static List<Output> outputs(String item, String caseId) {
+        return OUTPUTS.getOrDefault(item + "\u0000" + caseId, List.of());
+    }
+
+    /** Every case that has output requirements, as {@code item NUL case}. */
+    public static java.util.Set<String> casesWithOutputs() {
+        return java.util.Collections.unmodifiableSet(OUTPUTS.keySet());
+    }
+
+    public static Condition condition(String name) {
+        return CONDITIONS.get(name);
+    }
+
+    public static List<String> supplementary(String item) {
+        return SUPPLEMENTARY.getOrDefault(item, List.of());
+    }
+
+    /** True when {@code caseId} is a plan case of {@code item}. */
+    public static boolean isPlanCase(String item, String caseId) {
+        return cases(item).stream().anyMatch(c -> c.id().equals(caseId));
     }
 
     /** True when every case of every item is implemented, deferred by AU-7, or VM-only. */

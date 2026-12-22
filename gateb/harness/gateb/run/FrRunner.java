@@ -66,21 +66,15 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class FrRunner {
 
-    public static void main(String[] args) throws Exception {
-        Path repo = Path.of("").toAbsolutePath();
-        RunMode mode = RunMode.proof(repo);
-        String cell = args[0];
-        int uploads = Integer.parseInt(args[1]);
-        long timeoutSeconds = Long.parseLong(args[2]);
-        int intervals = Integer.parseInt(args[3]);
-        int readbackConnections = Integer.parseInt(args[4]);
-        boolean acceptance = "acceptance".equals(args[5]);
-        String runId = "fr-" + cell + "-" + uploads + "-" + System.currentTimeMillis();
-        Path dir = mode.runDir("F-R", cell, runId);
-        Files.createDirectories(dir);
-        FrEvaluator.Verdict v = run(dir, repo, runId, uploads, timeoutSeconds, intervals, readbackConnections, acceptance);
-        System.out.println("F-R " + mode.wording(RunMode.Outcome.valueOf(v.outcome().name())) + ": " + v.summary());
-        System.exit(0);
+    /**
+     * Retired standalone entry (D4-46 Assignment 44; Part C.3 DA-1): formal F-R runs only inside the released
+     * {@link GateBRunner} execution of its partition, under the one-use verdict and the producer-time evidence binding.
+     * This entry refuses before any effect, whatever its arguments.
+     */
+    public static void main(String[] args) {
+        System.err.println("GATE-B GUARD: REFUSED. FrRunner is not a formal entry point; formal F-R runs only through GateBRunner "
+                + "under a released run (supplement Part C.3)");
+        System.exit(3);
     }
 
     static FrEvaluator.Verdict run(Path dir, Path repo, String runId, int uploads, long timeoutSeconds, int intervals, int readbackConnections,

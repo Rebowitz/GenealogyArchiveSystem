@@ -15,8 +15,14 @@ public interface ItemRunner {
 
     void run(Context context) throws Exception;
 
-    /** What a runner gets: the mode, the cell, the repository root, and the case log of its run directory. */
-    record Context(RunMode mode, String cell, Path repositoryRoot, RunMode.Cases cases) {
+    /**
+     * What a runner gets: the mode, the cell, the repository root, the case log of its run directory, and the cases that
+     * formal case-level eligibility does not allow to execute on this cell, with their reasons (D4-49E; Plan §7).
+     */
+    record Context(RunMode mode, String cell, Path repositoryRoot, RunMode.Cases cases, java.util.Map<String, String> blocked) {
+        public Context(RunMode mode, String cell, Path repositoryRoot, RunMode.Cases cases) {
+            this(mode, cell, repositoryRoot, cases, java.util.Map.of());
+        }
     }
 
     /** One case (or group of cases) of a runner. */
@@ -41,6 +47,16 @@ public interface ItemRunner {
             }
             return;
         }
+        // D4-49E case-level formal eligibility: a blocked case never executes; it is recorded NOT RUN with its reason. A
+        // step that also covers an eligible case does not run either (the eligible case is recorded NOT RUN, attributed).
+        java.util.List<String> blockedHere = caseIds.stream().filter(ctx.blocked()::containsKey).toList();
+        if (!blockedHere.isEmpty()) {
+            for (String id : caseIds) {
+                ctx.cases().record(item, id, RunMode.Outcome.NOT_RUN, ctx.blocked().containsKey(id) ? ctx.blocked().get(id)
+                        : "not executed: its execution step also covers blocked case(s) " + blockedHere);
+            }
+            return;
+        }
         try {
             step.run();
         } catch (Exception | Error e) {
@@ -48,7 +64,7 @@ public interface ItemRunner {
             ctx.cases().results().forEach(r -> recorded.add(String.valueOf(r.get("case"))));
             for (String id : caseIds) {
                 if (!recorded.contains(id)) {
-                    ctx.cases().record(item, id, RunMode.Outcome.INVALID, "harness defect: case aborted: " + Dispatcher.describe(e));
+                    ctx.cases().recordAborted(item, id, "harness defect: case aborted: " + Dispatcher.describe(e));
                 }
             }
         }

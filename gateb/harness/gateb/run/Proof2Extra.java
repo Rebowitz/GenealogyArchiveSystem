@@ -222,7 +222,8 @@ final class Proof2Extra {
                 p.record("(g) Windows rename oplock experiment (D-5)", Outcome.INVALID, "harness failure: " + Dispatcher.describe(ex),
                         Map.of("error", Dispatcher.describe(ex)));
             }
-            p.record("(g)", Outcome.NOT_RUN, "Windows local real-kernel stalled COPY: NOT RUN (no approved mechanism stalls an "
+            p.record("(g)", Outcome.NOT_RUN, "D4-49D / Part C.7: the Windows Proof 2 (g) real stalled copy is Track P and NOT RUN in "
+                    + "hosted formal execution. Windows local real-kernel stalled COPY: NOT RUN (no approved mechanism stalls an "
                     + "in-flight write on local NTFS: a write breaks Read oplocks without acknowledgment, a delayed open is a pre-copy "
                     + "stall, byte-range locks fail rather than stall). Stalled rename: " + renameSummary + " (see the D-5 case). "
                     + "OD-R5 covers Proof 2 (b) only; the requirement is retained, not satisfied. NFS variant deferred (AU-7)",
@@ -629,7 +630,7 @@ final class Proof2Extra {
             halt(w2);
             Thread.sleep(500);
             FoAnalyzer.Verdict v = FoAnalyzer.evaluate(Files.readAllLines(tl, StandardCharsets.UTF_8));
-            Files.copy(tl, p.ctx.cases().runDir().resolve("Proof2-m-" + branch + "-W2-timeline.tsv"));
+            p.ctx.cases().emit("Proof 2", "(m)", branch + "-W2-timeline", tl);
             String qStates = sq("SELECT coalesce(string_agg(state, ','), '') FROM gas.quarantine_object WHERE operation_id = '" + op + "'");
             String got = s2.contains(" U=1") ? "UNVERIFIED" : qStates.contains("QUARANTINED") ? "CANCELLED_COPY" : "ABSENT";
             reached.add(branch + "->" + got);

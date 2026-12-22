@@ -23,8 +23,11 @@ public final class Eligibility {
 
     public enum Status { PASS, FAIL, INVALID, INCONCLUSIVE, NOT_RUN, MISSING }
 
-    /** An item's status on one cell, and the open (non-PASS, non-exempt) cases behind it. */
-    public record ItemResult(String item, String cell, Status status, List<String> openCases) {
+    /** An item's status on one cell, the open (non-PASS, non-exempt) cases behind it, and its PASS cases. */
+    public record ItemResult(String item, String cell, Status status, List<String> openCases, List<String> passed) {
+        public ItemResult(String item, String cell, Status status, List<String> openCases) {
+            this(item, cell, status, openCases, List.of());
+        }
     }
 
     /** A plan-approved exemption: cases of {@code item} starting with {@code casePrefix} on {@code platform} cells. */
@@ -87,6 +90,7 @@ public final class Eligibility {
         List<String> inconclusive = new ArrayList<>();
         List<String> notRun = new ArrayList<>();
         int counted = 0;
+        List<String> passed = new ArrayList<>();
         for (CaseResult r : results) {
             String id = r.caseId();
             if (id.contains("(diagnostic)") || id.equals("prerequisites") || exempt(item, id, cell, matrix)) {
@@ -104,6 +108,8 @@ public final class Eligibility {
                 notRun.add(id);
             } else if (!o.contains("PASS")) {
                 inconclusive.add(id + " (unrecognised outcome " + r.outcome() + ")");
+            } else {
+                passed.add(id);
             }
         }
         Status s;
@@ -125,7 +131,7 @@ public final class Eligibility {
         failed.forEach(x -> open.add(x + "=FAIL"));
         inconclusive.forEach(x -> open.add(x + "=INCONCLUSIVE"));
         notRun.forEach(x -> open.add(x + "=NOT_RUN"));
-        return new ItemResult(item, cell, s, open);
+        return new ItemResult(item, cell, s, open, List.copyOf(passed));
     }
 
     /** The decision for {@code item} on {@code cell}; formal runs use only {@link #APPROVED_PRIOR_EVIDENCE}. */
@@ -162,5 +168,124 @@ public final class Eligibility {
             return new Decision(false, "failed prerequisite on this cell (plan §7 dependency stop): " + stopping, false, notEstablished);
         }
         return new Decision(true, NO_READINESS + ": " + notEstablished, false, notEstablished);
+    }
+
+    // ---- D4-49E / Part C.7 / Plan §5.6 and §7: case-level eligibility of formal Proof 1 on the hosted cells ----------
+
+    /**
+     * Proof 1 cases whose required observation depends on the installation's host-ID binding (Plan §5.6 "V-H PASS
+     * (binding cases)"; contract §10.2 Host ID "Bound", §12 Proof 1). Crosswalk (Assignment 44 record, H-I confirms):
+     * (f) rebind and unknown REBIND COMMIT; (h) bootstrap establishing the single binding; (i) entry and exit suffixes,
+     * whose X-3 reopen compares the binding with the configuration; (j) unknown READY COMMIT classified by the exact
+     * receipt bound to the host; (m) wrong archive, <b>wrong host</b> or configuration; (o) unknown COMMIT by kind,
+     * including REBIND and READY. Every other Proof 1 case uses the binding only as an unchanged precondition.
+     */
+    public static final java.util.Set<String> BINDING_CASES = java.util.Set.of("(f)", "(h)", "(i)", "(j)", "(m)", "(o)");
+
+    /**
+     * Proof 1 cases whose required observation depends on the installation fence (Plan §5.6 "P2 PASS (fence-dependent
+     * cases)"): (b) compatible worker holding the fence; (m) missing or replaced fence object; and the two (e) installation
+     * fence variants. Narrowed from the former item-wide P2 check (Assignment 39 Q3; Assignment 40 §6), so that an
+     * unrelated fence case never suppresses an independent eligible case.
+     */
+    public static final java.util.Set<String> FENCE_CASES = java.util.Set.of("(b)", "(m)",
+            "(e) connection loss before COMMIT, installation fence", "(e) lost acknowledgment after server COMMIT, installation fence");
+
+    /**
+     * Binding cases whose required observation depends on identifier stability across reboot, service restart, OS update
+     * or clone (D4-49E; Part C.7): recorded NOT RUN in hosted formal execution. Empty at this commit: no binding case's
+     * required observation spans such an event (the hosted run performs none; the harness host ID is a fixed test value
+     * within the execution), and the stability claims themselves are V-H (5) and (6), recorded NOT RUN. The rule is
+     * enforced for any member (K-12 fixture).
+     */
+    public static final java.util.Set<String> STABILITY_DEPENDENT = java.util.Set.of();
+
+    /** V-H points applicable on hosted cells (D4-49E): (1)–(4); (2) is plan-scoped to Windows. */
+    public static final List<String> VH_HOSTED = List.of("1", "2", "3", "4");
+
+    /** Null when V-H (1)–(4) are established PASS on {@code cell} in this execution; otherwise the reason. */
+    public static String vhHostedNotEstablished(String cell, Map<String, ItemResult> results, Map<String, List<Matrix.Case>> matrix) {
+        ItemResult vh = results.get("V-H");
+        if (vh == null) {
+            return "V-H (1)-(4) not established: no V-H record on this cell in this execution";
+        }
+        if (!vh.cell().equals(cell)) {
+            return "V-H (1)-(4) not established: record of cell " + vh.cell() + ", not " + cell;
+        }
+        List<String> missing = new ArrayList<>();
+        for (String c : VH_HOSTED) {
+            if (exempt("V-H", c, cell, matrix)) {
+                continue;
+            }
+            if (!vh.passed().contains(c)) {
+                String open = vh.openCases().stream().filter(x -> x.startsWith(c + "=")).findFirst().orElse(c + "=MISSING");
+                missing.add(open);
+            }
+        }
+        return missing.isEmpty() ? null : "V-H (1)-(4) not established on " + cell + " in this execution: " + missing;
+    }
+
+    /** The case-level decision for formal Proof 1 on a hosted cell: the cases that may not execute, with their reasons. */
+    public record CaseGate(boolean anyEligible, java.util.Map<String, String> blocked, String basis) {
+    }
+
+    public static CaseGate proof1Cases(String cell, Map<String, ItemResult> results) {
+        return proof1Cases(cell, results, STABILITY_DEPENDENT, Matrix.items());
+    }
+
+    public static CaseGate proof1Cases(String cell, Map<String, ItemResult> results, java.util.Set<String> stabilityDependent,
+                                       Map<String, List<Matrix.Case>> matrix) {
+        String vr = established("V-R", cell, results);
+        String p2 = established("P2", cell, results);
+        String vh = vhHostedNotEstablished(cell, results, matrix);
+        java.util.Map<String, String> blocked = new java.util.LinkedHashMap<>();
+        boolean any = false;
+        for (Matrix.Case c : matrix.getOrDefault("Proof 1", List.of())) {
+            if (c.state() != Matrix.State.IMPLEMENTED) {
+                continue;
+            }
+            List<String> why = new ArrayList<>();
+            if (vr != null) {
+                why.add(vr);
+            }
+            if (FENCE_CASES.contains(c.id()) && p2 != null) {
+                why.add(p2);
+            }
+            if (BINDING_CASES.contains(c.id())) {
+                if (stabilityDependent.contains(c.id())) {
+                    why.add("D4-49E: the required observation depends on identifier stability across reboot, service restart, "
+                            + "OS update or clone (Track P; NOT RUN in hosted formal execution)");
+                } else if (vh != null) {
+                    why.add(vh);
+                }
+            }
+            if (why.isEmpty()) {
+                any = true;
+            } else {
+                blocked.put(c.id(), "formal eligibility (plan §7; D4-49E case-level): " + String.join("; ", why));
+            }
+        }
+        String basis = "Proof 1 case-level eligibility on " + cell + ": V-R " + (vr == null ? "PASS" : vr) + "; P2 (fence cases) "
+                + (p2 == null ? "PASS" : p2) + "; V-H (1)-(4) (binding cases) " + (vh == null ? "PASS" : vh)
+                + "; V-H: NOT PASSED — (5), (6) NOT RUN; blocked cases " + blocked.keySet();
+        return new CaseGate(any, java.util.Collections.unmodifiableMap(blocked), basis);
+    }
+
+    /** Null when {@code pre} is an established PASS on {@code cell}; otherwise the attributable reason. */
+    static String established(String pre, String cell, Map<String, ItemResult> results) {
+        ItemResult r = results.get(pre);
+        if (r == null) {
+            return pre + "=MISSING (no record on this cell)";
+        }
+        if (!r.cell().equals(cell)) {
+            return pre + "=MISSING (record of cell " + r.cell() + ", not " + cell + ")";
+        }
+        return r.status() == Status.PASS ? null : pre + "=" + r.status() + (r.openCases().isEmpty() ? "" : " " + r.openCases());
+    }
+
+    /** D4-49E report wording for V-H on a hosted cell. */
+    public static String vhReport(String cell, Map<String, ItemResult> results) {
+        String nn = vhHostedNotEstablished(cell, results, Matrix.items());
+        return "V-H (1)–(4): " + (nn == null ? "PASS" : "NOT ESTABLISHED (" + nn + ")") + "; V-H: NOT PASSED — (5), (6) NOT RUN";
     }
 }

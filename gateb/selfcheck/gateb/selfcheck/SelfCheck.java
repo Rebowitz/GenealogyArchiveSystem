@@ -68,6 +68,7 @@ public final class SelfCheck {
         migrationAdmission();
         repairSettlementChecks();
         HelperLifecycleCheck.run(SelfCheck::check);
+        ReleaseControls.run(); // D4-46 Assignment 44: K-1 to K-14 local controls
         System.out.println(checks + " self-checks, " + failures + " failure(s)");
         if (failures > 0) {
             System.exit(1);
@@ -359,7 +360,8 @@ public final class SelfCheck {
         check(!Au9Guard.evaluate("decision=D4-38\ndecision=D4-39\n", "D4-38").authorized(), "guard: two decisions refuse");
         check(!Au9Guard.evaluate("decision = D4-38\n", "D4-38").authorized(), "guard: malformed refuses");
         check(!Au9Guard.evaluate("decision=D4-38\n", "AUTHORIZED").authorized(), "guard: non-ID env refuses");
-        check(Au9Guard.evaluate("# AU-9\ndecision=D4-38\n", "D4-38").authorized(), "guard: matching record and env authorize");
+        // D4-46 Assignments 40 DA-3 / 44: the decision-level AU-9 authority is retired; even a matching pair refuses.
+        check(!Au9Guard.evaluate("# AU-9\ndecision=D4-38\n", "D4-38").authorized(), "guard: retired AU-9 pair refuses (DA-3)");
         check(!Au9Guard.evaluate(Path.of(".")).authorized(), "guard: this checkout has no AU-9 record");
     }
 
