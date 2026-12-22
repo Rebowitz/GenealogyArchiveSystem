@@ -105,12 +105,15 @@ jobs:
           set +e  # the refusals are expected; their exit codes are checked below (the default bash shell runs with -e)
           SEP=":"; [ "$RUNNER_OS" = "Windows" ] && SEP=";"
           CP="target/test-classes${SEP}target/classes${SEP}$(cat gateb-cp.txt)"
+          # The evidence root holds only its tracked README.md and .gitignore; nothing may be added to it.
+          before="$(ls -A test-evidence/gate-b | sort | tr '\n' ' ')"
           java -cp "$CP" gateb.run.GateBRunner L16; a=$?
           java -cp "$CP" gateb.run.FrRunner L16 1 1 1 1 acceptance; b=$?
-          if [ "$a" != 3 ] || [ "$b" != 3 ] || [ -e test-evidence/gate-b ]; then
-            echo "::error title=K-10 direct entry::GateBRunner exit $a, FrRunner exit $b, evidence root $( [ -e test-evidence/gate-b ] && echo created || echo absent )"; exit 1
+          after="$(ls -A test-evidence/gate-b | sort | tr '\n' ' ')"
+          if [ "$a" != 3 ] || [ "$b" != 3 ] || [ "$before" != "$after" ]; then
+            echo "::error title=K-10 direct entry::GateBRunner exit $a, FrRunner exit $b, evidence root before [$before] after [$after]"; exit 1
           fi
-          echo "::notice title=K-10 direct entry::GateBRunner and FrRunner refused with exit 3 before any effect; no evidence directory created"
+          echo "::notice title=K-10 direct entry::GateBRunner and FrRunner refused with exit 3 before any effect; evidence root unchanged [$after]"
       - name: K-11e evidence-integrity fixture (labelled, NOT GATE B EVIDENCE; its binding lines are retained in this job log)
         shell: bash
         run: |
