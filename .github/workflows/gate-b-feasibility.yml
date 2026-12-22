@@ -568,7 +568,8 @@ jobs:
           find gateb/src -name '*.java' > "$RUNNER_TEMP/rc-sources.txt"
           javac --release 21 -d "$RUNNER_TEMP/rc" @"$RUNNER_TEMP/rc-sources.txt"
           java -cp "$RUNNER_TEMP/rc" gateb.guard.ReleaseMain check "$GITHUB_WORKSPACE" ${{ matrix.cell }} control
-          if [ -e "$RUNNER_TEMP/gateb-release.verdict" ] || [ -e test-evidence/gate-b ]; then
+          # The evidence root is tracked (README.md, .gitignore); it must hold nothing beyond them, ignored files included.
+          if [ -e "$RUNNER_TEMP/gateb-release.verdict" ] || [ -n "$(git status --porcelain --ignored --untracked-files=all -- test-evidence/gate-b)" ]; then
             echo "::error::a control job produced a verdict or an evidence directory"; exit 1
           fi
       - name: FAILAFTER (K-4 set-up) — fail deliberately after the would-admit verdict
