@@ -102,7 +102,7 @@ jobs:
       - name: K-10 unauthorized direct and alternate proof entry refuse before any effect (no verdict exists in this job)
         shell: bash
         run: |
-          set -uo pipefail
+          set +e  # the refusals are expected; their exit codes are checked below (the default bash shell runs with -e)
           SEP=":"; [ "$RUNNER_OS" = "Windows" ] && SEP=";"
           CP="target/test-classes${SEP}target/classes${SEP}$(cat gateb-cp.txt)"
           java -cp "$CP" gateb.run.GateBRunner L16; a=$?
@@ -239,7 +239,9 @@ jobs:
         run: |
           set -uo pipefail
           mkdir -p /tmp/sg
-          javac --release 21 -d /tmp/sg gateb/src/gateb/guard/*.java
+          # The guard package depends on gateb.evidence and gateb.run (D4-46 Assignment 44): compile the dependency-free tree.
+          find gateb/src -name '*.java' > /tmp/sg-sources.txt
+          javac --release 21 -d /tmp/sg @/tmp/sg-sources.txt
           REC=gateb/shakedown/SHAKEDOWN.request
           # The retired AU-9 guard refuses always (D4-46 Assignment 44); in a shakedown context too, whatever values are offered.
           if GAS_GATEB_AU9=D4-38 GAS_GATEB_SHAKEDOWN=probe java -cp /tmp/sg gateb.guard.Au9GuardMain "$GITHUB_WORKSPACE"; then
@@ -294,7 +296,8 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/sg"
-          javac --release 21 -d "$RUNNER_TEMP/sg" gateb/src/gateb/guard/*.java
+          find gateb/src -name '*.java' > "$RUNNER_TEMP/sg-sources.txt"
+          javac --release 21 -d "$RUNNER_TEMP/sg" @"$RUNNER_TEMP/sg-sources.txt"
           java -cp "$RUNNER_TEMP/sg" gateb.guard.ShakedownGuardMain "$GITHUB_WORKSPACE"
       - name: Fetch this run's AU-6 legacy artifacts (the same binaries in every cell)
         id: legacy-fetch
