@@ -1,0 +1,9 @@
+GAS-GATEB-SCOPE v1
+kind=formal
+label=RA-20261223-01
+executable=27222face66ba8d28406c6e076f1b55db163ea8e
+cells=L16,L18,W16,W18
+partition=gateb/formal/partition-full.txt
+partition-sha256=b8d5635e8f478596613d053efc1bdc1fcc35a4b9962d0e70365bca67ca2fb3f2
+period=2026-12-23 attended (America/New_York); attempt 1 only; ends at completion or the 340-minute per-cell limit
+preserve=F:/Claude/GenealogyArchiveSystem/D4-46-Assignment-48/evidence (raw; owner workstation; AU-10 destinations separate)
