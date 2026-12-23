@@ -1276,6 +1276,35 @@ of D4-49 is the `phase-4` register, not this register.
 
 ---
 
+## Administrative cross-reference (2026-12-23): D4-50 recorded on `phase-4`
+
+**Administrative only (D4-46 Assignment 51).** This entry is not an owner decision, grants no authority, and changes
+no entry above. The entries above, and `docs/PHASE-4-WP1-GATE-B-RESULTS.md`, remain accurate records of their
+historical state. The governing record of D4-50 is the `phase-4` register, not this register.
+
+- **Owner decision.** On 2026-12-23 the owner approved **D4-50** (WP1 partial Gate B acceptance and restricted Gate C
+  transition), on the Assignment 50 consolidated independent formal results review
+  (`Gate-B-D4-46-Assignment-50-Consolidated-Independent-Formal-Results-Review.md`, 17,896 bytes, SHA-256
+  `8403202146310d0fb25dd024e0a9f20a409c49fe5961d671a07e990f47a36ce5`).
+- **Recording commit.** `phase-4` `408646ccd1d5e5dcb3095f566a638f5c64e4a24c` (parent
+  `0b714dc69501f1fe014ce87c2e9f6ff6f647bd3a`); `docs/PHASE-4-DECISIONS.md` blob
+  `6207573583c7ecc7f3548718d804c1628ec2fad1` (169,624 bytes, SHA-256
+  `baced611647960e10039762c0cc7e16debcfd82cc3b1a9baf48d46018525d0b8`). Acceptance and transition decision under the
+  existing governing requirements; not a governing amendment.
+- **Evidence on this branch accepted in part.** Only the cell-local observations of the D4-50 matrix, at E7
+  `27222face66ba8d28406c6e076f1b55db163ea8e`, run `51378048704` attempt 1, evidence commit
+  `c052bce8ecbedc108dd6553984ecc808bacc3cb7` (tree `93245acd972b722868e95f479359f9cda8452939`). Complete Gate B is not
+  accepted. L16, Windows P1 and its dependent populations, W18 Proof 1 (g), complete V-H, P3, AU-7 and every Track P
+  item remain unaccepted under their fail-closed routes.
+- **Reuse (D4-50E).** No prototype, runner or assurance code on this branch is transferred to the product. This branch
+  is not merged into `phase-4`. All formal evidence and both preservation copies are kept.
+- **Holds:** D4-50H. Gate C is restricted to inventories, analysis and review planning; no implementation release.
+  No formal Gate B execution, harness correction, persistent preparation, empirical qualification or expenditure.
+  D-1 and D-3 conditional; D1 NOT ACCEPTED; E-1 to E-19 NOT VERIFIED; E-20 proposed, unadopted, NOT VERIFIED. WP2
+  HOLD.
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 
