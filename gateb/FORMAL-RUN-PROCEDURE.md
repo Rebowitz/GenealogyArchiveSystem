@@ -91,6 +91,9 @@ comes from the run child), into one directory per cell (`OWNER=Rebowitz/Genealog
 | E | from the owner's accepted review record of the executable, never from the run |
 
 1. Record bytes and SHA-256 of each file at the `preserve=` destination. Never edit, re-order or delete any of them.
+   An attempt that produced no artifact (a refusal, or an interruption before upload) is preserved all the same: its
+   job log, job record, run record and review record, with the absence of the artifact recorded. An interruption is
+   classified observe-only from these records before any fresh release is considered; it is never resumed.
 2. Build the verifier from a clean checkout of E (`git worktree add ../gateb-E E`, then in it `bash gateb/build.sh`
    with JDK 21); its class path is `gateb/target/classes` of that checkout.
 3. Verify (from the per-cell directory; `$V` is the E checkout):
