@@ -1,0 +1,12 @@
+GAS-GATEB-RESULT v1
+run=51378048704-1
+cell=L18
+item=V-H
+columns=item	case	outcome	ev-seq	basis-sha256	basis (display)
+V-H	1	PASS	4	0f61005ef45ace8ab6fa38d3d12afe5d9c96b133b7f271acd44189ff6fbd1915	"3 reads by [runner (as runner), genealogy-archive (as genealogy-archive), root (as root)] all VALID and equal; values recorded as SHA-256 prefixes: {runner=VALID /etc/machine-id sha256:875b0689d000a826, genealogy-archive=VALID /etc/machine-id sha256:875b0689d000a826, root=VALID /etc/machine-id sha256:875b0689d000a826}"
+V-H	2	NOT_RUN	5	84a1cb4115caa207622cc5c3dd908cada8a4e4d5f7a8e2441ac5ae46d1f15bfc	"Windows-only test point (reg.exe read path); not applicable on Linux"
+V-H	3	PASS	7	27265a993dd9d82470c127f86005148b98b273297249928658b052831505fd68	"format validation: the well-formed value is accepted; real /etc/machine-id VALID sha256:875b0689d000a826"
+V-H	4	PASS	8	ab9751dafa987978cd4b23c6b03b90a6f9a9ddfc55a73a62c1a8274391e08cc2	"every invalid case refused: {valid=VALID 0123456789abcdef0123456789abcdef, missing=Refused[source=/tmp/gateb-vh15875945530382401938/missing, reason=missing or not a regular file], empty=Refused[source=/tmp/gateb-vh15875945530382401938/empty, reason=empty], uninitialized=Refused[source=/tmp/gateb-vh15875945530382401938/uninit, reason=uninitialized (first boot not complete)], malformed (31 hex)=Refused[source=/tmp/gateb-vh15875945530382401938/short, reason=malformed], malformed (upper case)=Refused[source=/tmp/gateb-vh15875945530382401938/upper, reason=malformed], all zero=Refused[source=/tmp/gateb-vh15875945530382401938/zero, reason=all-zero identifier], unreadable (mode 000, non-root reader)=Refused[source=/tmp/gateb-vh15875945530382401938/unreadable, reason=unreadable: AccessDeniedException], dangling link=Refused[source=/tmp/gateb-vh15875945530382401938/dangling, reason=dangling symbolic link]}"
+V-H	5	NOT_RUN	9	869161ada6f2ca69f4e61a796930260ef8dff939d8cba10cf1cba3a7b6c1503f	"D4-49D / Part C.7: Track P (persistent owner-hosted V-H VMs); NOT RUN in hosted formal execution"
+V-H	6	NOT_RUN	10	869161ada6f2ca69f4e61a796930260ef8dff939d8cba10cf1cba3a7b6c1503f	"D4-49D / Part C.7: Track P (persistent owner-hosted V-H VMs); NOT RUN in hosted formal execution"
+RECONCILIATION: OK

@@ -1,0 +1,8 @@
+GAS-GATEB-RESULT v1
+run=51378048704-1
+cell=L18
+item=F-R
+columns=item	case	outcome	ev-seq	basis-sha256	basis (display)
+F-R	prerequisites	PASS	4	e67a5d6b742c170e4630a863b04dab9b92da6c521c4cd3179f33030808d964d6	"prerequisite status on this cell (not a plan case): every applicable prerequisite established on L18"
+F-R	acceptance	PASS	6	4767b3317ab76358b57e431208c88df485f7ba0b1364add842f623042a6d31d1	"PASS: every operation credited in every interval"
+RECONCILIATION: OK

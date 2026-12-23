@@ -1,0 +1,99 @@
+GAS-GATEB-VERIFY v2 run=51378048704-1 cell=W16 complete=true result=VERIFIED mode=FORMAL
+CASE	Prerequisite 8	protected application executable directory (privileged use)	PASS	ELIGIBLE FOR CREDIT
+CASE	V-H	1	PASS	ELIGIBLE FOR CREDIT
+CASE	V-H	2	PASS	ELIGIBLE FOR CREDIT
+CASE	V-H	3	PASS	ELIGIBLE FOR CREDIT
+CASE	V-H	4	PASS	ELIGIBLE FOR CREDIT
+CASE	V-H	5	NOT_RUN	NO CREDIT (outcome)
+CASE	V-H	6	NOT_RUN	NO CREDIT (outcome)
+CASE	V-R	1	PASS	ELIGIBLE FOR CREDIT
+CASE	V-R	2	PASS	ELIGIBLE FOR CREDIT
+CASE	V-R	3	PASS	ELIGIBLE FOR CREDIT
+CASE	V-R	4	PASS	ELIGIBLE FOR CREDIT
+CASE	V-R	5	PASS	ELIGIBLE FOR CREDIT
+CASE	V-R	N	PASS	ELIGIBLE FOR CREDIT
+CASE	P1	1	PASS	ELIGIBLE FOR CREDIT
+CASE	P1	2	PASS	ELIGIBLE FOR CREDIT
+CASE	P1	3	PASS	ELIGIBLE FOR CREDIT
+CASE	P1	1-3 baseline-java (diagnostic)	FAIL	ELIGIBLE FOR CREDIT
+CASE	P1	4	PASS	ELIGIBLE FOR CREDIT
+CASE	P1	5	INVALID	NO CREDIT (outcome)
+CASE	P1	6	PASS	ELIGIBLE FOR CREDIT
+CASE	P1	6 baseline-java (diagnostic)	PASS	ELIGIBLE FOR CREDIT
+CASE	P1	7	PASS	ELIGIBLE FOR CREDIT
+CASE	P1	8	PASS	ELIGIBLE FOR CREDIT
+CASE	P2	1	PASS	ELIGIBLE FOR CREDIT
+CASE	P2	2	PASS	ELIGIBLE FOR CREDIT
+CASE	P2	6	PASS	ELIGIBLE FOR CREDIT
+CASE	P2	3	PASS	ELIGIBLE FOR CREDIT
+CASE	P2	4	PASS	ELIGIBLE FOR CREDIT
+CASE	P2	5	PASS	ELIGIBLE FOR CREDIT
+CASE	P2	7	PASS	ELIGIBLE FOR CREDIT
+CASE	P2	8	PASS	ELIGIBLE FOR CREDIT
+CASE	P2	9	PASS	ELIGIBLE FOR CREDIT
+CASE	F-T	nested-tx	PASS	ELIGIBLE FOR CREDIT
+CASE	F-T	nested-edt	PASS	ELIGIBLE FOR CREDIT
+CASE	F-T	outermost	PASS	ELIGIBLE FOR CREDIT
+CASE	F-O	paths	NOT_RUN	NO CREDIT (outcome)
+CASE	F-O	opposite	NOT_RUN	NO CREDIT (outcome)
+CASE	F-O	renewal	NOT_RUN	NO CREDIT (outcome)
+CASE	F-O	stale-cas	NOT_RUN	NO CREDIT (outcome)
+CASE	F-O	late	NOT_RUN	NO CREDIT (outcome)
+CASE	F-O	cross-operation repair	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 1	prerequisites	PASS	ELIGIBLE FOR CREDIT
+CASE	Proof 1	(c)	PASS	ELIGIBLE FOR CREDIT
+CASE	Proof 1	(d)	PASS	ELIGIBLE FOR CREDIT
+CASE	Proof 1	(l)	PASS	ELIGIBLE FOR CREDIT
+CASE	Proof 1	(m)	PASS	ELIGIBLE FOR CREDIT
+CASE	Proof 1	(e)	PASS	ELIGIBLE FOR CREDIT
+CASE	Proof 1	(f)	PASS	ELIGIBLE FOR CREDIT
+CASE	Proof 1	(h)	PASS	ELIGIBLE FOR CREDIT
+CASE	Proof 1	(i)	PASS	ELIGIBLE FOR CREDIT
+CASE	Proof 1	(j)	PASS	ELIGIBLE FOR CREDIT
+CASE	Proof 1	(n)	PASS	ELIGIBLE FOR CREDIT
+CASE	Proof 1	(o)	PASS	ELIGIBLE FOR CREDIT
+CASE	Proof 1	(e) migration atomicity and admission probe	PASS	ELIGIBLE FOR CREDIT
+CASE	Proof 1	(e) connection loss before COMMIT, installation fence	PASS	ELIGIBLE FOR CREDIT
+CASE	Proof 1	(e) lost acknowledgment after server COMMIT, installation fence	PASS	ELIGIBLE FOR CREDIT
+CASE	Proof 1	(b)	PASS	ELIGIBLE FOR CREDIT
+CASE	Proof 1	(g)	PASS	ELIGIBLE FOR CREDIT
+CASE	Proof 1	(k)	PASS	ELIGIBLE FOR CREDIT
+CASE	Proof 1	(a)	PASS	ELIGIBLE FOR CREDIT
+CASE	Proof 1	(g) installer: fresh install	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 1	(g) installer: upgrade, exclusion and exact restoration	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 1	(g) installer: refusals	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 1	(g) installer: interruption and resume	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 1	(g) installer: interruption and rollback	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 1	(g) installer: pre-existing mask and uninstall	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 1	(g) installer: contention and journal integrity	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 1	(g) installer: administrator changes after interruption	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 1	(g) installer: failed service command	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 1	(g) installer: unsupported configuration refused	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 1	(g) installer: uninstall refusals	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 1	(g) installer: partial freeze, drift and restoration	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 1	NAS	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 2	(a)	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 2	(b)	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 2	(c)	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 2	(d)	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 2	(e)	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 2	(f)	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 2	(g)	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 2	(h)	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 2	(i)	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 2	(j)	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 2	(k)	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 2	(l)	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 2	(m)	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 2	(n)	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 2	(o)	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 2	(p)	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 2	(q)	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 2	(p) backend identity	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 2	(b)-NFS	NOT_RUN	NO CREDIT (outcome)
+CASE	Proof 2	(g)-NFS	NOT_RUN	NO CREDIT (outcome)
+CASE	12.1	A	NOT_RUN	NO CREDIT (outcome)
+CASE	12.1	B	NOT_RUN	NO CREDIT (outcome)
+CASE	12.1	C	NOT_RUN	NO CREDIT (outcome)
+CASE	F-R	acceptance	NOT_RUN	NO CREDIT (outcome)
+CASE	P3	all	NOT_RUN	NO CREDIT (outcome)

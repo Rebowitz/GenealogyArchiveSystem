@@ -1,0 +1,15 @@
+GAS-GATEB-PARTITION v1
+name=full
+item=V-H
+item=V-R
+item=P1
+item=P2
+item=F-T
+item=F-O
+item=Proof 1
+item=Proof 2
+item=12.1
+item=F-R
+item=P3
+limit=PREP-007 limitation 2 (cross-operation settlement by a repair) is not exercised and lies outside the bounded F-O path list. Disclosed coverage limit; Gate C retains complete coverage (Plan 3.2).
+limit=PREP-007 limitation 6 (exact service restoration): Linux exact only where systemd can mask. Disclosed coverage limit; Gate C retains complete coverage (Plan 3.2).

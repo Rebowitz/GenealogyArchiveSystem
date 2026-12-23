@@ -1,0 +1,7 @@
+GAS-GATEB-RESULT v1
+run=51378048704-1
+cell=W16
+item=F-R
+columns=item	case	outcome	ev-seq	basis-sha256	basis (display)
+F-R	acceptance	NOT_RUN	5	392c42f3845c18ad068ee94056046c9b352413b9da97dcd1e7163a7996133229	"formal eligibility: prerequisite not established on W16 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+RECONCILIATION: OK

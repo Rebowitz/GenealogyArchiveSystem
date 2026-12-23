@@ -10,4 +10,11 @@ Layout: `test-evidence/gate-b/<item>/<cell>/<run-id>/` with `events.jsonl`, othe
   that no evidence is silently dropped. Prefer `.txt` and `.jsonl` names anyway.
 - The branch is retained: no force-push, no deletion. Evidence tagging waits for the independent results review.
 
-No evidence exists yet: no proof has been executed (AU-9 NOT AUTHORIZED).
+## Formal evidence
+
+- `RA-20261223-01/`: formal run 51378048704 attempt 1 (cells L16, L18, W16, W18), committed under AU-10 by
+  D4-46 Assignment 49. It keeps the layout in which it was preserved and verified (`run/`, `<cell>/`, `verify-*.txt`),
+  not the per-item layout above. Its 311 files are byte-identical to the preserved originals and were not
+  sanitized (none needed). Verify with `sha256sum -c MANIFEST-A48.sha256` inside that directory. `.gitattributes`
+  here disables line-ending conversion for it. L16 was interrupted: `L16/L16.log` is a GitHub error body, not an
+  execution log. Outcomes and conditions: `docs/PHASE-4-WP1-GATE-B-RESULTS.md`. Not reviewed, not accepted.

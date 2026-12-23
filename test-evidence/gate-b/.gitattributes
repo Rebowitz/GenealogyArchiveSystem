@@ -1,0 +1,2 @@
+# Formal evidence is kept byte-identical to its preserved source so that MANIFEST-A48.sha256 verifies in place (D4-46 Assignment 49, AU-10).
+RA-20261223-01/** -text

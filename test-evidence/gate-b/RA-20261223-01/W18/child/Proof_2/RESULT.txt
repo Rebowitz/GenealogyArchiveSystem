@@ -1,0 +1,26 @@
+GAS-GATEB-RESULT v1
+run=51378048704-1
+cell=W18
+item=Proof 2
+columns=item	case	outcome	ev-seq	basis-sha256	basis (display)
+Proof 2	(a)	NOT_RUN	4	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+Proof 2	(b)	NOT_RUN	5	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+Proof 2	(c)	NOT_RUN	6	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+Proof 2	(d)	NOT_RUN	7	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+Proof 2	(e)	NOT_RUN	8	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+Proof 2	(f)	NOT_RUN	9	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+Proof 2	(g)	NOT_RUN	10	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+Proof 2	(h)	NOT_RUN	11	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+Proof 2	(i)	NOT_RUN	12	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+Proof 2	(j)	NOT_RUN	13	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+Proof 2	(k)	NOT_RUN	14	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+Proof 2	(l)	NOT_RUN	15	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+Proof 2	(m)	NOT_RUN	19	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+Proof 2	(n)	NOT_RUN	20	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+Proof 2	(o)	NOT_RUN	21	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+Proof 2	(p)	NOT_RUN	22	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+Proof 2	(q)	NOT_RUN	23	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+Proof 2	(p) backend identity	NOT_RUN	24	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+Proof 2	(b)-NFS	NOT_RUN	25	69ad606097b898ba97fbabf77187271c7032e8b3c19ca9946af669f5dfcd76ea	"D4-37 AU-7 (NFS deferred)"
+Proof 2	(g)-NFS	NOT_RUN	26	69ad606097b898ba97fbabf77187271c7032e8b3c19ca9946af669f5dfcd76ea	"D4-37 AU-7 (NFS deferred)"
+RECONCILIATION: OK

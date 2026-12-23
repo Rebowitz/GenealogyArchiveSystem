@@ -1,0 +1,12 @@
+GAS-GATEB-RESULT v1
+run=51378048704-1
+cell=W18
+item=F-O
+columns=item	case	outcome	ev-seq	basis-sha256	basis (display)
+F-O	paths	NOT_RUN	5	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+F-O	opposite	NOT_RUN	7	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+F-O	renewal	NOT_RUN	9	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+F-O	stale-cas	NOT_RUN	12	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+F-O	late	NOT_RUN	14	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+F-O	cross-operation repair	NOT_RUN	16	bd92ebb6ab6901f9ea89a19fa4e215b7c66683b4dcec9dbebb4a52d535b80832	"formal eligibility: prerequisite not established on W18 (plan \u00a77): [P1=INVALID [5=INVALID]]"
+RECONCILIATION: OK

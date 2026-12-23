@@ -1,0 +1,12 @@
+GAS-GATEB-RESULT v1
+run=51378048704-1
+cell=W18
+item=V-R
+columns=item	case	outcome	ev-seq	basis-sha256	basis (display)
+V-R	1	PASS	11	212446712b1c0145340d69ad53bd55d6f6830d90428b50787d4a47749331ec4f	"schema owner gateb_adm_e3d62b1256, history installed_by gateb_adm_e3d62b1256, 29 migrations, admin rolsuper false"
+V-R	2	PASS	13	450822edfee545033f4bae8893d6bbe08ca721196e349dc820a6f46f1ae6a406	"installation_state update Attempt[ok=true, sqlState=null, detail=ok]; receipt insert Attempt[ok=true, sqlState=null, detail=ok] (both rolled back)"
+V-R	3	PASS	14	419a494273303770886b6097a9c7f8138f47e8edf4e830c158004a518591c262	"LOGIN Attempt[ok=true, sqlState=null, detail=ok], NOLOGIN Attempt[ok=true, sqlState=null, detail=ok], LOGIN Attempt[ok=true, sqlState=null, detail=ok]; rolcanlogin true"
+V-R	4	PASS	21	2b32651de2300667ea9f1003f6994af058ce51288105f5278c342bdeea0a4d6a	"pid, backend_start, role and state of runtime, runtime (same role) and second-installation backends: 6260 full; 5352 full; 5416 full; "
+V-R	5	PASS	23	ab943551c347f0daa40a35b36e417225c1997201e818aaad6d8e78d57faab707	"own runtime backend terminated: Attempt[ok=true, sqlState=null, detail=true]; other installation's backend: Attempt[ok=false, sqlState=42501, detail=ERROR: permission denied to terminate process]; observer backend: Attempt[ok=false, sqlState=42501, detail=ERROR: permission denied to cancel query]"
+V-R	N	PASS	26	6d659504fe1418bd82938133176c5b2fc9d59d6e769cd79711242d93090f6f77	"forbidden runtime capabilities all refused; pg_signal_backend member false; same-role signalling recorded: Attempt[ok=true, sqlState=null, detail=true]"
+RECONCILIATION: OK

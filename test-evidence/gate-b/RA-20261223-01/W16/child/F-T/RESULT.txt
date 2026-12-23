@@ -1,0 +1,9 @@
+GAS-GATEB-RESULT v1
+run=51378048704-1
+cell=W16
+item=F-T
+columns=item	case	outcome	ev-seq	basis-sha256	basis (display)
+F-T	nested-tx	PASS	12	a90db4c84d4fc47b316a9a2d90cc4e530b00c735c65d1389f5502c84cceb476f	"T-1, T-4, T-6 each refused with no SQL issued, no file_operation lock, token unchanged after the outer transaction committed"
+F-T	nested-edt	PASS	16	a90db4c84d4fc47b316a9a2d90cc4e530b00c735c65d1389f5502c84cceb476f	"T-1, T-4, T-6 each refused with no SQL issued, no file_operation lock, token unchanged after the outer transaction committed"
+F-T	outermost	PASS	18	98b66164fa8acac0e95e44d89985998d07dbbdd132d44639487058af2297aa0f	"T-1, T-4, T-6 each committed independently and were visible to the observer at once; T-6 on a changed interval and T-1 on a set token changed nothing"
+RECONCILIATION: OK

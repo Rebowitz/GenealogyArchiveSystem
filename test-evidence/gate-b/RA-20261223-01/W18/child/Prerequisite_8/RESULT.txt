@@ -1,0 +1,7 @@
+GAS-GATEB-RESULT v1
+run=51378048704-1
+cell=W18
+item=Prerequisite 8
+columns=item	case	outcome	ev-seq	basis-sha256	basis (display)
+Prerequisite 8	protected application executable directory (privileged use)	PASS	4	0ef5729d11403d9817c676bdf61f2d01ad2d8752de10e92f728e97ed4df337c7	"protected application root C:\\ProgramData\\GenealogyArchive verified natively with its shared ancestors (owner SYSTEM, Administrators or TrustedInstaller; no write right for any other principal); each privileged use is verified at its point of use on the actual objects"
+RECONCILIATION: OK
