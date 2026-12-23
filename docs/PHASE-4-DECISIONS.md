@@ -63,6 +63,9 @@ implementation, empirical verification, persistent preparation, AU-9, Gate B acc
 2026-12-21 (D4-46 Assignment 34, corrected under Assignment 36; independently reviewed by Assignments 35 and 37; adopted under
 Assignment 38); see its section
 below. Adoption releases no design, implementation, AU-9 execution, Gate B acceptance, Gate C or WP2 work (D4-49K).
+**D4-50** (WP1 partial Gate B acceptance and restricted Gate C transition) was **APPROVED** by the owner on
+2026-12-23 (D4-46 Assignment 51, on the Assignment 50 independent results review); see its section below. Gate B is
+accepted in part only; Gate C may begin within the D4-50H boundary; no implementation release is granted (D4-50H).
 
 Approval of the decisions does **not** authorize implementation. Phase 4 coding still requires a separate owner
 instruction. See [`PHASE-4-PLAN.md`](PHASE-4-PLAN.md).
@@ -923,6 +926,75 @@ adopted under Assignment 38).**
 **Holds after adoption:** as after D4-48. The DRP holds are replaced by DRP Revision 2. Persistent preparation:
 HOLD. Gate B: NOT ACCEPTED. AU-9: NOT AUTHORIZED until a run authorization under Part C.3. Gate C: NOT AUTHORIZED.
 WP2: HOLD. Expenditure: NOT AUTHORIZED.
+
+---
+
+## Approved decision (owner, 2026-12-23): D4-50 WP1 partial Gate B acceptance and restricted Gate C transition
+
+**Status: APPROVED by the owner on 2026-12-23 (D4-46 Assignment 51).** This is an acceptance and transition decision
+under the existing governing requirements (D4-49D, Plan Revision 10 §8.5, DRP Revision 2 Milestones 4 and 5). It is
+not a governing amendment and changes no proof population, schedule, required observation or acceptance criterion.
+It closes DRP Revision 2 Milestone 4 and opens Milestone 5 within the boundary of D4-50H only.
+
+**Basis.** The owner accepted Assignment 50 as the completed independent formal results review (Plan §8.5):
+`Gate-B-D4-46-Assignment-50-Consolidated-Independent-Formal-Results-Review.md` (17,896 bytes, SHA-256
+`8403202146310d0fb25dd024e0a9f20a409c49fe5961d671a07e990f47a36ce5`), recommendation **PARTIAL GATE B ACCEPTANCE
+RECOMMENDED — PRODUCT-DEVELOPMENT TRANSITION MAY BE CONSIDERED**. The owner adopted it as **PARTIAL GATE B
+ACCEPTANCE — RESTRICTED PRODUCT-DEVELOPMENT TRANSITION APPROVED**. The review's findings and reasoning are the
+reviewer's and are not restated here; that report controls their wording. Controlling development plan: DRP Revision
+2 (13,463 bytes, SHA-256 `e1f0e206e31fa9fcdfaa675e0715bdd1207fe0ed9149f2407448c96f71eaeb32`; D4-49I).
+
+**Accepted evidence identities** (branch `phase-4-gate-b-feasibility`; these exact identities only):
+
+| Item | Identity |
+|---|---|
+| Governing commit | `0b714dc69501f1fe014ce87c2e9f6ff6f647bd3a` |
+| Executable (E7) | `27222face66ba8d28406c6e076f1b55db163ea8e` |
+| Release commit (RA-20261223-01) | `69b3a02763f0c6ec353274af0d9ad3bbb25d4990` |
+| Retirement commit | `a70607dd904b0d374a3d4cc066b251710f9de28a` |
+| Formal run | GitHub Actions run `51378048704`, attempt `1`; L16 job 158741461828 (interrupted), L18 job 158741461930, W16 job 158741461936, W18 job 158741461752 |
+| Evidence commit (AU-10) | `c052bce8ecbedc108dd6553984ecc808bacc3cb7`, tree `93245acd972b722868e95f479359f9cda8452939`, `test-evidence/gate-b/RA-20261223-01/` |
+| Scope / partition | SHA-256 `1083f8bf58d4556f371f48e109e1b966d781c2043794a68a953f6027949cc2f7` / `b8d5635e8f478596613d053efc1bdc1fcc35a4b9962d0e70365bca67ca2fb3f2` |
+| Evidence manifests | `MANIFEST-A48.sha256` (31,504 bytes, SHA-256 `d460b757ef42fba29defbf71ac65a389204b76e8407096447b1acace58a856ee`); `MANIFEST-ARCHIVE.sha256` (35,161 bytes, SHA-256 `781fde4b01ef7087e38bbab84e3d30a27001bbf1e78864360e89b6d938e6a470`) |
+| Results record | `docs/PHASE-4-WP1-GATE-B-RESULTS.md` at the evidence commit (10,517 bytes, SHA-256 `b7de8c86575d53c5813f25454f1109f1495bb6c3d1726087a3a5329025a5c771`) |
+
+| ID | Decision |
+|---|---|
+| **D4-50A** | **Partial Gate B acceptance (G-1, first part).** Gate B is accepted **in part**: exactly the cell-local observations in the matrix below, at E7, run 51378048704 attempt 1 and evidence tree `93245acd…`, each with its stated limit, exclusion and required refusal. Nothing beyond a stated credit is accepted. **Complete Gate B acceptance is not declared.** No four-cell pass, production behavior or prototype transfer follows. Recounted CASE records (PASS / diagnostic FAIL / INVALID / NOT RUN): L18 94/1/0/8, W16 50/1/1/46, W18 49/1/2/46; L16 none. These are records, not validating tests, and summaries and positive diagnostic records add no proof credit. |
+| **D4-50B** | **Unaccepted populations and fail-closed routes (G-2, first part).** Every population not credited in D4-50A is unaccepted, and the contract fail-closed route in the matrix's final column, together with every other governing conservative route, remains in force until verified. In particular: **L16** has no credit (interrupted under Part C.4; preserved, never resumed); L16 coverage is unestablished and L18 is no substitute. **Windows P1** is not passed on W16 or W18 (P1(5) INVALID, harness lifecycle conflict); on each, its 28 dependent local records (6 F-O, 18 Proof 2, 3 §12.1, 1 F-R) remain NOT RUN; unproved E-1 means automatic reclaim is refused and administrative resolution is required. **W18 Proof 1(g)** is INVALID (harness target identification); no product restart failure is established. **V-H** is not accepted as a complete proof anywhere: (1)–(4) is a hosted prerequisite only (D4-49E); (5)–(6) NOT RUN; no assumed stable identity. **P3** and all AU-7 items: NOT RUN; conflicting takeover is refused pending verified storage or access resolution. Proof 1 NAS and Proof 2 (b)/(g) NFS: NOT RUN; no extension to SMB or other storage. The diagnostic Java comparator results (L18 case 5; Windows comparisons 1–3) preclude reliance on that fallback. Remote PostgreSQL and other untested configurations gain no credit. |
+| **D4-50C** | **G-1: restricted Gate C.** Restricted WP1 Gate C product-engineering work on `phase-4` is approved, beginning on the basis of this partial acceptance, within the boundary of D4-50H. Gate C requires its own written review plan (EDI §10A.1) before its first independent implementation review. |
+| **D4-50D** | **G-2: conservative routes and deferred verification.** Every unaccepted population, conservative route and fail-closed behavior identified by Assignment 50 is preserved. Product work keeps unproved paths disabled and relies on none of: L16 parity; Windows automatic reclaim; uncaptured former-writer effects; unrestricted maintenance; reboot, restart, update or clone identity continuity; unattended restoration or service re-enable; production throughput. OD-3 (FileChannel) and OD-6 (dedicated non-superuser) feasibility extends only to the cells and boundaries tested; no substitute dependency and no additional privilege. Additional hosted and persistent verification is **deferred until an actual development requirement makes it necessary**; any such verification needs its own decision and release (persistent verification also needs the D4-49D policy decision and governing amendment), with a fresh attended Part C.3 authorization for any hosted run. |
+| **D4-50E** | **G-3: reuse.** Gate C reuses accepted requirements, demonstrated mechanisms, observed limitations and regression scenarios. Prototype, runner and assurance code on `phase-4-gate-b-feasibility` is **not** transferred into the product automatically (Plan §4.2, §11.2); any reuse of such code is a separate, explicit owner decision with its own review. The feasibility branch is not merged into `phase-4`. |
+| **D4-50F** | **G-4: open decisions at their boundaries.** OD-4 (runtime mismatch lifecycle) before implementation of the affected startup and mismatch behavior; OD-1 (D-LP-9 (a)) before the applicable ordinary-order implementation and acceptance; OD-2 (D-LP-3) before retry and closure implementation; OD-5 (receipt representation) before DDL. Each is decided at its applicable implementation boundary. No decision is introduced through an implementation assumption; work that would cross an undecided boundary stops. OD-8 remains unverified (D4-49D). |
+| **D4-50G** | **Continued deferrals, nonacceptance and retained obligations.** Track P (V-H (5)–(6); D-8; B-7; the Windows Proof 2 (g) real stalled copy) and every AU-7 obligation remain deferred and NOT RUN. D-1 and D-3 remain conditional approvals. D1 remains NOT ACCEPTED and Alternative B remains not adopted (D4-48). Assignment 29's verdict and dispositions, the cumulative architectural nonconvergence and every historical finding stand (D4-49J); no finding is closed by this decision. E-1 to E-19 remain NOT VERIFIED; E-20 remains proposed, unadopted and NOT VERIFIED. The Plan §3.2 retained obligations are Gate C work and are not satisfied by any Gate B result: the complete EDT, operation-row-writer and implicit-lock inventory and all retained-window reorderings; codebase-wide outermost T-1, T-4 and T-6; §5.8 effect-inventory completeness; the full privilege inventory and deployment changes; realistic inherited-state fixtures; B-9 current-run revalidation and the late-runner test; §5.8 integrity and recovery compatibility; the full Phase 0–4 regression matrix on Windows and Linux × PostgreSQL 16 and 18; realistic renewal load; verification of any further storage topology. All formal evidence and both preservation copies are kept. |
+| **D4-50H** | **Initial Gate C authorization boundary.** Authorized now: source-derived product inventories and analysis on `phase-4`; identification of the first bounded implementation increment; its §10A.1 review plan; identification of the owner decisions it needs. **Not authorized:** product runtime implementation, DDL, executable or test modifications, which each require the applicable owner decisions and a subsequent bounded implementation release; any formal Gate B execution, harness correction, persistent preparation, empirical qualification or prototype transfer; production use, deployment, unrestricted maintenance behavior or reliance on unproved recovery or identity continuity; Gate C acceptance; WP2 work (HOLD); any expenditure. |
+
+**Holds after this decision:** Gate B: PARTIALLY ACCEPTED (D4-50A only); complete Gate B NOT ACCEPTED. Gate C:
+RESTRICTED — preparation within D4-50H only; implementation release NOT GRANTED; Gate C NOT ACCEPTED. AU-9: NOT
+AUTHORIZED. Persistent preparation and Track P: HOLD (D4-49D). WP2: HOLD. Expenditure: NOT AUTHORIZED.
+
+**Partial-acceptance matrix (Assignment 50, transcribed exactly).** Each entry names the maximum recommended
+**cell-local** credit at this exact E7/run. U means unestablished after interruption. NR means recorded NOT RUN. I
+means invalid. D denotes a diagnostic. Exclusions are outside that cell's population. Withhold anything beyond the
+stated credit. The final column applies equally to U on L16 wherever applicable.
+
+|Item|L16|L18|W16|W18|Limit or required refusal|
+|---|---|---|---|---|---|
+|Prerequisite 8|Linux excluded|Linux excluded|Pass|Pass|Run-specific Windows admission only. Without protected paths stop dependent use.|
+|V-H|U|1,3,4. 2 excluded|1–4|1–4|Hosted prerequisite only. 5–6 NR everywhere. No full PASS, assumed stable identity or substitute file. Refuse uncertain binding.|
+|V-R|U|1–5,N|1–5,N|1–5,N|Only demonstrated role grants. No escalation, broader signalling or unverified administrative action.|
+|P1|U|Native 1–8|1–4,6–8. 5 I|1–4,6–8. 5 I|No Windows P1 pass. Unproved E-1 means refuse automatic reclaim and require administrative resolution.|
+|P2|U|1–9|1–9|1–9|5 is a control. Enforce single-channel restrictions. Missing or uncertain fence blocks maintenance. No automatic JNA.|
+|F-T|U|All 3|All 3|All 3|Only tested T-1/4/6 paths. Refuse nested or uncertain ownership.|
+|F-O|U|Six paths/schedules|6 NR|6 NR|No reliance on unproved O-first paths. Stop or roll back on uncertainty, no ad hoc lock strengthening.|
+|Proof 1|U|a–o, three extra e probes, 12 Linux installer observations|a–o and three extra e probes|Same except g I|NAS NR. Linux installer cases excluded on Windows. No unproved exclusion, migration, rebind or restart. Keep offline if exclusion or recovery is uncertain.|
+|Proof 2|U|Local a–q plus p identity probe|18 local NR|18 local NR|Windows placement control excluded on Linux. No ambiguous takeover, stale effect or cleanup. Leave pending until exit and settlement established.|
+|§12.1|U|A and B. C descriptive only|3 NR|3 NR|No reliance on unproved survivor interaction. Busy row refuses, retry fresh. No multi-row renewal.|
+|F-R|U|Acceptance load only|NR|NR|No general throughput claim or rebatching. Expiry alone cannot permit physical cleanup.|
+|P3|U for hosted evidence|NR|NR|NR|AU-7 everywhere including L16. Refuse conflicting takeover pending verified storage/access resolution.|
+
+**Cross-reference.** This decision is recorded administratively in the `phase-4-gate-b-feasibility` register. That
+branch is not merged.
 
 ---
 
