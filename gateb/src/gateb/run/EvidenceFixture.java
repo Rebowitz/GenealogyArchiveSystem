@@ -74,8 +74,28 @@ public final class EvidenceFixture {
         return r;
     }
 
-    /** Builds one fixture run under {@code parent}; {@code complete=false} leaves it interrupted (no completion). */
+    /** A producer recording every plan case of {@code item} PASS (no outputs; for multi-item dependency fixtures). */
+    public static Producer allPass(String item) {
+        return (c, scratch) -> {
+            for (Matrix.Case k : Matrix.cases(item)) {
+                c.record(item, k.id(), RunMode.Outcome.PASS, "fixture: " + item + " " + k.id());
+            }
+        };
+    }
+
+    /** Builds one fixture run of item 12.1 under {@code parent}; {@code complete=false} leaves it interrupted. */
     public static Built build(Path parent, String run, String cell, Producer p, boolean complete, PrintStream echo) throws IOException {
+        Map<String, Producer> one = new LinkedHashMap<>();
+        one.put(ITEM, p);
+        return build(parent, run, cell, one, Map.of(), complete, echo);
+    }
+
+    /**
+     * Builds one fixture run of the given items (in plan order) under {@code parent}, with {@code runExtra} added to
+     * {@code run.json}; {@code complete=false} leaves it interrupted (no completion).
+     */
+    public static Built build(Path parent, String run, String cell, Map<String, Producer> items, Map<String, Object> runExtra,
+                              boolean complete, PrintStream echo) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         PrintStream log = echo == null ? new PrintStream(bytes, true, StandardCharsets.UTF_8)
                 : new PrintStream(new TeeStream(bytes, echo), true, StandardCharsets.UTF_8);
@@ -83,25 +103,39 @@ public final class EvidenceFixture {
         Path child = parent.resolve(runTag + "-" + cell);
         RunMode mode = RunMode.fixture(child, runTag, cell);
         Path scratch = Files.createTempDirectory("gateb-fixture-src");
-        boolean failed;
-        Map<String, List<String>> defects;
+        List<String> failedItems = new ArrayList<>();
+        Map<String, List<String>> defects = new LinkedHashMap<>();
+        int recorded = 0;
         try {
-            FormalRun.begin(mode.runChild(), runTag, cell, runRecord(run, "1", cell), log);
-            Path dir = mode.runDir(ITEM, cell, runTag);
-            Files.createDirectory(dir);
-            RunMode.Cases closed;
-            try (EvidenceWriter ev = new EvidenceWriter(dir); RunMode.Cases cases = mode.new Cases(dir, ev, ITEM)) {
-                closed = cases;
-                p.produce(cases, scratch);
+            Map<String, Object> rr = runRecord(run, "1", cell);
+            rr.put("items", List.copyOf(items.keySet()));
+            rr.putAll(runExtra);
+            FormalRun.begin(mode.runChild(), runTag, cell, rr, log);
+            for (Map.Entry<String, Producer> it : items.entrySet()) {
+                Path dir = mode.runDir(it.getKey(), cell, runTag);
+                Files.createDirectory(dir);
+                RunMode.Cases closed;
+                try (EvidenceWriter ev = new EvidenceWriter(dir); RunMode.Cases cases = mode.new Cases(dir, ev, it.getKey())) {
+                    closed = cases;
+                    it.getValue().produce(cases, scratch);
+                }
+                recorded += closed.results().size();
+                if (closed.reconciliationFailed()) {
+                    failedItems.add(it.getKey());
+                }
+                closed.defects().forEach((k, v) -> defects.put(it.getKey().equals(ITEM) ? k : it.getKey() + " " + k, v));
             }
-            failed = closed.reconciliationFailed();
-            defects = closed.defects();
             if (complete) {
-                Map<String, Object> c = new LinkedHashMap<>();
-                c.put("format", "GAS-GATEB-COMPLETION v1");
-                c.put("label", RunMode.FIXTURE_LABEL);
-                c.put("reconciliation", failed ? "FAILED" : "OK");
-                FormalRun.complete(mode.runChild(), runTag, cell, "fixture-no-scope", c, !failed, failed ? 6 : 0, log);
+                List<String> order = new ArrayList<>();
+                for (String i : Matrix.items().keySet()) {
+                    if (items.containsKey(i)) {
+                        order.add(i);
+                    }
+                }
+                FormalRun.complete(mode.runChild(), runTag, cell, String.valueOf(rr.getOrDefault("scopeSha256", "fixture-no-scope")), new FormalRun.Completion(RunMode.FIXTURE_LABEL, order,
+                        order.stream().mapToInt(i -> Matrix.cases(i).size()).sum(), recorded, failedItems,
+                        order.stream().anyMatch(i -> Matrix.cases(i).stream().anyMatch(c -> c.state() == Matrix.State.NOT_IMPLEMENTED)),
+                        Map.of()), log);
             } else {
                 EvidenceWriter.unbind();
             }
@@ -112,7 +146,7 @@ public final class EvidenceFixture {
         }
         log.flush();
         List<String> lines = new ArrayList<>(List.of(bytes.toString(StandardCharsets.UTF_8).split("\n")));
-        return new Built(child, lines, failed, defects);
+        return new Built(child, lines, !failedItems.isEmpty(), defects);
     }
 
     private static final class TeeStream extends java.io.OutputStream {

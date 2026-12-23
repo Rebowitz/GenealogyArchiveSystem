@@ -59,6 +59,8 @@ public interface ItemRunner {
         }
         try {
             step.run();
+        } catch (gateb.harness.PrivilegedUse.NotVerified nv) {
+            throw nv; // HI-03: the dispatcher records the dependents NOT RUN (never a harness-defect INVALID)
         } catch (Exception | Error e) {
             java.util.Set<String> recorded = new java.util.HashSet<>();
             ctx.cases().results().forEach(r -> recorded.add(String.valueOf(r.get("case"))));

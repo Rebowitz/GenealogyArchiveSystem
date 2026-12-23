@@ -30,6 +30,11 @@ public final class Partition {
     private Partition() {
     }
 
+    /** The PostgreSQL major of a hosted formal cell (D4-37 AU-4 cell table: L16, L18, W16, W18), or null. */
+    public static String cellMajor(String cell) {
+        return cell != null && cell.matches("[LW](16|18)") ? cell.substring(1) : null;
+    }
+
     /** A validated partition, or the reason it refuses. */
     public record Result(boolean valid, String reason, String name, List<String> items, List<String> limits) {
     }

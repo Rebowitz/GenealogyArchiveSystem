@@ -40,7 +40,7 @@ public final class Dispatcher {
         if (mode.bound()) {
             throw new IllegalStateException("formal and fixture runs use dispatchFormal");
         }
-        return run(mode, cell, repositoryRoot, scope).missing();
+        return run(mode, cell, repositoryRoot, scope, null).missing();
     }
 
     /** What a formal dispatch produced, for the completion record (Assignment 40 §3.5). */
@@ -48,19 +48,36 @@ public final class Dispatcher {
                           Map<String, String> vhReport) {
     }
 
-    /** Formal execution of the partition's items, in plan order, under the run child of {@code mode}. */
-    public static Summary dispatchFormal(RunMode mode, String cell, Path repositoryRoot, List<String> items) throws Exception {
+    /**
+     * Formal execution of the partition's items, in plan order, under the run child of {@code mode}. {@code inputsBlocked}:
+     * the reason a bound input observed by the entry point (actual connected PostgreSQL major) does not hold, or null;
+     * when set, every stage is recorded NOT RUN with it (D4-46 Assignment 46, HI-02).
+     */
+    public static Summary dispatchFormal(RunMode mode, String cell, Path repositoryRoot, List<String> items, String inputsBlocked)
+            throws Exception {
         if (!mode.bound()) {
             throw new IllegalStateException("dispatchFormal needs a formal run");
         }
-        return run(mode, cell, repositoryRoot, Set.copyOf(items));
+        return run(mode, cell, repositoryRoot, Set.copyOf(items), inputsBlocked);
     }
 
     /** D4-49C / Part C.2: the only Prerequisite 8 check of hosted formal execution, on each hosted Windows cell. */
     public static final String PREREQ8_ITEM = "Prerequisite 8";
     public static final String PREREQ8_CASE = "protected application executable directory (privileged use)";
 
-    private static Summary run(RunMode mode, String cell, Path repositoryRoot, Set<String> scope) throws Exception {
+    private static Summary run(RunMode mode, String cell, Path repositoryRoot, Set<String> scope, String inputsBlocked) throws Exception {
+        boolean privileged = mode.kind() == RunMode.Kind.PROOF && gateb.harness.ProcessOracle.windows();
+        gateb.harness.PrivilegedUse.required = privileged;
+        try {
+            return runItems(mode, cell, repositoryRoot, scope, inputsBlocked, privileged);
+        } finally {
+            gateb.harness.PrivilegedUse.required = false;
+            gateb.harness.PrivilegedUse.sink = null;
+        }
+    }
+
+    private static Summary runItems(RunMode mode, String cell, Path repositoryRoot, Set<String> scope, String inputsBlocked,
+                                    boolean privileged) throws Exception {
         String runId = mode.bound() ? mode.runTag()
                 : (mode.kind() == RunMode.Kind.SHAKEDOWN ? "shakedown-" : "proof-") + cell + "-" + System.currentTimeMillis();
         Map<String, ItemRunner> runners = runners();
@@ -71,8 +88,11 @@ public final class Dispatcher {
         List<String> failedRecon = new ArrayList<>();
         Map<String, Eligibility.ItemResult> status = new LinkedHashMap<>();
         String stageBlocked = null;
-        if (mode.kind() == RunMode.Kind.PROOF && gateb.harness.ProcessOracle.windows()) {
+        if (privileged) {
             stageBlocked = prerequisite8(mode, cell, runId, failedRecon);
+        }
+        if (inputsBlocked != null) {
+            stageBlocked = inputsBlocked;
         }
         for (var item : Matrix.items().entrySet()) {
             if (scope != null && !scope.contains(item.getKey())) {
@@ -136,13 +156,31 @@ public final class Dispatcher {
                                 "prerequisite status on this cell (not a plan case): " + d.basis());
                     }
                 }
+                String privilegedRefusal = null;
                 if (runner != null && anyImplemented) {
+                    if (privileged) {
+                        gateb.harness.PrivilegedUse.sink = obs -> {
+                            try {
+                                ev.event(gateb.harness.PrivilegedUse.EVENT, obs);
+                            } catch (java.io.IOException x) {
+                                throw new java.io.UncheckedIOException(x);
+                            }
+                        };
+                    }
                     try {
                         runner.run(new ItemRunner.Context(mode, cell, repositoryRoot, cases, blocked));
+                    } catch (gateb.harness.PrivilegedUse.NotVerified nv) {
+                        // HI-03: a refused point of privileged use. Nothing ran with privilege; the item's unrecorded cases and
+                        // every later stage are recorded NOT RUN with the reason (Part A; Part C.2).
+                        privilegedRefusal = nv.getMessage();
+                        ev.event("Prerequisite 8 refused", Map.of("item", item.getKey(), "reason", privilegedRefusal));
+                        stageBlocked = privilegedRefusal;
                     } catch (Exception | Error e) {
                         aborted = describe(e);
                         ev.event("runner-aborted", Map.of("item", item.getKey(), "error", aborted));
                         e.printStackTrace();
+                    } finally {
+                        gateb.harness.PrivilegedUse.sink = null;
                     }
                     if (gateb.harness.ProcessOracle.windows()) {
                         // D4-42 Decision 2 (GAS-P4-021): the item is the fixture; both ADR-0010 identities are retired and
@@ -178,6 +216,8 @@ public final class Dispatcher {
                                 } else {
                                     cases.record(item.getKey(), c.id(), o, basis);
                                 }
+                            } else if (!recordedIds.contains(c.id()) && privilegedRefusal != null) {
+                                cases.record(item.getKey(), c.id(), Outcome.NOT_RUN, privilegedRefusal);
                             } else if (!recordedIds.contains(c.id())) {
                                 cases.recordAborted(item.getKey(), c.id(), "harness defect: the runner ended without recording this case"
                                         + (aborted == null ? "" : " (runner aborted: " + aborted + ")"));
@@ -226,10 +266,13 @@ public final class Dispatcher {
     }
 
     /**
-     * Prerequisite 8 (hosted part only, D4-49C; Part C.2): an application executable directory created in the accepted
-     * installer's protected shape by privileged (administrative) use is verified natively: owned by Administrators,
-     * inheritance removed, and not writable by any service principal or Users. Recorded on each hosted Windows cell; when
-     * it is not verified, every formal stage on the cell is recorded NOT RUN with the reason. Returns that reason or null.
+     * Prerequisite 8 (hosted part only, D4-49C; Part C.2; D4-46 Assignment 46, HI-03), pre-stage on each hosted Windows
+     * cell: the protected application root under which every application executable directory of the run is created
+     * ({@link gateb.harness.PrivilegedUse#root}) is established in the installer's shape by privileged use and verified
+     * natively, with its shared ancestors. Each later privileged use (a WinSW registration) is verified at its point of use
+     * on the actual wrapper, configuration and class-path objects ({@link gateb.harness.PrivilegedUse#admit}). When this
+     * pre-stage is not verified, every formal stage on the cell is recorded NOT RUN with the reason. Returns that reason
+     * or null.
      */
     static String prerequisite8(RunMode mode, String cell, String runId, List<String> failedRecon) throws Exception {
         Path dir = mode.runDir(PREREQ8_ITEM, cell, runId);
@@ -239,39 +282,22 @@ public final class Dispatcher {
         try (EvidenceWriter ev = new EvidenceWriter(dir); RunMode.Cases cases = mode.new Cases(dir, ev, PREREQ8_ITEM)) {
             closed = cases;
             ev.event("environment", environment(cell));
-            gateb.harness.HostSetup host = new gateb.harness.HostSetup();
             Outcome o;
             String basis;
             try {
-                Path exe = host.windowsDirectory("appexe", "RX", "RX");
-                Path placed = Files.writeString(exe.resolve("gateb-prereq8.marker"), "placed by privileged use\n");
-                String owner = gateb.harness.Launcher.runChecked(List.of("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
-                        "(Get-Acl -LiteralPath '" + exe.toString().replace("'", "''") + "').Owner")).strip();
-                String acl = host.describePermissions(exe);
-                java.util.Optional<String> defect = host.permissionDefect(exe);
-                boolean inherited = acl.lines().anyMatch(l -> l.contains("(I)"));
-                boolean adminOwned = owner.equalsIgnoreCase("BUILTIN\\Administrators");
-                ev.event("Prerequisite 8 observation", Map.of("directory", exe.toString(), "owner", owner, "acl", acl,
-                        "permissionDefect", defect.orElse("none"), "inheritedEntries", inherited, "privilegedWrite", Files.exists(placed)));
-                List<String> fails = new ArrayList<>();
-                if (!adminOwned) {
-                    fails.add("owner " + owner + " is not BUILTIN\\Administrators");
-                }
-                if (inherited) {
-                    fails.add("inherited entries present (inheritance not removed)");
-                }
-                defect.ifPresent(fails::add);
-                o = fails.isEmpty() ? Outcome.PASS : Outcome.FAIL;
-                basis = fails.isEmpty() ? "protected application executable directory verified through privileged use: owner " + owner
-                        + ", inheritance removed, no service principal or Users write" : "NOT VERIFIED: " + fails;
+                gateb.harness.PrivilegedUse.Observation obs = gateb.harness.PrivilegedUse.prepareRoot();
+                ev.event("Prerequisite 8 observation", obs.event());
+                o = obs.verified() ? Outcome.PASS : Outcome.FAIL;
+                basis = obs.verified() ? "protected application root " + gateb.harness.PrivilegedUse.root() + " verified natively with its "
+                        + "shared ancestors (owner SYSTEM, Administrators or TrustedInstaller; no write right for any other principal); "
+                        + "each privileged use is verified at its point of use on the actual objects"
+                        : "NOT VERIFIED: " + obs.defects();
             } catch (Exception e) {
                 o = Outcome.INVALID;
                 basis = "Prerequisite 8 check could not be completed: " + describe(e);
-            } finally {
-                host.cleanup();
             }
             cases.record(PREREQ8_ITEM, PREREQ8_CASE, o, basis);
-            blockedReason = o == Outcome.PASS ? null : "Prerequisite 8 (protected Windows application executable directory through "
+            blockedReason = o == Outcome.PASS ? null : "Prerequisite 8 (protected Windows application executable directories through "
                     + "privileged use) not verified on " + cell + " (Part C.2): " + basis;
         }
         if (closed.reconciliationFailed()) {

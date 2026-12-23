@@ -512,7 +512,7 @@ public final class Launcher {
     }
 
     /** The protected directory holding the wrappers and their configuration (created on first use). */
-    private Path serviceHome() throws IOException {
+    Path serviceHome() throws IOException {
         Path home = work.resolveSibling(work.getFileName() + "-services");
         if (!Files.isDirectory(home)) {
             Files.createDirectories(home);
@@ -601,6 +601,22 @@ public final class Launcher {
         LIFECYCLE.add("retired " + r.id + " #" + r.seq + " (" + why + "; " + notes + "; absent from the SCM)");
     }
 
+    /**
+     * D4-46 Assignment 46 (HI-03; Part A item 8 as limited by Part C.2): immediately before the wrapper's first privileged
+     * execution, the actual wrapper directory, wrapper, configuration and the command's class-path and JAR objects are
+     * given the installer-shaped owner and verified natively ({@link PrivilegedUse#admit}); a defect refuses before any
+     * privileged effect. Applies when formal Windows execution requires it.
+     */
+    private static void admitPrivilegedUse(Registration r, List<String> cmd) throws IOException {
+        if (!PrivilegedUse.required) {
+            return;
+        }
+        HostSetup.ownTree(r.dir);
+        List<Path> objects = new ArrayList<>(List.of(r.dir, r.exe, r.dir.resolve(r.id + ".xml")));
+        objects.addAll(PrivilegedUse.commandObjects(cmd));
+        PrivilegedUse.admit("WinSW registration " + r.id + " #" + r.seq, objects);
+    }
+
     private static String xml(Registration r, List<String> cmd, String kind, String startMode, String extra) {
         StringBuilder args = new StringBuilder();
         for (String a : cmd.subList(1, cmd.size())) {
@@ -616,6 +632,7 @@ public final class Launcher {
     private Registration installAndStartService(String id, List<String> cmd) throws IOException {
         Registration r = register(id, true);
         Files.writeString(r.dir.resolve(id + ".xml"), xml(r, cmd, "subject", "Manual", ""), StandardCharsets.UTF_8);
+        admitPrivilegedUse(r, cmd);
         run(List.of(r.exe.toString(), "install"));
         run(List.of("sc.exe", "config", id, "obj=", "NT SERVICE\\" + id));
         run(List.of("sc.exe", "start", id));
@@ -641,6 +658,7 @@ public final class Launcher {
         String extra = (restartOnFailure ? "  <onfailure action=\"restart\" delay=\"2 sec\"/>\n  <resetfailure>1 hour</resetfailure>\n" : "")
                 + envXml(env);
         Files.writeString(r.dir.resolve(id + ".xml"), xml(r, cmd, "service", "Automatic", extra), StandardCharsets.UTF_8);
+        admitPrivilegedUse(r, cmd);
         run(List.of(r.exe.toString(), "install"));
         if (virtualAccount) {
             run(List.of("sc.exe", "config", id, "obj=", "NT SERVICE\\" + id));

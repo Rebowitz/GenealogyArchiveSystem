@@ -113,6 +113,7 @@ final class ReleaseControls {
         k12();
         k13();
         k14();
+        HiControls.run();
     }
 
     // K-1: no scope; K-2: malformed or non-canonical scope and partition (pure, then real git facts)
@@ -418,8 +419,8 @@ final class ReleaseControls {
             check(clean.log().stream().filter(l -> l.startsWith("GATEB-")).map(l -> l.endsWith("\r") ? l.substring(0, l.length() - 1) : l)
                     .allMatch(l -> l.chars().allMatch(ch -> ch >= 0x20 && ch <= 0x7E)),
                     "K-11e every binding line is printable ASCII (a non-ASCII basis is escaped), so a console code page cannot alter it");
-            check(r.verdict("12.1", "B").outcome().equals("FAIL") && r.verdict("12.1", "B").creditable(),
-                    "K-11 an adverse outcome is preserved and creditable as recorded");
+            check(r.verdict("12.1", "B").outcome().equals("FAIL") && r.verdict("12.1", "B").integrity() && !r.verdict("12.1", "B").creditable(),
+                    "K-11 an adverse outcome is preserved with integrity (integrity-only mode: never formal credit)");
             check(r.condition("12.1", "A", "timeout-W1-timeline").status() == Condition.APPLICABLE_PRESENT,
                     "K-11b applicable conditional output bound (APPLICABLE PRESENT)");
 
@@ -440,10 +441,10 @@ final class ReleaseControls {
                     "manifest");
             tamper(parent, "edited run.json", (c) -> rewrite(c.resolve("run.json"), s -> s.replace("12.1", "F-R")), "run.json");
             FormalEvidenceVerifier.Report foreign = FormalEvidenceVerifier.verify(replace(clean.log(), "k11clean-1", "k11other-1"),
-                    clean.child(), null, null);
+                    clean.child(), null);
             check(!foreign.ok(), "K-11a a log of another run does not verify this run child");
-            FormalEvidenceVerifier.Report forged = FormalEvidenceVerifier.verify(replace(clean.log(), " FAIL ", " PASS "), clean.child(), null, null);
-            check(!forged.ok() && !forged.verdict("12.1", "B").creditable(), "K-11a an outcome changed in the log copy does not verify");
+            FormalEvidenceVerifier.Report forged = FormalEvidenceVerifier.verify(replace(clean.log(), " FAIL ", " PASS "), clean.child(), null);
+            check(!forged.ok() && !forged.verdict("12.1", "B").integrity(), "K-11a an outcome changed in the log copy does not verify");
 
             // K-11a in-process: a cross-case modification is detected at the next record
             EvidenceFixture.Built cross = EvidenceFixture.build(parent, "k11cross", "L16", (c, s) -> {
@@ -482,7 +483,7 @@ final class ReleaseControls {
             }, true, null);
             check(missing.reconciliationFailed() && verify(missing).condition("12.1", "A", "timeout-W1-timeline").status()
                     == Condition.APPLICABLE_MISSING, "K-11b applicable but missing output: INVALID for credit (in-process and verifier)");
-            FormalEvidenceVerifier.Report dup = FormalEvidenceVerifier.verify(duplicateFirst(clean.log(), LogLines.OUT), clean.child(), null, null);
+            FormalEvidenceVerifier.Report dup = FormalEvidenceVerifier.verify(duplicateFirst(clean.log(), LogLines.OUT), clean.child(), null);
             check(!dup.ok(), "K-11b contradictory accounting (a requirement accounted for twice) does not verify");
 
             // K-11c population
@@ -503,15 +504,15 @@ final class ReleaseControls {
                 c.record("12.1", "B", RunMode.Outcome.PASS, "fixture");
             }, true, null);
             check(gap.reconciliationFailed() && !verify(gap).ok(), "K-11c a missing case record is rejected");
-            check(!FormalEvidenceVerifier.verify(dropFirst(clean.log(), LogLines.CASE), clean.child(), null, null).ok(),
+            check(!FormalEvidenceVerifier.verify(dropFirst(clean.log(), LogLines.CASE), clean.child(), null).ok(),
                     "K-11c a case record missing from the log is rejected");
 
             // K-11d interruption: preserved, never complete, never creditable
             EvidenceFixture.Built cut = EvidenceFixture.build(parent, "k11cut", "L16", EvidenceFixture::clean, false, null);
             FormalEvidenceVerifier.Report cr = verify(cut);
-            check(!cr.complete() && !cr.ok() && cr.cases().stream().noneMatch(FormalEvidenceVerifier.CaseVerdict::creditable)
+            check(!cr.complete() && !cr.ok() && cr.cases().stream().noneMatch(FormalEvidenceVerifier.CaseVerdict::integrity)
                     && Files.exists(cut.child().resolve("12.1/RESULT.txt")), "K-11d an interrupted run is preserved, incomplete and not creditable");
-            check(!FormalEvidenceVerifier.verify(dropFirst(clean.log(), LogLines.COMPLETE), clean.child(), null, null).complete(),
+            check(!FormalEvidenceVerifier.verify(dropFirst(clean.log(), LogLines.COMPLETE), clean.child(), null).complete(),
                     "K-11d a run without its completion line is incomplete");
             try {
                 RunMode.fixture(parent.resolve("x/test-evidence/gate-b/y"), "t-1", "L16");
@@ -548,8 +549,9 @@ final class ReleaseControls {
         }, true, null);
         FormalEvidenceVerifier.Report r = verify(b);
         FormalEvidenceVerifier.ConditionFinding f = r.condition("12.1", "A", "timeout-W1-timeline");
-        boolean credit = r.verdict("12.1", "A").creditable();
-        check(f != null && f.status() == expected && b.reconciliationFailed() == defect && credit == false
+        boolean integrity = r.verdict("12.1", "A").integrity();
+        check(f != null && f.status() == expected && b.reconciliationFailed() == defect && integrity == !defect
+                && !r.verdict("12.1", "A").creditable()
                 && r.verdict("12.1", "A").outcome().equals(outcome.name()),
                 "K-11b " + name + ": " + expected + (defect ? ", INVALID for credit" : ", accepted") + ", outcome " + outcome + " preserved"
                         + (f == null ? " (no finding)" : f.status() == expected ? "" : " (got " + f.status() + ")"));
@@ -570,7 +572,7 @@ final class ReleaseControls {
     }
 
     static FormalEvidenceVerifier.Report verify(EvidenceFixture.Built b) throws IOException {
-        return FormalEvidenceVerifier.verify(b.log(), b.child(), null, null);
+        return FormalEvidenceVerifier.verify(b.log(), b.child(), null);
     }
 
     static void rewrite(Path f, UnaryOperator<String> op) throws IOException {

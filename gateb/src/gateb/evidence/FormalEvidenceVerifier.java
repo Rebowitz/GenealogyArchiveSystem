@@ -2,9 +2,11 @@ package gateb.evidence;
 
 import gateb.guard.ReleaseDecision;
 import gateb.guard.ReleaseScope;
+import gateb.legacy.ApprovedExecutables;
 import gateb.run.Eligibility;
 import gateb.run.FormalRun;
 import gateb.run.Matrix;
+import gateb.run.Partition;
 import gateb.run.RunMode;
 
 import java.io.IOException;
@@ -43,6 +45,18 @@ import java.util.stream.Stream;
  *       Proof 1 case execution is derivable from verified prerequisite results.</li>
  * </ol>
  * Original outcomes are always reported; a defect withholds credit (INVALID FOR CREDIT) and never rewrites an outcome.
+ * <p>
+ * <b>D4-46 Assignment 46 corrections.</b> HI-01: {@code GATEB-COMPLETE} must be the single terminal binding line, directly
+ * after the bound {@code COMPLETION.json} and run-level manifest; every field of {@code COMPLETION.json} (items,
+ * scheduled and recorded cases, reconciliation, failed items, not-implemented, exit) is re-derived from the bound lines
+ * and must agree, as must the producer's per-case reconciliation defects in {@code RESULT.txt} and, in formal mode, the
+ * platform's job and step conclusions. HI-02: <b>formal mode</b> ({@link FormalInputs}, every input obtained
+ * independently of the producer) derives the expected population from the approved partition bytes, reconciles run,
+ * attempt, job, cell, release, executable, scope, review record, artifact digest and contents, the actually connected
+ * PostgreSQL major and the AU-6 digests, requires every stream to have been produced in proof mode, and re-derives every
+ * dependency edge after the verifier's own defects (retrospective eligibility). Without formal inputs the result is
+ * <b>integrity only</b>: never formal credit. HI-03: on Windows cells a refused point of privileged use must be followed
+ * by NOT RUN for the item's remaining cases and every later stage.
  */
 public final class FormalEvidenceVerifier {
 
@@ -64,14 +78,29 @@ public final class FormalEvidenceVerifier {
         INSUFFICIENT
     }
 
-    public record CaseVerdict(String item, String caseId, String outcome, boolean creditable, List<String> reasons) {
+    /**
+     * One case: its original outcome; {@code integrity} when no defect concerns it; {@code creditable} only in formal mode,
+     * with integrity, and for a PASS, FAIL or INCONCLUSIVE outcome.
+     */
+    public record CaseVerdict(String item, String caseId, String outcome, boolean creditable, boolean integrity, List<String> reasons) {
+    }
+
+    /**
+     * Formal verification inputs, each obtained independently of the producer and its run child (procedure §5): the
+     * scope blob of the release commit, the partition blob of the executable, the owner-dispositioned executable E, the
+     * platform run record of attempt 1, the job record of the cell's Proofs job, the run's review record, the run's
+     * artifact list, the downloaded artifact archive, and the approved AU-6 digest map blob of E.
+     */
+    public record FormalInputs(byte[] scopeBytes, byte[] partitionBytes, String expectedExecutable, Object runRecord, Object jobRecord,
+                               Object approvalsBody, Object artifactsRecord, Path artifactZip, String au6Approved) {
     }
 
     public record ConditionFinding(String item, String caseId, String reqId, String claimed, Condition status) {
     }
 
     public record Report(String runTag, String cell, List<String> runDefects, Map<String, List<String>> itemDefects,
-                         List<CaseVerdict> cases, List<ConditionFinding> conditions, boolean complete) {
+                         List<CaseVerdict> cases, List<ConditionFinding> conditions, boolean complete, boolean formal) {
+        /** Integrity verified (no defect anywhere); formal credit additionally requires {@link #formal}. */
         public boolean ok() {
             return runDefects.isEmpty() && itemDefects.values().stream().allMatch(List::isEmpty)
                     && cases.stream().allMatch(c -> c.reasons().isEmpty());
@@ -115,7 +144,8 @@ public final class FormalEvidenceVerifier {
         }
     }
 
-    public static Report verify(List<String> log, Path child, byte[] scopeBytes, Object approvalsBody) throws IOException {
+    public static Report verify(List<String> log, Path child, FormalInputs in) throws IOException {
+        boolean formal = in != null;
         State st = new State();
         child = child.toAbsolutePath().normalize();
         List<LogLines.Line> lines = LogLines.parse(log);
@@ -137,7 +167,7 @@ public final class FormalEvidenceVerifier {
             cell = runJsons.get(0).fields().get(1);
         }
         if (runTag == null) {
-            return new Report(null, null, st.run, st.items, List.of(), List.of(), false);
+            return new Report(null, null, st.run, st.items, List.of(), List.of(), false, in != null);
         }
         for (LogLines.Line l : lines) {
             if (!l.kind().equals("MALFORMED") && (!l.fields().get(0).equals(runTag) || !l.fields().get(1).equals(cell))) {
@@ -233,14 +263,47 @@ public final class FormalEvidenceVerifier {
             }
         }
         // ---- population ----------------------------------------------------------------------------------------------
-        List<String> expectedItems = new ArrayList<>();
+        List<String> claimedItems = new ArrayList<>();
         if (runRec != null && runRec.get("items") instanceof List<?> l) {
             for (Object o : l) {
-                expectedItems.add(String.valueOf(o));
+                claimedItems.add(String.valueOf(o));
+            }
+        }
+        ReleaseScope.Scope scope = null;
+        List<String> expectedItems = new ArrayList<>(claimedItems);
+        if (formal) {
+            // HI-02: the expected population is the approved partition's, independently of the producer's run.json.
+            ReleaseScope.Parsed sp = in.scopeBytes() == null ? null : ReleaseScope.parse(in.scopeBytes());
+            scope = sp == null ? null : sp.scope();
+            if (scope == null) {
+                st.run.add("approved scope not supplied or refused: " + (sp == null ? "absent" : sp.refusal()));
+            }
+            Partition.Result part = null;
+            if (scope != null && in.partitionBytes() != null) {
+                if (!LogLines.hex(LogLines.sha256(in.partitionBytes())).equals(scope.partitionSha256())) {
+                    st.run.add("supplied partition bytes do not match the approved partition-sha256");
+                } else {
+                    part = Partition.parse(in.partitionBytes(), scope.partitionName());
+                    if (!part.valid()) {
+                        st.run.add("approved partition refused: " + part.reason());
+                        part = null;
+                    }
+                }
+            } else if (in.partitionBytes() == null) {
+                st.run.add("approved partition bytes not supplied");
+            }
+            expectedItems = part == null ? new ArrayList<>() : new ArrayList<>(part.items());
+            if (part != null && !claimedItems.equals(part.items())) {
+                st.run.add("run.json items " + claimedItems + " differ from the approved partition's items " + part.items());
             }
         }
         if (cell != null && cell.startsWith("W") && runRec != null) {
             expectedItems.add(0, "Prerequisite 8");
+        }
+        for (String item : claimedItems) {
+            if (!expectedItems.contains(item)) {
+                st.item(item, "item claimed by run.json is outside the approved partition");
+            }
         }
         Map<String, Map<String, Integer>> counts = new LinkedHashMap<>();
         for (CaseLine c : caseLines) {
@@ -383,75 +446,42 @@ public final class FormalEvidenceVerifier {
         for (String item : expectedItems) {
             verifyItemFiles(st, lines, child, item, accts, boundStreams, caseLines);
         }
-        verifyRunLevel(st, lines, child, runTag, cell, runRec, expectedItems);
+        verifyRunLevel(st, lines, child, runTag, cell, runRec, expectedItems, caseLines);
         boolean complete = of(lines, LogLines.COMPLETE).size() == 1;
-        // ---- scope and review record ---------------------------------------------------------------------------------
-        if (scopeBytes != null && runRec != null) {
-            ReleaseScope.Parsed p = ReleaseScope.parse(scopeBytes);
-            if (p.scope() == null) {
-                st.run.add("scope refused: " + p.refusal());
-            } else {
-                ReleaseScope.Scope s = p.scope();
-                Map<String, String> want = Map.of("scopeSha256", s.sha256(), "label", s.label(), "executable", s.executable(),
-                        "partition", s.partition(), "partitionSha256", s.partitionSha256(), "period", s.period(), "preserve", s.preserve());
-                for (Map.Entry<String, String> e : want.entrySet()) {
-                    if (!e.getValue().equals(String.valueOf(runRec.get(e.getKey())))) {
-                        st.run.add("run.json " + e.getKey() + " differs from the approved scope");
-                    }
-                }
-                if (approvalsBody != null) {
-                    String expected = ReleaseDecision.expectedComment(String.valueOf(runRec.get("run")), String.valueOf(runRec.get("release")),
-                            s.sha256());
-                    String r = ReleaseDecision.approvalsRefusal(new ReleaseDecision.Approvals(200, true, null, approvalsBody), expected);
-                    if (r != null) {
-                        st.run.add("review record does not authorize this run: " + r);
-                    }
-                }
-            }
+        // ---- formal inputs: scope, executable, review record, platform records, artifact, actual inputs (HI-02) ----------
+        if (formal && runRec != null) {
+            verifyFormalInputs(st, in, scope, runRec, runTag, cell, child, events, lines);
         }
-        // ---- Prerequisite 8 (hosted Windows cells; Part C.2) -----------------------------------------------------------
+        // ---- Prerequisite 8 (hosted Windows cells; Part C.2; HI-03) ---------------------------------------------------
         if (expectedItems.contains("Prerequisite 8")) {
             String p8 = "protected application executable directory (privileged use)";
             CaseLine rec = caseByKey.get("Prerequisite 8\u0000" + p8);
             if (rec == null) {
                 st.item("Prerequisite 8", "no Prerequisite 8 record on a hosted Windows cell");
             }
-            if (rec == null || !rec.outcome().equals("PASS")) {
+            if (rec == null || !rec.outcome().equals("PASS") || defective(st, "Prerequisite 8")) {
                 for (CaseLine c : caseLines) {
                     if (!c.item().equals("Prerequisite 8") && Matrix.isPlanCase(c.item(), c.caseId()) && !c.outcome().equals("NOT_RUN")) {
                         st.kase(c.item(), c.caseId(), "executed although Prerequisite 8 is not verified on this cell");
                     }
                 }
             }
+            pointOfUse(st, expectedItems, events, caseLines);
         }
-        // ---- Proof 1 derivability ------------------------------------------------------------------------------------
-        if (expectedItems.contains("Proof 1")) {
-            Map<String, Eligibility.ItemResult> status = new LinkedHashMap<>();
-            for (String item : List.of("V-H", "V-R", "P2")) {
-                if (!expectedItems.contains(item)) {
-                    continue;
-                }
-                List<Eligibility.CaseResult> cr = new ArrayList<>();
+        // ---- AU-6 (formal): legacy-dependent Proof 1 cases only with verified digests ----------------------------------
+        if (formal && runRec != null && expectedItems.contains("Proof 1")) {
+            Object au6 = runRec.get("au6");
+            boolean verified = au6 instanceof Map<?, ?> m && "VERIFIED".equals(m.get("status"));
+            if (!verified) {
                 for (CaseLine c : caseLines) {
-                    if (c.item().equals(item)) {
-                        cr.add(new Eligibility.CaseResult(c.caseId(), c.outcome(), c.display()));
+                    if (c.item().equals("Proof 1") && (c.caseId().equals("(a)") || c.caseId().equals("(k)")) && !c.outcome().equals("NOT_RUN")) {
+                        st.kase("Proof 1", c.caseId(), "executed although the AU-6 legacy digests are not verified in run.json");
                     }
                 }
-                Eligibility.ItemResult r = Eligibility.status(item, cell, cr, Matrix.items());
-                boolean defective = !st.items.getOrDefault(item, List.of()).isEmpty()
-                        || st.cases.keySet().stream().anyMatch(k -> k.startsWith(item + "\u0000"));
-                status.put(item, defective ? new Eligibility.ItemResult(item, cell, Eligibility.Status.INVALID, List.of("verifier defects"), List.of())
-                        : r);
-            }
-            Eligibility.CaseGate g = Eligibility.proof1Cases(cell, status);
-            for (CaseLine c : caseLines) {
-                if (c.item().equals("Proof 1") && Matrix.isPlanCase("Proof 1", c.caseId()) && !c.outcome().equals("NOT_RUN")
-                        && (!g.anyEligible() || g.blocked().containsKey(c.caseId()))) {
-                    st.kase("Proof 1", c.caseId(), "executed although case-level eligibility is not derivable from verified prerequisites: "
-                            + g.blocked().getOrDefault(c.caseId(), g.basis()));
-                }
             }
         }
+        // ---- dependency derivation, prospective and retrospective (plan §7; D4-49E; HI-02) ------------------------------
+        derive(st, cell, formal, expectedItems, caseLines);
         // ---- verdicts ------------------------------------------------------------------------------------------------
         List<CaseVerdict> verdicts = new ArrayList<>();
         for (CaseLine c : caseByKey.values()) {
@@ -465,17 +495,17 @@ public final class FormalEvidenceVerifier {
             if (!complete) {
                 reasons.add("run interrupted: no single GATEB-COMPLETE line");
             }
-            boolean creditable = reasons.isEmpty() && (c.outcome().equals("PASS") || c.outcome().equals("FAIL")
+            boolean creditable = formal && reasons.isEmpty() && (c.outcome().equals("PASS") || c.outcome().equals("FAIL")
                     || c.outcome().equals("INCONCLUSIVE"));
-            verdicts.add(new CaseVerdict(c.item(), c.caseId(), c.outcome(), creditable, reasons));
+            verdicts.add(new CaseVerdict(c.item(), c.caseId(), c.outcome(), creditable, reasons.isEmpty(), reasons));
         }
         for (Map.Entry<String, List<String>> e : st.cases.entrySet()) {
             String[] k = e.getKey().split("\u0000", 2);
             if (!caseByKey.containsKey(e.getKey())) {
-                verdicts.add(new CaseVerdict(k[0], k[1], "(no record)", false, e.getValue()));
+                verdicts.add(new CaseVerdict(k[0], k[1], "(no record)", false, false, e.getValue()));
             }
         }
-        return new Report(runTag, cell, st.run, st.items, verdicts, st.conditions, complete);
+        return new Report(runTag, cell, st.run, st.items, verdicts, st.conditions, complete, formal);
     }
 
     private static Map<Long, Ev> verifyStream(State st, Path child, String w, String item, List<LogLines.Line> evs, List<LogLines.Line> ends)
@@ -610,6 +640,8 @@ public final class FormalEvidenceVerifier {
             String text = Files.readString(result, StandardCharsets.UTF_8);
             if (!text.startsWith(b + "RECONCILIATION: ")) {
                 st.item(item, "RESULT.txt is not the canonical rendering of the logged case lines");
+            } else {
+                resultTail(st, lines, item, text.substring(b.length()));
             }
         }
         // manifest: file = MANLINE lines = recomputed digests
@@ -652,8 +684,44 @@ public final class FormalEvidenceVerifier {
         }
     }
 
+    /**
+     * HI-01: the reconciliation section of {@code RESULT.txt}: its status equals the item's {@code GATEB-RECON} line, its
+     * defect count equals that line's count, and every case it names INVALID FOR CREDIT is denied credit here.
+     */
+    private static void resultTail(State st, List<LogLines.Line> lines, String item, String tail) {
+        List<String> tl = List.of(tail.split("\n", -1));
+        String status = tl.get(0).substring("RECONCILIATION: ".length());
+        int n = 0;
+        for (int i = 1; i < tl.size(); i++) {
+            String l = tl.get(i);
+            if (l.isEmpty() && i == tl.size() - 1) {
+                continue;
+            }
+            String[] f = l.split("\t", 3);
+            if (f.length != 3 || !f[0].equals("INVALID-FOR-CREDIT")) {
+                st.item(item, "RESULT.txt reconciliation section has an unrecognised line: " + l);
+                continue;
+            }
+            n++;
+            if (Matrix.isPlanCase(item, f[1]) || Matrix.supplementary(item).contains(f[1]) || Matrix.PSEUDO_CASES.contains(f[1])) {
+                st.kase(item, f[1], "producer reconciliation: INVALID FOR CREDIT: " + f[2]);
+            }
+        }
+        for (LogLines.Line r : of(lines, LogLines.RECON)) {
+            if (r.fields().get(2).equals(item) && (!r.fields().get(3).equals(status) || parseLong(r.fields().get(4)) != n)) {
+                st.item(item, "RESULT.txt reconciliation (" + status + ", " + n + " defect line(s)) differs from its GATEB-RECON line ("
+                        + r.fields().get(3) + ", " + r.fields().get(4) + ")");
+            }
+        }
+        if (!status.equals("OK") && !status.equals("FAILED")) {
+            st.item(item, "RESULT.txt reconciliation status '" + status + "' is not OK or FAILED");
+        } else if (status.equals("OK") != (n == 0)) {
+            st.item(item, "RESULT.txt reconciliation " + status + " contradicts its " + n + " defect line(s)");
+        }
+    }
+
     private static void verifyRunLevel(State st, List<LogLines.Line> lines, Path child, String runTag, String cell, Map<String, Object> runRec,
-                                       List<String> items) throws IOException {
+                                       List<String> items, List<CaseLine> caseLines) throws IOException {
         Set<String> top = new LinkedHashSet<>(List.of(FormalRun.RUN_JSON, FormalRun.COMPLETION_JSON, Manifest.NAME));
         for (String i : items) {
             top.add(RunMode.safe(i));
@@ -709,6 +777,386 @@ public final class FormalEvidenceVerifier {
             boolean anyFailed = of(lines, LogLines.RECON).stream().anyMatch(l -> l.fields().get(3).equals("FAILED"));
             if (reconOk == anyFailed) {
                 st.run.add("GATEB-COMPLETE reconciliation disagrees with the GATEB-RECON lines");
+            }
+            terminal(st, lines, complete.get(0));
+            completion(st, lines, cj, runTag, cell, items, caseLines, reconOk, exit);
+        }
+    }
+
+    /**
+     * HI-01: one terminal completion. {@code GATEB-COMPLETE} follows every other binding line, and is directly preceded by
+     * the {@code GATEB-FILE} line of {@code COMPLETION.json} and the {@code GATEB-MANIFEST} line of the run-level manifest.
+     */
+    private static void terminal(State st, List<LogLines.Line> lines, LogLines.Line complete) {
+        int idx = lines.indexOf(complete);
+        if (idx != lines.size() - 1) {
+            st.run.add("GATEB-COMPLETE is not the terminal binding line: " + (lines.size() - 1 - idx) + " binding line(s) follow it (first: "
+                    + lines.get(idx + 1).kind() + " at log line " + lines.get(idx + 1).position() + ")");
+        }
+        boolean preceded = idx >= 2 && lines.get(idx - 1).kind().equals(LogLines.MANIFEST) && lines.get(idx - 1).fields().get(2).equals(Manifest.NAME)
+                && lines.get(idx - 2).kind().equals(LogLines.FILE) && lines.get(idx - 2).fields().get(2).equals(FormalRun.COMPLETION_JSON);
+        if (!preceded) {
+            st.run.add("GATEB-COMPLETE is not directly preceded by the COMPLETION.json and run-level manifest binding lines");
+        }
+    }
+
+    /** HI-01: every field of {@code COMPLETION.json} re-derived from the bound lines. */
+    private static void completion(State st, List<LogLines.Line> lines, Path cj, String runTag, String cell, List<String> expected,
+                                   List<CaseLine> caseLines, boolean lineReconOk, int lineExit) throws IOException {
+        Map<String, Object> c;
+        try {
+            c = asMap(JsonParse.parse(Files.readString(cj, StandardCharsets.UTF_8).strip()));
+        } catch (IOException | IllegalArgumentException e) {
+            st.run.add("COMPLETION.json unreadable or not a JSON object: " + e.getMessage());
+            return;
+        }
+        List<String> items = new ArrayList<>();
+        for (String i : Matrix.items().keySet()) {
+            if (expected.contains(i)) {
+                items.add(i);
+            }
+        }
+        int scheduled = items.stream().mapToInt(i -> Matrix.cases(i).size()).sum();
+        long recorded = caseLines.stream().filter(x -> !x.item().equals("Prerequisite 8")).count();
+        List<String> failed = new ArrayList<>();
+        for (LogLines.Line r : of(lines, LogLines.RECON)) {
+            if (r.fields().get(3).equals("FAILED")) {
+                failed.add(r.fields().get(2));
+            }
+        }
+        boolean notImplemented = items.stream().anyMatch(i -> Matrix.cases(i).stream().anyMatch(x -> x.state() == Matrix.State.NOT_IMPLEMENTED));
+        int exit = !failed.isEmpty() ? 6 : notImplemented ? 5 : 0;
+        Map<String, Object> want = new LinkedHashMap<>();
+        want.put("format", FormalRun.FORMAT);
+        want.put("run", runTag);
+        want.put("cell", cell);
+        want.put("items", items);
+        want.put("scheduledCases", String.valueOf(scheduled));
+        want.put("recordedCases", String.valueOf(recorded));
+        want.put("reconciliation", failed.isEmpty() ? "OK" : "FAILED");
+        want.put("reconciliationFailedItems", failed);
+        want.put("notImplemented", notImplemented);
+        want.put("exit", String.valueOf(exit));
+        for (Map.Entry<String, Object> e : want.entrySet()) {
+            Object got = c.get(e.getKey());
+            Object norm = got instanceof java.math.BigDecimal n ? n.stripTrailingZeros().toPlainString()
+                    : got instanceof List<?> l ? l.stream().map(String::valueOf).toList() : got;
+            if (!e.getValue().equals(norm)) {
+                st.run.add("COMPLETION.json " + e.getKey() + " " + got + " contradicts the independently derived " + e.getValue());
+            }
+        }
+        if (lineReconOk != failed.isEmpty() || lineExit != exit) {
+            st.run.add("GATEB-COMPLETE (reconciliation " + (lineReconOk ? "OK" : "FAILED") + ", exit " + lineExit
+                    + ") contradicts the independently derived reconciliation " + (failed.isEmpty() ? "OK" : "FAILED") + ", exit " + exit);
+        }
+    }
+
+    /** True when the verifier found any defect in {@code item} (item-level or case-level). */
+    private static boolean defective(State st, String item) {
+        return !st.items.getOrDefault(item, List.of()).isEmpty() || st.cases.keySet().stream().anyMatch(k -> k.startsWith(item + "\u0000"));
+    }
+
+    /** The item's status on the cell from its verified case lines; any verifier defect makes it INVALID. */
+    private static Eligibility.ItemResult status(State st, String item, String cell, List<CaseLine> caseLines) {
+        List<Eligibility.CaseResult> cr = new ArrayList<>();
+        for (CaseLine c : caseLines) {
+            if (c.item().equals(item)) {
+                cr.add(new Eligibility.CaseResult(c.caseId(), c.outcome(), c.display()));
+            }
+        }
+        return defective(st, item) ? new Eligibility.ItemResult(item, cell, Eligibility.Status.INVALID, List.of("verifier defects"), List.of())
+                : Eligibility.status(item, cell, cr, Matrix.items());
+    }
+
+    /**
+     * Plan §7 / D4-49E / HI-02: every dependency edge, in plan order, from the verified statuses (the verifier's own
+     * defects included), so that a dependent case executed on a prerequisite that is not established, or later found
+     * defective, receives no credit. NOT RUN and deferred records stand as recorded. In integrity-only mode an edge to a
+     * prerequisite outside the run's items is not derivable and is skipped (never formal credit there).
+     */
+    private static void derive(State st, String cell, boolean formal, List<String> expected, List<CaseLine> caseLines) {
+        Map<String, Eligibility.ItemResult> status = new LinkedHashMap<>();
+        for (String item : Matrix.items().keySet()) {
+            if (!expected.contains(item)) {
+                continue;
+            }
+            List<String> pre = Eligibility.PREREQUISITES.getOrDefault(item, List.of());
+            boolean derivable = formal || expected.containsAll(pre);
+            if (item.equals("Proof 1") && derivable) {
+                Eligibility.CaseGate g = Eligibility.proof1Cases(cell, status);
+                for (CaseLine c : caseLines) {
+                    if (c.item().equals("Proof 1") && Matrix.isPlanCase("Proof 1", c.caseId()) && !c.outcome().equals("NOT_RUN")
+                            && (!g.anyEligible() || g.blocked().containsKey(c.caseId()))) {
+                        st.kase("Proof 1", c.caseId(), "executed although case-level eligibility is not derivable from verified prerequisites: "
+                                + g.blocked().getOrDefault(c.caseId(), g.basis()));
+                    }
+                }
+            } else if (!pre.isEmpty() && derivable) {
+                Eligibility.Decision d = Eligibility.decide(RunMode.Kind.PROOF, item, cell, status);
+                if (!d.execute()) {
+                    for (CaseLine c : caseLines) {
+                        if (c.item().equals(item) && Matrix.isPlanCase(item, c.caseId()) && !c.outcome().equals("NOT_RUN")) {
+                            st.kase(item, c.caseId(), "dependent credit withheld: " + d.basis());
+                        }
+                    }
+                }
+            }
+            status.put(item, status(st, item, cell, caseLines));
+        }
+    }
+
+    /**
+     * HI-03: after a refused point of privileged use ({@code verified=false}), the item's later plan cases and every plan
+     * case of a later stage must be NOT RUN; an observation without a verified flag is itself a defect.
+     */
+    private static void pointOfUse(State st, List<String> expected, Map<String, Map<Long, Ev>> events, List<CaseLine> caseLines) {
+        String refusedItem = null;
+        long refusedSeq = -1;
+        String refusedWriter = null;
+        for (String item : expected) {
+            if (item.equals("Prerequisite 8")) {
+                continue;
+            }
+            for (Map.Entry<String, Map<Long, Ev>> w : events.entrySet()) {
+                if (!itemOfWriter(w.getKey()).equals(item) || refusedItem != null) {
+                    continue;
+                }
+                for (Ev e : w.getValue().values()) {
+                    if (!e.type().equals(gateb.harness.PrivilegedUse.EVENT)) {
+                        continue;
+                    }
+                    Object v = e.data().get("verified");
+                    if (!(v instanceof Boolean)) {
+                        st.item(item, "Prerequisite 8 point-of-use observation #" + e.seq() + " has no verified flag");
+                    } else if (!(Boolean) v) {
+                        refusedItem = item;
+                        refusedSeq = e.seq();
+                        refusedWriter = w.getKey();
+                        break;
+                    }
+                }
+            }
+            if (refusedItem != null && !refusedItem.equals(item)) {
+                break;
+            }
+        }
+        if (refusedItem == null) {
+            return;
+        }
+        boolean later = false;
+        for (String item : expected) {
+            if (item.equals(refusedItem)) {
+                later = true;
+                for (CaseLine c : caseLines) {
+                    if (c.item().equals(item) && c.writer().equals(refusedWriter) && c.seq() > refusedSeq && Matrix.isPlanCase(item, c.caseId())
+                            && !c.outcome().equals("NOT_RUN")) {
+                        st.kase(item, c.caseId(), "executed after a refused point of privileged use (Prerequisite 8, event #" + refusedSeq + ")");
+                    }
+                }
+                continue;
+            }
+            if (later && !item.equals("Prerequisite 8")) {
+                for (CaseLine c : caseLines) {
+                    if (c.item().equals(item) && Matrix.isPlanCase(item, c.caseId()) && !c.outcome().equals("NOT_RUN")) {
+                        st.kase(item, c.caseId(), "executed in a stage after a refused point of privileged use (Prerequisite 8 in " + refusedItem + ")");
+                    }
+                }
+            }
+        }
+    }
+
+    private static String str(Object o) {
+        if (o instanceof java.math.BigDecimal n) {
+            return n.stripTrailingZeros().toPlainString();
+        }
+        return String.valueOf(o);
+    }
+
+    private static Map<String, Object> mapOrEmpty(Object o) {
+        return o instanceof Map<?, ?> ? asMap(o) : Map.of();
+    }
+
+    /** HI-02: the independently obtained formal inputs against the run child and its log. */
+    private static void verifyFormalInputs(State st, FormalInputs in, ReleaseScope.Scope s, Map<String, Object> runRec, String runTag, String cell,
+                                           Path child, Map<String, Map<Long, Ev>> events, List<LogLines.Line> lines) throws IOException {
+        String run = str(runRec.get("run"));
+        String release = str(runRec.get("release"));
+        if (in.expectedExecutable() == null || !in.expectedExecutable().matches("[0-9a-f]{40}")) {
+            st.run.add("owner-dispositioned executable E not supplied");
+        }
+        if (s != null) {
+            Map<String, String> want = Map.of("scopeSha256", s.sha256(), "label", s.label(), "executable", s.executable(),
+                    "partition", s.partition(), "partitionSha256", s.partitionSha256(), "period", s.period(), "preserve", s.preserve());
+            for (Map.Entry<String, String> e : want.entrySet()) {
+                if (!e.getValue().equals(str(runRec.get(e.getKey())))) {
+                    st.run.add("run.json " + e.getKey() + " differs from the approved scope");
+                }
+            }
+            if (!s.kind().equals("formal")) {
+                st.run.add("the approved scope is not kind=formal");
+            }
+            if (!s.executable().equals(in.expectedExecutable())) {
+                st.run.add("scope executable " + s.executable() + " is not the owner-dispositioned executable " + in.expectedExecutable());
+            }
+            if (!s.cells().contains(cell)) {
+                st.run.add("cell " + cell + " is not in the approved cells");
+            }
+            if (in.approvalsBody() == null) {
+                st.run.add("review record not supplied");
+            } else {
+                String r = ReleaseDecision.approvalsRefusal(new ReleaseDecision.Approvals(200, true, null, in.approvalsBody()),
+                        ReleaseDecision.expectedComment(run, release, s.sha256()));
+                if (r != null) {
+                    st.run.add("review record does not authorize this run: " + r);
+                }
+            }
+        }
+        if (RunMode.FIXTURE_LABEL.equals(str(runRec.get("label")))) {
+            st.run.add("run.json carries the fixture label: a fixture is never formal evidence");
+        }
+        for (Map.Entry<String, Map<Long, Ev>> w : events.entrySet()) {
+            for (Ev e : w.getValue().values()) {
+                if (e.type().equals("run-mode") && !"PROOF".equals(e.data().get("mode"))) {
+                    st.run.add("stream " + w.getKey() + " was produced in mode " + e.data().get("mode") + ", not PROOF: never formal evidence");
+                }
+            }
+        }
+        // platform run record (attempt 1) and job record
+        Map<String, Object> rr = mapOrEmpty(in.runRecord());
+        Map<String, Object> jr = mapOrEmpty(in.jobRecord());
+        if (rr.isEmpty() || jr.isEmpty()) {
+            st.run.add("platform run record or job record not supplied");
+        }
+        Map<String, String> runWant = new LinkedHashMap<>();
+        runWant.put("id", run);
+        runWant.put("run_attempt", "1");
+        runWant.put("head_sha", release);
+        runWant.put("event", "push");
+        runWant.put("head_branch", ReleaseDecision.BRANCH_REF.substring("refs/heads/".length()));
+        runWant.put("path", ".github/workflows/gate-b-feasibility.yml");
+        for (Map.Entry<String, String> e : runWant.entrySet()) {
+            if (!rr.isEmpty() && !e.getValue().equals(str(rr.get(e.getKey())))) {
+                st.run.add("platform run record " + e.getKey() + " " + str(rr.get(e.getKey())) + " contradicts " + e.getValue());
+            }
+        }
+        if (!rr.isEmpty() && !ReleaseDecision.REPOSITORY.equals(str(mapOrEmpty(rr.get("repository")).get("full_name")))) {
+            st.run.add("platform run record repository is not " + ReleaseDecision.REPOSITORY);
+        }
+        if (!str(runRec.get("attempt")).equals("1")) {
+            st.run.add("run.json attempt " + runRec.get("attempt") + " is not 1 (a re-run or resume is never formal evidence)");
+        }
+        Map<String, String> jobWant = new LinkedHashMap<>();
+        jobWant.put("run_id", run);
+        jobWant.put("run_attempt", "1");
+        jobWant.put("name", "Proofs / " + cell);
+        jobWant.put("head_sha", release);
+        jobWant.put("status", "completed");
+        for (Map.Entry<String, String> e : jobWant.entrySet()) {
+            if (!jr.isEmpty() && !e.getValue().equals(str(jr.get(e.getKey())))) {
+                st.run.add("platform job record " + e.getKey() + " " + str(jr.get(e.getKey())) + " contradicts " + e.getValue());
+            }
+        }
+        // HI-01: platform step and job conclusions against the completion's exit
+        List<LogLines.Line> complete = of(lines, LogLines.COMPLETE);
+        if (!jr.isEmpty() && complete.size() == 1) {
+            int exit = (int) parseLong(complete.get(0).fields().get(4).replace("exit=", ""));
+            String want = exit == 0 ? "success" : "failure";
+            String exec = null;
+            String check = null;
+            if (jr.get("steps") instanceof List<?> steps) {
+                for (Object o : steps) {
+                    Map<String, Object> step = mapOrEmpty(o);
+                    String name = str(step.get("name"));
+                    if (name.startsWith("Formal execution of the released partition")) {
+                        exec = str(step.get("conclusion"));
+                    } else if (name.startsWith("Approval check")) {
+                        check = str(step.get("conclusion"));
+                    }
+                }
+            }
+            if (!"success".equals(check)) {
+                st.run.add("platform approval-check step conclusion " + check + " is not success");
+            }
+            if (!want.equals(exec)) {
+                st.run.add("platform formal-execution step conclusion " + exec + " contradicts the completion exit " + exit);
+            }
+            if (!want.equals(str(jr.get("conclusion")))) {
+                st.run.add("platform job conclusion " + str(jr.get("conclusion")) + " contradicts the completion exit " + exit);
+            }
+        }
+        // artifact: platform digest, archive bytes, and archive contents equal to the run child
+        Map<String, Object> art = null;
+        Object list = mapOrEmpty(in.artifactsRecord()).get("artifacts");
+        int matches = 0;
+        if (list instanceof List<?> l) {
+            for (Object o : l) {
+                if (("gateb-evidence-" + cell).equals(str(mapOrEmpty(o).get("name")))) {
+                    art = mapOrEmpty(o);
+                    matches++;
+                }
+            }
+        }
+        if (matches != 1 || in.artifactZip() == null) {
+            st.run.add("platform artifact record of gateb-evidence-" + cell + " (" + matches + " found) or the downloaded archive not supplied");
+        } else {
+            String digest = str(art.get("digest"));
+            if (!run.equals(str(mapOrEmpty(art.get("workflow_run")).get("id")))) {
+                st.run.add("platform artifact belongs to another run");
+            }
+            String zipSha = Manifest.sha256(in.artifactZip());
+            if (!digest.startsWith("sha256:")) {
+                st.run.add("platform artifact digest unavailable (" + digest + "): formal provenance not established");
+            } else if (!digest.substring(7).equals(zipSha)) {
+                st.run.add("downloaded archive SHA-256 " + zipSha + " differs from the platform artifact digest " + digest);
+            }
+            Map<String, String> zip = new java.util.TreeMap<>();
+            try (java.util.zip.ZipFile z = new java.util.zip.ZipFile(in.artifactZip().toFile())) {
+                for (java.util.zip.ZipEntry e : java.util.Collections.list(z.entries())) {
+                    if (!e.isDirectory()) {
+                        try (var is = z.getInputStream(e)) {
+                            zip.put(e.getName(), LogLines.hex(LogLines.sha256(is.readAllBytes())));
+                        }
+                    }
+                }
+            }
+            Map<String, String> dir = new java.util.TreeMap<>();
+            try (Stream<Path> w = Files.walk(child)) {
+                for (Path p : w.filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS)).toList()) {
+                    dir.put(child.relativize(p).toString().replace('\\', '/'), Manifest.sha256(p));
+                }
+            }
+            if (!zip.equals(dir)) {
+                st.run.add("the run child differs from the platform artifact's contents");
+            }
+        }
+        // actual connected PostgreSQL major (Assignment 40 §3.2)
+        String major = Partition.cellMajor(cell);
+        String num = str(runRec.get("postgresServerVersionNum"));
+        String actual;
+        try {
+            actual = String.valueOf(Integer.parseInt(num) / 10000);
+        } catch (NumberFormatException e) {
+            actual = null;
+        }
+        if (major == null || !major.equals(actual)) {
+            st.run.add("actual connected PostgreSQL (server_version_num " + num + ") is not the cell's major " + major);
+        }
+        // AU-6: run.json digests equal the approved map of E, when verified
+        Map<String, Object> au6 = mapOrEmpty(runRec.get("au6"));
+        if (au6.isEmpty()) {
+            st.run.add("run.json has no AU-6 record");
+        } else if ("VERIFIED".equals(au6.get("status"))) {
+            try {
+                Map<String, ApprovedExecutables.Approved> approved = ApprovedExecutables.parse(in.au6Approved() == null ? "" : in.au6Approved());
+                Map<String, String> want = new java.util.TreeMap<>();
+                approved.forEach((k, v) -> want.put(k, v.sha256()));
+                Map<String, String> got = new java.util.TreeMap<>();
+                mapOrEmpty(au6.get("artifacts")).forEach((k, v) -> got.put(k, str(v)));
+                if (!want.equals(got)) {
+                    st.run.add("run.json AU-6 digests " + got + " differ from the approved map " + want);
+                }
+            } catch (ApprovedExecutables.PrerequisiteFailed e) {
+                st.run.add("approved AU-6 map not supplied or malformed: " + e.getMessage());
             }
         }
     }
@@ -792,8 +1240,9 @@ public final class FormalEvidenceVerifier {
 
     /** Renders a report; one line per finding, then one line per case. */
     public static String render(Report r) {
-        StringBuilder b = new StringBuilder("GAS-GATEB-VERIFY v1 run=" + r.runTag() + " cell=" + r.cell() + " complete=" + r.complete()
-                + " result=" + (r.ok() ? "VERIFIED" : "DEFECTS") + "\n");
+        String mode = r.formal() ? "FORMAL" : "INTEGRITY-ONLY (no independent formal inputs or a fixture; never formal credit)";
+        StringBuilder b = new StringBuilder("GAS-GATEB-VERIFY v2 run=" + r.runTag() + " cell=" + r.cell() + " complete=" + r.complete()
+                + " result=" + (r.ok() ? "VERIFIED" : "DEFECTS") + " mode=" + mode + "\n");
         r.runDefects().forEach(d -> b.append("RUN-DEFECT\t").append(d).append('\n'));
         r.itemDefects().forEach((i, ds) -> ds.forEach(d -> b.append("ITEM-DEFECT\t").append(i).append('\t').append(d).append('\n')));
         for (ConditionFinding c : r.conditions()) {
@@ -801,35 +1250,54 @@ public final class FormalEvidenceVerifier {
                     .append(c.claimed()).append('\t').append(c.status()).append('\n');
         }
         for (CaseVerdict c : r.cases()) {
-            b.append("CASE\t").append(c.item()).append('\t').append(c.caseId()).append('\t').append(c.outcome()).append('\t')
-                    .append(c.creditable() ? "ELIGIBLE FOR CREDIT" : c.reasons().isEmpty() ? "NO CREDIT (outcome)" : "INVALID FOR CREDIT")
+            String v = !c.integrity() ? "INVALID FOR CREDIT" : c.creditable() ? "ELIGIBLE FOR CREDIT"
+                    : r.formal() ? "NO CREDIT (outcome)" : "INTEGRITY VERIFIED (no formal credit)";
+            b.append("CASE\t").append(c.item()).append('\t').append(c.caseId()).append('\t').append(c.outcome()).append('\t').append(v)
                     .append(c.reasons().isEmpty() ? "" : "\t" + c.reasons()).append('\n');
         }
         return b.toString();
     }
 
-    /** {@code <job log> <run child> [--scope <file>] [--approvals <json file>]}; exit 0 verified, 1 defects, 2 usage. */
+    private static final List<String> FORMAL_OPTIONS = List.of("--scope", "--partition", "--executable", "--run", "--job", "--approvals",
+            "--artifacts", "--artifact-zip", "--au6");
+
+    /**
+     * {@code <job log> <run child>} verifies integrity only (fixtures; never formal credit). Formal verification requires
+     * every one of {@code --scope <scope blob of R> --partition <partition blob of E> --executable <E> --run <attempt-1 run
+     * record json> --job <job record json> --approvals <review record json> --artifacts <artifact list json>
+     * --artifact-zip <downloaded archive> --au6 <approved AU-6 map blob of E>}. Exit 0 verified, 1 defects, 2 usage.
+     */
     public static void main(String[] args) throws IOException {
-        if (args.length < 2) {
-            System.err.println("usage: <job log> <run child> [--scope <file>] [--approvals <json file>]");
+        if (args.length < 2 || args.length % 2 != 0) {
+            System.err.println("usage: <job log> <run child> [" + String.join(" <v> ", FORMAL_OPTIONS) + " <v>]");
             System.exit(2);
         }
-        byte[] scope = null;
-        Object approvals = null;
+        Map<String, String> o = new LinkedHashMap<>();
         for (int i = 2; i + 1 < args.length; i += 2) {
-            if (args[i].equals("--scope")) {
-                scope = Files.readAllBytes(Path.of(args[i + 1]));
-            } else if (args[i].equals("--approvals")) {
-                approvals = JsonParse.parse(Files.readString(Path.of(args[i + 1]), StandardCharsets.UTF_8));
-            } else {
-                System.err.println("unknown option " + args[i]);
+            if (!FORMAL_OPTIONS.contains(args[i]) || o.put(args[i], args[i + 1]) != null) {
+                System.err.println("unknown or repeated option " + args[i]);
                 System.exit(2);
             }
         }
+        FormalInputs in = null;
+        if (!o.isEmpty()) {
+            List<String> missing = FORMAL_OPTIONS.stream().filter(k -> !o.containsKey(k)).toList();
+            if (!missing.isEmpty()) {
+                System.err.println("formal verification requires every independent input; missing " + missing);
+                System.exit(2);
+            }
+            in = new FormalInputs(Files.readAllBytes(Path.of(o.get("--scope"))), Files.readAllBytes(Path.of(o.get("--partition"))),
+                    o.get("--executable"), json(o.get("--run")), json(o.get("--job")), json(o.get("--approvals")), json(o.get("--artifacts")),
+                    Path.of(o.get("--artifact-zip")), Files.readString(Path.of(o.get("--au6")), StandardCharsets.UTF_8));
+        }
         // Lenient decoding: binding lines are ASCII; other log lines may be in any console encoding.
         List<String> log = List.of(new String(Files.readAllBytes(Path.of(args[0])), StandardCharsets.UTF_8).split("\n", -1));
-        Report r = verify(log, Path.of(args[1]), scope, approvals);
+        Report r = verify(log, Path.of(args[1]), in);
         System.out.print(render(r));
         System.exit(r.ok() ? 0 : 1);
+    }
+
+    private static Object json(String file) throws IOException {
+        return JsonParse.parse(Files.readString(Path.of(file), StandardCharsets.UTF_8).strip());
     }
 }

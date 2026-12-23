@@ -15,7 +15,7 @@ The workflow still **fails closed**: a push alone never starts a formal proof.
 | 2. Protected job | job `proofs` (formal) or `release-control` (control) | `environment: gate-b-formal` (owner-only required reviewer, no administrator bypass, this branch only, no secrets, no wait timer); `permissions: contents: read, actions: read` |
 | 3. In-job approval check (step 1) | `gateb.guard.ReleaseMain check <repo> <cell> formal\|control` | Re-reads this run's review record with the job's read-only token; admits only if every record is the owner's `approved` review of exactly `gate-b-formal` with the byte-exact comment `GAS-GATEB-RELEASE run=<run_id> commit=<R> scope=<scope-sha256>`, and layer 1 still holds. Formal mode writes the one-use verdict `$RUNNER_TEMP/gateb-release.verdict`; control mode never does |
 | 4. Point of use | `RunMode.proof` (only from `GateBRunner`) | Consumes the verdict once (exclusive `gateb-release.consumed` marker) after re-checking run, attempt, cell, release commit, executable and the recomputed scope digest; exits 3 otherwise |
-| 5. Verifier | `gateb.evidence.FormalEvidenceVerifier` | Re-derives every case, output, absence, file and completion from the retained job log (Assignments 40 §3, 42; owner supplement) |
+| 5. Verifier | `gateb.evidence.FormalEvidenceVerifier` | Re-derives every case, output, absence, file and completion from the retained job log and, in formal mode only, reconciles it with the approved partition, the platform run, job and artifact records, the review record and the actual inputs; integrity-only otherwise (Assignments 40 §3, 42, 46; owner supplement) |
 
 How a push behaves now:
 - `prepare` (Linux and Windows) compiles `gateb/`, runs the non-proof self-checks (including the K-1 to K-14 release

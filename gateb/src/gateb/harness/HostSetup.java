@@ -87,6 +87,16 @@ public final class HostSetup {
         Launcher.run(List.of("icacls", d.toString(), "/setowner", "*S-1-5-32-544"));
     }
 
+    /**
+     * D4-46 Assignment 46 (HI-03): the installer-shaped owner (Administrators) on {@code d} and every object below it.
+     * Objects this JVM creates take the token's default owner, which on hosted runners has been the individual
+     * administrator account (sd-20261210-35); the privileged-use rule ({@link PrivilegedUse}) admits only SYSTEM,
+     * Administrators or TrustedInstaller as owner of application code.
+     */
+    public static void ownTree(Path d) throws IOException {
+        Launcher.run(List.of("icacls", d.toString(), "/setowner", "*S-1-5-32-544", "/T"));
+    }
+
     /** The installer-shaped per-run root (created on first use). */
     public synchronized Path windowsRoot() throws IOException {
         if (windowsRoot == null) {
@@ -149,6 +159,7 @@ public final class HostSetup {
         if (windows()) {
             Path d = windowsDirectory("subjects", "RX", "RX");
             copyTree(source, d);
+            ownTree(d);
             return d;
         }
         Path d = Path.of("/opt/gateb-subjects-" + suffix);

@@ -119,6 +119,10 @@ jobs:
         run: |
           SEP=":"; [ "$RUNNER_OS" = "Windows" ] && SEP=";"
           java -cp "target/test-classes${SEP}target/classes${SEP}$(cat gateb-cp.txt)" gateb.run.EvidenceFixture "$RUNNER_TEMP/gateb-fixture" L16
+      - name: HI-03 Prerequisite 8 point-of-use fixture (labelled, NOT GATE B EVIDENCE; actual harness layout under the protected root; no service installed)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: java -cp "target/test-classes;target/classes;$(cat gateb-cp.txt)" gateb.harness.PrivilegedUse --fixture gateb/target/classes
       - name: Upload the K-11e fixture run child (labelled fixture; transport only)
         uses: actions/upload-artifact@v4
         with:
