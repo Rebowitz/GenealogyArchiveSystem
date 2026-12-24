@@ -56,6 +56,14 @@ import java.util.UUID;
  * the group is not reported complete. Links are made with the freshly read File, never the planning snapshot.
  * <p>One run per session at a time (advisory lock); a run left RUNNING by a process that stopped is closed as
  * INTERRUPTED by the next one. Nothing here touches preservation originals.
+ * <p><b>Current run (B-9, Architecture C contract s.4.3).</b> The advisory lock is not proof that a former holder
+ * stopped: a runner whose lock session was lost may still reach a late chunk after another runner has closed its run
+ * and started a new one. Each chunk transaction therefore verifies, under the capture session's row lock it already
+ * takes first, that its run is RUNNING and is the session's only RUNNING run, and its counter update must touch the
+ * run; otherwise the whole chunk rolls back and the run stops with {@link RunNotCurrent}. Every run-state transition
+ * (closing stale runs, starting, finishing) takes that same session row lock first, so none can change the answer
+ * before the chunk commits. Starting a run closes any other RUNNING run of the session in the same transaction, so
+ * the newest started run is the session's only current run. Committed chunks of a closed run stay.
  */
 public final class GroupingService {
 
@@ -114,6 +122,18 @@ public final class GroupingService {
         }
     }
 
+    /**
+     * The run is no longer its capture session's current run (B-9): it was closed or superseded by another run, or
+     * the session's current run is missing or ambiguous. The chunk in progress was rolled back whole; chunks committed
+     * earlier stay, and a new run continues from them.
+     */
+    public static final class RunNotCurrent extends RuleViolationException {
+        RunNotCurrent() {
+            super("This grouping run is no longer the capture session's current run, so it stopped; the work in "
+                    + "progress was not applied. Work already applied stays; apply the worksheet again to continue.");
+        }
+    }
+
     /** Thrown inside a chunk transaction to roll it back because the group now depends on something hidden. */
     private static final class Hold extends RuntimeException {
         Hold() {
@@ -150,13 +170,12 @@ public final class GroupingService {
         try (OperationLocks.Held lock = held.get()) {
             UUID runId = GlobalIds.newId();
             boolean restrictedView = AccessPolicy.allows(actor, Permission.VIEW_RESTRICTED_FILES);
-            ctx.tx().executeWithoutResult(status -> ctx.runs().closeStale(sessionId, ctx.clock().instant()));
+            closeStaleRuns(sessionId);
             faults.reach(GroupingFaults.Point.BEFORE_PLAN, null, null, 0);
             // Planned before the run is recorded: a cutoff missing from the snapshot rejects the request with
             // nothing applied and no run started (GAS-P3-005).
             Plan plan = plan(actor, sessionId, throughFileId, cutoffSequence);
-            ctx.tx().executeWithoutResult(status ->
-                    ctx.runs().start(runId, sessionId, restrictedView, ctx.clock().instant(), actor.userId()));
+            startRun(runId, sessionId, restrictedView, actor.userId());
             try {
                 int planned = 0;
                 int heldRows = 0;
@@ -182,13 +201,11 @@ public final class GroupingService {
                     }
                 }
                 faults.reach(GroupingFaults.Point.BEFORE_FINISH, runId, null, 0);
-                ctx.tx().executeWithoutResult(status ->
-                        ctx.runs().finish(runId, GroupingRun.State.COMPLETED, ctx.clock().instant()));
+                finishRun(sessionId, runId, GroupingRun.State.COMPLETED);
             } catch (RuntimeException e) {
                 // Committed chunks stay; the run is closed as interrupted and a new run continues from them.
                 try {
-                    ctx.tx().executeWithoutResult(status ->
-                            ctx.runs().finish(runId, GroupingRun.State.INTERRUPTED, ctx.clock().instant()));
+                    finishRun(sessionId, runId, GroupingRun.State.INTERRUPTED);
                 } catch (RuntimeException suppressed) {
                     e.addSuppressed(suppressed);
                 }
@@ -196,6 +213,34 @@ public final class GroupingService {
             }
             return ctx.runs().find(runId).orElseThrow();
         }
+    }
+
+    // ---- run-state transitions (B-9) ----------------------------------------------------------------
+
+    /** Runs {@code transition} in its own transaction after taking the capture session's row lock (B-9). */
+    private void underSessionLock(UUID sessionId, Runnable transition) {
+        ctx.tx().executeWithoutResult(status -> {
+            ctx.sessions().lock(sessionId).orElseThrow(() -> new NotFoundException("The capture session"));
+            transition.run();
+        });
+    }
+
+    /** Closes the session's RUNNING runs as INTERRUPTED (B-9: waits for any chunk in progress to commit). */
+    void closeStaleRuns(UUID sessionId) {
+        underSessionLock(sessionId, () -> ctx.runs().closeStale(sessionId, ctx.clock().instant()));
+    }
+
+    /** Starts a run as the session's only current run, closing any other RUNNING run in the same transaction. */
+    void startRun(UUID runId, UUID sessionId, boolean restrictedView, UUID by) {
+        underSessionLock(sessionId, () -> {
+            ctx.runs().closeStale(sessionId, ctx.clock().instant());
+            ctx.runs().start(runId, sessionId, restrictedView, ctx.clock().instant(), by);
+        });
+    }
+
+    /** Finishes a run if it is still RUNNING (B-9: waits for any chunk in progress to commit). */
+    void finishRun(UUID sessionId, UUID runId, GroupingRun.State state) {
+        underSessionLock(sessionId, () -> ctx.runs().finish(runId, state, ctx.clock().instant()));
     }
 
     /**
@@ -357,6 +402,11 @@ public final class GroupingService {
         // Lock order: session, worksheet rows, Files (shared), Record - the same order as every other path that
         // takes more than one of these.
         CaptureSession session = ctx.sessions().lock(sessionId).orElseThrow(() -> new NotFoundException("The capture session"));
+        // B-9: under that lock, which every run-state transition also takes, this run must be the session's current
+        // run, and it stays so until this transaction ends. Checked before anything is locked or written.
+        if (!ctx.runs().isCurrent(runId, sessionId)) {
+            throw new RunNotCurrent();
+        }
         for (PlanRow p : chunk) {
             CaptureRow now = ctx.sessions().lockRow(p.row().fileId()).orElse(null);
             if (now == null || now.applied() || now.version() != p.row().version()
@@ -432,7 +482,11 @@ public final class GroupingService {
             }
         }
         records.touch(ctx.records().find(record.recordId()).orElseThrow());
-        ctx.runs().recordChunk(runId, g.key, number, record.recordId(), created, chunk.size(), last, ctx.clock().instant());
+        if (!ctx.runs().recordChunk(runId, g.key, number, record.recordId(), created, chunk.size(), last,
+                ctx.clock().instant())) {
+            // B-9: the run's counters were not updated, so nothing of this chunk may commit.
+            throw new RunNotCurrent();
+        }
         faults.reach(GroupingFaults.Point.BEFORE_CHUNK_COMMIT, runId, g.key, number);
         if (created) {
             g.targetRecordId = record.recordId();

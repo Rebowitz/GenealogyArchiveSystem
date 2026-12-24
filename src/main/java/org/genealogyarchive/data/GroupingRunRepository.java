@@ -35,6 +35,12 @@ public final class GroupingRunRepository {
         this.jdbc = JdbcClient.create(dataSource);
     }
 
+    /*
+     * B-9 (Architecture C contract s.4.3): the run-state transitions start, finish and closeStale are called only in
+     * a transaction that already holds the capture session's row lock (GroupingService takes it), so they serialise
+     * with every grouping chunk, which verifies its run is current under that same lock.
+     */
+
     public void start(UUID runId, UUID sessionId, boolean restrictedView, Instant at, UUID by) {
         jdbc.sql("""
                 INSERT INTO gas.grouping_run (run_id, capture_session_id, restricted_view, started_at, started_by)
@@ -86,9 +92,27 @@ public final class GroupingRunRepository {
                 .param("run", runId).update();
     }
 
-    /** Records one committed chunk and the run's counters, in the transaction that applied it. */
-    public void recordChunk(UUID runId, String groupKey, int chunkNumber, UUID recordId, boolean created,
-                            int rowsApplied, boolean groupCompleted, Instant at) {
+    /**
+     * B-9: true only if {@code runId} is a RUNNING run of {@code sessionId} and the session has no other RUNNING
+     * run. A missing run, a run of another session, a finished run or two RUNNING runs (ambiguous) are all false.
+     * Meaningful only while the caller holds the capture session's row lock, which every run-state transition also
+     * takes, so the answer stays true until the caller's transaction ends.
+     */
+    public boolean isCurrent(UUID runId, UUID sessionId) {
+        return jdbc.sql("""
+                SELECT count(*) FILTER (WHERE run_id = :run) = 1 AND count(*) = 1
+                  FROM gas.grouping_run WHERE capture_session_id = :s AND state = 'RUNNING'
+                """).param("run", runId).param("s", sessionId).query(Boolean.class).single();
+    }
+
+    /**
+     * Records one committed chunk and the run's counters, in the transaction that applied it.
+     *
+     * @return false if the run's counters were not updated (the run is no longer RUNNING); the caller must then
+     *         roll back the whole chunk (B-9)
+     */
+    public boolean recordChunk(UUID runId, String groupKey, int chunkNumber, UUID recordId, boolean created,
+                               int rowsApplied, boolean groupCompleted, Instant at) {
         jdbc.sql("""
                 INSERT INTO gas.grouping_run_group (run_id, group_key, chunk_number, record_id, created, rows_applied,
                     group_completed, completed_at)
@@ -96,12 +120,12 @@ public final class GroupingRunRepository {
                 """).param("run", runId).param("k", groupKey).param("c", chunkNumber).param("r", recordId)
                 .param("created", created).param("applied", rowsApplied).param("done", groupCompleted)
                 .param("at", Rows.param(at)).update();
-        jdbc.sql("""
+        return jdbc.sql("""
                 UPDATE gas.grouping_run SET rows_applied = rows_applied + :a,
                        records_created = records_created + :cr, records_extended = records_extended + :ex
                  WHERE run_id = :run AND state = 'RUNNING'
                 """).param("a", rowsApplied).param("cr", created ? 1 : 0)
-                .param("ex", !created && chunkNumber == 1 ? 1 : 0).param("run", runId).update();
+                .param("ex", !created && chunkNumber == 1 ? 1 : 0).param("run", runId).update() == 1;
     }
 
     /** Counts a group held during the run (it became dependent on something the starter may not see). */
@@ -123,8 +147,9 @@ public final class GroupingRunRepository {
     }
 
     /**
-     * Closes runs of the session left RUNNING by a process that stopped (called only while holding the session's
-     * grouping lock, so no live run can be among them). Their committed chunks stay as recorded.
+     * Closes runs of the session left RUNNING by a process that stopped, or superseded by a new run. Called while
+     * holding the session's grouping lock and, in the same transaction, the capture session's row lock (B-9), so no
+     * chunk of a closed run is in progress or can commit afterwards. Their committed chunks stay as recorded.
      */
     public int closeStale(UUID sessionId, Instant at) {
         return jdbc.sql("""
