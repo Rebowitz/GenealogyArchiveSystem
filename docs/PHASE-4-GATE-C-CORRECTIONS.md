@@ -25,3 +25,42 @@ at the **Gate C realistic renewal-load assessment**.
 **Status.** OPEN. No builder response or correction has been made. Assignment 54 does not authorize the timing
 correction or load work. Nothing in the C1 records should be read as saying that the renewal interval guarantees a
 fixed number of successful passes, or as establishing production capacity.
+
+## Assignment 55: independent C2 implementation review
+
+Report: `Gate-C-D4-46-Assignment-55-Independent-C2-Implementation-Review.md` (11,108 bytes, SHA-256
+`b44c4375260e83ace8f1a19431c63a64c257fec960ac7097fbb870a1471338d0`). Verdict: **CORRECTIONS REQUIRED — MATERIAL C2
+IMPLEMENTATION DEFECT**, at `cbd9c2ed2b408ffbf143904dd61672fd19bb7439`. The owner accepted the review and retained
+the verdict (D4-46 Assignment 56, which commissions one bounded correction of 55-01).
+
+### 55-01
+
+**Finding (verbatim, Assignment 55; heading "55-01 · BLOCKING · C2 grouping authority"):**
+
+**Basis.** Architecture C §4.3 B-8/B-9, Phase 3 completion lines 58–66 and grouping requirements R-004/R-005. The advisory lock excludes competing live database sessions. Losing that session does not stop the application thread. Phase 3 admits one grouping run per session and allows interruption of a stale run. A replacement still holding the lock is not stale. B-9 requires the chunk's own RUNNING run to be current. A stale caller cannot establish that premise by first displacing the valid holder.
+
+**Product path.** CaptureSessionController:176 calls GroupingService.apply. After permission, session and optional visible cutoff checks, apply:166–178 acquires OperationLocks.tryLock once. Its Held handle retains a dedicated connection for eventual release (OperationLocks:114–146). The database work uses separate transaction connections. Neither underSessionLock nor its startup callbacks establish continued entitlement to change the lifecycle. The following are source-derived schedules, not newly executed tests.
+
+1. **Loss before closure.** A acquires the advisory lock and loses its session before line 173. B acquires it, registers and remains RUNNING. A resumes. Lines 229–230 and GroupingRunRepository:154–158 interrupt every RUNNING row for the session, including B. A can cause this durable change even if its subsequent plan fails and A never registers.
+2. **Loss after closure.** A already closed stale runs, then loses the session before registration, including during planning. Pause A at BEFORE_PLAN for a concrete example. B acquires, registers and pauses at AFTER_PLAN with eligible rows untouched. A resumes, plans and calls startRun:234–238. That transaction interrupts B and inserts A. A now passes isCurrent and can commit Records, links, worksheet marks and accounting while B still owns the advisory lock. B's next chunk refuses. If B already committed chunks those remain, but B can lose its remaining work. A wider apply request can also proceed beyond B's narrower cutoff under A's own permissions.
+
+A row lock orders these actions without determining which starter is entitled to perform them. The first exposure exists at initial closure. C2's additional unconditional close at registration makes the second displacement explicit. This is a lifecycle correctness defect even with perfectly serialized chunks. No duplicate archival effect or visibility breach is required to establish it. No evidence establishes that it occurred in production.
+
+**Minimum correction and closure.** Restrict correction to startup authority at both stale closure and registration, including intervening planning and waits for the session row. A former holder must be unable to interrupt a legitimate successor, register over it or derive effects from that registration. Require authority effective at the transition, without a gap between checking and acting. Removing just the second close leaves the first exposure. Preserve authorized stale-run recovery, the existing chunk checks, prior commits and legitimate replacement progress. Demonstrate both loss windows through actual competing apply calls with advisory backend loss. Confirm B stays current and completes, A cannot displace it or leave new effects, and the same refusal holds if A's planning fails after the first window. Retain the registered-run and rollback regressions. No global registry, broader redesign or new work is authorized here.
+
+**Builder response (Assignment 56).** Corrected at `11d516cb8644ca5e349ff7fae8289c8c08bf23c0`. Stale-run closure and
+run registration now each run in their own transaction in the database session that holds the capture session's
+grouping advisory lock (`OperationLocks.tryLockSession` / `SessionHeld`). Inside that transaction, after the capture
+session row lock, the session verifies in `pg_locks` that it holds the lock. A runner whose lock session was lost
+cannot commit either change: PostgreSQL ends the session, which releases the lock and rolls back any open transaction
+of it, before another runner can take the lock, and the runner's next statement in that session fails. No check is
+separated from the change it authorizes. Chunk revalidation, `finishRun`, rollback and accounting are unchanged.
+`tryLock` and `tryLockAll` are unchanged.
+
+**Evidence.** Three tests in `C2GroupingCurrentRunIT` (`f55_01_…`), each with actual advisory backend loss: loss
+before stale-run closure, loss between the closure and registration, and loss inside the registration transaction
+after the check. CI run 51527284911 (attempt 1) at `11d516c` succeeded in all four cells, with 861 tests per cell
+(426 unit and 435 integration). Details are in the Assignment 56 correction record.
+
+**Status.** OPEN until focused independent reverification of 55-01. This builder response is not that
+reverification.
