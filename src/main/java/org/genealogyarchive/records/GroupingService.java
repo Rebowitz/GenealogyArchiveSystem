@@ -64,6 +64,13 @@ import java.util.UUID;
  * (closing stale runs, starting, finishing) takes that same session row lock first, so none can change the answer
  * before the chunk commits. Starting a run closes any other RUNNING run of the session in the same transaction, so
  * the newest started run is the session's only current run. Committed chunks of a closed run stay.
+ * <p><b>Startup authority (finding 55-01).</b> Only the holder of the session's grouping lock may close stale runs or
+ * register a run, and it must hold the lock when that change commits, not merely when it was taken: a runner whose
+ * lock session was lost must not interrupt or supersede its legitimate replacement. Both startup transactions
+ * therefore run in the database session that holds the advisory lock ({@link OperationLocks.SessionHeld}), and verify
+ * there, under the session row lock, that the lock is held. If that session is lost the lock is released only as
+ * PostgreSQL ends the session and rolls back its open transaction, so a lost runner's closure or registration can
+ * never commit, and no later startup statement of it can run.
  */
 public final class GroupingService {
 
@@ -163,19 +170,20 @@ public final class GroupingService {
             }
             cutoffSequence = cutoff.get().sequence();
         }
-        Optional<OperationLocks.Held> held = ctx.locks().tryLock(LOCK_NAMESPACE, sessionId);
+        Optional<OperationLocks.SessionHeld> held = lockSession(sessionId);
         if (held.isEmpty()) {
             throw new RuleViolationException("Grouping is already running for this capture session.");
         }
-        try (OperationLocks.Held lock = held.get()) {
+        try (OperationLocks.SessionHeld lock = held.get()) {
             UUID runId = GlobalIds.newId();
             boolean restrictedView = AccessPolicy.allows(actor, Permission.VIEW_RESTRICTED_FILES);
-            closeStaleRuns(sessionId);
+            faults.reachStartup(GroupingFaults.StartupPoint.BEFORE_STALE_CLOSE, null);
+            closeStaleRuns(lock, sessionId);
             faults.reach(GroupingFaults.Point.BEFORE_PLAN, null, null, 0);
             // Planned before the run is recorded: a cutoff missing from the snapshot rejects the request with
             // nothing applied and no run started (GAS-P3-005).
             Plan plan = plan(actor, sessionId, throughFileId, cutoffSequence);
-            startRun(runId, sessionId, restrictedView, actor.userId());
+            startRun(lock, runId, sessionId, restrictedView, actor.userId());
             try {
                 int planned = 0;
                 int heldRows = 0;
@@ -225,16 +233,34 @@ public final class GroupingService {
         });
     }
 
+    /** Takes the session's grouping lock without waiting (one run per session at a time). */
+    Optional<OperationLocks.SessionHeld> lockSession(UUID sessionId) {
+        return ctx.locks().tryLockSession(LOCK_NAMESPACE, sessionId);
+    }
+
+    /**
+     * Startup authority (finding 55-01): runs {@code transition} in its own transaction in the database session that
+     * holds the grouping lock, after taking the capture session's row lock and verifying there that the lock is held.
+     * The transaction can commit only while that session, and with it the lock, lives.
+     */
+    private void underStartupAuthority(OperationLocks.SessionHeld lock, UUID sessionId, Runnable transition) {
+        lock.inLockSession(() -> underSessionLock(sessionId, () -> {
+            lock.requireHeld();
+            transition.run();
+        }));
+    }
+
     /** Closes the session's RUNNING runs as INTERRUPTED (B-9: waits for any chunk in progress to commit). */
-    void closeStaleRuns(UUID sessionId) {
-        underSessionLock(sessionId, () -> ctx.runs().closeStale(sessionId, ctx.clock().instant()));
+    void closeStaleRuns(OperationLocks.SessionHeld lock, UUID sessionId) {
+        underStartupAuthority(lock, sessionId, () -> ctx.runs().closeStale(sessionId, ctx.clock().instant()));
     }
 
     /** Starts a run as the session's only current run, closing any other RUNNING run in the same transaction. */
-    void startRun(UUID runId, UUID sessionId, boolean restrictedView, UUID by) {
-        underSessionLock(sessionId, () -> {
+    void startRun(OperationLocks.SessionHeld lock, UUID runId, UUID sessionId, boolean restrictedView, UUID by) {
+        underStartupAuthority(lock, sessionId, () -> {
             ctx.runs().closeStale(sessionId, ctx.clock().instant());
             ctx.runs().start(runId, sessionId, restrictedView, ctx.clock().instant(), by);
+            faults.reachStartup(GroupingFaults.StartupPoint.BEFORE_START_COMMIT, runId);
         });
     }
 

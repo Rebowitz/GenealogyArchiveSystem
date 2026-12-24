@@ -1,5 +1,8 @@
 package org.genealogyarchive.data;
 
+import org.springframework.jdbc.datasource.ConnectionHolder;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -131,6 +134,131 @@ public final class OperationLocks {
             }
             Connection held = c;
             return Optional.of(() -> release(held, key));
+        } catch (SQLException e) {
+            closeQuietly(c);
+            throw new IllegalStateException("Could not take an operation lock: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * A held lock whose own database session also carries the work that the lock authorizes (finding 55-01: grouping
+     * startup authority). A session-level advisory lock excludes other live sessions only while the session holding it
+     * lives; the application thread does not learn that the session was lost. Work run through {@link #inLockSession}
+     * therefore runs in that very session, so it can commit only while the lock is held: if the session ends, the lock
+     * is released and any transaction in progress in it is rolled back by PostgreSQL, before any other session can take
+     * the lock.
+     */
+    public interface SessionHeld extends Held {
+
+        /**
+         * Runs {@code work} with this lock's connection bound as the calling thread's connection of this class's
+         * DataSource, so a transaction {@code work} begins through a transaction manager over that same DataSource
+         * (and the repositories over it) runs in the session holding the lock. Refused before any effect if the thread
+         * is already in a transaction or has a connection of that DataSource bound. The connection is unbound
+         * afterwards and stays with the lock until {@link #close()}.
+         */
+        void inLockSession(Runnable work);
+
+        /**
+         * Inside a transaction begun in {@link #inLockSession}: verifies on the database that the session running the
+         * transaction is this lock's session and holds the lock now. Because that session keeps the lock until it ends,
+         * and its end rolls the transaction back, the lock then stays held until the transaction ends.
+         *
+         * @throws LockNotHeld if not
+         */
+        void requireHeld();
+    }
+
+    /** The work was not running in a transaction of the session holding the lock, or that session does not hold it. */
+    public static final class LockNotHeld extends IllegalStateException {
+        LockNotHeld(String key) {
+            super("The operation lock " + key + " is not held by the database session of this transaction; nothing was done");
+        }
+    }
+
+    /**
+     * Like {@link #tryLock}, but the returned lock can also run transactions in its own database session (see
+     * {@link SessionHeld}). Taken, held and released exactly as {@link #tryLock}.
+     *
+     * @return the held lock, or empty if another process holds it
+     */
+    public Optional<SessionHeld> tryLockSession(String namespace, UUID id) {
+        String key = key(namespace, id);
+        Connection c = acquire(key);
+        if (c == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new SessionHeld() {
+            @Override
+            public void inLockSession(Runnable work) {
+                if (TransactionSynchronizationManager.isActualTransactionActive()
+                        || TransactionSynchronizationManager.isSynchronizationActive()
+                        || TransactionSynchronizationManager.hasResource(dataSource)) {
+                    throw new IllegalStateException("Work in the session of operation lock " + key
+                            + " must begin outside any transaction; nothing was done");
+                }
+                TransactionSynchronizationManager.bindResource(dataSource, new ConnectionHolder(c));
+                try {
+                    work.run();
+                } finally {
+                    TransactionSynchronizationManager.unbindResource(dataSource);
+                }
+            }
+
+            @Override
+            public void requireHeld() {
+                Object bound = TransactionSynchronizationManager.getResource(dataSource);
+                if (!TransactionSynchronizationManager.isActualTransactionActive()
+                        || !(bound instanceof ConnectionHolder h) || h.getConnection() != c) {
+                    throw new LockNotHeld(key);
+                }
+                boolean held;
+                try (PreparedStatement ps = c.prepareStatement("""
+                        WITH k AS (SELECT %s AS v)
+                        SELECT EXISTS (SELECT 1 FROM pg_locks l, k
+                         WHERE l.locktype = 'advisory' AND l.granted AND l.pid = pg_backend_pid() AND l.objsubid = 1
+                           AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                           AND l.classid::bigint = ((k.v >> 32) & 4294967295) AND l.objid::bigint = (k.v & 4294967295))
+                        """.formatted(KEY_SQL))) {
+                    ps.setString(1, key);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        rs.next();
+                        held = rs.getBoolean(1);
+                    }
+                } catch (SQLException e) {
+                    throw new IllegalStateException("Could not verify the operation lock " + key + ": " + e.getMessage(), e);
+                }
+                if (!held) {
+                    throw new LockNotHeld(key);
+                }
+            }
+
+            @Override
+            public void close() {
+                release(c, key);
+            }
+        });
+    }
+
+    /** As {@link #tryLock} takes the lock: the connection holding it, or null (and no connection kept) if busy. */
+    private Connection acquire(String key) {
+        Connection c = null;
+        try {
+            c = dataSource.getConnection();
+            c.setAutoCommit(true);
+            boolean locked;
+            try (PreparedStatement ps = c.prepareStatement("SELECT pg_try_advisory_lock(hashtextextended(?, 7340))")) {
+                ps.setString(1, key);
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    locked = rs.getBoolean(1);
+                }
+            }
+            if (!locked) {
+                c.close();
+                return null;
+            }
+            return c;
         } catch (SQLException e) {
             closeQuietly(c);
             throw new IllegalStateException("Could not take an operation lock: " + e.getMessage(), e);

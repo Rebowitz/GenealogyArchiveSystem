@@ -8,7 +8,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.TransactionException;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -22,6 +24,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
@@ -39,6 +42,9 @@ import static org.assertj.core.api.Assertions.assertThat;
  * timing. The principal late-runner test loses runner A's grouping-session ownership for real: it terminates the
  * database backend holding A's advisory lock, positively identified by lock key and scratch database. Tests marked
  * SIMULATED instead drive a transition or a write directly, as stated in each.
+ * <p>Finding 55-01 (startup authority): a runner whose grouping lock session was lost must not close stale runs,
+ * register a run or derive chunk authority from a registration. The {@code f55_01_} tests lose runner A's lock
+ * session for real in each startup window, let runner B take the lock and register, then resume A.
  */
 class C2GroupingCurrentRunIT {
 
@@ -102,6 +108,46 @@ class C2GroupingCurrentRunIT {
             if (p == point && (groupKey == null || groupKey.equals(key)) && reached.getCount() > 0) {
                 runId.set(run);
                 atPause.accept(run);
+                reached.countDown();
+                try {
+                    if (!resume.await(WAIT_SECONDS, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("test pause was never released");
+                    }
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+            }
+        }
+
+        void awaitReached() throws InterruptedException {
+            assertThat(reached.await(WAIT_SECONDS, TimeUnit.SECONDS)).as("pause " + point + " reached").isTrue();
+        }
+    }
+
+    /** A pause at one startup point (55-01); records every ordinary point reached after it. */
+    private static final class StartupPause implements GroupingFaults {
+        final GroupingFaults.StartupPoint point;
+        final CountDownLatch reached = new CountDownLatch(1);
+        final CountDownLatch resume = new CountDownLatch(1);
+        final AtomicReference<UUID> runId = new AtomicReference<>();
+        final List<GroupingFaults.Point> after = new CopyOnWriteArrayList<>();
+
+        StartupPause(GroupingFaults.StartupPoint point) {
+            this.point = point;
+        }
+
+        @Override
+        public void reach(GroupingFaults.Point p, UUID run, String key, int chunk) {
+            if (reached.getCount() == 0) {
+                after.add(p);
+            }
+        }
+
+        @Override
+        public void reachStartup(GroupingFaults.StartupPoint p, UUID run) {
+            if (p == point && reached.getCount() > 0) {
+                runId.set(run);
                 reached.countDown();
                 try {
                     if (!resume.await(WAIT_SECONDS, TimeUnit.SECONDS)) {
@@ -239,6 +285,52 @@ class C2GroupingCurrentRunIT {
                 Thread.sleep(20);
             }
         }
+    }
+
+    /** The pg_stat_activity state of the one backend holding the session's grouping lock. */
+    private String groupingLockHolderState(UUID sessionId) throws SQLException {
+        try (Connection c = direct()) {
+            List<Integer> holders = groupingLockHolders(c, sessionId);
+            assertThat(holders).as("exactly one holder of the grouping lock").hasSize(1);
+            try (PreparedStatement ps = c.prepareStatement("SELECT state FROM pg_stat_activity WHERE pid = ?")) {
+                ps.setInt(1, holders.get(0));
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    return rs.getString(1);
+                }
+            }
+        }
+    }
+
+    /** Every run of the session, as "run_id:state", oldest first. */
+    private List<String> sessionRuns(Scenario sc) {
+        return jdbc.sql("""
+                SELECT run_id || ':' || state FROM gas.grouping_run WHERE capture_session_id = :s
+                 ORDER BY started_at, run_id
+                """).param("s", sc.id()).query(String.class).list();
+    }
+
+    /** A runner that lost its lock session fails on that session's connection: neither a B-9 refusal nor a success. */
+    private static void assertRefusedByLostLockSession(Throwable failure) {
+        assertThat(failure).as("A refuses: its grouping lock session is gone").isNotNull()
+                .isInstanceOfAny(DataAccessException.class, TransactionException.class)
+                .isNotInstanceOf(GroupingService.RunNotCurrent.class);
+    }
+
+    /** B, legitimately holding the lock, completes all six rows under its own run. */
+    private void assertReplacementCompletes(Runner b, Pause bPlanned, Scenario sc) throws InterruptedException {
+        UUID runB = bPlanned.runId.get();
+        bPlanned.resume.countDown();
+        b.join();
+        assertThat(b.failure.get()).isNull();
+        assertThat(b.run().runId()).isEqualTo(runB);
+        assertThat(b.run().state()).isEqualTo(GroupingRun.State.COMPLETED);
+        assertThat(b.run().rowsApplied()).isEqualTo(6);
+        assertThat(b.run().recordsCreated()).isEqualTo(3);
+        for (ArchivalFile f : sc.files()) {
+            assertThat(row(f).appliedRunId()).isEqualTo(runB);
+        }
+        assertAppliedExactlyOnce(sc);
     }
 
     private CaptureRow row(ArchivalFile f) {
@@ -398,6 +490,9 @@ class C2GroupingCurrentRunIT {
      * thread, not by a second runner). Runner A pauses inside its first chunk transaction after the current-run check
      * and all effects, before commit. Each transition must wait on the session lock (observed in pg_stat_activity),
      * so A's chunk commits as current with its counters; the transition then applies and A's next chunk refuses.
+     * <p>Since 55-01 the startup transitions (CLOSE_STALE, START) require the session's grouping lock, held in the
+     * session that runs them: for those two, A's lock session is first actually lost (A's chunk runs on another
+     * connection and is unaffected), and the transition takes the lock and runs as its holder. FINISH needs no lock.
      */
     @Test
     void c2_lifecycleTransitionsCannotInvalidateAChunkInProgress() throws Exception {
@@ -409,10 +504,21 @@ class C2GroupingCurrentRunIT {
             inChunk.awaitReached();
             UUID runA = inChunk.runId.get();
             UUID other = UUID.randomUUID();
+            if (t != Transition.FINISH) {
+                loseGroupingOwnership(sc.id());
+            }
             Runner transition = Runner.start(() -> {
                 switch (t) {
-                    case CLOSE_STALE -> grouping.closeStaleRuns(sc.id());
-                    case START -> grouping.startRun(other, sc.id(), true, rx.admin.userId());
+                    case CLOSE_STALE -> {
+                        try (OperationLocks.SessionHeld lock = grouping.lockSession(sc.id()).orElseThrow()) {
+                            grouping.closeStaleRuns(lock, sc.id());
+                        }
+                    }
+                    case START -> {
+                        try (OperationLocks.SessionHeld lock = grouping.lockSession(sc.id()).orElseThrow()) {
+                            grouping.startRun(lock, other, sc.id(), true, rx.admin.userId());
+                        }
+                    }
                     case FINISH -> grouping.finishRun(sc.id(), runA, GroupingRun.State.INTERRUPTED);
                 }
             });
@@ -468,7 +574,10 @@ class C2GroupingCurrentRunIT {
         assertThat(ctx.runs().isCurrent(r2, sc.id())).isTrue();
         // The service's start makes the new run the only current one.
         UUID r3 = UUID.randomUUID();
-        rx.grouping(GroupingFaults.NONE).startRun(r3, sc.id(), true, rx.admin.userId());
+        GroupingService grouping = rx.grouping(GroupingFaults.NONE);
+        try (OperationLocks.SessionHeld lock = grouping.lockSession(sc.id()).orElseThrow()) {
+            grouping.startRun(lock, r3, sc.id(), true, rx.admin.userId());
+        }
         assertThat(runOf(r2).state()).isEqualTo(GroupingRun.State.INTERRUPTED);
         assertThat(ctx.runs().isCurrent(r3, sc.id())).isTrue();
     }
@@ -556,5 +665,123 @@ class C2GroupingCurrentRunIT {
         GroupingRun next = rx.records().grouping().apply(rx.admin, sc.id());
         assertThat(next.state()).isEqualTo(GroupingRun.State.COMPLETED);
         assertAppliedExactlyOnce(sc);
+    }
+
+    // ---- finding 55-01: startup authority -------------------------------------------------------
+
+    /**
+     * 55-01 window A, ACTUAL session loss before stale-run closure. Runner A takes the grouping lock and pauses before
+     * closing stale runs; the backend holding A's lock is terminated; runner B takes the lock, closes stale runs,
+     * plans, registers and pauses with every row unapplied; A resumes. A's closure runs in its lost lock session, so it
+     * fails at its first statement: A does not interrupt B, plan, register or apply anything. B stays the session's
+     * only current run and completes.
+     */
+    @Test
+    void f55_01_runnerThatLostItsLockBeforeStaleClosureCannotInterruptTheReplacement() throws Exception {
+        Scenario sc = threeGroups();
+        var ctx = rx.records().context();
+        StartupPause aStart = new StartupPause(GroupingFaults.StartupPoint.BEFORE_STALE_CLOSE);
+        Runner a = Runner.apply(rx.grouping(aStart), rx, sc.id());
+        aStart.awaitReached();
+        assertThat(groupingLockHolderState(sc.id())).as("A's lock session, idle before closure").isEqualTo("idle");
+        loseGroupingOwnership(sc.id());
+
+        Pause bPlanned = new Pause(GroupingFaults.Point.AFTER_PLAN, null);
+        Runner b = Runner.apply(rx.grouping(bPlanned), rx, sc.id());
+        bPlanned.awaitReached();
+        UUID runB = bPlanned.runId.get();
+        assertThat(sessionRuns(sc)).containsExactly(runB + ":RUNNING");
+        assertThat(ctx.runs().isCurrent(runB, sc.id())).isTrue();
+        Effects before = effects(sc);
+        assertThat(before.appliedRows()).isZero();
+
+        aStart.resume.countDown();
+        a.join();
+        assertRefusedByLostLockSession(a.failure.get());
+        assertThat(aStart.after).as("A never planned, registered or applied").isEmpty();
+        assertThat(sessionRuns(sc)).as("B not interrupted; no run of A").containsExactly(runB + ":RUNNING");
+        assertThat(ctx.runs().isCurrent(runB, sc.id())).isTrue();
+        assertThat(effects(sc)).isEqualTo(before);
+
+        assertReplacementCompletes(b, bPlanned, sc);
+    }
+
+    /**
+     * 55-01 window B, ACTUAL session loss between stale-run closure and registration. A stale RUNNING run is left by a
+     * stopped process (SIMULATED: inserted directly). Runner A takes the lock and performs its authorized closure of
+     * that run, then pauses before planning; A's lock backend is terminated; runner B takes the lock, registers and
+     * pauses with every row unapplied; A resumes, plans and attempts its late registration. The registration runs in
+     * A's lost lock session and fails: A neither supersedes B nor registers, so it gains no chunk authority and applies
+     * nothing. B completes.
+     */
+    @Test
+    void f55_01_runnerThatLostItsLockBeforeRegistrationCannotSupersedeTheReplacement() throws Exception {
+        Scenario sc = threeGroups();
+        var ctx = rx.records().context();
+        UUID stale = UUID.randomUUID();
+        ctx.tx().executeWithoutResult(s -> ctx.runs().start(stale, sc.id(), true, Instant.now(), rx.admin.userId()));
+        Pause aBeforePlan = new Pause(GroupingFaults.Point.BEFORE_PLAN, null);
+        Runner a = Runner.apply(rx.grouping(aBeforePlan), rx, sc.id());
+        aBeforePlan.awaitReached();
+        assertThat(sessionRuns(sc)).as("A's authorized closure").containsExactly(stale + ":INTERRUPTED");
+        loseGroupingOwnership(sc.id());
+
+        Pause bPlanned = new Pause(GroupingFaults.Point.AFTER_PLAN, null);
+        Runner b = Runner.apply(rx.grouping(bPlanned), rx, sc.id());
+        bPlanned.awaitReached();
+        UUID runB = bPlanned.runId.get();
+        assertThat(sessionRuns(sc)).containsExactly(stale + ":INTERRUPTED", runB + ":RUNNING");
+        Effects before = effects(sc);
+        assertThat(before.appliedRows()).isZero();
+
+        aBeforePlan.resume.countDown();
+        a.join();
+        assertRefusedByLostLockSession(a.failure.get());
+        assertThat(sessionRuns(sc)).as("B not superseded; no run of A")
+                .containsExactly(stale + ":INTERRUPTED", runB + ":RUNNING");
+        assertThat(ctx.runs().isCurrent(runB, sc.id())).isTrue();
+        assertThat(effects(sc)).isEqualTo(before);
+
+        assertReplacementCompletes(b, bPlanned, sc);
+    }
+
+    /**
+     * 55-01 check-to-mutation race at registration, ACTUAL session loss. Runner A pauses inside its start transaction,
+     * after verifying there that it holds the lock, closing other RUNNING runs and inserting its run, before commit.
+     * That transaction is observed running in A's lock session ("idle in transaction"). The backend is terminated,
+     * which ends the transaction together with the lock: runner B takes the lock and registers. A resumes and its
+     * commit fails; its run never existed, and B completes. A passed check therefore cannot be followed by a mutation
+     * committed without the lock.
+     */
+    @Test
+    void f55_01_startupAuthorityLostAfterTheCheckCannotCommitTheRegistration() throws Exception {
+        Scenario sc = threeGroups();
+        var ctx = rx.records().context();
+        StartupPause aInStart = new StartupPause(GroupingFaults.StartupPoint.BEFORE_START_COMMIT);
+        Runner a = Runner.apply(rx.grouping(aInStart), rx, sc.id());
+        aInStart.awaitReached();
+        UUID runA = aInStart.runId.get();
+        assertThat(groupingLockHolderState(sc.id())).as("A's start transaction runs in its lock session")
+                .isEqualTo("idle in transaction");
+        assertThat(ctx.runs().find(runA)).as("not yet committed").isEmpty();
+        loseGroupingOwnership(sc.id());
+
+        Pause bPlanned = new Pause(GroupingFaults.Point.AFTER_PLAN, null);
+        Runner b = Runner.apply(rx.grouping(bPlanned), rx, sc.id());
+        bPlanned.awaitReached();
+        UUID runB = bPlanned.runId.get();
+        assertThat(sessionRuns(sc)).containsExactly(runB + ":RUNNING");
+        Effects before = effects(sc);
+
+        aInStart.resume.countDown();
+        a.join();
+        assertRefusedByLostLockSession(a.failure.get());
+        assertThat(aInStart.after).as("A never planned its run or applied").isEmpty();
+        assertThat(ctx.runs().find(runA)).as("A's registration never committed").isEmpty();
+        assertThat(sessionRuns(sc)).containsExactly(runB + ":RUNNING");
+        assertThat(ctx.runs().isCurrent(runB, sc.id())).isTrue();
+        assertThat(effects(sc)).isEqualTo(before);
+
+        assertReplacementCompletes(b, bPlanned, sc);
     }
 }
