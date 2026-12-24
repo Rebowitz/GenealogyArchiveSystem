@@ -17,6 +17,7 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
@@ -61,6 +62,41 @@ public final class IngestionService {
         return Math.max(200, Math.min(5000, quarter));
     }
 
+    /**
+     * Bound on one renewal's wait for its operation row (transaction-local {@code lock_timeout}): a quarter of the
+     * renewal interval, so 50 ms to 1.25 s. A row held by another transaction then delays the renewal of the other
+     * uploads in the same pass by at most this bound, and up to four such rows still fit within one interval. With
+     * the configurable minimum receiving timeout (PT1M) the interval is 5 s, giving at least twelve passes per
+     * timeout; the lease meaning and interval are unchanged.
+     */
+    long renewalLockWaitMillis() {
+        return leaseIntervalMillis() / 4;
+    }
+
+    /**
+     * One renewal pass: each upload this process is receiving is renewed in its own outermost single-row
+     * transaction (contract s.5.4.1), so a failed or busy renewal neither prevents nor undoes the others. A failure
+     * is logged; it is not taken as evidence that any receiver stopped (only the stale-lease predicate in recovery
+     * decides that, from the database clock).
+     *
+     * @param operationIds the uploads this process is receiving, as a snapshot
+     * @return how many leases were renewed
+     */
+    int renewReceiverLeases(List<UUID> operationIds) {
+        Duration lockWait = Duration.ofMillis(renewalLockWaitMillis());
+        int renewed = 0;
+        for (UUID operationId : operationIds) {
+            try {
+                if (ctx.operations().renewReceiver(operationId, lockWait)) {
+                    renewed++;
+                }
+            } catch (RuntimeException e) {
+                log.warn("The receiver lease of upload {} could not be renewed in this pass: {}", operationId, e.getMessage());
+            }
+        }
+        return renewed;
+    }
+
     private synchronized void ensureLeaseRenewer() {
         if (leaseRenewer != null) {
             return;
@@ -73,7 +109,7 @@ public final class IngestionService {
         long interval = leaseIntervalMillis();
         leaseRenewer.scheduleWithFixedDelay(() -> {
             try {
-                ctx.operations().renewReceivers(List.copyOf(receiving));
+                renewReceiverLeases(List.copyOf(receiving));
             } catch (RuntimeException e) {
                 log.warn("Upload receiver leases could not be renewed: {}", e.getMessage());
             }

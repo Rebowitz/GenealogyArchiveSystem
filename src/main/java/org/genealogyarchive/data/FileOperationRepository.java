@@ -87,10 +87,12 @@ public final class FileOperationRepository {
     /** A batch row. */
     private final JdbcClient jdbc;
     private final TransactionTemplate tx;
+    private final OutermostTransactions outermost;
 
     public FileOperationRepository(DataSource dataSource) {
         this.jdbc = JdbcClient.create(dataSource);
         this.tx = Transactions.template(dataSource);
+        this.outermost = new OutermostTransactions(dataSource);
     }
 
     public void insertBatch(UUID batchId, UUID createdBy, UUID volumeId, String note) {
@@ -261,12 +263,25 @@ public final class FileOperationRepository {
 
     /** Records an event without a state change (e.g. a retry attempt or a cleanup note). */
     public void note(UUID operationId, String detail) {
-        tx.executeWithoutResult(s -> {
-            OperationState state = OperationState.valueOf(jdbc.sql(
-                    "SELECT state FROM gas.file_operation WHERE operation_id = :id FOR UPDATE")
-                    .param("id", operationId).query(String.class).single());
-            event(operationId, state, state, detail);
-        });
+        tx.executeWithoutResult(s -> lockedNote(operationId, detail));
+    }
+
+    /**
+     * A terminal request note (contract s.5.4.1): the same event as {@link #note}, written in its own outermost
+     * transaction that locks only this operation's row and takes no prior lock. Refused before any SQL with
+     * {@link OutermostTransactions.NestedTransactionRefused} when a transaction is already active. Notes recorded
+     * inside a business transaction keep using {@link #note}.
+     */
+    public void terminalNote(UUID operationId, String detail) {
+        outermost.executeWithoutResult("the request note of operation " + operationId,
+                s -> lockedNote(operationId, detail));
+    }
+
+    private void lockedNote(UUID operationId, String detail) {
+        OperationState state = OperationState.valueOf(jdbc.sql(
+                "SELECT state FROM gas.file_operation WHERE operation_id = :id FOR UPDATE")
+                .param("id", operationId).query(String.class).single());
+        event(operationId, state, state, detail);
     }
 
     public void incrementAttempts(UUID operationId) {
@@ -280,20 +295,33 @@ public final class FileOperationRepository {
     }
 
     /**
-     * Renews the receiver lease of uploads still being received by a live process (GAS-P2-001). Called
-     * on a timer, independently of byte arrivals, so a live receiver blocked in a read or write keeps
-     * its upload.
+     * Renews the receiver lease of one upload still being received by this live process (GAS-P2-001). Called
+     * on a timer for each such upload, independently of byte arrivals, so a live receiver blocked in a read or
+     * write keeps its upload.
      *
-     * @return how many leases were renewed
+     * <p>Contract s.5.4.1 receiver renewal: each renewal is its own outermost transaction that updates at most
+     * this one row and takes no other lock, so its outcome is independent of every other renewal; there is no
+     * multi-row renewal. Its wait for the row lock is bounded by {@code lockWait} (a transaction-local
+     * {@code lock_timeout}), so a row held by another transaction delays the renewal of other uploads by at most
+     * that bound; the busy row itself is renewed on a later pass. Only RECEIVING rows are renewed, with the
+     * database clock, and only {@code receiver_alive_at} changes (byte progress is {@link #heartbeat}'s).
+     *
+     * @return true if the operation is still RECEIVING and its lease was renewed
+     * @throws OutermostTransactions.NestedTransactionRefused if called inside a transaction (nothing is done)
+     * @throws org.springframework.dao.DataAccessException if the row lock was not obtained within {@code lockWait}
+     *         or the database could not be reached; nothing was renewed
      */
-    public int renewReceivers(java.util.Collection<UUID> operationIds) {
-        if (operationIds.isEmpty()) {
-            return 0;
-        }
-        return jdbc.sql("""
-                UPDATE gas.file_operation SET receiver_alive_at = clock_timestamp()
-                 WHERE state = 'RECEIVING' AND operation_id = ANY (CAST(:ids AS uuid[]))
-                """).param("ids", operationIds.stream().map(UUID::toString).toArray(String[]::new)).update();
+    public boolean renewReceiver(UUID operationId, Duration lockWait) {
+        long waitMillis = Math.max(1, lockWait.toMillis());
+        Boolean renewed = outermost.execute("the receiver lease renewal of operation " + operationId, s -> {
+            jdbc.sql("SELECT set_config('lock_timeout', :wait, true)").param("wait", waitMillis + "ms")
+                    .query(String.class).single();
+            return jdbc.sql("""
+                    UPDATE gas.file_operation SET receiver_alive_at = clock_timestamp()
+                     WHERE operation_id = :id AND state = 'RECEIVING'
+                    """).param("id", operationId).update() == 1;
+        });
+        return Boolean.TRUE.equals(renewed);
     }
 
     /**
@@ -302,9 +330,15 @@ public final class FileOperationRepository {
      * bytes arrive, so it is never selected; a client that stops sending is ended by the receiver
      * itself (the server's read timeout), not by recovery.
      *
+     * <p>Contract s.5.4.1 / T-7: a terminal class. Refused before any SQL, including the candidate query, when a
+     * transaction is already active; each candidate is then abandoned (CAS plus its event, atomically) in its own
+     * outermost transaction, so one operation's outcome never depends on another's.
+     *
      * @return the abandoned operation IDs
+     * @throws OutermostTransactions.NestedTransactionRefused if called inside a transaction (nothing is done)
      */
     public List<UUID> abandonStaleReceiving(Duration grace) {
+        OutermostTransactions.requireOutermost("stale receiving abandonment");
         String stale = """
                  greatest(last_progress_at, coalesce(receiver_alive_at, last_progress_at))
                       < clock_timestamp() - make_interval(secs => CAST(:grace AS double precision))
@@ -313,7 +347,7 @@ public final class FileOperationRepository {
         List<UUID> ids = jdbc.sql("SELECT operation_id FROM gas.file_operation WHERE state = 'RECEIVING' AND " + stale)
                 .param("grace", seconds).query(UUID.class).list();
         return ids.stream().filter(id -> {
-            Boolean ok = tx.execute(s -> {
+            Boolean ok = outermost.execute("the stale receiving abandonment of operation " + id, s -> {
                 int n = jdbc.sql("""
                         UPDATE gas.file_operation
                            SET state = 'ABANDONED', updated_at = clock_timestamp(), completed_at = clock_timestamp(),

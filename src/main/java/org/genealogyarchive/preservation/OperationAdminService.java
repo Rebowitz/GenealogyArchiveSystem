@@ -3,6 +3,7 @@ package org.genealogyarchive.preservation;
 import org.genealogyarchive.access.AccessPolicy;
 import org.genealogyarchive.access.Actor;
 import org.genealogyarchive.access.Permission;
+import org.genealogyarchive.data.OutermostTransactions;
 import org.genealogyarchive.data.QuarantineRepository;
 import org.genealogyarchive.files.ManagedVolume;
 import org.genealogyarchive.files.PortableRelativePath;
@@ -133,11 +134,15 @@ public final class OperationAdminService {
      * Requests cancellation of a BLOCKED or waiting ingest/repair. Nothing is committed; an uncommitted
      * copy is moved to quarantine. The move is done by the worker (the only writer to archival
      * volumes); this records the request and queues it.
+     * <p>The request note is a terminal note (contract s.5.4.1): it runs in its own outermost transaction. Called
+     * inside a transaction, the request is refused before any read, note or queued job
+     * ({@link OutermostTransactions.NestedTransactionRefused}).
      */
     public FileOperation cancel(Actor actor, UUID operationId) {
+        OutermostTransactions.requireOutermost("the cancellation request of operation " + operationId);
         FileOperation op = get(actor, operationId);
         requireCancellable(op);
-        ctx.operations().note(operationId, "cancellation requested by " + actor.label());
+        ctx.operations().terminalNote(operationId, "cancellation requested by " + actor.label());
         ctx.jobs().enqueue(PreservationContext.JOB_CANCEL, "{\"id\":\"" + operationId + "\",\"by\":\""
                 + PreservationContext.jsonSafe(actor.label()) + "\"}", 5);
         return ctx.operations().find(operationId).orElseThrow();
