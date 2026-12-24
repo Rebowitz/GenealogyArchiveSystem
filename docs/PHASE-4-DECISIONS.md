@@ -66,6 +66,9 @@ below. Adoption releases no design, implementation, AU-9 execution, Gate B accep
 **D4-50** (WP1 partial Gate B acceptance and restricted Gate C transition) was **APPROVED** by the owner on
 2026-12-23 (D4-46 Assignment 51, on the Assignment 50 independent results review); see its section below. Gate B is
 accepted in part only; Gate C may begin within the D4-50H boundary; no implementation release is granted (D4-50H).
+**Gate C increment C1** was **ACCEPTED** by the owner on 2026-12-23 (D4-46 Assignment 54, on the Assignment 53
+independent implementation review), components A–D only, at `023bf55`; see its entry below. The same assignment
+released bounded increment C2 (B-9). C2, WP1 and Gate C remain NOT ACCEPTED.
 
 Approval of the decisions does **not** authorize implementation. Phase 4 coding still requires a separate owner
 instruction. See [`PHASE-4-PLAN.md`](PHASE-4-PLAN.md).
@@ -995,6 +998,40 @@ stated credit. The final column applies equally to U on L16 wherever applicable.
 
 **Cross-reference.** This decision is recorded administratively in the `phase-4-gate-b-feasibility` register. That
 branch is not merged.
+
+---
+
+## Owner acceptance (2026-12-23, D4-46 Assignment 54): Gate C increment C1, and the C2 release
+
+**C1 acceptance.** The owner accepted Assignment 53 as the completed independent C1 implementation review and
+accepted **Increment C1, components A–D** (outermost-transaction guard; single-row receiver lease renewal; guarded
+stale-receiving abandonment; guarded request-only cancellation), **at exactly the reviewed commit**:
+
+| Item | Identity |
+|---|---|
+| Accepted C1 commit (`phase-4`) | `023bf55e184bab441ac9a512944f9d5e79768fe2` (parent `408646c`) |
+| Implementation record (Assignment 52) | `Gate-C-D4-46-Assignment-52-C1-Implementation-and-Regression-Record.md` (15,732 bytes, SHA-256 `ae4161a053f84757c2b5b7a3cc9381124a3eaa77c23d65984ed241af1939ea16`) |
+| Independent review (Assignment 53) | `Gate-C-D4-46-Assignment-53-Independent-C1-Implementation-Review.md` (10,991 bytes, SHA-256 `67830d783d082a7d460893b92bdc635fac1232b06f432ca5d9cc76d99fe4fb5a`) |
+| CI regression at the accepted commit | run `51481138741`, attempt 1: four cells, 851 tests each (426 unit + 425 integration), 0 failures |
+| Engineering record (Assignment 51) | `Gate-C-D4-46-Assignment-51-Initiation-and-First-Increment-Engineering-Record.md` (33,656 bytes, SHA-256 `d850feaf47237adacbc0ced070c889f9c12e74215938dc3128301580f4904066`) |
+
+- Acceptance covers that exact scope only. It is not Gate C, WP1 or complete Gate B acceptance, and no production
+  capacity, operating envelope or throughput follows from it.
+- **Finding 53-01** is retained as **MINOR and nonblocking**, with closure at the **Gate C realistic renewal-load
+  assessment**. Its independent wording is transcribed verbatim in `PHASE-4-GATE-C-CORRECTIONS.md`. The renewal
+  interval does **not** guarantee a fixed number of successful renewal passes per receiving timeout, and nothing
+  here establishes production capacity.
+- The retained Gate C obligations of D4-50G and Assignment 52 §6 are unchanged except as C2 addresses B-9.
+
+**C2 release.** The same assignment authorized bounded product implementation of Increment C2: Architecture C
+contract §4.3, B-9 grouping current-run revalidation and the associated late-runner regression, from the accepted
+C1 commit, with no separate design checkpoint, no DDL, dependency, privilege or installer change. Its written review
+plan (EDI §10A.1) is the Assignment 54 commission §7: one consolidated independent implementation review. C2's
+acceptance is the owner's and is not made contingent on, or implied by, this C1 record.
+
+**Holds after this entry:** C1 ACCEPTED (exact scope). C2: released, NOT ACCEPTED. Gate C: NOT ACCEPTED. Gate B:
+PARTIALLY ACCEPTED (D4-50A only). AU-9: NOT AUTHORIZED. WP2: HOLD. Expenditure: NOT AUTHORIZED. All D4-50B and
+D4-50D fail-closed routes remain in force.
 
 ---
 
