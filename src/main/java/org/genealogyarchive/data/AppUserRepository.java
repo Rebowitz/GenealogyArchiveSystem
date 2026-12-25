@@ -4,6 +4,7 @@ import org.genealogyarchive.access.Role;
 import org.genealogyarchive.security.AppUser;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import javax.sql.DataSource;
 import java.time.Instant;
@@ -70,9 +71,32 @@ public final class AppUserRepository {
         return jdbc.sql("SELECT " + COLUMNS + " FROM gas.app_user ORDER BY lower(username)").query(USER).list();
     }
 
-    /** Locks every enabled administrator row; used to keep at least one enabled administrator. */
-    public List<UUID> lockEnabledAdministrators() {
-        return jdbc.sql("SELECT user_id FROM gas.app_user WHERE role = 'ADMINISTRATOR' AND enabled ORDER BY user_id FOR UPDATE")
+    /**
+     * D-LP-9(a) user-administration coordination (OD-1, GAS-P4-003; Gate C increment C3): waits for and takes the
+     * reserved transaction-scoped advisory key {@code pg_advisory_xact_lock(7340, 1)}
+     * ({@link OperationLocks#USER_ADMINISTRATION_KEY}). PostgreSQL releases it at commit or rollback; there is no
+     * explicit unlock. The caller must issue it as the <b>first statement</b> of a new outermost transaction, holding
+     * nothing; it is refused outside a transaction (where it would be released at once) and when the transaction
+     * has already announced a row lock ({@link LockSequence#requireNoneAnnounced}). It is the archive's only blocking
+     * advisory acquisition. No row of {@code app_user} is ever locked explicitly.
+     */
+    public void lockUserAdministration() {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("The user-administration key is transaction-scoped and needs a transaction");
+        }
+        LockSequence.requireNoneAnnounced("The user-administration key");
+        jdbc.sql("SELECT 1 FROM pg_advisory_xact_lock(" + OperationLocks.RESERVED_KEY_CLASS + ", "
+                        + OperationLocks.USER_ADMINISTRATION_KEY + ")")
+                .query(Integer.class).single();
+    }
+
+    /**
+     * The enabled administrators, read by a plain statement with no row lock. Under D-LP-9(a) this is a fresh
+     * READ COMMITTED read issued after the user-administration key is granted, so it sees every earlier
+     * administrator change, which committed before the key was released.
+     */
+    public List<UUID> enabledAdministrators() {
+        return jdbc.sql("SELECT user_id FROM gas.app_user WHERE role = 'ADMINISTRATOR' AND enabled ORDER BY user_id")
                 .query(UUID.class).list();
     }
 

@@ -96,6 +96,25 @@ public final class LockSequence {
         tracker.acquire(new Acquisition(level, table, id, mode));
     }
 
+    /**
+     * Refuses a first acquisition (the D-LP-9(a) user-administration key, Gate C increment C3) when the current
+     * transaction has already announced a row lock here. The caller is required to be the first statement of a new
+     * outermost transaction, so in a correct path nothing is recorded; this is the guard's own check of that contract.
+     *
+     * @param operation what the caller was about to acquire, for the message
+     * @throws LockOrderViolation if a lock has already been announced in this transaction
+     */
+    public static void requireNoneAnnounced(String operation) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            return;
+        }
+        Tracker tracker = (Tracker) TransactionSynchronizationManager.getResource(LockSequence.class);
+        if (tracker != null && !tracker.acquisitions.isEmpty()) {
+            throw new LockOrderViolation(operation + " must be the first lock of its transaction, but "
+                    + tracker.acquisitions + " is already held");
+        }
+    }
+
     /** True if the guard is on in this process. */
     public static boolean guardEnabled() {
         return GUARD;

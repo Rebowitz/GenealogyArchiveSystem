@@ -42,6 +42,21 @@ public final class OperationLocks {
     /** SQL expression turning a key text parameter into the advisory-lock key. */
     public static final String KEY_SQL = "hashtextextended(?, 7340)";
 
+    /**
+     * Class of the reserved <b>two-int4</b> advisory keys. Every key above, and {@code KEY_SQL}, is a single-bigint
+     * key; PostgreSQL keeps the two-int4 form in a separate key space, so a reserved pair never collides with a hashed
+     * operation, content or session key. Future two-int4 callers must not use a reserved pair.
+     */
+    public static final int RESERVED_KEY_CLASS = 7340;
+
+    /**
+     * Reserved pair (7340, 1): <b>user administration</b> (owner decision OD-1, D-LP-9(a), GAS-P4-003; Gate C
+     * increment C3). Taken only by {@code UserService.update} as {@code pg_advisory_xact_lock(7340, 1)}: transaction
+     * scoped, <b>blocking</b> (the archive's only blocking advisory acquisition), and the first statement of a new
+     * outermost READ COMMITTED transaction. See {@code AppUserRepository.lockUserAdministration}.
+     */
+    public static final int USER_ADMINISTRATION_KEY = 1;
+
     /** Result of {@link #tryLockAll}: either every lock is held (on one connection), or the first busy id. */
     public record AllOrBusy(Optional<Held> held, Optional<UUID> busy) {
     }

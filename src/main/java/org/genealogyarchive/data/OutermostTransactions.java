@@ -38,6 +38,18 @@ public final class OutermostTransactions {
     }
 
     /**
+     * As {@link #OutermostTransactions(DataSource)}, with the caller's template, for an operation whose transaction
+     * needs explicit settings (the C3 user-administration update sets READ COMMITTED). Propagation must stay
+     * {@code REQUIRED}; the outermost check is unchanged.
+     */
+    public OutermostTransactions(TransactionTemplate template) {
+        if (template.getPropagationBehavior() != TransactionTemplate.PROPAGATION_REQUIRED) {
+            throw new IllegalArgumentException("An outermost transaction template must use PROPAGATION_REQUIRED");
+        }
+        this.tx = template;
+    }
+
+    /**
      * Refuses, before any effect, when a transaction or transaction synchronization is active on this thread.
      *
      * @param operation what the caller was about to do, for the refusal message
