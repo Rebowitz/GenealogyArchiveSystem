@@ -69,6 +69,10 @@ accepted in part only; Gate C may begin within the D4-50H boundary; no implement
 **Gate C increment C1** was **ACCEPTED** by the owner on 2026-12-23 (D4-46 Assignment 54, on the Assignment 53
 independent implementation review), components A–D only, at `023bf55`; see its entry below. The same assignment
 released bounded increment C2 (B-9). C2, WP1 and Gate C remain NOT ACCEPTED.
+**Gate C increment C2** was **ACCEPTED** by the owner on 2026-12-25 (D4-46 Assignment 58, on the Assignment 55
+review and the Assignment 57 focused reverification), at the corrected executable `11d516c`; finding 55-01 is closed.
+The same assignment records **OD-1 adopted: D-LP-9 (a)** administrator coordination for GAS-P4-003, and releases
+bounded increment **C3** implementing it; see the entry below. C3, WP1 and Gate C remain NOT ACCEPTED.
 
 Approval of the decisions does **not** authorize implementation. Phase 4 coding still requires a separate owner
 instruction. See [`PHASE-4-PLAN.md`](PHASE-4-PLAN.md).
@@ -1032,6 +1036,50 @@ acceptance is the owner's and is not made contingent on, or implied by, this C1 
 **Holds after this entry:** C1 ACCEPTED (exact scope). C2: released, NOT ACCEPTED. Gate C: NOT ACCEPTED. Gate B:
 PARTIALLY ACCEPTED (D4-50A only). AU-9: NOT AUTHORIZED. WP2: HOLD. Expenditure: NOT AUTHORIZED. All D4-50B and
 D4-50D fail-closed routes remain in force.
+
+---
+
+## Owner acceptance (2026-12-25, D4-46 Assignment 58): Gate C increment C2, OD-1, and the C3 release
+
+**C2 acceptance.** The owner accepted Assignment 57 as the completed focused independent reverification of finding
+55-01, closed **55-01**, and accepted **corrected Increment C2** (Architecture C contract s.4.3 B-9 grouping
+current-run revalidation, with the 55-01 startup-authority correction) within its independently reviewed scope,
+**at exactly the reviewed executable**:
+
+| Item | Identity |
+|---|---|
+| Accepted C2 executable (`phase-4`) | `11d516cb8644ca5e349ff7fae8289c8c08bf23c0` (parent `cbd9c2e`, the reviewed C2 commit) |
+| Implementation record (Assignment 54) | `Gate-C-D4-46-Assignment-54-C1-Acceptance-and-C2-Implementation-Record.md` (16,175 bytes, SHA-256 `dedff086e0b0017f220284107faf08ffe2659b87de0b8dd2effaae97cda19714`) |
+| Independent review (Assignment 55) | `Gate-C-D4-46-Assignment-55-Independent-C2-Implementation-Review.md` (11,108 bytes, SHA-256 `b44c4375260e83ace8f1a19431c63a64c257fec960ac7097fbb870a1471338d0`) |
+| Correction record (Assignment 56) | `Gate-C-D4-46-Assignment-56-C2-Startup-Authority-Correction-and-Regression-Record.md` (17,790 bytes, SHA-256 `7f44abd67391ed83248ccda0d9519993769425abd16cba8086fee5805e2d1406`) |
+| Focused reverification (Assignment 57) | `Gate-C-D4-46-Assignment-57-Focused-Independent-55-01-Reverification.md` (10,051 bytes, SHA-256 `07e17be5c8f01bc67ef5c3214d36380e48e516604871751c181806382250ba1a`): **ACCEPT — READY FOR OWNER C2 ACCEPTANCE CONSIDERATION** |
+| CI regression at the accepted executable | run `51527284911`, attempt 1: four cells, 861 tests each (426 unit + 435 integration), 0 failures |
+
+- Acceptance covers that exact scope only. It is not Gate C, WP1 or complete Gate B acceptance. Assignment 57's
+  stated limits are retained: its connection and transaction conclusion depends on the reviewed common DataSource
+  wiring, and the Assignment 56 cleanup claim is narrower than written (abort and close fallbacks do not by
+  themselves prove physical pool eviction for every unusual driver failure).
+- **C1** remains ACCEPTED at `023bf55` (exact scope). Finding **53-01** remains OPEN, MINOR and nonblocking, with its
+  closure and its renewal-load verification obligation at the Gate C realistic renewal-load assessment, unchanged.
+
+**OD-1 adopted.** The owner adopted **D-LP-9 (a)**, administrator coordination, as specified in the lock-protocol
+proposal s.4.10 with the LP-14b acceptance population and its amendments (the fourth assessment s.8 gate items 1–8),
+for resolution of **GAS-P4-003**. This decides OD-1 only. OD-2 to OD-8 and every existing deferral are unchanged.
+GAS-P4-003 remains OPEN until the C3 implementation is independently reviewed and the owner disposes of it.
+
+**C3 release.** The same assignment authorized bounded product implementation of **Increment C3**: the existing
+D-LP-9 (a) specification (reserved two-int4 key `pg_advisory_xact_lock(7340, 1)`; outermost-transaction enforcement
+and acquisition first; explicit READ COMMITTED; fresh nonlocking read of the enabled administrators after the key;
+last-enabled-administrator invariant; unchanged authorization, validation precedence, optimistic concurrency,
+account behavior and history attribution; the documented insert-only exception for account creation and CLI
+`create-admin`; removal of the administrator-row FOR UPDATE), with its tests, publication on `phase-4` and existing
+ordinary CI. No schema, privilege, dependency or infrastructure change. Its review plan (EDI s.10A.1) is the
+Assignment 58 commission s.7: one consolidated independent C3 implementation review; focused reverification only of
+corrected defects and their direct dependencies.
+
+**Holds after this entry:** C1 ACCEPTED (exact scope). C2 ACCEPTED (exact scope, `11d516c`). C3: released, NOT
+ACCEPTED. Gate C: NOT ACCEPTED. WP1: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED (D4-50A only). AU-9: NOT AUTHORIZED.
+WP2: HOLD. Expenditure: NOT AUTHORIZED. All D4-50B and D4-50D fail-closed routes remain in force.
 
 ---
 

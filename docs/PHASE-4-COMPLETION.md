@@ -30,8 +30,32 @@ not a phase completion report, and it does not accept Phase 4, WP1, Gate C or an
 7. **Unresolved specification questions.** None introduced.
 8. **Deviations.** Integration tests ran only in CI (owner-accepted substitution for local PostgreSQL).
 
-### Increment C2: B-9 grouping current-run revalidation (RELEASED; NOT ACCEPTED)
+### Increment C2: B-9 grouping current-run revalidation (ACCEPTED, exact scope)
 
-Released by D4-46 Assignment 54. Its implementation commit, regression evidence and status are recorded in the
-Assignment 54 implementation record, pending one consolidated independent implementation review and owner
-disposition.
+| | |
+|---|---|
+| Owner disposition | **ACCEPTED**, corrected C2 within its independently reviewed scope (D4-46 Assignment 58, 2026-12-25; `PHASE-4-DECISIONS.md`) |
+| Accepted executable | `11d516cb8644ca5e349ff7fae8289c8c08bf23c0` on `phase-4` (reviewed C2 `cbd9c2e` plus the 55-01 correction) |
+| Independent review | Assignment 55 (11,108 bytes, SHA-256 `b44c4375260e83ace8f1a19431c63a64c257fec960ac7097fbb870a1471338d0`), finding 55-01; Assignment 57 focused reverification (10,051 bytes, SHA-256 `07e17be5c8f01bc67ef5c3214d36380e48e516604871751c181806382250ba1a`), 55-01 resolved |
+| Builder records | Assignment 54 (16,175 bytes, SHA-256 `dedff086e0b0017f220284107faf08ffe2659b87de0b8dd2effaae97cda19714`); Assignment 56 (17,790 bytes, SHA-256 `7f44abd67391ed83248ccda0d9519993769425abd16cba8086fee5805e2d1406`) |
+
+1. **Implemented.** Each grouping chunk transaction verifies under the capture-session row lock that its own run is
+   RUNNING and the session's only RUNNING run, before and until it commits; run-state transitions take the same
+   lock first. Stale-run closure and run registration run in the database session holding the grouping advisory
+   lock and verify that ownership there (55-01).
+2. **Schema/migration changes.** None.
+3. **File/storage behavior.** None changed.
+4. **Acceptance tests.** `C2GroupingCurrentRunIT` (10 tests); existing regressions unchanged.
+5. **Results.** Local (Windows 10, JDK 21): compile and 426 unit tests pass; no local PostgreSQL. CI run
+   `51527284911`, attempt 1: Linux and Windows × PostgreSQL 16 and 18, 861 tests per cell, 0 failures.
+6. **Known limitations.** As recorded by Assignment 57: the connection and transaction conclusion depends on the
+   reviewed common DataSource wiring; abort and close fallbacks do not by themselves prove physical pool eviction for
+   every unusual driver failure.
+7. **Unresolved specification questions.** None introduced.
+8. **Deviations.** Integration tests ran only in CI (owner-accepted substitution for local PostgreSQL).
+
+### Increment C3: D-LP-9 (a) administrator coordination, GAS-P4-003 (RELEASED; NOT ACCEPTED)
+
+Released by D4-46 Assignment 58 under OD-1. Its implementation commit, acceptance and regression evidence and status
+are recorded in the Assignment 58 implementation record, pending one consolidated independent implementation review
+and owner disposition. GAS-P4-003 remains OPEN.

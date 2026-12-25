@@ -125,6 +125,15 @@ lock; UUID ordering applies from L2 upward."
 | Status | **OPEN, needs owner decision D-LP-9.** Not fixed; no production code changed. **[3.2]** The third assessment recommends amended option (a), specified in proposal §4.10. NOWAIT is withdrawn as an equivalent: a two-transaction cycle (password reset of the role change's target) was reproduced locally (proposal §11.7). Closure requires implementation and service-level LP-14b on all four CI configurations. |
 | Related | Second-review reconciliation SR2-B1 (`PHASE-4-WP1-AUDIT-CORRECTIONS.md`); proposal §3.2 rule TR, §5 L7, §11.5 |
 
+**[OD-1, 2026-12-25; Gate C increment C3]** The owner adopted D-LP-9 (a) (OD-1; D4-46 Assignment 58, recorded in
+`PHASE-4-DECISIONS.md`) and released increment C3 to implement it. Builder implementation: `phase-4` commit
+`edca50fe98efd734fb63f52ce051f84028f15ee0` (`UserService.update` takes `pg_advisory_xact_lock(7340, 1)` first in its
+own outermost READ COMMITTED transaction and reads the administrators without row locks;
+`lockEnabledAdministrators` is removed), with `C3UserAdministrationIT` (LP-14a BASE characterisation, LP-14b (i)–(vi)
+and the revision-3.3 amendment). Evidence: the Assignment 58 implementation record. Status: **still OPEN**, pending
+the consolidated independent C3 implementation review and owner disposition; authorization of the correction does
+not close it.
+
 **Cause.**
 - `UserService.update` runs `AppUserRepository.lockEnabledAdministrators`:
   `SELECT user_id FROM gas.app_user WHERE role = 'ADMINISTRATOR' AND enabled ORDER BY user_id FOR UPDATE`.

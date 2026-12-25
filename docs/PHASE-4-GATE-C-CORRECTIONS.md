@@ -64,3 +64,11 @@ after the check. CI run 51527284911 (attempt 1) at `11d516c` succeeded in all fo
 
 **Status.** OPEN until focused independent reverification of 55-01. This builder response is not that
 reverification.
+
+**Independent reverification (Assignment 57).** `Gate-C-D4-46-Assignment-57-Focused-Independent-55-01-Reverification.md`
+(10,051 bytes, SHA-256 `07e17be5c8f01bc67ef5c3214d36380e48e516604871751c181806382250ba1a`): **ACCEPT — READY FOR OWNER
+C2 ACCEPTANCE CONSIDERATION**; 55-01 resolved at executable `11d516cb8644ca5e349ff7fae8289c8c08bf23c0`.
+
+**Owner disposition (Assignment 58, 2026-12-25).** **CLOSED.** The owner accepted Assignment 57, closed 55-01 and
+accepted corrected C2 at `11d516c` within its independently reviewed scope (`PHASE-4-DECISIONS.md`). The finding
+text above is unchanged.
