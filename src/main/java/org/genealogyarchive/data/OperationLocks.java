@@ -1,5 +1,7 @@
 package org.genealogyarchive.data;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.datasource.ConnectionHolder;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -21,6 +23,8 @@ import java.util.UUID;
  * expire, no distributed coordination.
  */
 public final class OperationLocks {
+
+    private static final Logger LOG = LoggerFactory.getLogger(OperationLocks.class);
 
     private final DataSource dataSource;
 
@@ -102,7 +106,7 @@ public final class OperationLocks {
         }
     }
 
-    private static void releaseAll(Connection c, java.util.List<String> keys) {
+    private void releaseAll(Connection c, java.util.List<String> keys) {
         try {
             for (String key : keys) {
                 try (PreparedStatement ps = c.prepareStatement("SELECT pg_advisory_unlock(" + KEY_SQL + ")")) {
@@ -116,12 +120,17 @@ public final class OperationLocks {
         }
     }
 
-    private static void discard(Connection c) {
+    /**
+     * Never returns a connection that may still hold a lock to the pool: ends the database session, which releases the
+     * lock, and excludes the connection whether or not that succeeded.
+     */
+    private void discard(Connection c) {
         try {
             c.abort(Runnable::run);
-        } catch (SQLException ignored) {
-            closeQuietly(c);
+        } catch (SQLException | RuntimeException e) {
+            LOG.warn("Could not close a connection", e);
         }
+        ContaminatedConnections.exclude(dataSource, c);
     }
 
     /**
@@ -170,7 +179,9 @@ public final class OperationLocks {
          * DataSource, so a transaction {@code work} begins through a transaction manager over that same DataSource
          * (and the repositories over it) runs in the session holding the lock. Refused before any effect if the thread
          * is already in a transaction or has a connection of that DataSource bound. The connection is unbound
-         * afterwards and stays with the lock until {@link #close()}.
+         * afterwards and stays with the lock until {@link #close()}. If the work leaves it contaminated (see
+         * {@link LockSession}), it is not used again: this method then refuses, and {@link #close()} does nothing, so
+         * the lock is released only when the database session ends.
          */
         void inLockSession(Runnable work);
 
@@ -182,6 +193,24 @@ public final class OperationLocks {
          * @throws LockNotHeld if not
          */
         void requireHeld();
+    }
+
+    /**
+     * The lock's connection as {@link SessionHeld#inLockSession} binds it. The lock owns the connection and would use it
+     * again after the transaction, so a transaction manager that cannot establish how its transaction ended reports it
+     * here (finding 66-01, D4-46 Assignment 71).
+     */
+    public static final class LockSession extends ConnectionHolder {
+        private boolean contaminated;
+
+        private LockSession(Connection connection) {
+            super(connection);
+        }
+
+        /** The lock will not touch the connection again. Permanent. The caller excludes it from the pool. */
+        public void contaminate() {
+            contaminated = true;
+        }
     }
 
     /** The work was not running in a transaction of the session holding the lock, or that session does not hold it. */
@@ -204,6 +233,8 @@ public final class OperationLocks {
             return Optional.empty();
         }
         return Optional.of(new SessionHeld() {
+            private boolean contaminated;
+
             @Override
             public void inLockSession(Runnable work) {
                 if (TransactionSynchronizationManager.isActualTransactionActive()
@@ -212,11 +243,23 @@ public final class OperationLocks {
                     throw new IllegalStateException("Work in the session of operation lock " + key
                             + " must begin outside any transaction; nothing was done");
                 }
-                TransactionSynchronizationManager.bindResource(dataSource, new ConnectionHolder(c));
+                if (contaminated) {
+                    throw new IllegalStateException("The session of operation lock " + key
+                            + " is in an unknown state and is not used again; nothing was done");
+                }
+                LockSession session = new LockSession(c);
+                TransactionSynchronizationManager.bindResource(dataSource, session);
                 try {
                     work.run();
                 } finally {
                     TransactionSynchronizationManager.unbindResource(dataSource);
+                    if (session.contaminated) {
+                        contaminated = true;
+                    } else if (!inAutoCommit(c)) {
+                        // The transaction manager could not restore what acquire() set: a transaction may still be open.
+                        contaminated = true;
+                        ContaminatedConnections.exclude(dataSource, c);
+                    }
                 }
             }
 
@@ -250,7 +293,9 @@ public final class OperationLocks {
 
             @Override
             public void close() {
-                release(c, key);
+                if (!contaminated) {
+                    release(c, key);
+                }
             }
         });
     }
@@ -280,19 +325,21 @@ public final class OperationLocks {
         }
     }
 
-    private static void release(Connection c, String key) {
+    private static boolean inAutoCommit(Connection c) {
+        try {
+            return c.getAutoCommit();
+        } catch (SQLException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    private void release(Connection c, String key) {
         try (PreparedStatement ps = c.prepareStatement("SELECT pg_advisory_unlock(hashtextextended(?, 7340))")) {
             ps.setString(1, key);
             ps.execute();
             closeQuietly(c);
         } catch (SQLException e) {
-            // Never return a connection that may still hold the lock to the pool: discard it, which
-            // ends the database session and releases the lock.
-            try {
-                c.abort(Runnable::run);
-            } catch (SQLException ignored) {
-                closeQuietly(c);
-            }
+            discard(c);
         }
     }
 

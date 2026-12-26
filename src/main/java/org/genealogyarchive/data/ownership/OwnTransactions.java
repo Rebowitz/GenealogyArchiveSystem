@@ -1,5 +1,6 @@
 package org.genealogyarchive.data.ownership;
 
+import org.genealogyarchive.data.ContaminatedConnections;
 import org.genealogyarchive.data.OperationLocks;
 import org.genealogyarchive.data.OutermostTransactions;
 import org.slf4j.Logger;
@@ -36,7 +37,9 @@ import java.util.function.Function;
  * committed, whatever happens meanwhile, and settled as it ended.
  *
  * <p>COMMIT is requested nowhere else. In particular, restoring auto-commit would commit whatever is still open on the
- * connection, so that is rolled back first. Closing a connection is cleanup; no outcome depends on its success.
+ * connection, so that is rolled back first. A connection that can be neither rolled back nor closed is contaminated: no
+ * one uses it again, neither this class nor the operation lock it may belong to nor the pool. Closing a connection is
+ * cleanup; no outcome depends on its success.
  */
 final class OwnTransactions {
 
@@ -152,18 +155,24 @@ final class OwnTransactions {
 
         /**
          * Spring restores auto-commit here, which JDBC defines to commit an open transaction. One is open if neither
-         * COMMIT nor ROLLBACK got through, or if a callback after completion used the connection.
+         * COMMIT nor ROLLBACK got through, or if a callback after completion used the connection. If it cannot be
+         * ended, the connection's owner, which is the operation lock in {@link #executeHolding}, must not touch it either.
          */
         @Override
         protected void doCleanupAfterCompletion(Object transaction) {
             JdbcTransactionObjectSupport tx = (JdbcTransactionObjectSupport) transaction;
-            Connection connection = tx.getConnectionHolder().getConnection();
+            ConnectionHolder owner = tx.getConnectionHolder();
+            Connection connection = owner.getConnection();
             try {
                 connection.rollback(); // without effect if nothing is open
-            } catch (SQLException | RuntimeException e) {
+            } catch (SQLException | RuntimeException | Error e) {
                 if (!closed(connection)) {
-                    LOG.error("A connection could be neither rolled back nor closed; it is not used again", e);
                     tx.setConnectionHolder(new ConnectionHolder(NO_CONNECTION));
+                    if (owner instanceof OperationLocks.LockSession lock) {
+                        lock.contaminate();
+                    }
+                    LOG.error("A connection could be neither rolled back nor closed; it is not used again", e);
+                    ContaminatedConnections.exclude(dataSource, connection);
                 }
             }
             super.doCleanupAfterCompletion(transaction);
@@ -178,7 +187,7 @@ final class OwnTransactions {
         try {
             connection.abort(Runnable::run);
             return true;
-        } catch (SQLException | RuntimeException e) {
+        } catch (SQLException | RuntimeException | Error e) {
             LOG.warn("Could not close a connection", e);
             return false;
         }
