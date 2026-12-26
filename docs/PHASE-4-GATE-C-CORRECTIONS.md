@@ -167,3 +167,59 @@ the positive control. Same CI run as 62-01.
 
 **Owner disposition (Assignment 65, 2026-12-25).** **CLOSED**, with corrected C4 accepted within its isolated development
 scope. The finding text above is unchanged.
+
+## Assignment 66: consolidated independent C5 implementation review
+
+Report: `Gate-C-D4-46-Assignment-66-Consolidated-Independent-C5-Implementation-Review.md` (12,010 bytes, SHA-256
+`69a334fd872581d0f8e11197f0ec0457ace636149cf586eb9354cf3773ffd7d5`). Verdict: **CORRECTIONS REQUIRED — MATERIAL C5
+DEFECT**, at `e4e3807556429aa65176a787c3727d598527baf7`. The owner accepted the review as completed independent work and
+retained the verdict (D4-46 Assignment 67, which commissions one joint correction of 66-01 and 66-02).
+
+### 66-01
+
+**Finding (verbatim, Assignment 66):**
+
+**66-01 · MAJOR, blocks C5 · the latch does not order effect authorization and commit.** In data/ownership/AdmittedEffects.java:100–105 the last synchronized check returns inside the work callback. EffectTransactions.run still checks late discovery, OwnTransactions still returns through its transaction callback, and Spring still has to issue COMMIT. Pause after line 104, apply a confirmed mismatch on another thread, then resume. Even a COMMIT not yet requested can now be issued. Registration delays exit but cannot veto that decision. A latch during operation-row lock wait also permits entry to work at line 103 before the rollback check. The integration test latches *inside* work before the final check and misses both boundaries.
+
+There is a related durable path at lines 57–65. After registration, T-1 can wait, then proceed after mismatch. EffectOwnership.acquireInserting (134, 163) inserts the operation and first history event with its token. A changed host observation can latch while the recorded READY binding still matches the old owner. Post-commit handback clears only the token. The ordinary acquisition test checks a pre-existing row's token and cannot establish absence of those inserts.
+
+OD-4 allows safe completion of an irrevocably submitted decision, T-4 or checkpoint withdrawal. It does not authorize newly issuing a business commit after known mismatch. Require a defined ordering between mismatch and the last revocable decision for effect work and effect-bearing acquisition. If mismatch wins, prevent new work and roll back pending mutations. If commitment already won, preserve registration, fence and truthful settlement without further authority. Demonstrate both orders, including blocked entry, the final callback-to-commit gap and inserting T-1 with row/history assertions. No demand to undo a submitted COMMIT.
+
+**Builder response (Assignment 67).** Corrected at `66674efb021915a797af4630d1529fa573ec3a06`.
+- The last revocable decision is now taken immediately before COMMIT is requested, after the work and every transaction
+  callback. It and the recording of a mismatch exclude each other. If the mismatch is first, COMMIT is not requested and
+  the transaction is a known rollback.
+- A mismatch found after that decision is recorded at once, without waiting, and cuts the connection of every COMMIT
+  call under way before the mismatch report returns. A COMMIT not yet sent then cannot be sent.
+- A COMMIT already sent may take effect. It is settled as it ended: by T-2 for an acquisition; for an effect transaction
+  the outcome is reported as unknown unless it had been confirmed, and the token stays for recovery. The registration
+  stays until the interval ends, so the process keeps its fence, and no further authority is given.
+- This covers effect transactions and T-1 in both forms, including an inserted operation and its first history event.
+  Work does not begin if the mismatch is found while the operation rows are awaited. T-4 and withdrawal are unrestricted.
+- The commit request is made in C4's `OwnTransactions`, so C4 classes were extended. Used without a lifecycle, as in the
+  C4 tests, they always permit.
+
+**Evidence.** `C5AdmittedEffectsIT`, `f66_01_…` and `c5_latch_…`; `OwnTransactionsTest`; `EffectLifecycleTest`.
+CI run 51911200698 (attempt 1) at `66674ef` succeeded in all four cells, with 1,174 tests per cell (607 unit and 567
+integration); all 1,143 reviewed tests are retained.
+
+**Status.** OPEN pending focused independent reverification and owner disposition.
+
+### 66-02
+
+**Finding (verbatim, Assignment 66):**
+
+**66-02 · MAJOR, blocks C5 · a positive identity change can be discarded.** RuntimeAdmission.java:111–128 collects host and process values but returns only problems on partial failure. EffectLifecycle.apply compares prior identity only on a complete Admitted decision. Admit H1/P1 with an open interval, observe H2 while schema access is unavailable, or observe P2 with the host unreadable and otherwise matching database state. Neither changed fact reaches the lifecycle. It clears current without latching. AdmittedEffects.run checks only the latch, so an existing interval can issue an effect once its connection works, even before another check. A later normal check can erase the incident. The existing mixed test preserves an OFFLINE observation with unreadable host, the opposite direction.
+
+Require every established host/process contradiction against the admitted identity to latch even with another missing predicate. Exercise both mixed cases with an open interval, attempted work, subsequent matching observations and controlled exit. Retain a purely unavailable control with no contradiction. No additional identity source is needed.
+
+**Builder response (Assignment 67).** Corrected at `66674efb021915a797af4630d1529fa573ec3a06`. A check that is not
+admitted now reports the identity facts it did establish: the observed host, the own process, and the host the database
+is bound to. If any differs from the admitted identity, the lifecycle records a mismatch, which stays final whatever
+later checks find. A missing fact contradicts nothing, so pure unavailability still only suspends new intervals. No
+identity source was added.
+
+**Evidence.** `C5AdmittedEffectsIT`, `f66_02_…` (changed host with the schema unavailable; changed process with the host
+unreadable; unavailability alone); `EffectLifecycleTest` and `RuntimeAdmissionTest`, `f66_02_…`. Same CI run as 66-01.
+
+**Status.** OPEN pending focused independent reverification and owner disposition.
