@@ -2,12 +2,13 @@ package org.genealogyarchive.data.ownership;
 
 import org.genealogyarchive.data.OperationLocks;
 import org.genealogyarchive.data.OutermostTransactions;
-import org.genealogyarchive.data.Transactions;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.ConnectionHolder;
+import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.DefaultTransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -26,6 +27,12 @@ import java.util.function.Function;
  * but its success came back, the transaction ends with {@link CommitUnknown}, whatever the error says (Spring, for one,
  * reports such a transaction as rolled back), and its connection is aborted rather than returned for reuse. An error
  * before COMMIT was requested is an ordinary rollback and propagates unchanged.
+ *
+ * <p>Whether COMMIT is requested at all is decided by the {@link CommitPermit}, immediately before the request, after the
+ * action and every transaction callback (finding 66-01). If it refuses by throwing, COMMIT is never requested: the
+ * transaction rolls back and the exception propagates. If the permission ends after that decision, the connection is cut:
+ * a COMMIT not yet sent never will be. Whether it was sent is not known here, so this ends as {@link CommitUnknown} too,
+ * unless the COMMIT had already been confirmed.
  */
 final class OwnTransactions {
 
@@ -46,16 +53,18 @@ final class OwnTransactions {
     private static final Logger LOG = LoggerFactory.getLogger(OwnTransactions.class);
 
     private final DataSource dataSource;
+    private final CommitPermit permit;
     private final JdbcClient jdbc;
     private final TransactionTemplate readCommitted;
     private final OutermostTransactions outermost;
 
-    OwnTransactions(DataSource dataSource) {
+    OwnTransactions(DataSource dataSource, CommitPermit permit) {
         this.dataSource = dataSource;
+        this.permit = permit;
         this.jdbc = JdbcClient.create(dataSource);
         // Explicit, whatever the pool or server default: after a row-lock wait the predicate must be evaluated again
         // on the current row version (theorem A).
-        this.readCommitted = Transactions.template(dataSource);
+        this.readCommitted = new TransactionTemplate(new PermittedCommits(dataSource));
         readCommitted.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.outermost = new OutermostTransactions(readCommitted);
     }
@@ -92,13 +101,14 @@ final class OwnTransactions {
     }
 
     private <T> T attempt(String operation, Function<TransactionCallback<T>, T> transaction, TransactionCallback<T> action) {
-        Attempt attempt = new Attempt();
+        Attempt attempt = new Attempt(operation);
         try {
             return transaction.apply(status -> {
                 attempt.backend = ownBackend();
                 attempt.connection = ((ConnectionHolder) TransactionSynchronizationManager.getResource(dataSource)).getConnection();
                 TransactionSynchronizationManager.registerSynchronization(attempt);
                 LOG.info("{} runs in database backend {}", operation, attempt.backend);
+                permit.requirePermitted(operation);
                 T result = action.doInTransaction(status);
                 attempt.commitRequested = !status.isRollbackOnly();
                 return result;
@@ -117,21 +127,55 @@ final class OwnTransactions {
                 .query((rs, n) -> new BackendId(rs.getInt(1), rs.getObject(2, OffsetDateTime.class).toInstant())).single();
     }
 
+    /** Asks {@link #permit} as the last thing before the JDBC COMMIT; nothing the caller supplies runs in between. */
+    private final class PermittedCommits extends JdbcTransactionManager {
+        private PermittedCommits(DataSource dataSource) {
+            super(dataSource);
+        }
+
+        @Override
+        protected void doCommit(DefaultTransactionStatus status) {
+            Attempt attempt = (Attempt) TransactionSynchronizationManager.getSynchronizations().stream()
+                    .filter(Attempt.class::isInstance).findFirst().orElseThrow();
+            Runnable ended;
+            try {
+                ended = permit.decideCommit(attempt.operation, attempt::cutConnection);
+            } catch (RuntimeException | Error refused) {
+                attempt.commitRequested = false; // and never will be: this is a known rollback
+                throw refused;
+            }
+            try {
+                super.doCommit(status);
+            } finally {
+                ended.run(); // before the connection goes back to the pool
+            }
+        }
+    }
+
     private static final class Attempt implements TransactionSynchronization {
+        private final String operation;
         private BackendId backend;
         private Connection connection;
         private boolean commitRequested;
+
+        private Attempt(String operation) {
+            this.operation = operation;
+        }
 
         /** Runs before the connection goes back to the pool. */
         @Override
         public void afterCompletion(int status) {
             if (commitRequested && status != STATUS_COMMITTED) {
-                try {
-                    connection.abort(Runnable::run);
-                } catch (SQLException e) {
-                    // Then the backend stays present, and nothing is decided from it.
-                    LOG.warn("Could not close the connection of backend {}", backend, e);
-                }
+                cutConnection();
+            }
+        }
+
+        private void cutConnection() {
+            try {
+                connection.abort(Runnable::run);
+            } catch (SQLException e) {
+                // Then the backend stays present, and nothing is decided from it.
+                LOG.warn("Could not close the connection of backend {}", backend, e);
             }
         }
     }

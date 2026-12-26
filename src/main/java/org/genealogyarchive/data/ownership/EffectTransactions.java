@@ -104,8 +104,13 @@ public final class EffectTransactions {
     private final OwnTransactions transactions;
 
     public EffectTransactions(DataSource dataSource) {
+        this(dataSource, CommitPermit.ALWAYS);
+    }
+
+    /** @param permit see {@link CommitPermit}: a transaction it refuses does not start its work, or does not commit */
+    EffectTransactions(DataSource dataSource, CommitPermit permit) {
         this.jdbc = JdbcClient.create(dataSource);
-        this.transactions = new OwnTransactions(dataSource);
+        this.transactions = new OwnTransactions(dataSource, permit);
     }
 
     /**

@@ -7,7 +7,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -66,6 +68,8 @@ public final class EffectLifecycle {
     private static final long LOOK_AGAIN_MILLIS = 50;
 
     private final Set<Registration> registrations = new HashSet<>();
+    /** The COMMIT calls under way, each with what cuts its connection. */
+    private final Map<Object, Runnable> commits = new HashMap<>();
     /** The first admission. Later ones must equal it. */
     private Admitted admitted;
     private boolean current;
@@ -84,6 +88,9 @@ public final class EffectLifecycle {
                 current = false;
                 if (n.mismatch()) {
                     latch("Identity mismatch: " + n.problems());
+                } else if (admitted != null) {
+                    // An incomplete check can still establish that this is no longer the admitted identity (finding 66-02).
+                    n.observed().contradictionOf(admitted).ifPresent(this::latch);
                 }
             }
         }
@@ -94,6 +101,13 @@ public final class EffectLifecycle {
         if (mismatch == null) {
             mismatch = reason;
             LOG.error("No further effects in this process. {}", reason);
+            for (Runnable cutConnection : commits.values()) {
+                try {
+                    cutConnection.run();
+                } catch (RuntimeException e) {
+                    LOG.error("Could not cut the connection of a COMMIT under way", e);
+                }
+            }
         }
         notifyAll();
     }
@@ -127,6 +141,22 @@ public final class EffectLifecycle {
         Registration r = new Registration(purpose, admitted);
         registrations.add(r);
         return r;
+    }
+
+    /**
+     * {@link CommitPermit#decideCommit}: refused after a mismatch. If a mismatch is found before the COMMIT call has ended,
+     * the connection is cut before {@link #apply} returns, so no COMMIT is sent from then on. The mismatch never waits for
+     * the COMMIT.
+     */
+    synchronized Runnable decideCommit(String purpose, Runnable cutConnection) {
+        requireNotStopped(purpose);
+        Object commit = new Object();
+        commits.put(commit, cutConnection);
+        return () -> {
+            synchronized (this) {
+                commits.remove(commit);
+            }
+        };
     }
 
     synchronized void requireNotStopped(String purpose) {

@@ -5,8 +5,11 @@ import org.genealogyarchive.data.ownership.EffectLifecycle.Registration;
 import org.genealogyarchive.data.ownership.RuntimeAdmission.Admitted;
 import org.genealogyarchive.data.ownership.RuntimeAdmission.Check;
 import org.genealogyarchive.data.ownership.RuntimeAdmission.NotAdmitted;
+import org.genealogyarchive.data.ownership.RuntimeAdmission.Observed;
 import org.genealogyarchive.data.ownership.RuntimeAdmission.Problem;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.time.Duration;
 import java.util.List;
@@ -70,6 +73,64 @@ class EffectLifecycleTest {
         lifecycle.apply(ADMITTED);
         lifecycle.apply(new Admitted("synthetic-installation", "rebound-host", ADMITTED.archiveId(), "p"));
         assertThat(lifecycle.stopped()).isTrue();
+    }
+
+    /** Finding 66-01: a mismatch cuts every COMMIT under way, even if one cannot be cut, and no ended one. */
+    @Test
+    void f66_01_aMismatchCutsTheCommitsUnderWayAndRefusesLaterOnes() {
+        lifecycle.apply(ADMITTED);
+        AtomicInteger cut = new AtomicInteger();
+        AtomicInteger endedCut = new AtomicInteger();
+        for (int i = 0; i < 3; i++) {
+            lifecycle.decideCommit("under way", () -> {
+                assertThat(lifecycle.stopped()).as("recognized before anything is cut").isTrue();
+                cut.incrementAndGet();
+                throw new IllegalStateException("synthetic: cannot be cut");
+            });
+        }
+        lifecycle.decideCommit("ended", endedCut::incrementAndGet).run();
+        lifecycle.apply(UNAVAILABLE);
+        assertThat(cut).as("unavailability cuts nothing").hasValue(0);
+        lifecycle.apply(MISMATCH);
+        lifecycle.apply(MISMATCH);
+        assertThat(cut).hasValue(3);
+        assertThat(endedCut).hasValue(0);
+        assertThatThrownBy(() -> lifecycle.decideCommit("late", cut::incrementAndGet)).isInstanceOf(EffectsStoppedException.class);
+    }
+
+    private static NotAdmitted incomplete(String hostId, String processIdentity, String recordedHostId) {
+        return new NotAdmitted(UNAVAILABLE.problems(), new Observed(hostId, processIdentity, recordedHostId));
+    }
+
+    /** Finding 66-02: one established contradiction is enough, whatever else could not be established. */
+    @ParameterizedTest
+    @CsvSource({"other,p,", "other,,", ",other,synthetic-host", ",other,", ",p,other", ",,other"})
+    void f66_02_aContradictionInAnIncompleteCheckIsFinal(String hostId, String processIdentity, String recordedHostId)
+            throws Exception {
+        lifecycle.apply(ADMITTED);
+        Registration open = lifecycle.start("interval");
+        lifecycle.apply(incomplete(hostId, processIdentity, recordedHostId));
+        assertThat(lifecycle.stopped()).isTrue();
+        lifecycle.apply(ADMITTED);
+        assertThat(lifecycle.stopped()).as("a later matching check does not lift it").isTrue();
+        assertThatThrownBy(() -> lifecycle.requireNotStopped("commit")).isInstanceOf(EffectsStoppedException.class);
+        assertStartRefused();
+        assertThat(lifecycle.exitWhenQuiet(SHORT, exits::incrementAndGet)).isFalse();
+        open.close();
+        assertThat(lifecycle.exitWhenQuiet(LONG, exits::incrementAndGet)).isTrue();
+        assertThat(exits).hasValue(1);
+    }
+
+    @ParameterizedTest
+    @CsvSource({",,", "synthetic-host,,", ",p,synthetic-host", "synthetic-host,p,"})
+    void f66_02_anIncompleteCheckWithoutAContradictionOnlySuspends(String hostId, String processIdentity, String recordedHostId) {
+        lifecycle.apply(ADMITTED);
+        lifecycle.apply(incomplete(hostId, processIdentity, recordedHostId));
+        assertThat(lifecycle.stopped()).isFalse();
+        lifecycle.requireNotStopped("the commit of an open interval");
+        assertStartRefused();
+        lifecycle.apply(ADMITTED);
+        lifecycle.start("work").close();
     }
 
     @Test

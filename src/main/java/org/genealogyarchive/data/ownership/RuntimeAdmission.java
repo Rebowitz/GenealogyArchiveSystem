@@ -66,13 +66,41 @@ public final class RuntimeAdmission {
     public record Admitted(String installationId, String hostId, UUID archiveId, String processIdentity) implements Decision {
     }
 
-    public record NotAdmitted(List<Problem> problems) implements Decision {
+    /** @param observed the identity facts that were established all the same */
+    public record NotAdmitted(List<Problem> problems, Observed observed) implements Decision {
         public NotAdmitted {
             problems = List.copyOf(problems);
+            Objects.requireNonNull(observed);
+        }
+
+        /** Nothing about the identity was established. */
+        NotAdmitted(List<Problem> problems) {
+            this(problems, new Observed(null, null, null));
         }
 
         public boolean mismatch() {
             return problems.stream().anyMatch(Problem::mismatch);
+        }
+    }
+
+    /**
+     * Identity facts from a check that was not admitted; null where one was not established. The configured values need no
+     * place here: they are constant, and a recorded value differing from them is a mismatch by itself.
+     *
+     * @param recordedHostId the host the database is bound to
+     */
+    public record Observed(String hostId, String processIdentity, String recordedHostId) {
+        /** How an established fact contradicts {@code admitted}; empty if none does. A missing fact contradicts nothing. */
+        Optional<String> contradictionOf(Admitted admitted) {
+            if (differs(hostId, admitted.hostId()) || differs(processIdentity, admitted.processIdentity())
+                    || differs(recordedHostId, admitted.hostId())) {
+                return Optional.of("The identity changed while the process was running: " + admitted + ", now " + this);
+            }
+            return Optional.empty();
+        }
+
+        private static boolean differs(String established, String admitted) {
+            return established != null && !established.equals(admitted);
         }
     }
 
@@ -106,7 +134,7 @@ public final class RuntimeAdmission {
             fence = Optional.of("The fence could not be checked: " + e);
         }
         if (fence.isPresent()) {
-            return refused(List.of(new Problem(Check.FENCE, true, fence.get())));
+            return refused(new NotAdmitted(List.of(new Problem(Check.FENCE, true, fence.get()))));
         }
         String hostId = establish(Check.HOST_IDENTIFIER, host::hostId, problems);
         String process = establish(Check.PROCESS_IDENTITY, host::processIdentity, problems);
@@ -122,7 +150,7 @@ public final class RuntimeAdmission {
                     "The database holds Archive ID " + recorded.archiveId(), problems);
         }
         return problems.isEmpty() ? new Admitted(expected.installationId(), hostId, expected.archiveId(), process)
-                : refused(problems);
+                : refused(new NotAdmitted(problems, new Observed(hostId, process, recorded == null ? null : recorded.hostId())));
     }
 
     private ControlState recordedState(List<Problem> problems) {
@@ -171,8 +199,8 @@ public final class RuntimeAdmission {
         }
     }
 
-    private static NotAdmitted refused(List<Problem> problems) {
-        LOG.warn("Runtime admission refused: {}", problems);
-        return new NotAdmitted(problems);
+    private static NotAdmitted refused(NotAdmitted refusal) {
+        LOG.warn("Runtime admission refused: {}", refusal.problems());
+        return refusal;
     }
 }

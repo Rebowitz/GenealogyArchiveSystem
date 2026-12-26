@@ -93,7 +93,8 @@ public final class EffectOwnership {
 
     private final DataSource dataSource;
     private final JdbcClient jdbc;
-    private final OwnTransactions transactions;
+    private final OwnTransactions acquisitions;
+    private final OwnTransactions releases;
     private final OperationLocks locks;
     private final FileOperationRepository operations;
     private final Duration backendAbsenceWait;
@@ -103,9 +104,18 @@ public final class EffectOwnership {
      *                           be established absent and the row read. After it, nothing is decided.
      */
     public EffectOwnership(DataSource dataSource, Duration backendAbsenceWait) {
+        this(dataSource, backendAbsenceWait, CommitPermit.ALWAYS);
+    }
+
+    /**
+     * @param permit see {@link CommitPermit}: an acquisition it refuses is not committed, so neither the token nor an
+     *               inserted operation is recorded. Releases are never subject to it.
+     */
+    EffectOwnership(DataSource dataSource, Duration backendAbsenceWait, CommitPermit permit) {
         this.dataSource = dataSource;
         this.jdbc = JdbcClient.create(dataSource);
-        this.transactions = new OwnTransactions(dataSource);
+        this.acquisitions = new OwnTransactions(dataSource, permit);
+        this.releases = new OwnTransactions(dataSource, CommitPermit.ALWAYS);
         this.locks = new OperationLocks(dataSource);
         this.operations = new FileOperationRepository(dataSource);
         this.backendAbsenceWait = backendAbsenceWait;
@@ -159,7 +169,7 @@ public final class EffectOwnership {
     Acquisition acquireUnder(OperationLocks.SessionHeld advisory, UUID operationId, EffectOwner owner, Runnable insertion) {
         OwnerToken token = owner.newToken();
         try {
-            Optional<Refusal> refusal = transactions.executeHolding(advisory, acquisitionOf(operationId), status -> {
+            Optional<Refusal> refusal = acquisitions.executeHolding(advisory, acquisitionOf(operationId), status -> {
                 insertion.run();
                 if (recordToken(operationId, owner.binding(), token)) {
                     return Optional.empty();
@@ -232,7 +242,7 @@ public final class EffectOwnership {
         interval.beginRelease();
         for (int attempt = 1; ; attempt++) {
             try {
-                boolean cleared = transactions.execute(operation, status -> interval.token().bind(jdbc.sql(
+                boolean cleared = releases.execute(operation, status -> interval.token().bind(jdbc.sql(
                                 "UPDATE gas.file_operation SET " + OwnerToken.SET_FREE + " WHERE operation_id = :op AND "
                                         + OwnerToken.IS_THIS))
                         .param("op", interval.operationId()).update() == 1);

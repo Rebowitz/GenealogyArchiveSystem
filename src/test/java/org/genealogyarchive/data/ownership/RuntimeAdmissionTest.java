@@ -6,6 +6,7 @@ import org.genealogyarchive.data.ownership.RuntimeAdmission.Check;
 import org.genealogyarchive.data.ownership.RuntimeAdmission.Expected;
 import org.genealogyarchive.data.ownership.RuntimeAdmission.HostFacts;
 import org.genealogyarchive.data.ownership.RuntimeAdmission.NotAdmitted;
+import org.genealogyarchive.data.ownership.RuntimeAdmission.Observed;
 import org.genealogyarchive.data.ownership.RuntimeAdmission.Problem;
 import org.genealogyarchive.migration.SchemaStatus;
 import org.junit.jupiter.api.Test;
@@ -136,6 +137,25 @@ class RuntimeAdmissionTest {
         host = new IllegalStateException("unreadable");
         state = recorded("OFFLINE", "synthetic-installation", "another-host", ARCHIVE);
         assertRefused(true, Check.HOST_IDENTIFIER, Check.INSTALLATION_MODE);
+    }
+
+    /** Finding 66-02: a refusal reports the identity facts that it did establish, and only those. */
+    @Test
+    void f66_02_aRefusalKeepsTheEstablishedIdentityFacts() {
+        schema = new DataAccessResourceFailureException("connection lost");
+        assertObserved("synthetic-host", PROCESS, null);
+        schema = SchemaStatus.State.CURRENT;
+        host = new IllegalStateException("unreadable");
+        assertObserved(null, PROCESS, "synthetic-host");
+        process = "";
+        assertObserved(null, null, "synthetic-host");
+        fence = Optional.of("not held");
+        assertObserved(null, null, null);
+    }
+
+    private void assertObserved(String hostId, String processIdentity, String recordedHostId) {
+        assertThat(check()).isInstanceOfSatisfying(NotAdmitted.class,
+                n -> assertThat(n.observed()).isEqualTo(new Observed(hostId, processIdentity, recordedHostId)));
     }
 
     private static Optional<ControlState> recorded(String mode, String installation, String host, UUID archive) {

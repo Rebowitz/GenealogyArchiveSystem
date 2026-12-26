@@ -9,6 +9,8 @@ import org.genealogyarchive.data.ownership.EffectOwnership.Release;
 import org.genealogyarchive.data.ownership.EffectTransactions.LockedOperations;
 import org.genealogyarchive.data.ownership.RuntimeAdmission.Admitted;
 
+import javax.sql.DataSource;
+import java.time.Duration;
 import java.util.Collection;
 import java.util.Map;
 import java.util.UUID;
@@ -17,10 +19,13 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
- * Operation ownership under the runtime identity of this process: {@link EffectOwnership} and {@link EffectTransactions},
- * unchanged, behind {@link EffectLifecycle}. This is the only class that may call them ({@code ArchitectureTest}).
+ * Operation ownership under the runtime identity of this process: {@link EffectOwnership} and {@link EffectTransactions}
+ * behind {@link EffectLifecycle}. This is the only class that may call them ({@code ArchitectureTest}).
  *
- * <p>After an identity mismatch (OD-4) no interval starts and no effect transaction runs or commits. What remains possible
+ * <p>After an identity mismatch (OD-4) no interval starts, and no acquisition or effect transaction starts its work or
+ * commits (finding 66-01): what is pending rolls back, and a COMMIT that was decided but not yet sent is prevented by
+ * cutting its connection. A COMMIT that was already sent may take effect. It is settled as it really ended, under a
+ * registration that keeps the process and its fence, and gives no further authority. What remains possible
  * for an open interval is to end it: {@link #release} if all its effects are finished, otherwise {@link #withdraw}, which
  * keeps the token for recovery. Development only (D4-51): no product code creates one.
  */
@@ -31,17 +36,30 @@ public final class AdmittedEffects {
     private final EffectTransactions transactions;
     private final Map<EffectInterval, Registration> open = new ConcurrentHashMap<>();
 
-    public AdmittedEffects(EffectLifecycle lifecycle, EffectOwnership ownership, EffectTransactions transactions) {
+    /** @param backendAbsenceWait see {@link EffectOwnership#EffectOwnership(DataSource, Duration)} */
+    public AdmittedEffects(EffectLifecycle lifecycle, DataSource dataSource, Duration backendAbsenceWait) {
         this.lifecycle = lifecycle;
-        this.ownership = ownership;
-        this.transactions = transactions;
+        CommitPermit permit = new CommitPermit() {
+            @Override
+            public void requirePermitted(String operation) {
+                lifecycle.requireNotStopped(operation);
+            }
+
+            @Override
+            public Runnable decideCommit(String operation, Runnable cutConnection) {
+                return lifecycle.decideCommit(operation, cutConnection);
+            }
+        };
+        this.ownership = new EffectOwnership(dataSource, backendAbsenceWait, permit);
+        this.transactions = new EffectTransactions(dataSource, permit);
     }
 
     /**
      * {@link EffectOwnership#acquire}, for the admitted identity only.
      *
-     * @throws EffectsStoppedException if the identity is not admitted, or a mismatch was found meanwhile; a token recorded
-     *                                 in that case has been released again or stays for recovery
+     * @throws EffectsStoppedException if the identity is not admitted, or a mismatch was found meanwhile. If the
+     *                                 acquisition had committed by then, its token has been released again or stays for
+     *                                 recovery; otherwise nothing was recorded
      */
     public Acquisition acquire(UUID operationId, EffectOwner owner) {
         return start("starting work on operation " + operationId, owner, () -> ownership.acquire(operationId, owner));
@@ -93,16 +111,15 @@ public final class AdmittedEffects {
     }
 
     /**
-     * {@link EffectTransactions#run}, unless a mismatch is known when it starts or when its work is done; then it is refused
-     * or rolled back.
+     * {@link EffectTransactions#run}, refused or rolled back if a mismatch is known when it starts, once its operation rows
+     * are locked, or when its commit is decided.
      */
     public <T> T run(String operation, Collection<EffectInterval> intervals, Function<LockedOperations, T> work) {
         lifecycle.requireNotStopped(operation);
         intervals.forEach(this::requireOpenHere);
         return transactions.run(operation, intervals, locked -> {
-            T result = work.apply(locked);
-            lifecycle.requireNotStopped(operation);
-            return result;
+            lifecycle.requireNotStopped(operation); // waiting for the rows may have taken long
+            return work.apply(locked);
         });
     }
 
