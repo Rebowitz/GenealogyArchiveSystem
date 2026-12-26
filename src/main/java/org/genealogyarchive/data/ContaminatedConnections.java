@@ -27,6 +27,17 @@ public final class ContaminatedConnections {
     private ContaminatedConnections() {
     }
 
+    /** Ends the database session of {@code connection}, whatever its state. False if that failed. */
+    public static boolean close(Connection connection) {
+        try {
+            connection.abort(Runnable::run);
+            return true;
+        } catch (SQLException | RuntimeException | Error e) {
+            LOG.warn("Could not close a connection", e);
+            return false;
+        }
+    }
+
     /**
      * To be called once the caller has made sure that it will not touch {@code connection} again. Never throws for a
      * failed eviction: the connection then stays checked out for good.

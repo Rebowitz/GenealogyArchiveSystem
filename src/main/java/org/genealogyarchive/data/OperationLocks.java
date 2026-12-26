@@ -1,7 +1,5 @@
 package org.genealogyarchive.data;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.datasource.ConnectionHolder;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -23,8 +21,6 @@ import java.util.UUID;
  * expire, no distributed coordination.
  */
 public final class OperationLocks {
-
-    private static final Logger LOG = LoggerFactory.getLogger(OperationLocks.class);
 
     private final DataSource dataSource;
 
@@ -81,15 +77,7 @@ public final class OperationLocks {
             c.setAutoCommit(true);
             for (UUID id : ids) {
                 String key = key(namespace, id);
-                boolean locked;
-                try (PreparedStatement ps = c.prepareStatement("SELECT pg_try_advisory_lock(" + KEY_SQL + ")")) {
-                    ps.setString(1, key);
-                    try (ResultSet rs = ps.executeQuery()) {
-                        rs.next();
-                        locked = rs.getBoolean(1);
-                    }
-                }
-                if (!locked) {
+                if (!granted(c, key)) {
                     releaseAll(c, taken);
                     return new AllOrBusy(Optional.empty(), Optional.of(id));
                 }
@@ -99,10 +87,12 @@ public final class OperationLocks {
             java.util.List<String> keys = java.util.List.copyOf(taken);
             return new AllOrBusy(Optional.of(() -> releaseAll(held, keys)), Optional.empty());
         } catch (SQLException e) {
-            if (c != null) {
-                discard(c);
-            }
+            // Its earlier locks are held, and the last one may be.
+            discard(c);
             throw new IllegalStateException("Could not take operation locks: " + e.getMessage(), e);
+        } catch (RuntimeException | Error e) {
+            discard(c);
+            throw e;
         }
     }
 
@@ -125,11 +115,10 @@ public final class OperationLocks {
      * lock, and excludes the connection whether or not that succeeded.
      */
     private void discard(Connection c) {
-        try {
-            c.abort(Runnable::run);
-        } catch (SQLException | RuntimeException e) {
-            LOG.warn("Could not close a connection", e);
+        if (c == null) {
+            return;
         }
+        ContaminatedConnections.close(c);
         ContaminatedConnections.exclude(dataSource, c);
     }
 
@@ -140,28 +129,8 @@ public final class OperationLocks {
      */
     public Optional<Held> tryLock(String namespace, UUID id) {
         String key = key(namespace, id);
-        Connection c = null;
-        try {
-            c = dataSource.getConnection();
-            c.setAutoCommit(true);
-            boolean locked;
-            try (PreparedStatement ps = c.prepareStatement("SELECT pg_try_advisory_lock(hashtextextended(?, 7340))")) {
-                ps.setString(1, key);
-                try (ResultSet rs = ps.executeQuery()) {
-                    rs.next();
-                    locked = rs.getBoolean(1);
-                }
-            }
-            if (!locked) {
-                c.close();
-                return Optional.empty();
-            }
-            Connection held = c;
-            return Optional.of(() -> release(held, key));
-        } catch (SQLException e) {
-            closeQuietly(c);
-            throw new IllegalStateException("Could not take an operation lock: " + e.getMessage(), e);
-        }
+        Connection c = acquire(key);
+        return c == null ? Optional.empty() : Optional.of(() -> release(c, key));
     }
 
     /**
@@ -300,28 +269,39 @@ public final class OperationLocks {
         });
     }
 
-    /** As {@link #tryLock} takes the lock: the connection holding it, or null (and no connection kept) if busy. */
+    /**
+     * The connection holding the lock, or null (and no connection kept) if it is busy. If the answer does not arrive, the
+     * session may hold the lock all the same (GAS-P4-039): that is no authority, and the connection is not used again.
+     */
     private Connection acquire(String key) {
         Connection c = null;
+        boolean granted;
         try {
             c = dataSource.getConnection();
             c.setAutoCommit(true);
-            boolean locked;
-            try (PreparedStatement ps = c.prepareStatement("SELECT pg_try_advisory_lock(hashtextextended(?, 7340))")) {
-                ps.setString(1, key);
-                try (ResultSet rs = ps.executeQuery()) {
-                    rs.next();
-                    locked = rs.getBoolean(1);
-                }
-            }
-            if (!locked) {
-                c.close();
-                return null;
-            }
-            return c;
+            granted = granted(c, key);
         } catch (SQLException e) {
-            closeQuietly(c);
+            discard(c);
             throw new IllegalStateException("Could not take an operation lock: " + e.getMessage(), e);
+        } catch (RuntimeException | Error e) {
+            discard(c);
+            throw e;
+        }
+        if (!granted) {
+            closeQuietly(c);
+            return null;
+        }
+        return c;
+    }
+
+    /** Asks for the lock without waiting. An exception, even one from the server, does not say that it was not taken. */
+    private static boolean granted(Connection c, String key) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT pg_try_advisory_lock(" + KEY_SQL + ")")) {
+            ps.setString(1, key);
+            try (ResultSet rs = ps.executeQuery()) {
+                rs.next();
+                return rs.getBoolean(1);
+            }
         }
     }
 

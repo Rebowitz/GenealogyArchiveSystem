@@ -140,6 +140,15 @@ class ArchitectureTest {
             .that().resideOutsideOfPackage(BASE + ".data.ownership..")
             .should().dependOnClassesThat().resideInAnyPackage(BASE + ".data.ownership..");
 
+    /** GAS-P4-038: Spring's own managers commit an open transaction when they restore auto-commit after a failed rollback. */
+    @ArchTest
+    static final ArchRule transactionsAreEndedOnlyByTheContainedManager = noClasses()
+            .that().doNotHaveFullyQualifiedName(BASE + ".data.ContainedTransactionManager")
+            .should().dependOnClassesThat().haveFullyQualifiedName("org.springframework.jdbc.support.JdbcTransactionManager")
+            .orShould().dependOnClassesThat().haveFullyQualifiedName(
+                    "org.springframework.jdbc.datasource.DataSourceTransactionManager")
+            .orShould().dependOnClassesThat().resideInAPackage("org.springframework.transaction.annotation..");
+
     /** D4-51D: the product has no source of a host binding or process identity: nothing constructs or parses one. */
     @ArchTest
     static final ArchRule noProductSourceOfAnOwnerIdentity = noClasses()

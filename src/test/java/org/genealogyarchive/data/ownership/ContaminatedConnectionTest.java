@@ -4,6 +4,8 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.genealogyarchive.data.FileOperationRepository.NewOperation;
 import org.genealogyarchive.data.OperationLocks;
+import org.genealogyarchive.data.OutermostTransactions;
+import org.genealogyarchive.data.Transactions;
 import org.genealogyarchive.data.ownership.EffectLifecycle.EffectsStoppedException;
 import org.genealogyarchive.data.ownership.EffectOwnership.Acquired;
 import org.genealogyarchive.data.ownership.EffectOwnership.Acquisition;
@@ -26,6 +28,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.UnexpectedRollbackException;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -48,7 +52,9 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
@@ -62,6 +68,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * with one connection, so whatever it lends next is the same physical connection unless that was excluded. The driver
  * below it is synthetic: like PostgreSQL's, it commits an open transaction when auto-commit is restored, and closing it
  * discards the transaction. Its failures carry SQLSTATE HY000, for which HikariCP does not evict.
+ *
+ * <p>Gate C increment C7 ({@code c7_...}): the same for the archive's ordinary transactions (GAS-P4-038) and for a lock
+ * whose acquisition was not answered (GAS-P4-039). Restoring auto-commit succeeds in all of them unless stated.
  */
 class ContaminatedConnectionTest {
 
@@ -75,6 +84,8 @@ class ContaminatedConnectionTest {
     /** Effects in effect, by whatever call they were committed. */
     private final List<String> committed = new CopyOnWriteArrayList<>();
     private Runnable atToken = () -> { };
+    /** Keys some other session holds. */
+    private final Set<String> busy = ConcurrentHashMap.newKeySet();
 
     private HikariDataSource pool;
     private final EffectLifecycle lifecycle = new EffectLifecycle();
@@ -101,6 +112,8 @@ class ContaminatedConnectionTest {
 
     @AfterEach
     void tearDown() {
+        // Closing the pool waits for connections that are still checked out, unless they can be closed.
+        opened.forEach(p -> p.abortFails = p.closeFails = false);
         pool.close();
     }
 
@@ -117,6 +130,11 @@ class ContaminatedConnectionTest {
         private volatile boolean autoCommitFails;
         private volatile boolean unlockFails;
         private volatile boolean closeFails;
+        /** Session-level advisory locks, which only an unlock or the end of the session releases. */
+        private final List<String> locks = new CopyOnWriteArrayList<>();
+        /** The acquisition of this key takes effect, but its answer is this failure. */
+        private volatile String unansweredKey;
+        private volatile Throwable answer = new SQLException("synthetic", "HY000");
 
         private final Connection connection = fake(Connection.class, (p, m, args) -> {
             String name = m.getName();
@@ -158,6 +176,7 @@ class ContaminatedConnectionTest {
                     failIf(name.equals("abort") ? abortFails : closeFails);
                     closed = true;
                     pending.clear();
+                    locks.clear();
                     yield null;
                 }
                 default -> other(p, name, args, m.getReturnType());
@@ -176,16 +195,27 @@ class ContaminatedConnectionTest {
         }
 
         private <T extends Statement> T statement(Class<T> type, String sql) {
+            String[] key = new String[1];
             return fake(type, (p, m, args) -> switch (m.getName()) {
+                case "setString" -> {
+                    key[0] = (String) args[1];
+                    yield null;
+                }
                 case "getConnection" -> connection;
                 case "getParameterMetaData" -> fake(ParameterMetaData.class,
                         (q, n, a) -> other(q, n.getName(), a, n.getReturnType()));
                 case "executeQuery" -> {
                     run(sql);
+                    if (sql.contains("pg_try_advisory_lock(")) {
+                        yield lock(key[0]);
+                    }
                     yield row(sql);
                 }
                 case "execute" -> {
                     run(sql);
+                    if (sql.contains("pg_advisory_unlock")) {
+                        locks.remove(key[0]);
+                    }
                     yield true;
                 }
                 case "executeUpdate" -> {
@@ -194,6 +224,18 @@ class ContaminatedConnectionTest {
                 }
                 default -> other(p, m.getName(), args, m.getReturnType());
             });
+        }
+
+        private ResultSet lock(String key) throws Throwable {
+            boolean granted = !busy.contains(key);
+            if (granted) {
+                locks.add(key);
+            }
+            if (key.equals(unansweredKey)) {
+                throw answer;
+            }
+            return fake(ResultSet.class, (p, m, args) -> m.getName().equals("next") ? (Object) true
+                    : m.getName().equals("getBoolean") ? (Object) granted : other(p, m.getName(), args, m.getReturnType()));
         }
 
         private void run(String sql) throws SQLException {
@@ -507,5 +549,309 @@ class ContaminatedConnectionTest {
         assertThat(opened).hasSize(2);
         await("the pool closes the evicted connection", () -> contaminated.closed);
         assertUntouchedAfterAbort(contaminated, "close");
+    }
+
+    // ---- C7: ordinary transactions (GAS-P4-038) ------------------------------------------------------
+
+    /** Writes in the thread's transaction over {@code by}, as every repository does. */
+    private static void work(DataSource by) {
+        JdbcClient.create(by).sql("WORK").update();
+    }
+
+    private static void writeAndFail(DataSource by) {
+        work(by);
+        throw new IllegalStateException("refused");
+    }
+
+    /** Records how the transaction ended according to Spring. */
+    private static List<Integer> status() {
+        List<Integer> ended = new ArrayList<>();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCompletion(int status) {
+                ended.add(status);
+            }
+        });
+        return ended;
+    }
+
+    /** The defect: the rollback fails, the connection still works, and restoring auto-commit would commit. */
+    @ParameterizedTest
+    @CsvSource({"false,false", "true,false", "true,true"})
+    void c7_038_aFailedRollbackIsNotCommittedByRestoringAutoCommit(boolean abortFails, boolean closeFails) throws Exception {
+        Physical contaminated = first();
+        contaminated.rollbackFails = true;
+        contaminated.abortFails = abortFails;
+        contaminated.closeFails = closeFails;
+        List<List<Integer>> ended = new ArrayList<>();
+        assertThatThrownBy(() -> Transactions.template(pool).executeWithoutResult(status -> {
+            ended.add(status());
+            writeAndFail(pool);
+        })).isInstanceOf(RuntimeException.class);
+        assertThat(committed).isEmpty();
+        assertThat(ended).as("not reported as rolled back").containsExactly(List.of(TransactionSynchronization.STATUS_UNKNOWN));
+
+        borrowLater();
+        assertThat(committed).isEmpty();
+        assertThat(contaminated.calls).doesNotContain("commit");
+        assertThat(opened).as("another physical connection took its place").hasSize(2);
+        if (abortFails) {
+            await("the pool closes the evicted connection, or tries to", () -> contaminated.calls.contains("close"));
+            assertUntouchedAfterAbort(contaminated, "close");
+        }
+    }
+
+    /** Eviction impossible: the sole connection stays checked out, with the refused write still pending. */
+    @Test
+    void c7_038_withoutEvictionTheConnectionStaysInQuarantine() throws Exception {
+        Physical contaminated = first();
+        contaminated.rollbackFails = true;
+        contaminated.abortFails = true;
+        DataSource by = notEvictable();
+        assertThatThrownBy(() -> Transactions.template(by).executeWithoutResult(status -> writeAndFail(by)))
+                .isInstanceOf(RuntimeException.class);
+        pool.setConnectionTimeout(300);
+        assertThatThrownBy(this::borrowLater).isInstanceOf(SQLTransientConnectionException.class);
+        assertThat(pool.getHikariPoolMXBean().getActiveConnections()).isEqualTo(1);
+        assertThat(opened).hasSize(1);
+        assertThat(committed).isEmpty();
+        assertUntouchedAfterAbort(contaminated);
+        assertThat(contaminated.pending).containsExactly("work");
+    }
+
+    /**
+     * Grouping startup (C2) runs an ordinary transaction in the operation lock's session. The lock learns of the
+     * contamination, and what still runs in that session afterwards neither reaches the connection nor takes the ended
+     * transaction for its own.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void c7_038_theOperationLockIsToldAndNothingElseRunsInItsSession(boolean evictable) throws Exception {
+        Physical contaminated = first();
+        DataSource by = evictable ? pool : notEvictable();
+        TransactionTemplate tx = Transactions.template(by);
+        OperationLocks.SessionHeld lock = new OperationLocks(by).tryLockSession("grouping", ID).orElseThrow();
+        contaminated.rollbackFails = true;
+        contaminated.abortFails = true;
+        List<String> ran = new ArrayList<>();
+        lock.inLockSession(() -> {
+            assertThatThrownBy(() -> tx.executeWithoutResult(status -> writeAndFail(by))).isInstanceOf(RuntimeException.class);
+            assertThatThrownBy(() -> work(by)).isInstanceOf(RuntimeException.class);
+            assertThatThrownBy(() -> tx.executeWithoutResult(status -> ran.add("a later transaction")))
+                    .isInstanceOf(RuntimeException.class);
+        });
+        assertThatThrownBy(() -> lock.inLockSession(() -> ran.add("later work"))).hasMessageContaining("not used again");
+        lock.close();
+        assertThat(ran).isEmpty();
+        assertThat(committed).isEmpty();
+        assertThat(contaminated.calls).doesNotContain("unlock").containsOnlyOnce("work");
+        assertThat(TransactionSynchronizationManager.getResourceMap()).isEmpty();
+        if (evictable) {
+            borrowLater();
+            assertThat(opened).hasSize(2);
+            await("the pool closes the evicted connection", () -> contaminated.closed);
+            assertUntouchedAfterAbort(contaminated, "close");
+        } else {
+            pool.setConnectionTimeout(300);
+            assertThatThrownBy(this::borrowLater).isInstanceOf(SQLTransientConnectionException.class);
+            assertUntouchedAfterAbort(contaminated);
+            assertThat(contaminated.pending).containsExactly("work");
+        }
+        assertThat(committed).isEmpty();
+    }
+
+    /** A failed COMMIT, after which Spring attempts no rollback, stays unknown and is not committed by the cleanup. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void c7_038_aFailedCommitIsNotCommittedByRestoringAutoCommit(boolean cannotBeEnded) throws Exception {
+        Physical physical = first();
+        physical.commitFails = true;
+        physical.rollbackFails = cannotBeEnded;
+        physical.abortFails = cannotBeEnded;
+        List<List<Integer>> ended = new ArrayList<>();
+        assertThatThrownBy(() -> Transactions.template(pool).executeWithoutResult(status -> {
+            ended.add(status());
+            work(pool);
+        })).isInstanceOf(RuntimeException.class);
+        assertThat(ended).containsExactly(List.of(TransactionSynchronization.STATUS_UNKNOWN));
+        borrowLater();
+        assertThat(committed).isEmpty();
+        assertThat(physical.calls).containsOnlyOnce("commit");
+        assertThat(opened).hasSize(cannotBeEnded ? 2 : 1);
+    }
+
+    /** Control: commit and rollback of healthy transactions, and one physical connection throughout. */
+    @Test
+    void c7_038_healthyTransactionsKeepTheirOutcomeAndTheirConnection() throws Exception {
+        Physical healthy = first();
+        TransactionTemplate tx = Transactions.template(pool);
+        List<List<Integer>> ended = new ArrayList<>();
+        assertThat(tx.<String>execute(status -> {
+            ended.add(status());
+            work(pool);
+            return "done";
+        })).isEqualTo("done");
+        assertThat(committed).containsExactly("work");
+        assertThatThrownBy(() -> tx.executeWithoutResult(status -> {
+            ended.add(status());
+            writeAndFail(pool);
+        })).isInstanceOf(IllegalStateException.class).hasMessage("refused");
+        tx.executeWithoutResult(status -> {
+            ended.add(status());
+            work(pool);
+            status.setRollbackOnly();
+        });
+        assertThat(ended).containsExactly(List.of(TransactionSynchronization.STATUS_COMMITTED),
+                List.of(TransactionSynchronization.STATUS_ROLLED_BACK), List.of(TransactionSynchronization.STATUS_ROLLED_BACK));
+
+        OperationLocks.SessionHeld lock = new OperationLocks(pool).tryLockSession("grouping", ID).orElseThrow();
+        lock.inLockSession(() -> assertThatThrownBy(() -> tx.executeWithoutResult(status -> writeAndFail(pool)))
+                .hasMessage("refused"));
+        lock.inLockSession(() -> tx.executeWithoutResult(status -> work(pool)));
+        lock.close();
+        borrowLater();
+        assertThat(committed).containsExactly("work", "work");
+        assertThat(healthy.locks).isEmpty();
+        assertThat(opened).containsExactly(healthy);
+        assertThat(healthy.calls).doesNotContain("abort", "close");
+    }
+
+    /** Joining, the outermost check and an independent transaction behave as before. */
+    @Test
+    void c7_038_participationIsUnchanged() throws Exception {
+        Physical healthy = first();
+        TransactionTemplate tx = Transactions.template(pool);
+        tx.executeWithoutResult(status -> tx.executeWithoutResult(joined -> {
+            assertThat(joined.isNewTransaction()).isFalse();
+            work(pool);
+        }));
+        assertThat(healthy.calls).containsOnlyOnce("commit");
+        assertThatThrownBy(() -> tx.executeWithoutResult(status -> {
+            work(pool);
+            assertThatThrownBy(() -> tx.executeWithoutResult(joined -> writeAndFail(pool))).hasMessage("refused");
+        })).isInstanceOf(UnexpectedRollbackException.class);
+        assertThatThrownBy(() -> tx.executeWithoutResult(status ->
+                new OutermostTransactions(pool).executeWithoutResult("test", inner -> work(pool))))
+                .isInstanceOf(OutermostTransactions.NestedTransactionRefused.class);
+        assertThat(committed).containsExactly("work");
+        assertThat(opened).containsExactly(healthy);
+
+        pool.setMaximumPoolSize(2);
+        TransactionTemplate independent = Transactions.template(pool);
+        independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        tx.executeWithoutResult(status -> {
+            assertThatThrownBy(() -> independent.executeWithoutResult(inner -> {
+                work(pool);
+                Physical contaminated = opened.stream().filter(p -> !p.pending.isEmpty()).findFirst().orElseThrow();
+                contaminated.rollbackFails = true;
+                contaminated.abortFails = true;
+                throw new IllegalStateException("refused");
+            })).isInstanceOf(RuntimeException.class);
+            work(pool); // the suspended transaction is back on its own connection
+        });
+        assertThat(committed).containsExactly("work", "work");
+    }
+
+    // ---- C7: a lock whose acquisition was not answered (GAS-P4-039) ----------------------------------
+
+    /** Takes the lock on {@link #ID} in the given form; "all" takes {@code before} first, on the same connection. */
+    private static boolean lock(OperationLocks locks, String form, UUID before) {
+        return switch (form) {
+            case "one" -> locks.tryLock("test", ID).isPresent();
+            case "all" -> locks.tryLockAll("test", List.of(before, ID)).held().isPresent();
+            default -> locks.tryLockSession("test", ID).isPresent();
+        };
+    }
+
+    /** The defect: the session holds the lock, the caller is told that it could not be taken, and the pool lends it again. */
+    @ParameterizedTest
+    @CsvSource({"one,false,true", "one,true,true", "one,true,false", "session,false,true", "session,true,true",
+            "session,true,false", "all,false,true", "all,true,true", "all,true,false"})
+    void c7_039_aLockThatMayBeHeldIsNeitherAuthorityNorLentAgain(String form, boolean abortFails, boolean evictable)
+            throws Exception {
+        Physical uncertain = first();
+        uncertain.unansweredKey = OperationLocks.key("test", ID);
+        uncertain.abortFails = abortFails;
+        uncertain.closeFails = abortFails;
+        UUID before = UUID.randomUUID();
+        assertThatThrownBy(() -> lock(new OperationLocks(evictable ? pool : notEvictable()), form, before))
+                .isInstanceOf(IllegalStateException.class).hasMessageStartingWith("Could not take");
+        if (evictable) {
+            borrowLater();
+            assertThat(opened).as("another physical connection took its place").hasSize(2);
+            assertThat(opened.get(1).locks).isEmpty();
+        } else {
+            pool.setConnectionTimeout(300);
+            assertThatThrownBy(this::borrowLater).isInstanceOf(SQLTransientConnectionException.class);
+            assertThat(opened).hasSize(1);
+            assertUntouchedAfterAbort(uncertain);
+        }
+        assertThat(uncertain.calls).as("no unlock is trusted").doesNotContain("unlock");
+        if (abortFails) {
+            // Excluded, but not released: only the end of the session does that, and it did not end.
+            assertThat(uncertain.locks).contains(OperationLocks.key("test", ID)).hasSize(form.equals("all") ? 2 : 1);
+        }
+    }
+
+    /** The same if the answer is lost to something other than an {@code SQLException}, which propagates unchanged. */
+    @ParameterizedTest
+    @ValueSource(strings = {"one", "session", "all"})
+    void c7_039_anyFailureOfTheAnswerIsUncertain(String form) throws Exception {
+        Physical uncertain = first();
+        uncertain.unansweredKey = OperationLocks.key("test", ID);
+        uncertain.answer = new IllegalArgumentException("synthetic");
+        assertThatThrownBy(() -> lock(new OperationLocks(pool), form, UUID.randomUUID())).isSameAs(uncertain.answer);
+        borrowLater();
+        assertThat(opened).hasSize(2);
+    }
+
+    /** Ownership is not acquired either (T-1): nothing was attempted, and nothing is recorded. */
+    @Test
+    void c7_039_anUncertainLockGrantsNoOwnership() throws Exception {
+        Physical uncertain = first();
+        uncertain.unansweredKey = OperationLocks.key("file-operation", ID);
+        uncertain.abortFails = true;
+        assertThatThrownBy(() -> acquire(pool, false)).isInstanceOf(IllegalStateException.class);
+        borrowLater();
+        assertThat(uncertain.calls).doesNotContain("token", "commit");
+        assertThat(committed).isEmpty();
+        assertThat(opened).hasSize(2);
+    }
+
+    /** Part of a group was taken when another lock proved busy, and releasing that part fails. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void c7_039_aPartlyTakenGroupIsReleasedOrExcluded(boolean unlockFails) throws Exception {
+        Physical physical = first();
+        physical.unlockFails = unlockFails;
+        physical.abortFails = unlockFails;
+        busy.add(OperationLocks.key("test", ID));
+        assertThat(new OperationLocks(pool).tryLockAll("test", List.of(UUID.randomUUID(), ID)).busy()).contains(ID);
+        borrowLater();
+        assertThat(opened).hasSize(unlockFails ? 2 : 1);
+        assertThat(opened.get(opened.size() - 1).locks).isEmpty();
+    }
+
+    /** Control: a busy answer is an answer, and a granted lock is released; the connection stays in use. */
+    @ParameterizedTest
+    @ValueSource(strings = {"one", "session", "all"})
+    void c7_039_answeredAcquisitionsKeepTheirConnection(String form) throws Exception {
+        Physical healthy = first();
+        OperationLocks locks = new OperationLocks(pool);
+        busy.add(OperationLocks.key("test", ID));
+        assertThat(lock(locks, form, UUID.randomUUID())).isFalse();
+        assertThat(healthy.locks).isEmpty();
+        busy.clear();
+        OperationLocks.Held held = switch (form) {
+            case "one" -> locks.tryLock("test", ID).orElseThrow();
+            case "all" -> locks.tryLockAll("test", List.of(ID, UUID.randomUUID())).held().orElseThrow();
+            default -> locks.tryLockSession("test", ID).orElseThrow();
+        };
+        assertThat(healthy.locks).hasSize(form.equals("all") ? 2 : 1);
+        held.close();
+        assertThat(healthy.locks).isEmpty();
+        borrowLater();
+        assertThat(opened).containsExactly(healthy);
+        assertThat(healthy.calls).doesNotContain("abort", "close");
     }
 }

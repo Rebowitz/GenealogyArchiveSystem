@@ -1,5 +1,6 @@
 package org.genealogyarchive.data.ownership;
 
+import org.genealogyarchive.data.ContainedTransactionManager;
 import org.genealogyarchive.data.ContaminatedConnections;
 import org.genealogyarchive.data.OperationLocks;
 import org.genealogyarchive.data.OutermostTransactions;
@@ -7,8 +8,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.ConnectionHolder;
-import org.springframework.jdbc.datasource.JdbcTransactionObjectSupport;
-import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.DefaultTransactionStatus;
 import org.springframework.transaction.support.TransactionCallback;
@@ -17,9 +16,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
-import java.lang.reflect.Proxy;
 import java.sql.Connection;
-import java.sql.SQLException;
 import java.time.OffsetDateTime;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
@@ -36,10 +33,8 @@ import java.util.function.Function;
  * never requested: the transaction rolls back and the exception propagates. If it does not, this one transaction is
  * committed, whatever happens meanwhile, and settled as it ended.
  *
- * <p>COMMIT is requested nowhere else. In particular, restoring auto-commit would commit whatever is still open on the
- * connection, so that is rolled back first. A connection that can be neither rolled back nor closed is contaminated: no
- * one uses it again, neither this class nor the operation lock it may belong to nor the pool. Closing a connection is
- * cleanup; no outcome depends on its success.
+ * <p>COMMIT is requested nowhere else; in particular, {@link ContainedTransactionManager} sees to it that restoring
+ * auto-commit commits nothing. Closing a connection is cleanup; no outcome depends on its success.
  */
 final class OwnTransactions {
 
@@ -135,7 +130,7 @@ final class OwnTransactions {
     }
 
     /** Asks {@link #permit} as the last thing before the JDBC COMMIT; nothing the caller supplies runs in between. */
-    private final class PermittedCommits extends JdbcTransactionManager {
+    private final class PermittedCommits extends ContainedTransactionManager {
         private PermittedCommits(DataSource dataSource) {
             super(dataSource);
         }
@@ -151,45 +146,6 @@ final class OwnTransactions {
                 throw refused;
             }
             super.doCommit(status);
-        }
-
-        /**
-         * Spring restores auto-commit here, which JDBC defines to commit an open transaction. One is open if neither
-         * COMMIT nor ROLLBACK got through, or if a callback after completion used the connection. If it cannot be
-         * ended, the connection's owner, which is the operation lock in {@link #executeHolding}, must not touch it either.
-         */
-        @Override
-        protected void doCleanupAfterCompletion(Object transaction) {
-            JdbcTransactionObjectSupport tx = (JdbcTransactionObjectSupport) transaction;
-            ConnectionHolder owner = tx.getConnectionHolder();
-            Connection connection = owner.getConnection();
-            try {
-                connection.rollback(); // without effect if nothing is open
-            } catch (SQLException | RuntimeException | Error e) {
-                if (!closed(connection)) {
-                    tx.setConnectionHolder(new ConnectionHolder(NO_CONNECTION));
-                    if (owner instanceof OperationLocks.LockSession lock) {
-                        lock.contaminate();
-                    }
-                    LOG.error("A connection could be neither rolled back nor closed; it is not used again", e);
-                    ContaminatedConnections.exclude(dataSource, connection);
-                }
-            }
-            super.doCleanupAfterCompletion(transaction);
-        }
-    }
-
-    /** Takes the place of a connection that must not be touched any more: every call does nothing. */
-    private static final Connection NO_CONNECTION = (Connection) Proxy.newProxyInstance(
-            OwnTransactions.class.getClassLoader(), new Class<?>[] {Connection.class}, (proxy, method, args) -> null);
-
-    private static boolean closed(Connection connection) {
-        try {
-            connection.abort(Runnable::run);
-            return true;
-        } catch (SQLException | RuntimeException | Error e) {
-            LOG.warn("Could not close a connection", e);
-            return false;
         }
     }
 
@@ -208,7 +164,7 @@ final class OwnTransactions {
         public void afterCompletion(int status) {
             if (commitRequested && status != STATUS_COMMITTED) {
                 // If this fails, the backend stays present, and nothing is decided from it.
-                closed(connection);
+                ContaminatedConnections.close(connection);
             }
         }
     }
