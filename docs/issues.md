@@ -312,6 +312,19 @@ server. `ContaminatedConnectionTest` covers that manager only when the restorati
 **Required.** Protection against the implicit commit on the ordinary paths, with a control in which the restoration would
 succeed. No general transaction-manager redesign was authorized in C6.
 
+**[Gate C increment C7, 2026-12-26]** Builder correction at `phase-4` `33f541af61629b6868ebd53e1134b28a9eb5eedf`
+(released by D4-46 Assignment 75).
+- Cause confirmed in the installed Spring 7.0.9, pgjdbc 42.7.13 and HikariCP 7.0.2. The same happens if a COMMIT fails
+  and Spring attempts no rollback.
+- Every product transaction now uses `ContainedTransactionManager`: C5's containment, moved out of `OwnTransactions`. It
+  rolls back before auto-commit is restored. If that fails it closes the connection, and if that fails too, the
+  connection is excluded and the operation lock that owns it is told. An architecture rule forbids Spring's own managers.
+- Outcomes are reported as before; excluding a connection decides none.
+- Tests: `ContaminatedConnectionTest` (`c7_038_...`) and `C7ConnectionIntegrityIT`, whose control over Spring's manager
+  commits the refused work on real PostgreSQL.
+
+Status: **still OPEN**, pending the consolidated independent C7 review and owner disposition.
+
 ## GAS-P4-039: MINOR. An advisory lock may stay held by a pooled connection if taking it fails uncertainly (accepted code)
 
 | | |
@@ -325,3 +338,28 @@ taken and returns the connection to the pool, where its session may still hold t
 
 **Effect.** No business transaction is open, so nothing can be committed. The operation or session can appear busy until
 that database session ends. Not reproduced.
+
+**[Gate C increment C7, 2026-12-26]** Builder correction at `phase-4` `33f541af61629b6868ebd53e1134b28a9eb5eedf`.
+- `tryLock` and `tryLockSession` now treat every failure after the request as uncertain: no authority, and the connection
+  is closed and excluded, never returned. `tryLockAll` already did so for `SQLException`; it now does for any failure.
+- Eviction is not treated as release: the lock ends only with its database session.
+- Tests: `ContaminatedConnectionTest` (`c7_039_...`) and `C7ConnectionIntegrityIT`.
+
+Status: **still OPEN**, pending the consolidated independent C7 review and owner disposition.
+
+## GAS-P4-040: MAJOR. Flyway can commit part of a failed migration after a failed rollback (accepted code)
+
+| | |
+|---|---|
+| Found | D4-46 Assignment 75 (builder, while listing the transaction managers for GAS-P4-038), 2026-12-26 |
+| Phase | Pre-existing, `SchemaMigrator` through Flyway 12.4.0 |
+| Status | **OPEN**, not changed. Outside C7, which covers Spring-managed transactions |
+| Related | GAS-P4-038 (same mechanism), GAS-P4-037 (Flyway's transactions) |
+
+**Failure condition.** A migration fails, its rollback fails on a connection that still works, and Flyway then restores
+auto-commit, which commits what the migration had done so far.
+
+**Evidence.** Bytecode of `TransactionalExecutionTemplate`: a failed rollback is only logged, and auto-commit is restored
+afterwards. Not reproduced. Migrations run only from the command line, never in the web application or the worker.
+
+**Open.** Whether and how to contain this is an owner decision, best taken with GAS-P4-037.
