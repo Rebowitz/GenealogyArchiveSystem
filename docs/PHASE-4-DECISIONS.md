@@ -73,6 +73,10 @@ released bounded increment C2 (B-9). C2, WP1 and Gate C remain NOT ACCEPTED.
 review and the Assignment 57 focused reverification), at the corrected executable `11d516c`; finding 55-01 is closed.
 The same assignment records **OD-1 adopted: D-LP-9 (a)** administrator coordination for GAS-P4-003, and releases
 bounded increment **C3** implementing it; see the entry below. C3, WP1 and Gate C remain NOT ACCEPTED.
+**Gate C increment C3** was **ACCEPTED** by the owner on 2026-12-25 (D4-46 Assignment 60, on the Assignment 59
+independent implementation review), at `edca50f`, with a specific owner-approved evidence substitution; finding 59-01
+and issue GAS-P4-003 are closed. See the entry below. WP1 and Gate C remain NOT ACCEPTED, and no further increment is
+released.
 
 Approval of the decisions does **not** authorize implementation. Phase 4 coding still requires a separate owner
 instruction. See [`PHASE-4-PLAN.md`](PHASE-4-PLAN.md).
@@ -1080,6 +1084,37 @@ corrected defects and their direct dependencies.
 **Holds after this entry:** C1 ACCEPTED (exact scope). C2 ACCEPTED (exact scope, `11d516c`). C3: released, NOT
 ACCEPTED. Gate C: NOT ACCEPTED. WP1: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED (D4-50A only). AU-9: NOT AUTHORIZED.
 WP2: HOLD. Expenditure: NOT AUTHORIZED. All D4-50B and D4-50D fail-closed routes remain in force.
+
+---
+
+## Owner acceptance (2026-12-25, D4-46 Assignment 60): Gate C increment C3 and closure of GAS-P4-003
+
+**C3 acceptance.** The owner accepted Assignment 59 as the completed consolidated independent C3 implementation review,
+closed finding **59-01**, accepted **Increment C3** (D-LP-9 (a) administrator coordination, OD-1) and closed
+**GAS-P4-003**, each within the independently reviewed scope and **at exactly the reviewed executable**:
+
+| Item | Identity |
+|---|---|
+| Accepted C3 executable (`phase-4`) | `edca50fe98efd734fb63f52ce051f84028f15ee0` (parent `3b6cf0b`) |
+| Implementation record (Assignment 58) | `Gate-C-D4-46-Assignment-58-C2-Acceptance-and-C3-Implementation-Record.md` (18,304 bytes, SHA-256 `efa8a9cc8a8815ec8c4b5c6e4c742bccb6b558fbd84ee47a7c1675165f7c3ccb`) |
+| Independent review (Assignment 59) | `Gate-C-D4-46-Assignment-59-Consolidated-Independent-C3-Implementation-Review.md` (10,765 bytes, SHA-256 `f7ce55a202df58c579cc947934884a09111c1fd70ff45167e929c6c059c660dc`): **OWNER DISPOSITION REQUIRED**, no material product defect |
+| CI regression at the accepted executable | run `51751342515`, attempt 1: four cells, 874 tests each (426 unit + 448 integration), 0 failures |
+
+**Specific evidence substitution (59-01).** For this gate only, the owner accepts the controlled reproduction of the
+old deadlock and the corrected service-level evidence in place of the original application-service reproduction and
+replay requirement (fourth assessment s.8 items 1 and 2; LP-14a).
+- **The original end-to-end requirement was not executed**, and no record may represent it as executed.
+- What was shown: the old cycle, with the removed SQL verbatim, at database level (one 40P01); and the corrected
+  `UserService.update` against the same controlled history transactions, all completing.
+- The substitution is not a precedent for any other gate, and it gives no additional empirical or Gate B credit.
+
+**Unchanged.** C1 remains ACCEPTED at `023bf55` and C2 at `11d516c`, each in its exact scope. Finding **53-01** remains
+OPEN, MINOR and nonblocking, with its closure and renewal-load obligation at the Gate C realistic renewal-load
+assessment. OD-2 to OD-8 and every deferral are unchanged.
+
+**Holds after this entry:** C1, C2 and C3 ACCEPTED (exact scopes). No further increment is released. Gate C: NOT
+ACCEPTED. WP1: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED (D4-50A only). AU-9: NOT AUTHORIZED. WP2: HOLD. Expenditure:
+NOT AUTHORIZED. All D4-50B and D4-50D fail-closed routes remain in force.
 
 ---
 

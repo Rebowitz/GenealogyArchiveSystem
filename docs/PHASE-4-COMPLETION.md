@@ -54,8 +54,27 @@ not a phase completion report, and it does not accept Phase 4, WP1, Gate C or an
 7. **Unresolved specification questions.** None introduced.
 8. **Deviations.** Integration tests ran only in CI (owner-accepted substitution for local PostgreSQL).
 
-### Increment C3: D-LP-9 (a) administrator coordination, GAS-P4-003 (RELEASED; NOT ACCEPTED)
+### Increment C3: D-LP-9 (a) administrator coordination, GAS-P4-003 (ACCEPTED, exact scope)
 
-Released by D4-46 Assignment 58 under OD-1. Its implementation commit, acceptance and regression evidence and status
-are recorded in the Assignment 58 implementation record, pending one consolidated independent implementation review
-and owner disposition. GAS-P4-003 remains OPEN.
+| | |
+|---|---|
+| Owner disposition | **ACCEPTED**, within its independently reviewed scope, with a specific evidence substitution (D4-46 Assignment 60, 2026-12-25; `PHASE-4-DECISIONS.md`) |
+| Accepted executable | `edca50fe98efd734fb63f52ce051f84028f15ee0` on `phase-4` |
+| Independent review | Assignment 59 (10,765 bytes, SHA-256 `f7ce55a202df58c579cc947934884a09111c1fd70ff45167e929c6c059c660dc`), finding 59-01, closed by owner disposition |
+| Builder record | Assignment 58 (18,304 bytes, SHA-256 `efa8a9cc8a8815ec8c4b5c6e4c742bccb6b558fbd84ee47a7c1675165f7c3ccb`) |
+
+1. **Implemented.** `UserService.update` takes the reserved key `pg_advisory_xact_lock(7340, 1)` first in its own
+   outermost READ COMMITTED transaction, then reads the enabled administrators without row locks. The
+   administrator-row FOR UPDATE is removed.
+2. **Schema/migration changes.** None.
+3. **File/storage behavior.** None changed.
+4. **Acceptance tests.** `C3UserAdministrationIT` (13 tests); existing regressions unchanged.
+5. **Results.** Local (Windows 10, JDK 21): compile and 426 unit tests pass; no local PostgreSQL. CI run
+   `51751342515`, attempt 1: Linux and Windows × PostgreSQL 16 and 18, 874 tests per cell, 0 failures.
+6. **Known limitations.** The old deadlock was reproduced at database level, not through the old application service,
+   and the corrected replay did not drive a Phase 3 add or grouping unit of work (59-01). The separate NOWAIT
+   characterization was not run. The guard cannot detect arbitrary unannounced SQL.
+7. **Unresolved specification questions.** None introduced.
+8. **Deviations.** The original application-service reproduction and replay requirement was **not executed**; the owner
+   accepted the controlled evidence in its place for this gate only. Integration tests ran only in CI (owner-accepted
+   substitution for local PostgreSQL).

@@ -122,7 +122,7 @@ lock; UUID ordering applies from L2 upward."
 |---|---|
 | Found | 2026-11-16, reconciling lock-protocol revision 3 with the second Stage A review |
 | Phase | Defect in accepted code (user administration); found during Phase 4 WP1 |
-| Status | **OPEN, needs owner decision D-LP-9.** Not fixed; no production code changed. **[3.2]** The third assessment recommends amended option (a), specified in proposal §4.10. NOWAIT is withdrawn as an equivalent: a two-transaction cycle (password reset of the role change's target) was reproduced locally (proposal §11.7). Closure requires implementation and service-level LP-14b on all four CI configurations. |
+| Status | **CLOSED** (owner, 2026-12-25, D4-46 Assignment 60), within the independently reviewed administrator-check scope; fixed at `edca50f`. See the dated entries below. Earlier status, superseded: OPEN, needs owner decision D-LP-9; not fixed; no production code changed. **[3.2]** The third assessment recommends amended option (a), specified in proposal §4.10. NOWAIT is withdrawn as an equivalent: a two-transaction cycle (password reset of the role change's target) was reproduced locally (proposal §11.7). Closure requires implementation and service-level LP-14b on all four CI configurations. |
 | Related | Second-review reconciliation SR2-B1 (`PHASE-4-WP1-AUDIT-CORRECTIONS.md`); proposal §3.2 rule TR, §5 L7, §11.5 |
 
 **[OD-1, 2026-12-25; Gate C increment C3]** The owner adopted D-LP-9 (a) (OD-1; D4-46 Assignment 58, recorded in
@@ -133,6 +133,13 @@ own outermost READ COMMITTED transaction and reads the administrators without ro
 and the revision-3.3 amendment). Evidence: the Assignment 58 implementation record. Status: **still OPEN**, pending
 the consolidated independent C3 implementation review and owner disposition; authorization of the correction does
 not close it.
+
+**[Closure, 2026-12-25; D4-46 Assignment 60]** Assignment 59 reviewed C3 at `edca50f` and found no material product
+defect. The owner accepted C3 and **closed** this issue within its administrator-check scope. Closure rests on a
+specific owner-approved evidence substitution: the old cycle was reproduced at database level under control, and the
+corrected behaviour was shown through the real `UserService.update`. The old application-service schedule and its full
+corrected replay were **not** executed (finding 59-01, `PHASE-4-GATE-C-CORRECTIONS.md`). Closure makes no claim of
+general deadlock freedom. Any future writer that can remove an enabled administrator must take the same key.
 
 **Cause.**
 - `UserService.update` runs `AppUserRepository.lockEnabledAdministrators`:

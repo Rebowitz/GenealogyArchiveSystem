@@ -72,3 +72,31 @@ C2 ACCEPTANCE CONSIDERATION**; 55-01 resolved at executable `11d516cb8644ca5e349
 **Owner disposition (Assignment 58, 2026-12-25).** **CLOSED.** The owner accepted Assignment 57, closed 55-01 and
 accepted corrected C2 at `11d516c` within its independently reviewed scope (`PHASE-4-DECISIONS.md`). The finding
 text above is unchanged.
+
+## Assignment 59: consolidated independent C3 implementation review
+
+Report: `Gate-C-D4-46-Assignment-59-Consolidated-Independent-C3-Implementation-Review.md` (10,765 bytes, SHA-256
+`f7ce55a202df58c579cc947934884a09111c1fd70ff45167e929c6c059c660dc`). Verdict: **OWNER DISPOSITION REQUIRED**, at
+`edca50fe98efd734fb63f52ce051f84028f15ee0`. The review found no material product defect.
+
+### 59-01
+
+**Finding (verbatim, Assignment 59; heading "59-01 · MAJOR evidence gap · Blocks unconditional C3 acceptance"):**
+
+D4-46 Assignment 58's adoption entry in PHASE-4-DECISIONS incorporates proposal §4.10 and LP-14b as amended, expressly including fourth assessment §8 items 1–8. Item 1 specifies BASE application-service reproduction. LP-14a identifies add or grouping, a second history writer and a role change. Item 2 requires corrected replay of the original actors.
+
+C3UserAdministrationIT:417–528 reproduces the old SQL verbatim, with real PostgreSQL foreign-key locks, product ChangeRecorder calls, ordered administrator UUIDs, two named blocking edges and exactly one 40P01 victim. It uses a controller connection for the old check and a controlled archive_instance lock in place of the contested Phase 3 resource. The corrected replay uses real UserService.update and those same controlled history transactions. All three complete and the administrator result and attributed history are checked. Neither run drives an actual add/grouping unit of work. The old run also bypasses the old UserService. The probe history calls are observed through futures and transaction completion, without a full Phase 3 business-state oracle.
+
+This is persuasive evidence of the cycle and removal of its incompatible lock edge. It does not independently demonstrate the specified end-to-end scheduling and transaction boundaries of the old application actors or their full corrected replay. The distinction matters because §11.5 already established a database-level characterization before the service-level gate was adopted.
+
+**Recommended owner action.** Explicitly accept the controlled reproduction and corrected service evidence as sufficient for this specific gate if satisfied with that limitation. On that recorded disposition I recommend accepting the executable above and closing GAS-P4-003 within its administrator-check scope. Otherwise retain only the unmet service-schedule evidence requirement on the four configurations, including actual blockers, old 40P01, corrected participant completions and resulting state/history. No product redesign or repeat of unrelated successful tests is indicated. This review grants no execution authority.
+
+**NOWAIT.** LP-14a separately lists the two-transaction NOWAIT characterization. It was omitted. The adopted ACC amendment incorporates the fourth assessment gate, which distinguishes that characterization from acceptance. The rejected alternative is not the implemented mechanism. The positive and negative NOWAIT probes below test row-lock compatibility, not that historical schedule. No separate acceptance blocker or rerun recommended for it.
+
+**Builder response.** None. No code, test or evidence was changed or executed in response to this finding.
+
+**Owner disposition (Assignment 60, 2026-12-25).** **CLOSED by owner-approved evidence substitution.** For this
+gate only, the owner accepted the controlled reproduction of the old deadlock and the corrected service-level evidence
+in `C3UserAdministrationIT` in place of the original application-service reproduction and replay requirement (fourth
+assessment s.8 items 1 and 2; LP-14a). **That original requirement was not executed, and is not represented as
+executed.** The limitation the finding describes stands as written. The finding text above is unchanged.
