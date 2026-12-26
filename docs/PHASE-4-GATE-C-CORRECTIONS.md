@@ -234,7 +234,32 @@ may be sent after it. The Assignment 68 finding is not represented as technicall
 `f66_01_...`. CI run 51927504452 (attempt 1) at `82a8123` succeeded in all four cells, with 1190 tests per cell (616 unit and
 574 integration). The controls of the former requirement that were replaced are listed in the Assignment 69 record.
 
-**Status.** OPEN pending focused independent confirmation and owner disposition.
+**Status before Assignment 70 (superseded).** OPEN pending focused independent confirmation and owner disposition.
+
+**Independent confirmation (Assignment 70).** The explicit authorization path **meets** the amended OD-4 ordering rule.
+**66-01 remains OPEN, MAJOR and blocking** for a residual at `82a8123767d72ce690ecae725039b24dc5247a91`, "cleanup can bypass
+authorization": if a refused T-1 can be neither rolled back nor closed, the advisory lock still returns its connection to
+the pool, and a later borrower that enables auto-commit can commit the rejected token, operation and history. Report:
+`Gate-C-D4-46-Assignment-70-Focused-Independent-OD-4-Commitment-Boundary-Confirmation.md` (10,274 bytes, SHA-256
+`60f98dca4a40d571e5b74c540c137699bb60f5a9bedd4237e6d349c65833b297`).
+
+**Owner disposition (Assignment 71, 2026-12-26).** Assignment 70 is accepted as completed independent work. Only the
+residual is to be corrected. Losing pool capacity, or a controlled shutdown, is preferable to reusing such a connection.
+
+**Builder response (Assignment 71).** Corrected at `3ec19aba4069ae7dd6d74bd192e70e588b4518ee`.
+- `OwnTransactions` reports a connection that could be neither rolled back nor closed to the operation lock that owns it.
+  This is permanent: the lock runs no further work and no unlock on it, and does not close it.
+- HikariCP is asked to evict the entry. If it cannot, the checkout is never returned, so the pool cannot lend it again.
+- Neither is treated as the end of the database session. T-2 still decides from the attempted backend only.
+- `OperationLocks` also excludes a connection left out of auto-commit by any transaction manager, and one whose unlock
+  failed.
+
+**Evidence.** `ContaminatedConnectionTest`, `a71_...` (18 cases, real HikariCP 7.0.2, synthetic driver). Against the code of
+`82a8123` the rejected token, operation and history are committed, as Assignment 70 described. CI run 51937018045
+(attempt 1) at `3ec19ab` succeeded in all four cells, with 1,208 tests per cell (634 unit and 574 integration); all 1,190
+reviewed tests are retained. Limitations are listed in the Assignment 71 record.
+
+**Status.** OPEN pending focused independent confirmation of the containment and owner disposition.
 
 ### 66-02
 
