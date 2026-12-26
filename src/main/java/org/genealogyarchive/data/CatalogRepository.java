@@ -60,9 +60,12 @@ public final class CatalogRepository {
     }
 
     public Optional<Repository> lockRepository(UUID id) {
-        LockSequence.acquire(LockSequence.Level.L1_PHASE3, "repository", id, LockSequence.Mode.UPDATE);
-        return jdbc.sql("SELECT " + REPOSITORY_COLUMNS + " FROM gas.repository WHERE repository_id = :id FOR UPDATE")
+        LockSequence.Attempt lock = LockSequence.acquire(LockSequence.Level.L1_REPOSITORY, "repository", id,
+                LockSequence.Mode.UPDATE);
+        Optional<Repository> locked = jdbc.sql("SELECT " + REPOSITORY_COLUMNS + " FROM gas.repository WHERE repository_id = :id FOR UPDATE")
                 .param("id", id).query(REPOSITORY).optional();
+        lock.result(locked.isPresent());
+        return locked;
     }
 
     public Optional<Repository> findRepositoryByNumber(long number) {
@@ -107,9 +110,12 @@ public final class CatalogRepository {
     }
 
     public Optional<Source> lockSource(UUID id) {
-        LockSequence.acquire(LockSequence.Level.L1_PHASE3, "source", id, LockSequence.Mode.UPDATE);
-        return jdbc.sql("SELECT " + SOURCE_COLUMNS + " FROM gas.source WHERE source_id = :id FOR UPDATE").param("id", id)
+        LockSequence.Attempt lock = LockSequence.acquire(LockSequence.Level.L1_SOURCE, "source", id,
+                LockSequence.Mode.UPDATE);
+        Optional<Source> locked = jdbc.sql("SELECT " + SOURCE_COLUMNS + " FROM gas.source WHERE source_id = :id FOR UPDATE").param("id", id)
                 .query(SOURCE).optional();
+        lock.result(locked.isPresent());
+        return locked;
     }
 
     public Optional<Source> findSourceByNumber(long number) {

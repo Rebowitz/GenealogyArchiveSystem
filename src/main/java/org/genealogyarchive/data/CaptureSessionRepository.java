@@ -12,7 +12,10 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import javax.sql.DataSource;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -78,9 +81,13 @@ public final class CaptureSessionRepository {
 
     /** Locks the session row for the caller's transaction (serialises grouping and membership changes). */
     public Optional<CaptureSession> lock(UUID id) {
-        LockSequence.acquire(LockSequence.Level.L1_PHASE3, "capture_session", id, LockSequence.Mode.UPDATE);
-        return jdbc.sql("SELECT " + SESSION_COLUMNS + " FROM gas.capture_session WHERE capture_session_id = :id FOR UPDATE")
+        LockSequence.Attempt lock = LockSequence.acquire(LockSequence.Level.L1_SESSION, "capture_session", id,
+                LockSequence.Mode.UPDATE);
+        Optional<CaptureSession> locked = jdbc.sql("SELECT " + SESSION_COLUMNS
+                + " FROM gas.capture_session WHERE capture_session_id = :id FOR UPDATE")
                 .param("id", id).query(SESSION).optional();
+        lock.result(locked.isPresent());
+        return locked;
     }
 
     public Optional<CaptureSession> findByNumber(long number) {
@@ -113,10 +120,36 @@ public final class CaptureSessionRepository {
                 .query(ROW).optional();
     }
 
+    /**
+     * Locks a File's worksheet row whatever its session. Only for a transaction whose first and only archival row
+     * lock this is (a File's own overrides). Work on a session uses {@link #lockRows}.
+     */
     public Optional<CaptureRow> lockRow(UUID fileId) {
-        LockSequence.acquire(LockSequence.Level.L1_PHASE3, "file_capture_context", fileId, LockSequence.Mode.UPDATE);
-        return jdbc.sql("SELECT " + ROW_COLUMNS + " FROM gas.file_capture_context WHERE file_id = :f FOR UPDATE")
-                .param("f", fileId).query(ROW).optional();
+        LockSequence.Attempt lock = LockSequence.acquire(LockSequence.Level.L1_WORKSHEET, "file_capture_context", fileId,
+                LockSequence.Mode.UPDATE);
+        Optional<CaptureRow> locked = jdbc.sql("SELECT " + ROW_COLUMNS
+                + " FROM gas.file_capture_context WHERE file_id = :f FOR UPDATE").param("f", fileId).query(ROW).optional();
+        lock.result(locked.isPresent());
+        return locked;
+    }
+
+    /**
+     * Locks the session's rows of the given Files, in lock order, once each. The caller holds the session's lock. A
+     * File without a row in <em>this</em> session is left out of the result, and a row of another session is never
+     * locked or waited for.
+     */
+    public Map<UUID, CaptureRow> lockRows(UUID sessionId, Collection<UUID> fileIds) {
+        Map<UUID, CaptureRow> rows = new HashMap<>();
+        for (UUID fileId : LockSequence.ordered(fileIds)) {
+            LockSequence.Attempt lock = LockSequence.acquire(LockSequence.Level.L1_WORKSHEET, "file_capture_context",
+                    fileId, LockSequence.Mode.UPDATE);
+            Optional<CaptureRow> locked = jdbc.sql("SELECT " + ROW_COLUMNS + " FROM gas.file_capture_context"
+                    + " WHERE file_id = :f AND capture_session_id = :s FOR UPDATE")
+                    .param("f", fileId).param("s", sessionId).query(ROW).optional();
+            lock.result(locked.isPresent());
+            locked.ifPresent(r -> rows.put(fileId, r));
+        }
+        return rows;
     }
 
     /** Every row of the session in its stable order: sequence, then File id (ADR-0011 s.4). */
@@ -130,13 +163,38 @@ public final class CaptureSessionRepository {
                 .param("s", sessionId).query(Integer.class).single();
     }
 
-    /** @return false if the File already belongs to a session */
+    /**
+     * Adds a File's worksheet row. Waits for an uncommitted insert or removal of the same File's row, so several are
+     * added in lock order.
+     *
+     * @return false if the File already belongs to a session
+     */
     public boolean addRow(UUID fileId, UUID sessionId, int sequence, Instant at, UUID by) {
-        return jdbc.sql("""
+        LockSequence.Attempt key = LockSequence.acquire(LockSequence.Level.L1_WORKSHEET, "file_capture_context", fileId,
+                LockSequence.Mode.UPDATE);
+        boolean added = jdbc.sql("""
                 INSERT INTO gas.file_capture_context (file_id, capture_session_id, sequence_number, added_at, added_by)
                 VALUES (:f, :s, :seq, :at, :by) ON CONFLICT (file_id) DO NOTHING
                 """).param("f", fileId).param("s", sessionId).param("seq", sequence).param("at", Rows.param(at))
                 .param("by", by).update() == 1;
+        key.result(added);
+        return added;
+    }
+
+    /**
+     * Moves a row added in this transaction from its provisional to its final place.
+     *
+     * @throws IllegalStateException if it is not where it was put (the transaction must roll back)
+     */
+    public void placeRow(UUID fileId, UUID sessionId, int provisional, int sequence) {
+        int moved = jdbc.sql("""
+                UPDATE gas.file_capture_context SET sequence_number = :target
+                 WHERE file_id = :f AND capture_session_id = :s AND sequence_number = :provisional
+                """).param("target", sequence).param("f", fileId).param("s", sessionId).param("provisional", provisional)
+                .update();
+        if (moved != 1) {
+            throw new IllegalStateException("The new worksheet row of File " + fileId + " is not at " + provisional);
+        }
     }
 
     public boolean removeRow(UUID fileId, long expectedVersion) {

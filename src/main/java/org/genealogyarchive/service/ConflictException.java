@@ -9,4 +9,13 @@ public class ConflictException extends RuntimeException {
         super(what + " was changed by someone else after you opened it. Nothing was saved; "
                 + "reload to see the current version and apply your change again.");
     }
+
+    private ConflictException(String message, boolean complete) {
+        super(message);
+    }
+
+    /** A conflict that needs its own explanation; the message is safe to show to the user. */
+    public static ConflictException withMessage(String message) {
+        return new ConflictException(message, true);
+    }
 }

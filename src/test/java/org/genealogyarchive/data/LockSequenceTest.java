@@ -35,7 +35,7 @@ class LockSequenceTest {
     /** Archival tables whose explicit row locks must be announced (Phase 3 L1 and the Phase 4 levels). */
     static final Set<String> ARCHIVAL_TABLES = Set.of("capture_session", "file_capture_context", "archival_file",
             "archival_record", "repository", "source", "restriction_operation", "person", "place", "mention",
-            "collective_reference", "person_identity_proposal");
+            "collective_reference", "person_identity_proposal", "file_content");
 
     private static Acquisition a(Level level, UUID id, Mode mode) {
         return new Acquisition(level, level.name().toLowerCase(), id, mode);
@@ -70,7 +70,7 @@ class LockSequenceTest {
                 .isInstanceOf(LockSequence.LockOrderViolation.class).hasMessageContaining("reversed");
         Tracker u = new Tracker(true);
         u.acquire(a(Level.L2_PERSON, LOW, Mode.SHARE));
-        assertThatThrownBy(() -> u.acquire(a(Level.L1_PHASE3, HIGH, Mode.SHARE)))
+        assertThatThrownBy(() -> u.acquire(a(Level.L1_FILE, HIGH, Mode.SHARE)))
                 .as("no L1 lock after a higher level").isInstanceOf(LockSequence.LockOrderViolation.class);
         Tracker v = new Tracker(true);
         v.acquire(a(Level.L2_PLACE, LOW, Mode.SHARE));
@@ -101,7 +101,7 @@ class LockSequenceTest {
     // ---- WP1-R3: upgrades and re-locks at every level --------------------------------------------
 
     private static Acquisition l1(UUID id, Mode mode) {
-        return new Acquisition(Level.L1_PHASE3, "archival_file", id, mode);
+        return new Acquisition(Level.L1_FILE, "archival_file", id, mode);
     }
 
     @Test
@@ -162,19 +162,100 @@ class LockSequenceTest {
                 .isInstanceOf(LockSequence.LockOrderViolation.class).hasMessageContaining("first locked at");
     }
 
+    // ---- C6: the retained records-domain order (contract s.4.1; GAS-P4-002) --------------------------
+
+    private static final List<Acquisition> RETAINED = List.of(
+            new Acquisition(Level.L1_SESSION, "capture_session", TOP, Mode.UPDATE),
+            new Acquisition(Level.L1_FILE, "archival_file", HIGH, Mode.SHARE),
+            new Acquisition(Level.L1_CONTENT, "file_content", TOP, Mode.UPDATE),
+            new Acquisition(Level.L1_WORKSHEET, "file_capture_context", HIGH, Mode.UPDATE),
+            new Acquisition(Level.L1_RECORD, "archival_record", TOP, Mode.UPDATE),
+            new Acquisition(Level.L1_SOURCE, "source", HIGH, Mode.UPDATE),
+            new Acquisition(Level.L1_REPOSITORY, "repository", TOP, Mode.UPDATE));
+
+    /** Replaces lo2_level1KeepsTheAcceptedPhase3OrderUnchecked: L1 is no longer one unchecked level. */
     @Test
-    void lo2_level1KeepsTheAcceptedPhase3OrderUnchecked() {
-        // Phase 3 grouping locks worksheet rows and Files in plan order and may lock a classification row after the
-        // Files (ADR-0011; GAS-P3-004). L1's internal order is Phase 3's own and is not re-checked.
+    void c6_level1FollowsTheRetainedRecordsOrder() {
+        Tracker all = new Tracker(true);
+        assertThatCode(() -> RETAINED.forEach(all::acquire)).doesNotThrowAnyException();
+        for (int later = 1; later < RETAINED.size(); later++) {
+            for (int earlier = 0; earlier < later; earlier++) {
+                Tracker t = new Tracker(true);
+                t.acquire(RETAINED.get(later));
+                Acquisition reversed = RETAINED.get(earlier);
+                assertThatThrownBy(() -> t.acquire(reversed)).as(reversed + " after " + t.acquisitions())
+                        .isInstanceOf(LockSequence.LockOrderViolation.class).hasMessageContaining("reversed");
+            }
+        }
+    }
+
+    @Test
+    void c6_rowsOfEveryLevel1TableFollowUuidOrder() {
+        for (Acquisition one : RETAINED) {
+            Tracker t = new Tracker(true);
+            t.acquire(new Acquisition(one.level(), one.table(), LOW, one.mode()));
+            t.acquire(new Acquisition(one.level(), one.table(), TOP, one.mode()));
+            assertThatThrownBy(() -> t.acquire(new Acquisition(one.level(), one.table(), HIGH, one.mode())))
+                    .as(one.table()).isInstanceOf(LockSequence.LockOrderViolation.class).hasMessageContaining("UUID order");
+        }
+    }
+
+    @Test
+    void c6_aRequestIsNotHeldUntilItsResultIsReported() {
         Tracker t = new Tracker(true);
-        assertThatCode(() -> {
-            t.acquire(new Acquisition(Level.L1_PHASE3, "capture_session", HIGH, Mode.UPDATE));
-            t.acquire(new Acquisition(Level.L1_PHASE3, "file_capture_context", TOP, Mode.UPDATE));
-            t.acquire(new Acquisition(Level.L1_PHASE3, "archival_file", TOP, Mode.SHARE));
-            t.acquire(new Acquisition(Level.L1_PHASE3, "archival_record", LOW, Mode.UPDATE));
-            t.acquire(new Acquisition(Level.L1_PHASE3, "file_capture_context", LOW, Mode.UPDATE));
-            t.acquire(new Acquisition(Level.L1_PHASE3, "archival_file", LOW, Mode.SHARE));
-        }).doesNotThrowAnyException();
+        LockSequence.Attempt attempt = t.attempt(l1(LOW, Mode.UPDATE));
+        assertThat(t.acquisitions()).extracting(Acquisition::outcome).containsExactly(LockSequence.Outcome.ATTEMPTED);
+        assertThatThrownBy(() -> t.attempt(l1(HIGH, Mode.UPDATE))).as("nothing may follow an unresolved request")
+                .isInstanceOf(LockSequence.LockOrderViolation.class).hasMessageContaining("unknown");
+        attempt.result(true);
+        assertThat(t.acquisitions()).extracting(Acquisition::outcome).containsExactly(LockSequence.Outcome.HELD);
+        assertThatThrownBy(() -> attempt.result(false)).isInstanceOf(IllegalStateException.class);
+        t.attempt(l1(HIGH, Mode.UPDATE)).result(false);
+        assertThat(t.acquisitions()).extracting(Acquisition::outcome)
+                .containsExactly(LockSequence.Outcome.HELD, LockSequence.Outcome.NOT_HELD);
+    }
+
+    @Test
+    void c6_aRowThatWasNotLockedIsNotTreatedAsHeld() {
+        Tracker t = new Tracker(true);
+        t.attempt(l1(LOW, Mode.SHARE)).result(false);
+        assertThatCode(() -> t.acquire(l1(LOW, Mode.UPDATE))).as("no lock, so no upgrade").doesNotThrowAnyException();
+        Tracker u = new Tracker(true);
+        u.attempt(l1(LOW, Mode.UPDATE)).result(false);
+        u.acquire(l1(HIGH, Mode.UPDATE));
+        assertThatThrownBy(() -> u.acquire(l1(LOW, Mode.UPDATE))).as("no exemption for a row that is not held")
+                .isInstanceOf(LockSequence.LockOrderViolation.class).hasMessageContaining("UUID order");
+    }
+
+    @Test
+    void c6_keyShareIsTheWeakestStrength() {
+        Tracker t = new Tracker(true);
+        t.acquire(l1(LOW, Mode.KEY_SHARE));
+        for (Mode stronger : List.of(Mode.SHARE, Mode.UPDATE)) {
+            assertThatThrownBy(() -> t.acquire(l1(LOW, stronger)))
+                    .isInstanceOf(LockSequence.LockOrderViolation.class).hasMessageContaining("upgrade");
+        }
+    }
+
+    /** A worksheet row is locked without the session predicate only by a File's own overrides, which lock nothing else. */
+    @Test
+    void c6_onlyOverridesLockAWorksheetRowOutsideItsSession() throws IOException {
+        List<String> callers = new ArrayList<>();
+        try (Stream<Path> files = Files.walk(Path.of("src/main/java"))) {
+            for (Path f : files.filter(p -> p.toString().endsWith(".java")).toList()) {
+                List<String> lines = Files.readAllLines(f);
+                for (int i = 0; i < lines.size(); i++) {
+                    if (lines.get(i).contains(".lockRow(")) {
+                        int j = i;
+                        while (!isDeclaration(lines.get(j))) {
+                            j--;
+                        }
+                        callers.add(lines.get(j).replaceAll("\\(.*", "").replaceAll(".* ", ""));
+                    }
+                }
+            }
+        }
+        assertThat(callers).containsExactly("correctOverrides");
     }
 
     /** Gate C increment C4 (contract s.5.4 T-3): the complete operation set first, in UUID order, then the old order. */
@@ -186,13 +267,13 @@ class LockSequenceTest {
         assertThatThrownBy(() -> t.acquire(a(Level.O_OPERATION, HIGH, Mode.UPDATE)))
                 .isInstanceOf(LockSequence.LockOrderViolation.class).hasMessageContaining("UUID order");
         t.acquire(a(Level.L0_RESTRICTION_OPERATION, LOW, Mode.UPDATE));
-        t.acquire(new Acquisition(Level.L1_PHASE3, "archival_file", LOW, Mode.UPDATE));
+        t.acquire(new Acquisition(Level.L1_FILE, "archival_file", LOW, Mode.UPDATE));
         assertThatThrownBy(() -> t.acquire(a(Level.O_OPERATION, new UUID(-1L, -1L), Mode.UPDATE)))
                 .as("no operation row after a later lock").isInstanceOf(LockSequence.LockOrderViolation.class)
                 .hasMessageContaining("reversed");
         assertThat(Level.values()[0]).isEqualTo(Level.O_OPERATION);
         Tracker file = new Tracker(true);
-        file.acquire(new Acquisition(Level.L1_PHASE3, "archival_file", LOW, Mode.SHARE));
+        file.acquire(new Acquisition(Level.L1_FILE, "archival_file", LOW, Mode.SHARE));
         assertThatThrownBy(() -> file.acquire(a(Level.O_OPERATION, LOW, Mode.UPDATE)))
                 .isInstanceOf(LockSequence.LockOrderViolation.class);
     }

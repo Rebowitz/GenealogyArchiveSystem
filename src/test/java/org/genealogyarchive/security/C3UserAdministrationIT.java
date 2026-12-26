@@ -865,7 +865,7 @@ class C3UserAdministrationIT {
                 .hasMessageContaining("transaction");
         try (AutoCloseable observing = LockSequence.observe(seq -> { })) {
             Transactions.template(ds).executeWithoutResult(status -> {
-                LockSequence.acquire(LockSequence.Level.L1_PHASE3, "capture_session", UUID.randomUUID(),
+                LockSequence.acquire(LockSequence.Level.L1_SESSION, "capture_session", UUID.randomUUID(),
                         LockSequence.Mode.UPDATE);
                 assertThatThrownBy(repository::lockUserAdministration)
                         .isInstanceOf(LockSequence.LockOrderViolation.class);

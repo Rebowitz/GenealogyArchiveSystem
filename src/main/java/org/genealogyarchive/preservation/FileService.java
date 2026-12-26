@@ -5,6 +5,8 @@ import org.genealogyarchive.access.Actor;
 import org.genealogyarchive.access.Permission;
 import org.genealogyarchive.data.ArchivalFileRepository;
 import org.genealogyarchive.data.FileOperationRepository;
+import org.genealogyarchive.data.LockSequence;
+import org.genealogyarchive.data.OutermostTransactions;
 import org.genealogyarchive.files.ManagedVolume;
 import org.genealogyarchive.history.ChangeKinds;
 import org.genealogyarchive.history.FieldChange;
@@ -14,6 +16,8 @@ import org.genealogyarchive.platform.SafeFiles;
 import org.genealogyarchive.service.ConflictException;
 import org.genealogyarchive.service.NotFoundException;
 import org.genealogyarchive.service.RuleViolationException;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -25,6 +29,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -40,9 +45,14 @@ public final class FileService {
     private static final String NOT_FOUND = "The file";
 
     private final PreservationContext ctx;
+    /** Restrictions run in their own READ COMMITTED transactions: each statement must see what committed before it. */
+    private final OutermostTransactions restrictions;
 
     public FileService(PreservationContext ctx) {
         this.ctx = ctx;
+        TransactionTemplate readCommitted = new TransactionTemplate(ctx.tx().getTransactionManager());
+        readCommitted.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        this.restrictions = new OutermostTransactions(readCommitted);
     }
 
     /** Everything shown on a File's page, already filtered for the actor. */
@@ -107,42 +117,109 @@ public final class FileService {
         if (displayRotation != 0 && displayRotation != 90 && displayRotation != 180 && displayRotation != 270) {
             throw new RuleViolationException("Display rotation must be 0, 90, 180 or 270 degrees.");
         }
-        return ctx.tx().execute(status -> {
-            ArchivalFile current = ctx.files().lock(fileId).filter(f -> canSee(actor, f))
-                    .orElseThrow(() -> new NotFoundException(NOT_FOUND));
-            if (current.lifecycle() == FileLifecycle.DESTROYED) {
-                throw new RuleViolationException("A destroyed File cannot be changed.");
-            }
-            if (current.version() != expectedVersion) {
-                throw new ConflictException("The file");
-            }
-            Restriction target = restriction == null ? current.restriction() : restriction;
-            if (current.restricted() && target == Restriction.NORMAL) {
-                AccessPolicy.require(actor, Permission.VIEW_RESTRICTED_FILES);
-                Optional<Derivation> d = ctx.files().derivation(fileId);
-                if (d.isPresent() && ctx.files().selfOrAncestorRestricted(d.get().parentFileId())) {
-                    throw new RuleViolationException("A File this one was derived from (directly or through other "
-                            + "derivatives) is restricted, so this derivative must stay restricted.");
+        if (restriction == Restriction.RESTRICTED) {
+            return restrict(actor, fileId, expectedVersion, name, displayRotation, reason);
+        }
+        return ctx.tx().execute(status -> applyCorrection(actor, fileId, ctx.files().lock(fileId), expectedVersion, name,
+                displayRotation, restriction, reason));
+    }
+
+    /** Times a restriction is tried while derivatives of the File keep being added (owner decision OD-2, D-LP-3). */
+    private static final int RESTRICTION_ATTEMPTS = 3;
+
+    /**
+     * A correction that asks for RESTRICTED. Restricting a File restricts every derivative below it, so the File and
+     * all of them are locked first, in UUID order (contract s.4.1; C6), and not in the order the database's cascade
+     * would reach them. A derivative is recorded only under its parent's lock, so once all are held the set can no
+     * longer grow. If it grew before that, nothing is kept: the transaction is rolled back and tried again.
+     */
+    private ArchivalFile restrict(Actor actor, UUID fileId, long expectedVersion, String name, int displayRotation,
+                                  String reason) {
+        for (int attempt = 0; attempt < RESTRICTION_ATTEMPTS; attempt++) {
+            Optional<ArchivalFile> done = restrictions.execute("Restricting a File", status -> {
+                ArchivalFile seen = ctx.files().find(fileId).filter(f -> canSee(actor, f))
+                        .orElseThrow(() -> new NotFoundException(NOT_FOUND));
+                // Nothing changes below a File that is restricted already.
+                Set<UUID> found = seen.restricted() ? Set.of(fileId) : ctx.files().withDescendants(fileId);
+                reach(FaultPoints.Point.AFTER_DERIVATIVES_FOUND, fileId);
+                Optional<ArchivalFile> root = Optional.empty();
+                for (UUID id : LockSequence.ordered(found)) {
+                    Optional<ArchivalFile> locked = ctx.files().lock(id);
+                    if (locked.isEmpty()) {
+                        throw new IllegalStateException("File " + id + " is recorded as a derivative but does not exist");
+                    }
+                    if (id.equals(fileId)) {
+                        root = locked;
+                    }
                 }
+                boolean complete = seen.restricted() ? root.orElseThrow().restricted()
+                        : ctx.files().withDescendants(fileId).equals(found);
+                if (!complete) {
+                    status.setRollbackOnly();
+                    return Optional.empty();
+                }
+                return Optional.of(applyCorrection(actor, fileId, root, expectedVersion, name, displayRotation,
+                        Restriction.RESTRICTED, reason));
+            });
+            if (done.isPresent()) {
+                return done.get();
             }
-            List<FieldChange> changes = List.of(
-                    FieldChange.of("managed_filename", FieldClass.CORRECTABLE, current.managedFilename(), name),
-                    FieldChange.of("display_rotation", FieldClass.CORRECTABLE, current.displayRotation(), displayRotation),
-                    FieldChange.of("restriction", FieldClass.CORRECTABLE, current.restriction(), target));
-            if (changes.stream().noneMatch(FieldChange::changed)) {
-                return current;
+        }
+        // The usual answers still come first, so this one is given only about a File the actor may see.
+        ArchivalFile now = requireCorrectable(actor, ctx.files().find(fileId), expectedVersion);
+        throw ConflictException.withMessage("Derivative Files of " + now.friendlyId()
+                + " were being added while it was being restricted; nothing was changed. Try again.");
+    }
+
+    private void reach(FaultPoints.Point point, UUID id) {
+        try {
+            ctx.faults().reach(point, id);
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    private static ArchivalFile requireCorrectable(Actor actor, Optional<ArchivalFile> file, long expectedVersion) {
+        ArchivalFile current = file.filter(f -> canSee(actor, f)).orElseThrow(() -> new NotFoundException(NOT_FOUND));
+        if (current.lifecycle() == FileLifecycle.DESTROYED) {
+            throw new RuleViolationException("A destroyed File cannot be changed.");
+        }
+        if (current.version() != expectedVersion) {
+            throw new ConflictException("The file");
+        }
+        return current;
+    }
+
+    /** Applies a correction in the caller's transaction to the File as {@code locked} there. */
+    private ArchivalFile applyCorrection(Actor actor, UUID fileId, Optional<ArchivalFile> locked, long expectedVersion,
+                                         String name, int displayRotation, Restriction restriction, String reason) {
+        ArchivalFile current = requireCorrectable(actor, locked, expectedVersion);
+        Restriction target = restriction == null ? current.restriction() : restriction;
+        if (current.restricted() && target == Restriction.NORMAL) {
+            AccessPolicy.require(actor, Permission.VIEW_RESTRICTED_FILES);
+            Optional<Derivation> d = ctx.files().derivation(fileId);
+            if (d.isPresent() && ctx.files().selfOrAncestorRestricted(d.get().parentFileId())) {
+                throw new RuleViolationException("A File this one was derived from (directly or through other "
+                        + "derivatives) is restricted, so this derivative must stay restricted.");
             }
-            boolean restricting = target == Restriction.RESTRICTED && !current.restricted();
-            List<UUID> inheriting = restricting ? ctx.files().unrestrictedDescendants(fileId) : List.of();
-            if (!ctx.files().updateAttributes(fileId, expectedVersion, name, displayRotation, target)) {
-                throw new ConflictException("The file");
-            }
-            ctx.recorder().record(actor, ArchivalFileRepository.OBJECT_TYPE, fileId, ChangeKinds.CORRECTED, changes, reason);
-            if (restricting) {
-                recordInheritedRestriction(actor, fileId, inheriting);
-            }
-            return ctx.files().find(fileId).orElseThrow();
-        });
+        }
+        List<FieldChange> changes = List.of(
+                FieldChange.of("managed_filename", FieldClass.CORRECTABLE, current.managedFilename(), name),
+                FieldChange.of("display_rotation", FieldClass.CORRECTABLE, current.displayRotation(), displayRotation),
+                FieldChange.of("restriction", FieldClass.CORRECTABLE, current.restriction(), target));
+        if (changes.stream().noneMatch(FieldChange::changed)) {
+            return current;
+        }
+        boolean restricting = target == Restriction.RESTRICTED && !current.restricted();
+        List<UUID> inheriting = restricting ? ctx.files().unrestrictedDescendants(fileId) : List.of();
+        if (!ctx.files().updateAttributes(fileId, expectedVersion, name, displayRotation, target)) {
+            throw new ConflictException("The file");
+        }
+        ctx.recorder().record(actor, ArchivalFileRepository.OBJECT_TYPE, fileId, ChangeKinds.CORRECTED, changes, reason);
+        if (restricting) {
+            recordInheritedRestriction(actor, fileId, inheriting);
+        }
+        return ctx.files().find(fileId).orElseThrow();
     }
 
     /**
@@ -276,7 +353,17 @@ public final class FileService {
             UUID contentId = ctx.files().find(fileId).filter(f -> canSee(actor, f)).map(ArchivalFile::contentId)
                     .orElseThrow(() -> new NotFoundException(NOT_FOUND));
             java.util.Set<UUID> holding = lockRepairsForTransaction(contentId);
-            ArchivalFile file = ctx.files().lock(fileId).filter(f -> canSee(actor, f))
+            // Both Files in UUID order, before the content (contract s.4.1; C6): recording the replacement refers to it.
+            Optional<ArchivalFile> locked = Optional.empty();
+            for (UUID id : LockSequence.ordered(replacementFileId == null ? Set.of(fileId)
+                    : List.of(fileId, replacementFileId))) {
+                if (id.equals(fileId)) {
+                    locked = ctx.files().lock(id);
+                } else {
+                    ctx.files().lockReferenced(id);
+                }
+            }
+            ArchivalFile file = locked.filter(f -> canSee(actor, f))
                     .orElseThrow(() -> new NotFoundException(NOT_FOUND));
             if (file.version() != expectedVersion) {
                 throw new ConflictException("The file");

@@ -84,8 +84,10 @@ public final class FileContentRepository {
 
     /** Locks the content row for the rest of the transaction (destruction, sharing, repair decisions). */
     public Optional<FileContent> lock(UUID contentId) {
-        jdbc.sql("SELECT content_id FROM gas.file_content WHERE content_id = :id FOR UPDATE")
-                .param("id", contentId).query(UUID.class).optional();
+        LockSequence.Attempt lock = LockSequence.acquire(LockSequence.Level.L1_CONTENT, "file_content", contentId,
+                LockSequence.Mode.UPDATE);
+        lock.result(jdbc.sql("SELECT content_id FROM gas.file_content WHERE content_id = :id FOR UPDATE")
+                .param("id", contentId).query(UUID.class).optional().isPresent());
         return find(contentId);
     }
 
@@ -95,8 +97,10 @@ public final class FileContentRepository {
      * update) is ordered strictly before or after that creation.
      */
     public Optional<FileContent> lockShared(UUID contentId) {
-        jdbc.sql("SELECT content_id FROM gas.file_content WHERE content_id = :id FOR SHARE")
-                .param("id", contentId).query(UUID.class).optional();
+        LockSequence.Attempt lock = LockSequence.acquire(LockSequence.Level.L1_CONTENT, "file_content", contentId,
+                LockSequence.Mode.SHARE);
+        lock.result(jdbc.sql("SELECT content_id FROM gas.file_content WHERE content_id = :id FOR SHARE")
+                .param("id", contentId).query(UUID.class).optional().isPresent());
         return find(contentId);
     }
 

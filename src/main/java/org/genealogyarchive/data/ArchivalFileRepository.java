@@ -162,9 +162,10 @@ public final class ArchivalFileRepository {
     }
 
     public Optional<ArchivalFile> lock(UUID fileId) {
-        LockSequence.acquire(LockSequence.Level.L1_PHASE3, "archival_file", fileId, LockSequence.Mode.UPDATE);
-        jdbc.sql("SELECT file_id FROM gas.archival_file WHERE file_id = :id FOR UPDATE").param("id", fileId)
-                .query(UUID.class).optional();
+        LockSequence.Attempt lock = LockSequence.acquire(LockSequence.Level.L1_FILE, "archival_file", fileId,
+                LockSequence.Mode.UPDATE);
+        lock.result(jdbc.sql("SELECT file_id FROM gas.archival_file WHERE file_id = :id FOR UPDATE").param("id", fileId)
+                .query(UUID.class).optional().isPresent());
         return find(fileId);
     }
 
@@ -174,10 +175,36 @@ public final class ArchivalFileRepository {
      * work under the File's current authorization (GAS-P3-004).
      */
     public Optional<ArchivalFile> lockShared(UUID fileId) {
-        LockSequence.acquire(LockSequence.Level.L1_PHASE3, "archival_file", fileId, LockSequence.Mode.SHARE);
-        jdbc.sql("SELECT file_id FROM gas.archival_file WHERE file_id = :id FOR SHARE").param("id", fileId)
-                .query(UUID.class).optional();
+        LockSequence.Attempt lock = LockSequence.acquire(LockSequence.Level.L1_FILE, "archival_file", fileId,
+                LockSequence.Mode.SHARE);
+        lock.result(jdbc.sql("SELECT file_id FROM gas.archival_file WHERE file_id = :id FOR SHARE").param("id", fileId)
+                .query(UUID.class).optional().isPresent());
         return find(fileId);
+    }
+
+    /**
+     * Takes, in lock order, the lock that a foreign key to this File will need later in the transaction (KEY SHARE:
+     * the File may still be corrected meanwhile).
+     */
+    public void lockReferenced(UUID fileId) {
+        LockSequence.Attempt lock = LockSequence.acquire(LockSequence.Level.L1_FILE, "archival_file", fileId,
+                LockSequence.Mode.KEY_SHARE);
+        lock.result(jdbc.sql("SELECT file_id FROM gas.archival_file WHERE file_id = :id FOR KEY SHARE").param("id", fileId)
+                .query(UUID.class).optional().isPresent());
+    }
+
+    /**
+     * The File and everything derived from it, at any depth and in any state (restriction, lifecycle): every row a
+     * restriction of the File can reach. Nothing is locked.
+     */
+    public java.util.Set<UUID> withDescendants(UUID fileId) {
+        return java.util.Set.copyOf(jdbc.sql("""
+                WITH RECURSIVE reachable(file_id) AS (
+                    SELECT CAST(:root AS uuid)
+                    UNION
+                    SELECT d.file_id FROM gas.file_derivation d JOIN reachable r ON d.parent_file_id = r.file_id)
+                SELECT file_id FROM reachable
+                """).param("root", fileId).query((rs, n) -> Rows.uuid(rs, "file_id")).list());
     }
 
     /** Correctable attributes. @return true if the row had {@code expectedVersion} */

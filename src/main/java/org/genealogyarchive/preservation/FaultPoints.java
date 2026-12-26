@@ -57,7 +57,9 @@ public interface FaultPoints {
         /** Integrity scan: before managed storage is listed for unexpected objects (keyed by the scan id). */
         BEFORE_ENUMERATION,
         /** Integrity scan: storage listed, before anything derived from the listing is recorded (scan id). */
-        AFTER_ENUMERATION
+        AFTER_ENUMERATION,
+        /** Restricting a File: its derivatives were found, before any is locked (keyed by the File's id). */
+        AFTER_DERIVATIVES_FOUND
     }
 
     FaultPoints NONE = (point, operationId) -> { };

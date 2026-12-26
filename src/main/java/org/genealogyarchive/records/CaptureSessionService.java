@@ -5,6 +5,7 @@ import org.genealogyarchive.access.Actor;
 import org.genealogyarchive.access.Permission;
 import org.genealogyarchive.data.ArchivalFileRepository;
 import org.genealogyarchive.data.CaptureSessionRepository;
+import org.genealogyarchive.data.LockSequence;
 import org.genealogyarchive.history.ChangeKinds;
 import org.genealogyarchive.history.ChangeRecord;
 import org.genealogyarchive.history.FieldChange;
@@ -21,8 +22,13 @@ import org.genealogyarchive.service.RuleViolationException;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
@@ -273,34 +279,64 @@ public final class CaptureSessionService {
         }
         return ctx.tx().execute(status -> {
             CaptureSession session = ctx.sessions().lock(sessionId).orElseThrow(() -> new NotFoundException(NOT_FOUND));
-            int sequence = ctx.sessions().maxSequence(sessionId);
-            int added = 0;
-            int taken = 0;
+            int base = ctx.sessions().maxSequence(sessionId);
             int destroyed = 0;
             int hidden = 0;
+            List<UUID> candidates = new ArrayList<>();
             for (UUID fileId : new LinkedHashSet<>(fileIds)) {
                 Optional<ArchivalFile> file = ctx.files().find(fileId).filter(f -> RecordAccess.canSee(actor, f));
                 if (file.isEmpty()) {
                     hidden++;
-                    continue;
-                }
-                if (file.get().lifecycle() == FileLifecycle.DESTROYED) {
+                } else if (file.get().lifecycle() == FileLifecycle.DESTROYED) {
                     destroyed++;
-                    continue;
+                } else {
+                    candidates.add(fileId);
                 }
-                if (!ctx.sessions().addRow(fileId, sessionId, sequence + 1, ctx.clock().instant(), actor.userId())) {
-                    taken++;
+            }
+            // Lock order (contract s.4.1; C6): session, then the Files, then the worksheet rows, each in UUID order
+            // whatever order was asked for. A File's outcome is decided by its state once its lock is granted; no
+            // restriction or destruction can change it before this transaction ends.
+            Map<UUID, ArchivalFile> locked = new HashMap<>();
+            for (UUID fileId : LockSequence.ordered(candidates)) {
+                ctx.files().lockShared(fileId).ifPresent(f -> locked.put(fileId, f));
+            }
+            // Each eligible File's place if every one of them is added, in the order asked for.
+            Map<UUID, Integer> provisional = new LinkedHashMap<>();
+            for (UUID fileId : candidates) {
+                ArchivalFile file = locked.get(fileId);
+                if (file == null || !RecordAccess.canSee(actor, file)) {
+                    hidden++;
+                } else if (file.lifecycle() == FileLifecycle.DESTROYED) {
+                    destroyed++;
+                } else {
+                    provisional.put(fileId, Math.addExact(base, provisional.size() + 1));
+                }
+            }
+            Set<UUID> added = new HashSet<>();
+            for (UUID fileId : LockSequence.ordered(provisional.keySet())) {
+                if (ctx.sessions().addRow(fileId, sessionId, provisional.get(fileId), ctx.clock().instant(), actor.userId())) {
+                    added.add(fileId);
+                }
+            }
+            // Close the gaps left by Files that already belonged to a session. In sequence order, so each final place
+            // is free when it is taken.
+            int sequence = base;
+            for (Map.Entry<UUID, Integer> e : provisional.entrySet()) {
+                UUID fileId = e.getKey();
+                if (!added.contains(fileId)) {
                     continue;
                 }
                 sequence++;
-                added++;
+                if (e.getValue() != sequence) {
+                    ctx.sessions().placeRow(fileId, sessionId, e.getValue(), sequence);
+                }
                 // No stored sequence in history: its gaps could reveal restricted Files (ADR-0011 s.8).
                 ctx.recorder().record(actor, CaptureSessionRepository.OBJECT_TYPE, sessionId, "FILE_ADDED", List.of(
-                        FieldChange.set("file", FieldClass.CORRECTABLE, file.get().friendlyId())), null);
+                        FieldChange.set("file", FieldClass.CORRECTABLE, locked.get(fileId).friendlyId())), null);
                 ctx.recorder().record(actor, ArchivalFileRepository.OBJECT_TYPE, fileId, "CAPTURE_SESSION_SET", List.of(
                         FieldChange.set("capture_session", FieldClass.CORRECTABLE, session.friendlyId())), null);
             }
-            return new Counts(added, taken, destroyed, hidden);
+            return new Counts(added.size(), provisional.size() - added.size(), destroyed, hidden);
         });
     }
 
@@ -313,7 +349,7 @@ public final class CaptureSessionService {
             UUID sessionOfRow = ctx.sessions().row(fileId).map(CaptureRow::captureSessionId)
                     .orElseThrow(() -> new NotFoundException("The session entry"));
             CaptureSession session = ctx.sessions().lock(sessionOfRow).orElseThrow();
-            CaptureRow row = ctx.sessions().lockRow(fileId).filter(r -> r.captureSessionId().equals(sessionOfRow))
+            CaptureRow row = Optional.ofNullable(ctx.sessions().lockRows(sessionOfRow, List.of(fileId)).get(fileId))
                     .orElseThrow(() -> new ConflictException("The session entry"));
             if (row.version() != expectedVersion) {
                 throw new ConflictException("The session entry");
@@ -484,11 +520,13 @@ public final class CaptureSessionService {
         }
         Integer changed = ctx.tx().execute(status -> {
             CaptureSession session = ctx.sessions().lock(sessionId).orElseThrow(() -> new NotFoundException(NOT_FOUND));
+            // Every row is locked first, in UUID order (contract s.4.1; C6); the edits are then handled as submitted.
+            Map<UUID, CaptureRow> rows = ctx.sessions().lockRows(session.captureSessionId(),
+                    edits.stream().map(MarkEdit::fileId).filter(Objects::nonNull).toList());
             int n = 0;
             for (MarkEdit e : edits) {
                 ArchivalFile file = visibleFile(actor, e.fileId());
-                CaptureRow row = ctx.sessions().lockRow(e.fileId())
-                        .filter(r -> r.captureSessionId().equals(session.captureSessionId()))
+                CaptureRow row = Optional.ofNullable(rows.get(e.fileId()))
                         .orElseThrow(() -> new NotFoundException("The session entry"));
                 String group = Texts.optional(e.recordGroup(), "The record group", 100);
                 String page = Texts.optional(e.pageDesignation(), "The page designation", 50);
@@ -513,6 +551,8 @@ public final class CaptureSessionService {
                     throw new ConflictException("The worksheet row for " + file.friendlyId());
                 }
                 ctx.recorder().record(actor, CaptureSessionRepository.OBJECT_TYPE, sessionId, "WORKSHEET_CORRECTED", changes, null);
+                // A later edit of the same row in this request sees this one.
+                rows.put(e.fileId(), ctx.sessions().row(e.fileId()).orElseThrow());
                 n++;
             }
             return n;

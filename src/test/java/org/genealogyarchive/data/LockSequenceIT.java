@@ -23,9 +23,9 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * LO-1 for the accepted Phase 3 paths (W12; clarifications s.5.5.3 and s.10.7). With the guard on, the real
- * Phase 3 services run unchanged; every explicit archival row lock they take is announced at L1 in the accepted
- * Phase 3 order (session, worksheet rows, Files, Record), and none takes a Phase 4 lock.
+ * LO-1 for the Phase 3 paths (W12; clarifications s.5.5.3 and s.10.7). With the guard on, the real Phase 3 services
+ * run; every explicit archival row lock they take is announced at an L1 level in the retained order of contract s.4.1
+ * (session, Files, worksheet rows, Record; Gate C increment C6), and none takes a Phase 4 lock.
  */
 class LockSequenceIT {
 
@@ -68,9 +68,10 @@ class LockSequenceIT {
                         && q.stream().anyMatch(a -> a.table().equals("archival_file"))).toList();
         assertThat(grouping).as("grouping chunks that lock rows and Files").isNotEmpty();
         for (List<Acquisition> q : grouping) {
-            int firstFile = indexOf(q, "archival_file");
-            assertThat(q.subList(1, firstFile)).as("worksheet rows precede the Files")
-                    .isNotEmpty().allMatch(a -> a.table().equals("file_capture_context"));
+            int firstRow = indexOf(q, "file_capture_context");
+            assertThat(firstRow).as("worksheet rows are locked").isLessThan(q.size());
+            assertThat(q.subList(1, firstRow)).as("the Files precede the worksheet rows")
+                    .isNotEmpty().allMatch(a -> a.table().equals("archival_file"));
             int record = indexOf(q, "archival_record");
             assertThat(q.subList(0, record)).as("a locked Record follows the session, rows and Files")
                     .allMatch(a -> a.table().equals("capture_session") || a.table().equals("file_capture_context")
@@ -90,7 +91,7 @@ class LockSequenceIT {
 
         List<Acquisition> all = new ArrayList<>();
         sequences.forEach(all::addAll);
-        assertThat(all).as("no Phase 3 path takes a Phase 4 lock").allMatch(a -> a.level() == Level.L1_PHASE3);
+        assertThat(all).as("no Phase 3 path takes a Phase 4 lock").allMatch(a -> a.level().name().startsWith("L1_"));
     }
 
     // ---- WP1-R3: rejection before the blocking SQL runs ----------------------------------------------

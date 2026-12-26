@@ -148,9 +148,11 @@ public final class EffectTransactions {
 
     private void lock(EffectInterval interval) {
         UUID id = interval.operationId();
-        LockSequence.acquire(LockSequence.Level.O_OPERATION, "file_operation", id, LockSequence.Mode.UPDATE);
+        LockSequence.Attempt lock = LockSequence.acquire(LockSequence.Level.O_OPERATION, "file_operation", id,
+                LockSequence.Mode.UPDATE);
         boolean owned = !interval.token().bind(jdbc.sql("SELECT 1 FROM gas.file_operation WHERE operation_id = :op AND "
                 + OwnerToken.IS_THIS + " FOR NO KEY UPDATE")).param("op", id).query(Integer.class).list().isEmpty();
+        lock.result(owned);
         if (!owned) {
             interval.stop(EffectInterval.State.OWNERSHIP_LOST);
             throw new OwnershipLostException(id);

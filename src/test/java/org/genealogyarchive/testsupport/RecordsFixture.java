@@ -134,14 +134,19 @@ public final class RecordsFixture implements AutoCloseable {
      * ingest operation and friendly number, as ingestion would. Returns their ids in friendly-number order.
      */
     public List<UUID> syntheticFiles(int n) {
-        ArchivalFile template = file();
-        JdbcClient jdbc = JdbcClient.create(fx.ds);
-        String seq = jdbc.sql("SELECT sequence_name FROM gas.friendly_id_series WHERE object_type = 'archival_file'")
-                .query(String.class).single();
         List<UUID> ids = new ArrayList<>();
         for (int i = 0; i < n; i++) {
             ids.add(UUID.randomUUID());
         }
+        return syntheticFiles(file(), ids);
+    }
+
+    /** As {@link #syntheticFiles(int)}, with the given ids and sharing the content of {@code template}. */
+    public List<UUID> syntheticFiles(ArchivalFile template, List<UUID> ids) {
+        int n = ids.size();
+        JdbcClient jdbc = JdbcClient.create(fx.ds);
+        String seq = jdbc.sql("SELECT sequence_name FROM gas.friendly_id_series WHERE object_type = 'archival_file'")
+                .query(String.class).single();
         String[] fileIds = ids.stream().map(UUID::toString).toArray(String[]::new);
         long first = jdbc.sql("SELECT nextval(CAST(:seq AS regclass))").param("seq", "gas." + seq).query(Long.class).single();
         jdbc.sql("SELECT setval(CAST(:seq AS regclass), :last)").param("seq", "gas." + seq).param("last", first + n - 1)

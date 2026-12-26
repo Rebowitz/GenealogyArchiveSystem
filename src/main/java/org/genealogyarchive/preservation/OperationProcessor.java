@@ -2,6 +2,7 @@ package org.genealogyarchive.preservation;
 
 import org.genealogyarchive.data.ArchivalFileRepository;
 import org.genealogyarchive.data.FileContentRepository;
+import org.genealogyarchive.data.LockSequence;
 import org.genealogyarchive.data.OperationLocks;
 import org.genealogyarchive.files.ManagedVolume;
 import org.genealogyarchive.files.PortableRelativePath;
@@ -469,6 +470,10 @@ public final class OperationProcessor {
         String mediaType = mediaTypeOf(staged);
         UUID contentId = verified.contentId();
         Boolean done = ctx.tx().execute(status -> {
+            // File before content (contract s.4.1; C6), as destruction does.
+            if (op.parentFileId() != null) {
+                ctx.files().lock(op.parentFileId());
+            }
             Optional<FileContent> locked = ctx.contents().lock(contentId);
             // The verified generation must still be the current one, and the content still ACTIVE.
             if (locked.isEmpty() || locked.get().state() != ContentState.ACTIVE
@@ -597,7 +602,11 @@ public final class OperationProcessor {
         if (op.parentFileId() != null) {
             // GAS-P2-004: the parent (or an ancestor) may have been restricted after this upload was received.
             // The parent's row lock orders this check against a concurrent restriction of the parent.
-            ctx.files().lock(op.parentFileId());
+            if (shared) {
+                LockSequence.requireHeld("archival_file", op.parentFileId(), LockSequence.Mode.UPDATE);
+            } else {
+                ctx.files().lock(op.parentFileId());
+            }
             if (ctx.files().selfOrAncestorRestricted(op.parentFileId())) {
                 restriction = Restriction.RESTRICTED;
             }

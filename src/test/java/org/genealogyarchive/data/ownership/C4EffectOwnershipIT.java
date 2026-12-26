@@ -941,7 +941,8 @@ class C4EffectOwnershipIT {
         EffectInterval low = acquire(LOW);
         assertThatThrownBy(() -> effects.run("reversed", List.of(low), l -> {
             write(LOW, "reversed");
-            LockSequence.acquire(LockSequence.Level.L1_PHASE3, "archival_file", UUID.randomUUID(), LockSequence.Mode.UPDATE);
+            LockSequence.acquire(LockSequence.Level.L1_FILE, "archival_file", UUID.randomUUID(), LockSequence.Mode.UPDATE)
+                    .result(true);
             LockSequence.acquire(LockSequence.Level.O_OPERATION, "file_operation", TOP, LockSequence.Mode.UPDATE);
             return null;
         })).isInstanceOf(LockSequence.LockOrderViolation.class);

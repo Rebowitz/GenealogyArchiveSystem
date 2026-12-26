@@ -101,8 +101,12 @@ public final class ArchivalRecordRepository {
     }
 
     public Optional<ArchivalRecord> lock(UUID id) {
-        LockSequence.acquire(LockSequence.Level.L1_PHASE3, "archival_record", id, LockSequence.Mode.UPDATE);
-        return jdbc.sql(RECORD_SELECT + " WHERE r.record_id = :id FOR UPDATE OF r").param("id", id).query(RECORD).optional();
+        LockSequence.Attempt lock = LockSequence.acquire(LockSequence.Level.L1_RECORD, "archival_record", id,
+                LockSequence.Mode.UPDATE);
+        Optional<ArchivalRecord> locked = jdbc.sql(RECORD_SELECT + " WHERE r.record_id = :id FOR UPDATE OF r")
+                .param("id", id).query(RECORD).optional();
+        lock.result(locked.isPresent());
+        return locked;
     }
 
     public Optional<ArchivalRecord> findByNumber(long number) {

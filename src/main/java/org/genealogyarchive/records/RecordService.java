@@ -232,8 +232,11 @@ public final class RecordService {
         String p = Texts.optional(page, "The page designation", 50);
         String n = Texts.optional(note, "The note", 2000, true);
         return ctx.tx().execute(status -> {
+            // File before Record (contract s.4.1; C6). The Record's problems are still reported first.
+            Optional<ArchivalFile> locked = ctx.files().lockShared(fileId);
             ArchivalRecord record = lockVisible(actor, recordId, expectedVersion);
-            ArchivalFile file = visibleFile(actor, fileId);
+            ArchivalFile file = locked.filter(f -> RecordAccess.canSee(actor, f))
+                    .orElseThrow(() -> new NotFoundException("The file"));
             if (file.lifecycle() == FileLifecycle.DESTROYED) {
                 throw new RuleViolationException("A destroyed File cannot be linked.");
             }

@@ -5,6 +5,7 @@ import org.genealogyarchive.access.Actor;
 import org.genealogyarchive.access.Permission;
 import org.genealogyarchive.data.ArchivalRecordRepository;
 import org.genealogyarchive.data.GroupingRunRepository;
+import org.genealogyarchive.data.LockSequence;
 import org.genealogyarchive.data.OperationLocks;
 import org.genealogyarchive.identity.GlobalIds;
 import org.genealogyarchive.preservation.ArchivalFile;
@@ -14,6 +15,7 @@ import org.genealogyarchive.service.NotFoundException;
 import org.genealogyarchive.service.RuleViolationException;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -425,42 +427,50 @@ public final class GroupingService {
 
     private void applyChunk(Actor actor, UUID sessionId, UUID runId, Group g, List<PlanRow> chunk, int number,
                             boolean last, PlanRow classificationSource) {
-        // Lock order: session, worksheet rows, Files (shared), Record - the same order as every other path that
-        // takes more than one of these.
+        // Lock order (contract s.4.1; C6): session, Files (shared) in UUID order, worksheet rows in UUID order, Record.
+        // Everything is locked first; the checks then run over the locked rows, in worksheet order.
         CaptureSession session = ctx.sessions().lock(sessionId).orElseThrow(() -> new NotFoundException("The capture session"));
         // B-9: under that lock, which every run-state transition also takes, this run must be the session's current
         // run, and it stays so until this transaction ends. Checked before anything is locked or written.
         if (!ctx.runs().isCurrent(runId, sessionId)) {
             throw new RunNotCurrent();
         }
+        // Decided under the session's lock, which every writer of the group's Record identity holds. It determines what
+        // must be locked: only a new Record depends on the classification source.
+        UUID target = g.targetRecordId;
+        if (target == null) {
+            target = ctx.sessions().groupRecord(sessionId, g.key).orElse(null);
+        }
+        Set<UUID> rowIds = new LinkedHashSet<>();
         for (PlanRow p : chunk) {
-            CaptureRow now = ctx.sessions().lockRow(p.row().fileId()).orElse(null);
-            if (now == null || now.applied() || now.version() != p.row().version()
-                    || !now.captureSessionId().equals(sessionId)) {
-                throw new Conflict();
-            }
+            rowIds.add(p.row().fileId());
+        }
+        if (target == null && classificationSource != null) {
+            rowIds.add(classificationSource.row().fileId());
+        }
+        Set<UUID> fileIds = new LinkedHashSet<>(rowIds);
+        fileIds.addAll(g.continuesFrom);
+        Map<UUID, ArchivalFile> files = new HashMap<>();
+        for (UUID id : LockSequence.ordered(fileIds)) {
+            ctx.files().lockShared(id).ifPresent(f -> files.put(id, f));
+        }
+        Map<UUID, CaptureRow> rows = ctx.sessions().lockRows(sessionId, rowIds);
+        for (PlanRow p : chunk) {
+            requireUnchanged(rows.get(p.row().fileId()), p);
         }
         // GAS-P3-004: authorize with the Files as they are now, held stable until commit.
         List<ArchivalFile> current = new ArrayList<>(chunk.size());
         for (PlanRow p : chunk) {
-            ArchivalFile f = ctx.files().lockShared(p.row().fileId()).orElseThrow(Conflict::new);
-            if (!RecordAccess.canSee(actor, f)) {
-                throw new Hold();
-            }
-            if (f.lifecycle() != FileLifecycle.ACTIVE) {
-                throw new Conflict();
-            }
-            current.add(f);
+            current.add(requireUsable(actor, files.get(p.row().fileId())));
         }
         for (UUID from : g.continuesFrom) {
-            ArchivalFile f = ctx.files().lockShared(from).orElseThrow(Conflict::new);
+            ArchivalFile f = files.get(from);
+            if (f == null) {
+                throw new Conflict();
+            }
             if (!RecordAccess.canSee(actor, f)) {
                 throw new Hold();
             }
-        }
-        UUID target = g.targetRecordId;
-        if (target == null) {
-            target = ctx.sessions().groupRecord(sessionId, g.key).orElse(null);
         }
         ArchivalRecord record;
         boolean created = false;
@@ -471,24 +481,15 @@ public final class GroupingService {
             }
         } else {
             // GAS-P3-004 (second audit): the row supplying the new Record's classification is a dependency of this
-            // transaction even if it lies in a later chunk. Lock its worksheet row (same order: rows before Files)
-            // and its File, and use its classification only if the row is unchanged and unapplied and its File is
+            // transaction even if it lies in a later chunk. Its File and worksheet row are locked above with the
+            // others; its classification is used only if the row is unchanged and unapplied and its File is
             // ACTIVE and visible to the person applying; otherwise hold or conflict the group before anything is
             // written, so no hidden or stale value reaches the Record or its history.
             String classification = null;
             if (classificationSource != null) {
-                CaptureRow src = ctx.sessions().lockRow(classificationSource.row().fileId()).orElse(null);
-                if (src == null || src.applied() || src.version() != classificationSource.row().version()
-                        || !src.captureSessionId().equals(sessionId)) {
-                    throw new Conflict();
-                }
-                ArchivalFile srcFile = ctx.files().lockShared(src.fileId()).orElseThrow(Conflict::new);
-                if (!RecordAccess.canSee(actor, srcFile)) {
-                    throw new Hold();
-                }
-                if (srcFile.lifecycle() != FileLifecycle.ACTIVE) {
-                    throw new Conflict();
-                }
+                CaptureRow src = rows.get(classificationSource.row().fileId());
+                requireUnchanged(src, classificationSource);
+                requireUsable(actor, files.get(src.fileId()));
                 classification = src.classificationCode();
             }
             record = records.insert(actor, new ArchivalRecordRepository.RecordFields(classification, null,
@@ -517,6 +518,27 @@ public final class GroupingService {
         if (created) {
             g.targetRecordId = record.recordId();
         }
+    }
+
+    /** A locked worksheet row must be the planned one, still unapplied; {@code now} is null if it left the session. */
+    private static void requireUnchanged(CaptureRow now, PlanRow planned) {
+        if (now == null || now.applied() || now.version() != planned.row().version()) {
+            throw new Conflict();
+        }
+    }
+
+    /** A locked File must be visible to the person applying (else hold) and ACTIVE (else conflict). */
+    private static ArchivalFile requireUsable(Actor actor, ArchivalFile f) {
+        if (f == null) {
+            throw new Conflict();
+        }
+        if (!RecordAccess.canSee(actor, f)) {
+            throw new Hold();
+        }
+        if (f.lifecycle() != FileLifecycle.ACTIVE) {
+            throw new Conflict();
+        }
+        return f;
     }
 
     /** Group keys compare without surrounding space and case. */
