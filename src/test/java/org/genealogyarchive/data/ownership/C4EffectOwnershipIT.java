@@ -6,6 +6,7 @@ import org.genealogyarchive.data.DataSources;
 import org.genealogyarchive.data.FileOperationRepository;
 import org.genealogyarchive.data.FileOperationRepository.NewOperation;
 import org.genealogyarchive.data.LockSequence;
+import org.genealogyarchive.data.OperationLocks;
 import org.genealogyarchive.data.OutermostTransactions.NestedTransactionRefused;
 import org.genealogyarchive.data.SchemaCatalog;
 import org.genealogyarchive.data.Transactions;
@@ -32,7 +33,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.core.NestedRuntimeException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -53,9 +56,11 @@ import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -64,6 +69,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 import java.util.zip.ZipEntry;
@@ -77,6 +83,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * the real operation table and repository with the development-only schema {@code db/architecture-c}. Test names carry
  * the number of the acceptance control they cover. Waiting transactions are observed through {@code pg_blocking_pids},
  * never assumed from elapsed time, and every wait has a controller deadline. Host and process identities are synthetic.
+ *
+ * <p>The {@code f62_01_} and {@code f62_02_} tests cover findings 62-01 (an acquisition commits only while its advisory
+ * lock is held) and 62-02 (T-2 decides nothing after its deadline).
  */
 class C4EffectOwnershipIT {
 
@@ -311,6 +320,35 @@ class C4EffectOwnershipIT {
         void commit(Connection real) throws SQLException;
     }
 
+    private static final String CHECKOUT = "<checkout>";
+    private static final String BEGIN = "<begin>";
+    private static final String COMMIT = "<commit>";
+    private static final String COMPARE_AND_SET = "UPDATE gas.file_operation SET " + OwnerToken.SET_THIS.substring(0, 21);
+    private static final String PRESENCE = "OR backend_start IS NULL";
+    private static final String READBACK = "SELECT EXISTS (SELECT 1 FROM gas.file_operation";
+
+    private record Armed(String point, Pause pause) {
+    }
+
+    private static final class Stranded implements AutoCloseable {
+        private final CompletableFuture<Integer> backend = new CompletableFuture<>();
+        private volatile Connection connection;
+
+        /** Closes the socket; the backend then ends by itself, rolling back what it had not committed. */
+        @Override
+        public void close() {
+            Connection c = connection;
+            if (c != null) {
+                try {
+                    c.abort(Runnable::run);
+                    c.close();
+                } catch (SQLException e) {
+                    // Already closed.
+                }
+            }
+        }
+    }
+
     /**
      * The fixture's DataSource with controllable COMMITs, so that a commit can be paused, fail, or lose its reply. It
      * can also keep the connection alive against the product's abort, as an undelivered socket close would.
@@ -319,6 +357,12 @@ class C4EffectOwnershipIT {
         private final LinkedBlockingQueue<CommitFault> faults = new LinkedBlockingQueue<>();
         private final AtomicInteger connections = new AtomicInteger();
         private volatile boolean ignoreAbort;
+        /** Connections the client has given up while their backend lives on. */
+        private final Set<Connection> stranded = ConcurrentHashMap.newKeySet();
+        private final AtomicReference<Armed> armed = new AtomicReference<>();
+        /** T-2 queries issued: backend presence and row readback. */
+        private final AtomicInteger observations = new AtomicInteger();
+        private final CompletableFuture<Void> presenceQueried = new CompletableFuture<>();
         private final DataSource dataSource;
 
         private Commits(DataSource target) {
@@ -334,6 +378,7 @@ class C4EffectOwnershipIT {
                         Object result = invoke(target, m, args);
                         if (result instanceof Connection c) {
                             connections.incrementAndGet();
+                            pauseIfArmed(CHECKOUT, c);
                             return controlled(c);
                         }
                         return result;
@@ -343,6 +388,26 @@ class C4EffectOwnershipIT {
         private Connection controlled(Connection real) {
             return (Connection) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{Connection.class},
                     (p, m, args) -> {
+                        if (stranded.contains(real) && m.getDeclaringClass() != Object.class) {
+                            return switch (m.getName()) {
+                                case "abort", "close" -> null;
+                                case "isClosed" -> true;
+                                default -> throw new SQLException("synthetic: closed by the client", "08003");
+                            };
+                        }
+                        if (m.getName().equals("setAutoCommit") && Boolean.FALSE.equals(args[0])) {
+                            pauseIfArmed(BEGIN, real);
+                        }
+                        if (m.getName().equals("prepareStatement")) {
+                            String statement = (String) args[0];
+                            if (statement.contains(PRESENCE) || statement.contains(READBACK)) {
+                                observations.incrementAndGet();
+                            }
+                            if (statement.contains(PRESENCE)) {
+                                presenceQueried.complete(null);
+                            }
+                            pauseIfArmed(statement, real);
+                        }
                         if (m.getName().equals("commit")) {
                             CommitFault fault = faults.poll();
                             if (fault != null) {
@@ -363,6 +428,47 @@ class C4EffectOwnershipIT {
             } catch (InvocationTargetException e) {
                 throw e.getCause();
             }
+        }
+
+        /** The next connection or statement reaching {@code point} (one of the constants) waits for the test. */
+        private Pause pauseAt(String point) {
+            Pause pause = new Pause();
+            armed.set(new Armed(point, pause));
+            return pause;
+        }
+
+        private void pauseIfArmed(String reached, Connection real) throws SQLException {
+            Armed a = armed.get();
+            if (a != null && reached.contains(a.point()) && armed.compareAndSet(a, null)) {
+                a.pause().reachUninterruptibly(pid(real));
+            }
+        }
+
+        /** COMMIT succeeds, its reply is lost, and what T-2 does next is paused at {@code point}. */
+        private Pause loseReplyAndPauseAt(String point) {
+            Pause pause = new Pause();
+            faults.add(real -> {
+                real.commit();
+                armed.set(new Armed(point, pause));
+                throw new SQLException("synthetic: COMMIT reply lost", "08006");
+            });
+            return pause;
+        }
+
+        /** The client loses the connection at COMMIT, but the backend stays, committed or not, until the test ends it. */
+        private Stranded strand(boolean committed) {
+            Stranded s = new Stranded();
+            faults.add(real -> {
+                int backend = pid(real);
+                if (committed) {
+                    real.commit();
+                }
+                stranded.add(real);
+                s.connection = real;
+                s.backend.complete(backend);
+                throw new SQLException("synthetic: connection lost at COMMIT", "08006");
+            });
+            return s;
         }
 
         /** COMMIT succeeds on the server, but its reply is lost. */
@@ -412,6 +518,26 @@ class C4EffectOwnershipIT {
                 }
             } catch (InterruptedException e) {
                 throw new IllegalStateException(e);
+            }
+        }
+
+        /** As {@link #reach}, also while the product cancels the waiting thread. */
+        private void reachUninterruptibly(int backendPid) {
+            reached.complete(backendPid);
+            boolean interrupted = false;
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+            while (true) {
+                try {
+                    if (!go.await(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)) {
+                        throw new IllegalStateException("the test never resumed this thread");
+                    }
+                    break;
+                } catch (InterruptedException e) {
+                    interrupted = true;
+                }
+            }
+            if (interrupted) {
+                Thread.currentThread().interrupt();
             }
         }
 
@@ -499,14 +625,14 @@ class C4EffectOwnershipIT {
 
     // ---- 3: contention -----------------------------------------------------------------------------
 
-    /** The advisory lock is bypassed, so only the compare-and-set decides. */
+    /** The advisory lock is bypassed (each contender holds an unrelated one), so only the compare-and-set decides. */
     @Test
     void c4_03_ofTwoContendersWithoutAdvisorySchedulingExactlyOneAcquires() throws Exception {
         UUID id = operation();
         Pause atCommit = commits.pause();
-        CompletableFuture<Acquisition> first = async(() -> ownership.acquireUnder(() -> { }, id, owner, () -> { }));
+        CompletableFuture<Acquisition> first = async(() -> ownership.acquireUnder(unrelatedLock(), id, owner, () -> { }));
         int firstBackend = atCommit.awaitReached();
-        CompletableFuture<Acquisition> second = async(() -> ownership.acquireUnder(() -> { }, id, owner(), () -> { }));
+        CompletableFuture<Acquisition> second = async(() -> ownership.acquireUnder(unrelatedLock(), id, owner(), () -> { }));
         awaitWaiterOn(firstBackend);
         atCommit.resume();
         EffectInterval won = ((Acquired) get(first)).interval();
@@ -514,6 +640,10 @@ class C4EffectOwnershipIT {
         assertThat(get(second)).isEqualTo(new Refused(Refusal.ALREADY_OWNED));
         assertRecorded(id, won.token());
         assertThat(version(id)).isEqualTo(version);
+    }
+
+    private OperationLocks.SessionHeld unrelatedLock() {
+        return new OperationLocks(commits.dataSource).tryLockSession("c4-03-unrelated", UUID.randomUUID()).orElseThrow();
     }
 
     @Test
@@ -955,6 +1085,212 @@ class C4EffectOwnershipIT {
         interval.leaveForRecovery();
         assertRecorded(id, interval.token());
         assertThat(message(id)).isEqualTo(committed ? "written" : null);
+    }
+
+    // ---- finding 62-01: the advisory lock is held through the acquisition's commit ------------------
+
+    /** The backends holding the operation's advisory lock. */
+    private List<Integer> advisoryHolders(UUID id) {
+        return sql.sql("""
+                SELECT l.pid FROM pg_locks l, (SELECT hashtextextended(:key, 7340) AS v) k
+                 WHERE l.locktype = 'advisory' AND l.granted AND l.objsubid = 1
+                   AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                   AND l.classid::bigint = ((k.v >> 32) & 4294967295) AND l.objid::bigint = (k.v & 4294967295)
+                """).param("key", OperationLocks.key("file-operation", id)).query(Integer.class).list();
+    }
+
+    /** Actual session loss: the test ends the backend holding the operation's advisory lock. */
+    private void loseAdvisorySession(UUID id) throws Exception {
+        List<Integer> holders = advisoryHolders(id);
+        assertThat(holders).as("one holder of the advisory lock").hasSize(1);
+        assertThat(sql.sql("SELECT pg_terminate_backend(:p)").param("p", holders.get(0)).query(Boolean.class).single()).isTrue();
+        awaitTrue("advisory lock released", () -> advisoryHolders(id).isEmpty());
+    }
+
+    private static void awaitTrue(String what, Callable<Boolean> condition) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(WAIT_SECONDS);
+        while (!condition.call()) {
+            assertThat(System.nanoTime()).as(what).isLessThan(deadline);
+            Thread.sleep(10);
+        }
+    }
+
+    /**
+     * A loses its advisory session in the middle of its acquisition. A successor takes the lock, acquires, and works
+     * while A is still paused. A then resumes and gets nothing.
+     */
+    @ParameterizedTest
+    @CsvSource({"<begin>,false", "<begin>,true", "compare-and-set,false", "compare-and-set,true", "<commit>,false",
+            "<commit>,true"})
+    void f62_01_anAcquisitionWhoseAdvisorySessionIsLostNeverCommits(String window, boolean inserting) throws Exception {
+        UUID id = UUID.randomUUID();
+        if (!inserting) {
+            operation(id);
+        }
+        NewOperation creation = newOperation(id);
+        NewOperation successorsCreation = newOperation(id);
+        Pause paused = window.equals(COMMIT) ? commits.pause() : commits.pauseAt(window.equals(BEGIN) ? BEGIN : COMPARE_AND_SET);
+        CompletableFuture<Acquisition> first = async(() -> inserting
+                ? ownership.acquireInserting(creation, "first", owner) : ownership.acquire(id, owner));
+        paused.awaitReached();
+        loseAdvisorySession(id);
+        if (inserting) {
+            assertThat(operations().find(id)).as("neither operation nor token").isEmpty();
+            assertThat(operations().events(id)).isEmpty();
+        } else {
+            assertThat(tokenOf(id)).isNull();
+        }
+
+        EffectOwner other = owner();
+        OwnerToken successor = get(async(() -> {
+            EffectInterval interval = ((Acquired) (inserting ? ownership.acquireInserting(successorsCreation, "successor", other)
+                    : ownership.acquire(id, other))).interval();
+            assertThat(rowsWritten("successor", List.of(interval), l -> write(id, "successor"))).isEqualTo(1);
+            return interval.token();
+        }));
+        String version = version(id);
+        paused.resume();
+        if (window.equals(COMMIT)) {
+            assertThat(get(first)).as("COMMIT requested, established as not committed").isEqualTo(new Refused(Refusal.NOT_ACQUIRED));
+        } else {
+            assertThat(failure(first)).as("ended before COMMIT was requested").isInstanceOf(NestedRuntimeException.class);
+        }
+        assertRecorded(id, successor);
+        assertThat(version(id)).as("the successor's row is untouched").isEqualTo(version);
+        assertThat(message(id)).isEqualTo("successor");
+        assertThat(operations().events(id)).hasSize(1);
+        assertThat(advisoryHolders(id)).as("the successor's lock is untouched").hasSize(1);
+    }
+
+    /** After a valid acquisition the token alone carries the ownership. */
+    @Test
+    void f62_01_losingTheAdvisorySessionAfterTheAcquisitionDoesNotEndTheInterval() throws Exception {
+        UUID id = operation();
+        EffectInterval interval = acquire(id);
+        loseAdvisorySession(id);
+        assertThat(ownership.acquire(id, owner())).as("the token still excludes others").isEqualTo(new Refused(Refusal.ALREADY_OWNED));
+        assertThat(rowsWritten("still the owner", List.of(interval), l -> write(id, "owned"))).isEqualTo(1);
+        assertRecorded(id, interval.token());
+        assertThat(ownership.release(interval)).isEqualTo(new Released());
+        assertThat(tokenOf(id)).isNull();
+    }
+
+    // ---- finding 62-02: T-2 decides within one deadline or not at all --------------------------------
+
+    /** Acquires, or acquires and then releases, on a thread of its own; {@code fault} is set just before the call tested. */
+    private CompletableFuture<Object> settling(boolean release, UUID id, EffectOwnership with, Runnable fault) {
+        return async(() -> {
+            if (!release) {
+                fault.run();
+                return with.acquire(id, owner);
+            }
+            EffectInterval interval = acquire(id);
+            fault.run();
+            return with.release(interval);
+        });
+    }
+
+    private BackendId assertUndecided(boolean release, Object outcome) {
+        if (release) {
+            assertThat(outcome).isInstanceOf(ReleaseUndecided.class);
+            return ((ReleaseUndecided) outcome).backend();
+        }
+        assertThat(outcome).isInstanceOf(AcquisitionUndecided.class);
+        return ((AcquisitionUndecided) outcome).backend();
+    }
+
+    private void awaitNoConnectionInUse() throws Exception {
+        awaitTrue("every connection returned", () -> fx.ds.getHikariPoolMXBean().getActiveConnections() == 0);
+    }
+
+    private Stranded strand(boolean committed) {
+        Stranded s = commits.strand(committed);
+        closeables.add(s);
+        return s;
+    }
+
+    /**
+     * The reviewer's schedule: the backend is present at the first poll and at the deadline, and ends just after it. The
+     * deadline starts before the first poll, so ending the backend a full bound after that poll is always too late.
+     */
+    @ParameterizedTest
+    @CsvSource({"false,true", "false,false", "true,true", "true,false"})
+    void f62_02_aBackendEndingJustAfterTheDeadlineDecidesNothing(boolean release, boolean committed) throws Exception {
+        UUID id = operation();
+        AtomicReference<Stranded> stranded = new AtomicReference<>();
+        CompletableFuture<Object> call = settling(release, id, new EffectOwnership(commits.dataSource, Duration.ofMillis(30)),
+                () -> stranded.set(strand(committed)));
+        get(CompletableFuture.anyOf(commits.presenceQueried, call));
+        Thread.sleep(31);
+        stranded.get().close();
+        int backend = get(stranded.get().backend);
+        awaitTrue("the backend ended", () -> sql.sql("SELECT count(*) FROM pg_stat_activity WHERE pid = :p")
+                .param("p", backend).query(Long.class).single() == 0);
+
+        Object outcome = get(call);
+        assertThat(assertUndecided(release, outcome).pid()).as("the attempted backend is reported").isEqualTo(backend);
+        awaitNoConnectionInUse();
+        // The row shows what the server did; the caller claimed nothing and changed nothing more.
+        if (release == committed) {
+            assertThat(tokenOf(id)).isNull();
+        } else {
+            assertThat(tokenOf(id)).as("no late release, or left for recovery").isNotNull();
+        }
+        if (!release && committed) {
+            assertRecorded(id, ((AcquisitionUndecided) outcome).attempted());
+        }
+    }
+
+    /** The caller has its refusal while the observation is still held up; what that finds later changes nothing. */
+    @ParameterizedTest
+    @CsvSource({"false,<checkout>", "false,presence", "false,readback", "true,<checkout>", "true,presence", "true,readback"})
+    void f62_02_anObservationHeldUpPastTheDeadlineDecidesNothing(boolean release, String heldUp) throws Exception {
+        UUID id = operation();
+        String point = switch (heldUp) {
+            case "presence" -> PRESENCE;
+            case "readback" -> READBACK;
+            default -> CHECKOUT;
+        };
+        CompletableFuture<Pause> pause = new CompletableFuture<>();
+        CompletableFuture<Object> call = settling(release, id, new EffectOwnership(commits.dataSource, Duration.ofSeconds(3)),
+                () -> pause.complete(commits.loseReplyAndPauseAt(point)));
+        get(pause).awaitReached();
+        Object outcome = get(call);
+        assertUndecided(release, outcome);
+
+        String version = version(id);
+        int observations = commits.observations.get();
+        get(pause).resume();
+        awaitNoConnectionInUse();
+        assertThat(commits.observations.get()).as("nothing more is asked after the deadline").isEqualTo(observations);
+        assertThat(version(id)).as("nothing more is written").isEqualTo(version);
+        if (release) {
+            assertThat(tokenOf(id)).isNull();
+        } else {
+            assertRecorded(id, ((AcquisitionUndecided) outcome).attempted());
+        }
+    }
+
+    /** Positive control: the backend is seen present, ends well within the bound, and the row then decides. */
+    @ParameterizedTest
+    @CsvSource({"false,true", "false,false", "true,true", "true,false"})
+    void f62_02_aBackendEndingWithinTheDeadlineIsDecidedFromTheRow(boolean release, boolean committed) throws Exception {
+        UUID id = operation();
+        AtomicReference<Stranded> stranded = new AtomicReference<>();
+        CompletableFuture<Object> call = settling(release, id, ownership, () -> stranded.set(strand(committed)));
+        get(commits.presenceQueried);
+        assertThat(call).as("nothing is decided while the backend is present").isNotDone();
+        stranded.get().close();
+        Object outcome = get(call);
+        if (release) {
+            assertThat(outcome).as("released, by a retry if the first did not commit").isEqualTo(new Released());
+            assertThat(tokenOf(id)).isNull();
+        } else if (committed) {
+            assertRecorded(id, ((Acquired) outcome).interval().token());
+        } else {
+            assertThat(outcome).isEqualTo(new Refused(Refusal.NOT_ACQUIRED));
+            assertThat(tokenOf(id)).isNull();
+        }
     }
 
     // ---- 13: inserting form ------------------------------------------------------------------------

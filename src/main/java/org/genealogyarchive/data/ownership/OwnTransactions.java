@@ -1,5 +1,6 @@
 package org.genealogyarchive.data.ownership;
 
+import org.genealogyarchive.data.OperationLocks;
 import org.genealogyarchive.data.OutermostTransactions;
 import org.genealogyarchive.data.Transactions;
 import org.slf4j.Logger;
@@ -16,6 +17,8 @@ import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 
 /**
  * Outermost READ COMMITTED transactions whose COMMIT outcome is never guessed (contract s.5.4 T-2). Each one first
@@ -44,6 +47,7 @@ final class OwnTransactions {
 
     private final DataSource dataSource;
     private final JdbcClient jdbc;
+    private final TransactionTemplate readCommitted;
     private final OutermostTransactions outermost;
 
     OwnTransactions(DataSource dataSource) {
@@ -51,7 +55,7 @@ final class OwnTransactions {
         this.jdbc = JdbcClient.create(dataSource);
         // Explicit, whatever the pool or server default: after a row-lock wait the predicate must be evaluated again
         // on the current row version (theorem A).
-        TransactionTemplate readCommitted = Transactions.template(dataSource);
+        this.readCommitted = Transactions.template(dataSource);
         readCommitted.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.outermost = new OutermostTransactions(readCommitted);
     }
@@ -63,9 +67,34 @@ final class OwnTransactions {
      * @throws CommitUnknown if COMMIT was requested and not confirmed
      */
     <T> T execute(String operation, TransactionCallback<T> action) {
+        return attempt(operation, body -> outermost.execute(operation, body), action);
+    }
+
+    /**
+     * As {@link #execute}, but in the database session that holds {@code lock}, which is verified there before
+     * {@code action} (finding 62-01). The session keeps the lock until it ends, and its end rolls the transaction back
+     * before another session can take the lock, so the transaction commits only while the lock is held.
+     *
+     * @param lock taken from the same DataSource
+     * @throws OutermostTransactions.NestedTransactionRefused before any SQL, if a transaction is active
+     * @throws CommitUnknown if COMMIT was requested and not confirmed
+     */
+    <T> T executeHolding(OperationLocks.SessionHeld lock, String operation, TransactionCallback<T> action) {
+        OutermostTransactions.requireOutermost(operation);
+        return attempt(operation, body -> {
+            AtomicReference<T> result = new AtomicReference<>();
+            lock.inLockSession(() -> result.set(readCommitted.execute(body)));
+            return result.get();
+        }, status -> {
+            lock.requireHeld();
+            return action.doInTransaction(status);
+        });
+    }
+
+    private <T> T attempt(String operation, Function<TransactionCallback<T>, T> transaction, TransactionCallback<T> action) {
         Attempt attempt = new Attempt();
         try {
-            return outermost.execute(operation, status -> {
+            return transaction.apply(status -> {
                 attempt.backend = ownBackend();
                 attempt.connection = ((ConnectionHolder) TransactionSynchronizationManager.getResource(dataSource)).getConnection();
                 TransactionSynchronizationManager.registerSynchronization(attempt);
