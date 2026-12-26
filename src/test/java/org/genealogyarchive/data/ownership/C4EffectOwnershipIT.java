@@ -114,7 +114,7 @@ class C4EffectOwnershipIT {
     @BeforeEach
     void setUp() throws IOException {
         fx = PreservationFixture.withPoolSize(temp, 12);
-        new SchemaMigrator(fx.ds, SchemaMigrator.DEFAULT_LOCATION, OwnershipIsolationTest.DEVELOPMENT_LOCATION).migrate();
+        CandidateControlMigration.migrate(fx.ds, INSTALLATION, HOST);
         sql = JdbcClient.create(fx.ds);
         installation("READY", INSTALLATION, HOST);
         commits = new Commits(fx.ds);
@@ -141,11 +141,20 @@ class C4EffectOwnershipIT {
     }
 
     private void installation(String mode, String installationId, String hostId) {
-        sql.sql("DELETE FROM gas.installation_state").update();
         sql.sql("""
-                INSERT INTO gas.installation_state (mode, installation_id, host_id, maintenance_attempt_id)
-                VALUES (:m, :i, :h, :a)
+                INSERT INTO gas.installation_state (mode, installation_id, host_id, maintenance_attempt_id, ready_report_digest)
+                VALUES (:m, :i, :h, :a, sha256('synthetic report'))
+                ON CONFLICT (singleton) DO UPDATE SET mode = excluded.mode, installation_id = excluded.installation_id,
+                    host_id = excluded.host_id, maintenance_attempt_id = excluded.maintenance_attempt_id,
+                    ready_report_digest = excluded.ready_report_digest
                 """).param("m", mode).param("i", installationId).param("h", hostId).param("a", UUID.randomUUID()).update();
+    }
+
+    /** A state the schema itself refuses to produce. */
+    private void removeInstallationState() {
+        sql.sql("ALTER TABLE gas.installation_state DISABLE TRIGGER installation_state_no_delete").update();
+        sql.sql("DELETE FROM gas.installation_state").update();
+        sql.sql("ALTER TABLE gas.installation_state ENABLE TRIGGER installation_state_no_delete").update();
     }
 
     private FileOperationRepository operations() {
@@ -668,7 +677,7 @@ class C4EffectOwnershipIT {
         assertThat(ownership.acquire(id, owner)).isEqualTo(new Refused(Refusal.INSTALLATION_NOT_READY));
         installation("READY", INSTALLATION, "another-host");
         assertThat(ownership.acquire(id, owner)).isEqualTo(new Refused(Refusal.INSTALLATION_NOT_READY));
-        sql.sql("DELETE FROM gas.installation_state").update();
+        removeInstallationState();
         assertThat(ownership.acquire(id, owner)).isEqualTo(new Refused(Refusal.INSTALLATION_NOT_READY));
         assertUntouched(id, version);
         installation("READY", INSTALLATION, HOST);
@@ -1419,7 +1428,8 @@ class C4EffectOwnershipIT {
     void c4_15_thePackagedJarHasTheProductMigrationsAndNoDevelopmentSchema() throws IOException {
         try (ZipFile jar = new ZipFile(Path.of("target/genealogy-archive.jar").toFile())) {
             List<String> entries = jar.stream().map(ZipEntry::getName).toList();
-            assertThat(entries).noneMatch(e -> e.contains("architecture-c") || e.contains("V9200"));
+            assertThat(entries).noneMatch(e -> e.contains("architecture-c")
+                    || e.contains(OwnershipIsolationTest.DEVELOPMENT_MIGRATION));
             List<String> sqlFiles = entries.stream().filter(e -> e.endsWith(".sql") && e.contains("db/")).toList();
             assertThat(sqlFiles).hasSize(25).allMatch(e -> e.contains("classes/db/migration/V00"));
             for (String e : sqlFiles) {

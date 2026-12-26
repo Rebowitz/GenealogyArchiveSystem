@@ -4,14 +4,20 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import org.genealogyarchive.data.FileOperationRepository;
+import org.genealogyarchive.data.ownership.AdmittedEffects;
 import org.genealogyarchive.data.ownership.EffectOwner;
+import org.genealogyarchive.data.ownership.EffectOwnership;
+import org.genealogyarchive.data.ownership.EffectTransactions;
 import org.genealogyarchive.data.ownership.InstallationBinding;
 import org.genealogyarchive.data.ownership.ProcessIdentity;
 
 import java.io.File;
 import java.net.URL;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.UUID;
+import java.util.function.Function;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
@@ -152,4 +158,23 @@ class ArchitectureTest {
             .orShould().dependOnClassesThat().areAssignableTo(ProcessBuilder.class)
             .orShould().callMethod(System.class, "getenv", String.class)
             .orShould().callMethod(System.class, "getenv");
+
+    /**
+     * D4-51D, Gate C increment C5: the host identifier, native process identity and installation fence are not qualified and
+     * not wired. Nothing in the product outside their package depends on them, including effect ownership, so no value
+     * they produce can reach an admission, and no setting can change that. Removing this rule is an activation step.
+     */
+    @ArchTest
+    static final ArchRule installationMechanismsAreNotWired = noClasses()
+            .that().resideOutsideOfPackage(BASE + ".platform.installation..")
+            .should().dependOnClassesThat().resideInAnyPackage(BASE + ".platform.installation..");
+
+    /** OD-4: ownership is used only behind the runtime identity, so a mismatch stops every new effect. */
+    @ArchTest
+    static final ArchRule ownershipOnlyBehindTheRuntimeIdentity = noClasses()
+            .that().doNotBelongToAnyOf(AdmittedEffects.class)
+            .should().callMethod(EffectOwnership.class, "acquire", UUID.class, EffectOwner.class)
+            .orShould().callMethod(EffectOwnership.class, "acquireInserting", FileOperationRepository.NewOperation.class,
+                    String.class, EffectOwner.class)
+            .orShould().callMethod(EffectTransactions.class, "run", String.class, Collection.class, Function.class);
 }

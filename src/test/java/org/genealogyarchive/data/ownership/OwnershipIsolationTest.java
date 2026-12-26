@@ -14,16 +14,17 @@ import java.util.stream.Stream;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Gate C increment C4, control 15 (D4-51D): the development-only schema is outside the product migration corpus, in the
+ * Gate C increment C4, control 15 (D4-51D), extended to the C5 candidate control migration: the development-only schema is outside the product migration corpus, in the
  * sources and in the compiled product. The packaged JAR and the database side are checked by {@code C4EffectOwnershipIT},
  * and the code dependencies by {@code ArchitectureTest}.
  */
 class OwnershipIsolationTest {
 
-    static final String DEVELOPMENT_LOCATION = "classpath:db/architecture-c";
-    static final String DEVELOPMENT_MIGRATION = "V9200__development_only_effect_ownership.sql";
+    static final String DEVELOPMENT_LOCATION = CandidateControlMigration.LOCATION;
+    static final String DEVELOPMENT_MIGRATION = CandidateControlMigration.FILE;
     /** Names that exist only in the development schema. */
-    static final List<String> DEVELOPMENT_NAMES = List.of("effect_owner", "effect_interval", "installation_state");
+    static final List<String> DEVELOPMENT_NAMES = List.of("effect_owner", "effect_interval", "installation_state",
+            "maintenance_receipt");
 
     private static final Path MAIN = Path.of("src/main");
     private static final Path PRODUCT_CLASSES = Path.of("target/classes");
@@ -48,7 +49,7 @@ class OwnershipIsolationTest {
         Path ownership = MAIN.resolve("java/org/genealogyarchive/data/ownership");
         for (Path f : files(MAIN)) {
             String text = Files.readString(f, StandardCharsets.ISO_8859_1);
-            assertThat(text).as(f.toString()).doesNotContain("db/architecture-c", "V9200");
+            assertThat(text).as(f.toString()).doesNotContain("db/architecture-c", "V9200", "V0026");
             if (!f.startsWith(ownership)) {
                 assertThat(text).as(f + " must not name the ownership schema").doesNotContain(DEVELOPMENT_NAMES);
             }
