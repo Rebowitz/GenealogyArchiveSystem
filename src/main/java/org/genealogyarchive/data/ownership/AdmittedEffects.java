@@ -22,12 +22,12 @@ import java.util.function.Supplier;
  * Operation ownership under the runtime identity of this process: {@link EffectOwnership} and {@link EffectTransactions}
  * behind {@link EffectLifecycle}. This is the only class that may call them ({@code ArchitectureTest}).
  *
- * <p>After an identity mismatch (OD-4) no interval starts, and no acquisition or effect transaction starts its work or
- * commits (finding 66-01): what is pending rolls back, and a COMMIT that was decided but not yet sent is prevented by
- * cutting its connection. A COMMIT that was already sent may take effect. It is settled as it really ended, under a
- * registration that keeps the process and its fence, and gives no further authority. What remains possible
- * for an open interval is to end it: {@link #release} if all its effects are finished, otherwise {@link #withdraw}, which
- * keeps the token for recovery. Development only (D4-51): no product code creates one.
+ * <p>After an identity mismatch (OD-4 and its supplement) no interval starts, and no acquisition or effect transaction
+ * starts its work or is authorized to commit: what is pending rolls back. A transaction whose commit was authorized before
+ * the mismatch may still commit, even if COMMIT is only sent afterwards. Several such transactions can be outstanding. Each
+ * is settled as it really ended, under a registration that keeps the process and its fence, and gives no further
+ * authority. What remains possible for an open interval is to end it: {@link #release} if all its effects are finished,
+ * otherwise {@link #withdraw}, which keeps the token for recovery. Development only (D4-51): no product code creates one.
  */
 public final class AdmittedEffects {
 
@@ -39,17 +39,7 @@ public final class AdmittedEffects {
     /** @param backendAbsenceWait see {@link EffectOwnership#EffectOwnership(DataSource, Duration)} */
     public AdmittedEffects(EffectLifecycle lifecycle, DataSource dataSource, Duration backendAbsenceWait) {
         this.lifecycle = lifecycle;
-        CommitPermit permit = new CommitPermit() {
-            @Override
-            public void requirePermitted(String operation) {
-                lifecycle.requireNotStopped(operation);
-            }
-
-            @Override
-            public Runnable decideCommit(String operation, Runnable cutConnection) {
-                return lifecycle.decideCommit(operation, cutConnection);
-            }
-        };
+        CommitPermit permit = lifecycle::requireNotStopped;
         this.ownership = new EffectOwnership(dataSource, backendAbsenceWait, permit);
         this.transactions = new EffectTransactions(dataSource, permit);
     }
@@ -58,8 +48,9 @@ public final class AdmittedEffects {
      * {@link EffectOwnership#acquire}, for the admitted identity only.
      *
      * @throws EffectsStoppedException if the identity is not admitted, or a mismatch was found meanwhile. If the
-     *                                 acquisition had committed by then, its token has been released again or stays for
-     *                                 recovery; otherwise nothing was recorded
+     *                                 acquisition had committed by then, the message says so: its token has been
+     *                                 released again or stays for recovery, and an operation it inserted remains, with
+     *                                 its history; otherwise nothing was recorded
      */
     public Acquisition acquire(UUID operationId, EffectOwner owner) {
         return start("starting work on operation " + operationId, owner, () -> ownership.acquire(operationId, owner));
@@ -80,7 +71,8 @@ public final class AdmittedEffects {
             if (result instanceof Acquired a) {
                 if (lifecycle.stopped()) {
                     handBack(a.interval());
-                    lifecycle.requireNotStopped(purpose);
+                    lifecycle.requireNotStopped(purpose + " (the acquisition had committed; its token was released again or"
+                            + " stays for recovery)");
                 }
                 open.put(a.interval(), registration);
                 kept = true;
@@ -112,7 +104,7 @@ public final class AdmittedEffects {
 
     /**
      * {@link EffectTransactions#run}, refused or rolled back if a mismatch is known when it starts, once its operation rows
-     * are locked, or when its commit is decided.
+     * are locked, or at its final commitment authorization.
      */
     public <T> T run(String operation, Collection<EffectInterval> intervals, Function<LockedOperations, T> work) {
         lifecycle.requireNotStopped(operation);

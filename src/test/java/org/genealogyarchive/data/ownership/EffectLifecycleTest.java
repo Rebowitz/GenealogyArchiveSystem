@@ -13,6 +13,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -75,27 +76,50 @@ class EffectLifecycleTest {
         assertThat(lifecycle.stopped()).isTrue();
     }
 
-    /** Finding 66-01: a mismatch cuts every COMMIT under way, even if one cannot be cut, and no ended one. */
+    /** OD-4 supplement C, D: authorizations before the mismatch stand, those after it are refused, and it is never lifted. */
     @Test
-    void f66_01_aMismatchCutsTheCommitsUnderWayAndRefusesLaterOnes() {
+    void a69_theMismatchRefusesEveryLaterCommitmentAuthorization() {
         lifecycle.apply(ADMITTED);
-        AtomicInteger cut = new AtomicInteger();
-        AtomicInteger endedCut = new AtomicInteger();
-        for (int i = 0; i < 3; i++) {
-            lifecycle.decideCommit("under way", () -> {
-                assertThat(lifecycle.stopped()).as("recognized before anything is cut").isTrue();
-                cut.incrementAndGet();
-                throw new IllegalStateException("synthetic: cannot be cut");
-            });
-        }
-        lifecycle.decideCommit("ended", endedCut::incrementAndGet).run();
+        lifecycle.requireNotStopped("commit of one transaction");
+        lifecycle.requireNotStopped("commit of another");
         lifecycle.apply(UNAVAILABLE);
-        assertThat(cut).as("unavailability cuts nothing").hasValue(0);
+        lifecycle.requireNotStopped("commit of an open interval");
         lifecycle.apply(MISMATCH);
-        lifecycle.apply(MISMATCH);
-        assertThat(cut).hasValue(3);
-        assertThat(endedCut).hasValue(0);
-        assertThatThrownBy(() -> lifecycle.decideCommit("late", cut::incrementAndGet)).isInstanceOf(EffectsStoppedException.class);
+        lifecycle.apply(ADMITTED);
+        assertThatThrownBy(() -> lifecycle.requireNotStopped("late commit")).isInstanceOf(EffectsStoppedException.class);
+        assertStartRefused();
+    }
+
+    /** Supplement E: what contradicts the admitted identity is recorded while the database has not answered yet. */
+    @ParameterizedTest
+    @CsvSource({"other,p,true", "synthetic-host,other,true", "synthetic-host,p,false"})
+    void a69_aChangedHostOrProcessIsRecordedBeforeTheDatabaseIsAsked(String hostId, String processIdentity, boolean changed) {
+        lifecycle.apply(ADMITTED);
+        AtomicInteger asked = new AtomicInteger();
+        RuntimeAdmission.HostFacts facts = new RuntimeAdmission.HostFacts() {
+            @Override
+            public Optional<String> fenceProblem() {
+                return Optional.empty();
+            }
+
+            @Override
+            public String hostId() {
+                return hostId;
+            }
+
+            @Override
+            public String processIdentity() {
+                return processIdentity;
+            }
+        };
+        lifecycle.check(new RuntimeAdmission(new RuntimeAdmission.Expected("synthetic-installation", ADMITTED.archiveId()), facts,
+                () -> {
+                    asked.incrementAndGet();
+                    assertThat(lifecycle.stopped()).as("during the database query").isEqualTo(changed);
+                    throw new IllegalStateException("no database");
+                }, Optional::empty));
+        assertThat(asked).hasValue(1);
+        assertThat(lifecycle.stopped()).isEqualTo(changed);
     }
 
     private static NotAdmitted incomplete(String hostId, String processIdentity, String recordedHostId) {

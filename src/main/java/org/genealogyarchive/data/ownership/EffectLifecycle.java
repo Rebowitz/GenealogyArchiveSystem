@@ -3,13 +3,12 @@ package org.genealogyarchive.data.ownership;
 import org.genealogyarchive.data.ownership.RuntimeAdmission.Admitted;
 import org.genealogyarchive.data.ownership.RuntimeAdmission.Decision;
 import org.genealogyarchive.data.ownership.RuntimeAdmission.NotAdmitted;
+import org.genealogyarchive.data.ownership.RuntimeAdmission.Observed;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -18,7 +17,8 @@ import java.util.concurrent.TimeUnit;
  * OD-4 (contract s.10.3): whether this process may start effects, and its orderly end after an identity mismatch.
  * <ul>
  *   <li>Nothing may start before a check was admitted, or while the last one could not be completed.</li>
- *   <li>A mismatch is final for the process. Nothing starts any more, and no later check lifts it.</li>
+ *   <li>A mismatch is final for the process. Nothing starts any more, and no later check lifts it.
+ *       A transaction whose commit was authorized before may still commit, once.</li>
  *   <li>Every thread that can cause an effect is registered here while it can. The process exits, which is the only thing
  *       that releases the installation fence, only when none is left ({@link #exitWhenQuiet}).</li>
  * </ul>
@@ -68,14 +68,28 @@ public final class EffectLifecycle {
     private static final long LOOK_AGAIN_MILLIS = 50;
 
     private final Set<Registration> registrations = new HashSet<>();
-    /** The COMMIT calls under way, each with what cuts its connection. */
-    private final Map<Object, Runnable> commits = new HashMap<>();
     /** The first admission. Later ones must equal it. */
     private Admitted admitted;
     private boolean current;
     private String mismatch;
 
-    /** Records the result of a check, at startup and whenever it is repeated. */
+    /**
+     * Performs a check and records its result, at startup and whenever it is repeated. A host or process that contradicts
+     * the admitted identity is recorded as soon as it is established, before the check turns to the database.
+     */
+    public Decision check(RuntimeAdmission admission) {
+        Decision decision = admission.check(this::observe);
+        apply(decision);
+        return decision;
+    }
+
+    private synchronized void observe(Observed observed) {
+        if (admitted != null) {
+            observed.contradictionOf(admitted).ifPresent(this::latch);
+        }
+    }
+
+    /** Records the result of a check. */
     public synchronized void apply(Decision decision) {
         switch (decision) {
             case Admitted a when admitted != null && !admitted.equals(a) ->
@@ -88,9 +102,9 @@ public final class EffectLifecycle {
                 current = false;
                 if (n.mismatch()) {
                     latch("Identity mismatch: " + n.problems());
-                } else if (admitted != null) {
+                } else {
                     // An incomplete check can still establish that this is no longer the admitted identity (finding 66-02).
-                    n.observed().contradictionOf(admitted).ifPresent(this::latch);
+                    observe(n.observed());
                 }
             }
         }
@@ -101,13 +115,6 @@ public final class EffectLifecycle {
         if (mismatch == null) {
             mismatch = reason;
             LOG.error("No further effects in this process. {}", reason);
-            for (Runnable cutConnection : commits.values()) {
-                try {
-                    cutConnection.run();
-                } catch (RuntimeException e) {
-                    LOG.error("Could not cut the connection of a COMMIT under way", e);
-                }
-            }
         }
         notifyAll();
     }
@@ -144,21 +151,10 @@ public final class EffectLifecycle {
     }
 
     /**
-     * {@link CommitPermit#decideCommit}: refused after a mismatch. If a mismatch is found before the COMMIT call has ended,
-     * the connection is cut before {@link #apply} returns, so no COMMIT is sent from then on. The mismatch never waits for
-     * the COMMIT.
+     * Throws after a mismatch. This and the recording of a mismatch exclude each other, so the final commitment
+     * authorization ({@link CommitPermit}) is either before the mismatch, and stands, or after it, and is refused. Neither
+     * waits for the database: nothing here is called with this monitor held that uses a connection.
      */
-    synchronized Runnable decideCommit(String purpose, Runnable cutConnection) {
-        requireNotStopped(purpose);
-        Object commit = new Object();
-        commits.put(commit, cutConnection);
-        return () -> {
-            synchronized (this) {
-                commits.remove(commit);
-            }
-        };
-    }
-
     synchronized void requireNotStopped(String purpose) {
         if (mismatch != null) {
             throw new EffectsStoppedException("Refused: " + purpose + ". " + mismatch);

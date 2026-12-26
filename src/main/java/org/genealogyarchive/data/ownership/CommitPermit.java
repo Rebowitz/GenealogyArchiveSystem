@@ -1,29 +1,20 @@
 package org.genealogyarchive.data.ownership;
 
-/** Whether the transactions of {@link OwnTransactions} may start their work and commit (finding 66-01). */
+/**
+ * Whether a transaction of {@link OwnTransactions} may start its work, and whether it may commit (OD-4 supplement, D4-46
+ * Assignment 69).
+ *
+ * <p>The last call, made after the work and every callback before the commit, is the <b>final commitment
+ * authorization</b>. If it returns, exactly the transaction that asked may be committed, once, on its own connection. The
+ * authorization is no object that could be kept, passed on or used again, and it covers no further statement. A mismatch
+ * recorded afterwards does not revoke it.
+ */
+@FunctionalInterface
 interface CommitPermit {
 
     /** For transactions that are always permitted: releases, and C4 used by itself. */
-    CommitPermit ALWAYS = new CommitPermit() {
-        @Override
-        public void requirePermitted(String operation) {
-        }
+    CommitPermit ALWAYS = operation -> { };
 
-        @Override
-        public Runnable decideCommit(String operation, Runnable cutConnection) {
-            return () -> { };
-        }
-    };
-
-    /** Throws if {@code operation} may not start its work. */
+    /** Throws if {@code operation} may not start its work or, at the last call, may not commit. */
     void requirePermitted(String operation);
-
-    /**
-     * Decides, immediately before COMMIT is requested, that it may be. Throws if it may not; COMMIT is then never requested.
-     *
-     * @param cutConnection closes the transaction's connection without waiting. Called if the permission ends while the
-     *                      COMMIT is under way: a COMMIT not yet sent can then no longer be sent
-     * @return to be run once the COMMIT call has ended; {@code cutConnection} is not called after that
-     */
-    Runnable decideCommit(String operation, Runnable cutConnection);
 }

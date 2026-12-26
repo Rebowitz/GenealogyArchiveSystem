@@ -2,6 +2,8 @@ package org.genealogyarchive.data.ownership;
 
 import org.genealogyarchive.data.ownership.OwnTransactions.CommitUnknown;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -22,8 +24,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Finding 66-01: where the permission to commit is asked, seen in the JDBC calls. The connection is synthetic; the same
- * orders against PostgreSQL are in {@code C5AdmittedEffectsIT}.
+ * Finding 66-01 and the OD-4 supplement: where the permission to commit is asked, and that COMMIT is requested nowhere
+ * else, seen in the JDBC calls. The connection is synthetic, but like the PostgreSQL driver it commits an open transaction
+ * when auto-commit is restored. The same orders against PostgreSQL are in {@code C5AdmittedEffectsIT}.
  */
 class OwnTransactionsTest {
 
@@ -34,27 +37,17 @@ class OwnTransactionsTest {
     private final AtomicBoolean stopped = new AtomicBoolean();
     private Runnable atCommit = () -> { };
     private boolean commitFails;
-    private Runnable cut;
+    private boolean rollbackFails;
+    private boolean abortFails;
+    /** The synthetic connection has a transaction that has neither ended nor lost its connection. */
+    private boolean inTransaction;
 
     private final OwnTransactions transactions = new OwnTransactions(fake(DataSource.class,
             (p, m, args) -> m.getName().equals("getConnection") ? connection() : other(p, m.getName(), args, m.getReturnType())),
-            new CommitPermit() {
-                @Override
-                public void requirePermitted(String operation) {
-                    events.add("permit");
-                    if (stopped.get()) {
-                        throw new Stopped();
-                    }
-                }
-
-                @Override
-                public Runnable decideCommit(String operation, Runnable cutConnection) {
-                    events.add("decide");
-                    if (stopped.get()) {
-                        throw new Stopped();
-                    }
-                    cut = cutConnection;
-                    return () -> events.add("ended");
+            operation -> {
+                events.add("permit");
+                if (stopped.get()) {
+                    throw new Stopped();
                 }
             });
 
@@ -81,12 +74,38 @@ class OwnTransactionsTest {
                 events.add("commit");
                 atCommit.run();
                 if (commitFails) {
-                    throw new SQLException("synthetic: reply lost", "08006");
+                    throw new SQLException("synthetic: not sent, or its reply lost", "08006");
+                }
+                inTransaction = false;
+                yield null;
+            }
+            case "rollback" -> {
+                if (inTransaction) {
+                    events.add("rollback");
+                    if (rollbackFails) {
+                        throw new SQLException("synthetic: not rolled back", "08006");
+                    }
+                    inTransaction = false;
                 }
                 yield null;
             }
-            case "rollback", "abort" -> {
-                events.add(m.getName());
+            case "abort" -> {
+                events.add("abort");
+                if (abortFails) {
+                    throw new SQLException("synthetic: not closed");
+                }
+                inTransaction = false;
+                yield null;
+            }
+            case "setAutoCommit" -> {
+                if ((boolean) args[0] && inTransaction) {
+                    events.add("commit by auto-commit");
+                }
+                inTransaction = false;
+                yield null;
+            }
+            case "close" -> {
+                events.add("close");
                 yield null;
             }
             default -> other(p, m.getName(), args, m.getReturnType());
@@ -109,6 +128,7 @@ class OwnTransactionsTest {
     private String run(Runnable work) {
         return transactions.execute("test", status -> {
             events.add("work");
+            inTransaction = true;
             work.run();
             return "done";
         });
@@ -127,14 +147,14 @@ class OwnTransactionsTest {
                 events.add("beforeCompletion");
             }
         }))).isEqualTo("done");
-        assertThat(events).containsExactly("permit", "work", "beforeCommit", "beforeCompletion", "decide", "commit", "ended");
+        assertThat(events).containsExactly("permit", "work", "beforeCommit", "beforeCompletion", "permit", "commit", "close");
     }
 
     @Test
     void f66_01_aStopKnownAtTheStartPreventsTheWork() {
         stopped.set(true);
         assertThatThrownBy(() -> run(() -> { })).isInstanceOf(Stopped.class);
-        assertThat(events).containsExactly("permit", "rollback");
+        assertThat(events).containsExactly("permit", "close");
     }
 
     /** A known rollback: COMMIT is not requested, the outcome is not called unknown and the connection stays usable. */
@@ -147,18 +167,72 @@ class OwnTransactionsTest {
                         stopped.set(true);
                     }
                 }))).isInstanceOf(Stopped.class);
-        assertThat(events).containsExactly("permit", "work", "decide", "rollback");
+        assertThat(events).containsExactly("permit", "work", "permit", "rollback", "close");
     }
 
+    /** Authorized first: COMMIT is requested once although the stop is known by then, and is reported as it ended. */
     @Test
-    void f66_01_aCommitCutWhileUnderWayIsReportedAsItEnded() {
-        atCommit = () -> cut.run();
-        assertThat(run(() -> { })).as("confirmed all the same").isEqualTo("done");
-        assertThat(events).containsExactly("permit", "work", "decide", "commit", "abort", "ended");
+    void a69_anAuthorizedCommitIsRequestedOnceAndReportedAsItEnded() {
+        atCommit = () -> stopped.set(true);
+        assertThat(run(() -> { })).isEqualTo("done");
+        assertThat(events).containsExactly("permit", "work", "permit", "commit", "close");
 
         events.clear();
+        stopped.set(false);
         commitFails = true;
         assertThatThrownBy(() -> run(() -> { })).isInstanceOf(CommitUnknown.class);
-        assertThat(events).startsWith("permit", "work", "decide", "commit", "abort", "ended").endsWith("abort");
+        assertThat(events).containsExactly("permit", "work", "permit", "commit", "rollback", "abort", "close");
+    }
+
+    /** Supplement B, H: the authorization is used once, even if neither a rollback nor closing the connection succeeds. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void a69_anUnconfirmedCommitIsNeverRepeated(boolean rollbackFailsToo) {
+        commitFails = true;
+        abortFails = true;
+        rollbackFails = rollbackFailsToo;
+        assertThatThrownBy(() -> run(() -> { })).isInstanceOf(CommitUnknown.class);
+        assertThat(events).startsWith("permit", "work", "permit", "commit", "rollback", "abort").containsOnlyOnce("commit")
+                .doesNotContain("commit by auto-commit");
+        assertThat(events.contains("close")).as("a connection still in the transaction is not used again").isEqualTo(!rollbackFailsToo);
+    }
+
+    /** Supplement C: refused is refused, even if neither the rollback nor closing the connection succeeds. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void a69_aRefusedCommitIsNeverRequestedWhateverElseFails(boolean cannotBeClosed) {
+        rollbackFails = true;
+        abortFails = cannotBeClosed;
+        assertThatThrownBy(() -> run(() -> stopped.set(true))).isInstanceOf(RuntimeException.class)
+                .isNotInstanceOf(CommitUnknown.class);
+        assertThat(events).startsWith("permit", "work", "permit", "rollback", "rollback", "abort")
+                .doesNotContain("commit", "commit by auto-commit");
+        assertThat(events.contains("close")).as("a connection still in the transaction is not used again").isEqualTo(!cannotBeClosed);
+        assertThat(TransactionSynchronizationManager.getResourceMap()).isEmpty();
+    }
+
+    /** Supplement B: the authorization covers no statement after the commit, and a refusal none after the rollback. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void a69_statementsOfACallbackAfterCompletionAreRolledBack(boolean refused) {
+        Runnable work = () -> TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void beforeCompletion() {
+                stopped.set(refused);
+            }
+
+            @Override
+            public void afterCompletion(int status) {
+                events.add("statement");
+                inTransaction = true;
+            }
+        });
+        if (refused) {
+            assertThatThrownBy(() -> run(work)).isInstanceOf(Stopped.class);
+        } else {
+            assertThat(run(work)).isEqualTo("done");
+        }
+        assertThat(events).containsExactly("permit", "work", "permit", refused ? "rollback" : "commit", "statement",
+                "rollback", "close");
     }
 }

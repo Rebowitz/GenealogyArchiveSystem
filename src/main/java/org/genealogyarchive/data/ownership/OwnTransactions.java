@@ -6,6 +6,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.ConnectionHolder;
+import org.springframework.jdbc.datasource.JdbcTransactionObjectSupport;
 import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.DefaultTransactionStatus;
@@ -15,6 +16,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
+import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
@@ -29,10 +31,12 @@ import java.util.function.Function;
  * before COMMIT was requested is an ordinary rollback and propagates unchanged.
  *
  * <p>Whether COMMIT is requested at all is decided by the {@link CommitPermit}, immediately before the request, after the
- * action and every transaction callback (finding 66-01). If it refuses by throwing, COMMIT is never requested: the
- * transaction rolls back and the exception propagates. If the permission ends after that decision, the connection is cut:
- * a COMMIT not yet sent never will be. Whether it was sent is not known here, so this ends as {@link CommitUnknown} too,
- * unless the COMMIT had already been confirmed.
+ * action and every callback before the commit (finding 66-01 and the OD-4 supplement). If it refuses by throwing, COMMIT is
+ * never requested: the transaction rolls back and the exception propagates. If it does not, this one transaction is
+ * committed, whatever happens meanwhile, and settled as it ended.
+ *
+ * <p>COMMIT is requested nowhere else. In particular, restoring auto-commit would commit whatever is still open on the
+ * connection, so that is rolled back first. Closing a connection is cleanup; no outcome depends on its success.
  */
 final class OwnTransactions {
 
@@ -137,18 +141,46 @@ final class OwnTransactions {
         protected void doCommit(DefaultTransactionStatus status) {
             Attempt attempt = (Attempt) TransactionSynchronizationManager.getSynchronizations().stream()
                     .filter(Attempt.class::isInstance).findFirst().orElseThrow();
-            Runnable ended;
             try {
-                ended = permit.decideCommit(attempt.operation, attempt::cutConnection);
+                permit.requirePermitted(attempt.operation); // the final commitment authorization
             } catch (RuntimeException | Error refused) {
                 attempt.commitRequested = false; // and never will be: this is a known rollback
                 throw refused;
             }
+            super.doCommit(status);
+        }
+
+        /**
+         * Spring restores auto-commit here, which JDBC defines to commit an open transaction. One is open if neither
+         * COMMIT nor ROLLBACK got through, or if a callback after completion used the connection.
+         */
+        @Override
+        protected void doCleanupAfterCompletion(Object transaction) {
+            JdbcTransactionObjectSupport tx = (JdbcTransactionObjectSupport) transaction;
+            Connection connection = tx.getConnectionHolder().getConnection();
             try {
-                super.doCommit(status);
-            } finally {
-                ended.run(); // before the connection goes back to the pool
+                connection.rollback(); // without effect if nothing is open
+            } catch (SQLException | RuntimeException e) {
+                if (!closed(connection)) {
+                    LOG.error("A connection could be neither rolled back nor closed; it is not used again", e);
+                    tx.setConnectionHolder(new ConnectionHolder(NO_CONNECTION));
+                }
             }
+            super.doCleanupAfterCompletion(transaction);
+        }
+    }
+
+    /** Takes the place of a connection that must not be touched any more: every call does nothing. */
+    private static final Connection NO_CONNECTION = (Connection) Proxy.newProxyInstance(
+            OwnTransactions.class.getClassLoader(), new Class<?>[] {Connection.class}, (proxy, method, args) -> null);
+
+    private static boolean closed(Connection connection) {
+        try {
+            connection.abort(Runnable::run);
+            return true;
+        } catch (SQLException | RuntimeException e) {
+            LOG.warn("Could not close a connection", e);
+            return false;
         }
     }
 
@@ -166,16 +198,8 @@ final class OwnTransactions {
         @Override
         public void afterCompletion(int status) {
             if (commitRequested && status != STATUS_COMMITTED) {
-                cutConnection();
-            }
-        }
-
-        private void cutConnection() {
-            try {
-                connection.abort(Runnable::run);
-            } catch (SQLException e) {
-                // Then the backend stays present, and nothing is decided from it.
-                LOG.warn("Could not close the connection of backend {}", backend, e);
+                // If this fails, the backend stays present, and nothing is decided from it.
+                closed(connection);
             }
         }
     }

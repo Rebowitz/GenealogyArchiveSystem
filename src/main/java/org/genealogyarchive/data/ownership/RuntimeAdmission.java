@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -126,6 +127,11 @@ public final class RuntimeAdmission {
 
     /** Checks everything now. The database is not touched unless the fence is held, nor its state read unless CURRENT. */
     public Decision check() {
+        return check(established -> { });
+    }
+
+    /** @param beforeDatabase receives the host and process facts before the database, which may not answer, is used */
+    Decision check(Consumer<Observed> beforeDatabase) {
         List<Problem> problems = new ArrayList<>();
         Optional<String> fence;
         try {
@@ -138,6 +144,7 @@ public final class RuntimeAdmission {
         }
         String hostId = establish(Check.HOST_IDENTIFIER, host::hostId, problems);
         String process = establish(Check.PROCESS_IDENTITY, host::processIdentity, problems);
+        beforeDatabase.accept(new Observed(hostId, process, null));
         ControlState recorded = recordedState(problems);
         if (recorded != null) {
             compare(Check.INSTALLATION_MODE, recorded.ready(), "The installation is " + recorded.mode(), problems);

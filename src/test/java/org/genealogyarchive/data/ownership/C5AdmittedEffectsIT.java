@@ -40,6 +40,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -72,6 +73,8 @@ class C5AdmittedEffectsIT {
     /** The fixture's DataSource, whose next COMMIT can be replaced. Effects and test statements share it. */
     private DataSource ds;
     private final AtomicReference<Commit> nextCommit = new AtomicReference<>();
+    /** What happens instead of closing a connection; null closes it. */
+    private volatile Commit termination;
     private String host = HOST;
     private String process = PROCESS;
     private JdbcClient sql;
@@ -114,6 +117,11 @@ class C5AdmittedEffectsIT {
             Commit replaced = m.getName().equals("commit") ? nextCommit.getAndSet(null) : null;
             if (replaced != null) {
                 replaced.commit((Connection) real);
+                return null;
+            }
+            Commit replacedTermination = m.getName().equals("abort") ? termination : null;
+            if (replacedTermination != null) {
+                replacedTermination.commit((Connection) real);
                 return null;
             }
             Object result = invoke(real, m, args);
@@ -335,7 +343,7 @@ class C5AdmittedEffectsIT {
         assertExits(true);
     }
 
-    // ---- finding 66-01: mismatch and commit decision, in both orders --------------------------------------------------------
+    // ---- finding 66-01 and the OD-4 supplement: mismatch and final commitment authorization, in both orders ----------------
 
     /** The insertion waits for its batch row when the mismatch is found, before the event and the token are written. */
     @Test
@@ -387,20 +395,53 @@ class C5AdmittedEffectsIT {
         assertExits(true);
     }
 
-    /** The mismatch is found after the commit decision but before COMMIT is sent. It cannot be sent any more. */
+    /**
+     * OD-4 supplement D: authorized before the mismatch, sent after it. The acquisition commits, and is settled as one that
+     * did: no interval is given out, the token is cleared, and an inserted operation keeps its history.
+     */
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void f66_01_anAcquisitionDecidedButNotSentBeforeTheMismatchNeverCommits(boolean inserting) throws Exception {
+    void a69_anAcquisitionAuthorizedBeforeTheMismatchMayCommitAfterIt(boolean inserting) throws Exception {
+        admit();
+        NewOperation creation = newOperation();
+        UUID id = inserting ? creation.operationId() : operation();
+        AtomicReference<UUID> recorded = new AtomicReference<>();
+        termination = NOT_CLOSED;
+        nextCommit.set(real -> {
+            stop();
+            real.commit();
+            recorded.set(interval(id));
+        });
+        assertThatThrownBy(() -> start(effects, inserting, creation, id)).isInstanceOf(EffectsStoppedException.class)
+                .hasMessageContaining("had committed");
+        assertThat(recorded.get()).as("the token was committed").isNotNull();
+        assertThat(interval(id)).isNull();
+        if (inserting) {
+            assertThat(operations().find(id)).isPresent();
+            assertThat(operations().events(id)).hasSize(1);
+        }
+        assertThatThrownBy(() -> effects.acquire(id, owner)).isInstanceOf(EffectsStoppedException.class);
+        assertExits(true);
+    }
+
+    /**
+     * Supplement G, H: the authorized COMMIT fails before it is sent and its connection cannot be closed. Nothing else may
+     * commit it, and as its backend stays present the outcome is undecided rather than guessed.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void a69_anAcquisitionWhoseCommitWasNotSentIsNotCommittedByTheCleanup(boolean inserting) throws Exception {
         admit();
         NewOperation creation = newOperation();
         UUID id = inserting ? creation.operationId() : operation();
         String before = inserting ? null : row(id);
+        termination = NOT_CLOSED;
         nextCommit.set(real -> {
             stop();
-            real.commit();
+            throw new SQLException("synthetic: COMMIT not sent", "08006");
         });
-        assertThat(inserting ? effects.acquireInserting(creation, "created", owner) : effects.acquire(id, owner))
-                .isEqualTo(new EffectOwnership.Refused(EffectOwnership.Refusal.NOT_ACQUIRED));
+        assertThat(start(new AdmittedEffects(lifecycle, ds, Duration.ofMillis(300)), inserting, creation, id))
+                .isInstanceOf(EffectOwnership.AcquisitionUndecided.class);
         if (inserting) {
             assertThat(operations().find(id)).isEmpty();
             assertThat(operations().events(id)).isEmpty();
@@ -409,6 +450,14 @@ class C5AdmittedEffectsIT {
         }
         assertExits(true);
     }
+
+    private EffectOwnership.Acquisition start(AdmittedEffects by, boolean inserting, NewOperation creation, UUID id) {
+        return inserting ? by.acquireInserting(creation, "created", owner) : by.acquire(id, owner);
+    }
+
+    private static final Commit NOT_CLOSED = real -> {
+        throw new SQLException("synthetic: the connection cannot be closed");
+    };
 
     /** The run waits for its operation row when the mismatch is found. Its work must not begin. */
     @Test
@@ -471,19 +520,89 @@ class C5AdmittedEffectsIT {
         assertExits(true);
     }
 
+    /** Mismatch first, and no connection can be closed: still a known rollback. */
     @Test
-    void f66_01_anEffectDecidedButNotSentBeforeTheMismatchNeverCommits() throws Exception {
+    void a69_aRefusedEffectDoesNotDependOnClosingItsConnection() throws Exception {
         admit();
         UUID id = operation();
         EffectInterval interval = acquire(id);
         String before = row(id);
+        termination = NOT_CLOSED;
+        AtomicInteger commits = new AtomicInteger();
+        nextCommit.set(real -> commits.incrementAndGet());
+        assertThatThrownBy(() -> effects.run("write", List.of(interval), l -> {
+            int written = write(id, "pending");
+            stop();
+            return written;
+        })).isInstanceOf(EffectsStoppedException.class);
+        assertThat(commits).as("COMMIT requests").hasValue(0);
+        nextCommit.set(null);
+        assertThat(row(id)).isEqualTo(before);
+        assertThat(effects.release(interval)).isEqualTo(new Released());
+        assertExits(true);
+    }
+
+    /** Supplement D and its explicit consequence: several authorized transactions commit after the mismatch, and no other. */
+    @Test
+    void a69_effectsAuthorizedBeforeTheMismatchMayCommitAfterItAndNothingElse() throws Exception {
+        admit();
+        termination = NOT_CLOSED;
+        List<UUID> ids = List.of(operation(), operation());
+        CompletableFuture<Void> send = new CompletableFuture<>();
+        List<CompletableFuture<Void>> owners = new ArrayList<>();
+        for (UUID id : ids) {
+            CompletableFuture<Void> authorized = new CompletableFuture<>();
+            CompletableFuture<Void> thread = new CompletableFuture<>();
+            Thread.ofPlatform().start(() -> {
+                try {
+                    EffectInterval interval = acquire(id);
+                    nextCommit.set(real -> {
+                        authorized.complete(null);
+                        send.join();
+                        real.commit();
+                    });
+                    assertThat(effects.<Integer>run("write", List.of(interval), l -> write(id, "authorized"))).isEqualTo(1);
+                    assertThatThrownBy(() -> effects.run("write", List.of(interval), l -> write(id, "later")))
+                            .isInstanceOf(EffectsStoppedException.class);
+                    assertThat(effects.release(interval)).isEqualTo(new Released());
+                    thread.complete(null);
+                } catch (Throwable t) {
+                    thread.completeExceptionally(t);
+                }
+            });
+            CompletableFuture.anyOf(authorized, thread).get(60, TimeUnit.SECONDS);
+            owners.add(thread);
+        }
+        stop();
+        for (UUID id : ids) {
+            assertThat(fx.operation(id).message()).as("not sent yet").isNull();
+        }
+        assertExits(false);
+        send.complete(null);
+        for (CompletableFuture<Void> thread : owners) {
+            thread.get(60, TimeUnit.SECONDS);
+        }
+        for (UUID id : ids) {
+            assertThat(fx.operation(id).message()).isEqualTo("authorized");
+            assertThat(interval(id)).isNull();
+        }
+        assertExits(true);
+    }
+
+    /** The authorized COMMIT fails before it is sent, and its connection cannot be closed. The cleanup must not commit. */
+    @Test
+    void a69_anEffectWhoseCommitWasNotSentIsNotCommittedByTheCleanup() throws Exception {
+        admit();
+        UUID id = operation();
+        EffectInterval interval = acquire(id);
+        String before = row(id);
+        termination = NOT_CLOSED;
         nextCommit.set(real -> {
             stop();
-            real.commit();
+            throw new SQLException("synthetic: COMMIT not sent", "08006");
         });
-        assertThatThrownBy(() -> effects.run("write", List.of(interval), l -> write(id, "decided")))
+        assertThatThrownBy(() -> effects.run("write", List.of(interval), l -> write(id, "unsent")))
                 .isInstanceOf(EffectTransactions.EffectOutcomeUnknownException.class);
-        awaitNoOpenTransaction();
         assertThat(row(id)).isEqualTo(before);
         assertExits(false);
         effects.withdraw(interval);
@@ -491,9 +610,81 @@ class C5AdmittedEffectsIT {
         assertExits(true);
     }
 
-    /** The server is executing the COMMIT when the mismatch is found. It takes effect, but is not claimed to be known. */
+    /** Closing the connection of an unconfirmed COMMIT hangs. The mismatch is recorded all the same, and the process stays. */
     @Test
-    void f66_01_aCommitAlreadySentTakesEffectAndIsReportedAsUnknown() throws Exception {
+    void a69_aStalledTerminationDelaysNoMismatchAndReleasesNoRegistration() throws Exception {
+        admit();
+        UUID id = operation();
+        CompletableFuture<Void> stalled = new CompletableFuture<>();
+        CompletableFuture<Void> resume = new CompletableFuture<>();
+        termination = real -> {
+            stalled.complete(null);
+            resume.join();
+            real.abort(Runnable::run);
+        };
+        CompletableFuture<Void> work = CompletableFuture.runAsync(() -> {
+            EffectInterval interval = acquire(id);
+            nextCommit.set(real -> {
+                real.commit();
+                throw new SQLException("synthetic: COMMIT reply lost", "08006");
+            });
+            assertThatThrownBy(() -> effects.run("write", List.of(interval), l -> write(id, "authorized")))
+                    .isInstanceOf(EffectTransactions.EffectOutcomeUnknownException.class);
+            assertThatThrownBy(() -> effects.release(interval)).isInstanceOf(EffectInterval.IntervalNotUsable.class);
+            effects.withdraw(interval);
+        });
+        try {
+            CompletableFuture.anyOf(stalled, work).get(60, TimeUnit.SECONDS);
+            CompletableFuture.runAsync(this::stop).get(60, TimeUnit.SECONDS);
+            assertThat(lifecycle.stopped()).isTrue();
+            assertThat(work).isNotDone();
+            assertExits(false);
+        } finally {
+            resume.complete(null);
+        }
+        work.get(60, TimeUnit.SECONDS);
+        assertThat(fx.operation(id).message()).isEqualTo("authorized");
+        assertThat(interval(id)).as("the token stays for recovery").isNotNull();
+        assertExits(true);
+    }
+
+    /** Supplement B: a callback after the commit, or after the rollback, writes on the same connection. It never commits. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void a69_noWriteAfterCompletionIsCommitted(boolean refused) {
+        admit();
+        UUID id = operation();
+        EffectInterval interval = acquire(id);
+        AtomicInteger late = new AtomicInteger();
+        Supplier<Integer> run = () -> effects.run("write", List.of(interval), l -> {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void beforeCompletion() {
+                    if (refused) {
+                        stop();
+                    }
+                }
+
+                @Override
+                public void afterCompletion(int status) {
+                    late.addAndGet(write(id, "after completion"));
+                }
+            });
+            return write(id, "authorized");
+        });
+        if (refused) {
+            assertThatThrownBy(run::get).isInstanceOf(EffectsStoppedException.class);
+        } else {
+            assertThat(run.get()).isEqualTo(1);
+        }
+        assertThat(late).as("the late statement was executed").hasValue(1);
+        assertThat(fx.operation(id).message()).isEqualTo(refused ? null : "authorized");
+        assertThat(effects.release(interval)).isEqualTo(new Released());
+    }
+
+    /** The server is executing the COMMIT when the mismatch is found. The mismatch does not wait; the result is awaited. */
+    @Test
+    void a69_aCommitAlreadySentIsSettledByItsReply() throws Exception {
         admit();
         UUID id = operation();
         sql.sql("CREATE FUNCTION gas.f66_wait() RETURNS trigger LANGUAGE plpgsql AS "
@@ -505,34 +696,20 @@ class C5AdmittedEffectsIT {
             s.execute("SELECT pg_advisory_lock(66, 1)");
             work = CompletableFuture.runAsync(() -> {
                 EffectInterval interval = acquire(id);
-                assertThatThrownBy(() -> effects.run("write", List.of(interval), l -> write(id, "sent")))
-                        .isInstanceOf(EffectTransactions.EffectOutcomeUnknownException.class);
-                assertThatThrownBy(() -> effects.release(interval)).isInstanceOf(EffectInterval.IntervalNotUsable.class);
-                try {
-                    assertExits(false);
-                } catch (InterruptedException e) {
-                    throw new IllegalStateException(e);
-                }
-                effects.withdraw(interval);
+                assertThat(effects.<Integer>run("write", List.of(interval), l -> write(id, "sent"))).isEqualTo(1);
+                assertThatThrownBy(() -> effects.run("write", List.of(interval), l -> write(id, "later")))
+                        .isInstanceOf(EffectsStoppedException.class);
+                assertThat(effects.release(interval)).isEqualTo(new Released());
             });
             awaitLockWait();
             stop();
-            work.get(60, TimeUnit.SECONDS);
-            assertThat(fx.operation(id).message()).as("the server has not finished").isNull();
+            assertExits(false);
+            assertThat(work).as("the server has not finished").isNotDone();
+            assertThat(fx.operation(id).message()).isNull();
         }
-        awaitNoOpenTransaction();
+        work.get(60, TimeUnit.SECONDS);
         assertThat(fx.operation(id).message()).isEqualTo("sent");
-        assertThat(interval(id)).as("the token stays for recovery").isNotNull();
         assertExits(true);
-    }
-
-    private void awaitNoOpenTransaction() throws Exception {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
-        while (sql.sql("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND xact_start IS NOT NULL"
-                + " AND pid <> pg_backend_pid() AND backend_type = 'client backend'").query(Long.class).single() > 0) {
-            assertThat(System.nanoTime()).as("a transaction is still open").isLessThan(deadline);
-            Thread.sleep(20);
-        }
     }
 
     @Test
