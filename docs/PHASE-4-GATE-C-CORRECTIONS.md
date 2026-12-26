@@ -100,3 +100,56 @@ gate only, the owner accepted the controlled reproduction of the old deadlock an
 in `C3UserAdministrationIT` in place of the original application-service reproduction and replay requirement (fourth
 assessment s.8 items 1 and 2; LP-14a). **That original requirement was not executed, and is not represented as
 executed.** The limitation the finding describes stands as written. The finding text above is unchanged.
+
+## Assignment 62: consolidated independent C4 implementation review
+
+Report: `Gate-C-D4-46-Assignment-62-Consolidated-Independent-C4-Implementation-Review.md` (11,202 bytes, SHA-256
+`d6cf0528a0fa9aa63382f6d863d28e2423e945d1253fecfd8ab0380228eaebae`). Verdict: **CORRECTIONS REQUIRED — MATERIAL C4
+DEFECT**, at `718eea81a3f941468375942cd8cc4f078a7730da`. The owner accepted the review as completed independent work and
+retained the verdict (D4-46 Assignment 63, which commissions one joint correction of 62-01 and 62-02).
+
+### 62-01
+
+**Finding (verbatim, Assignment 62; heading "62-01 · MAJOR · T-1 acquisition can outlive its scheduling lock · Blocks C4"):**
+
+Architecture C §§5.1 and 5.4 define acquisition at token commit and require the writer to hold the operation advisory lock when acquiring. EffectOwnership.scheduled takes the correct file-operation key on a dedicated OperationLocks connection. acquireUnder then uses OwnTransactions on a separate DataSource checkout. The Held argument is retained for later handoff or cleanup. It is never used to establish continuing ownership during the acquisition transaction.
+
+**Source-derived schedule.** Pause A after its token UPDATE before COMMIT. Its advisory backend ends. B can take that key while A's token transaction remains open. A can commit and return Acquired despite no longer holding the key at acquisition. B need not win the row race. The all-null CAS still excludes a second token, so this is not evidence of two committed owners. Contract trace T-d permits loss after acquisition during copying. It does not waive the explicit T-1 entry condition. Both ordinary and inserting acquisitions share the gap.
+
+**Minimum closure.** Ensure successful T-1 commitment is conditional on holding the correct scheduling lock through acquisition, without a check-to-commit gap. Preserve T-2 treatment of genuinely uncertain commits. Demonstrate loss before mutation and after the CAS before commit, including inserting-form atomicity and legitimate successor progress. Do not impose continued advisory ownership after a valid acquisition. Control 3 deliberately bypasses scheduling to prove CAS exclusion and cannot establish this separate property.
+
+**Builder response (Assignment 63).** Corrected at `9c05a159b2109766a041c4a5b341d57718c697c1`. The T-1 transaction,
+ordinary and inserting, now runs in the database session that holds the operation's advisory lock
+(`OperationLocks.tryLockSession` / `SessionHeld`, as for 55-01), and verifies there, before the insertion and the
+compare-and-set, that the lock is held. If that session ends before COMMIT, PostgreSQL rolls the acquisition back before
+another session can take the lock. No check is separated from the commit it authorizes. An unconfirmed COMMIT is still
+settled by T-2. After a valid acquisition the token alone carries the ownership, as before.
+
+**Evidence.** `C4EffectOwnershipIT`, `f62_01_…` (7 cases), with actual loss of the advisory backend: before the
+transaction, before the compare-and-set, and after it but before COMMIT, each for both forms and each with a successor
+that acquires and works; and loss after a valid acquisition. CI run 51889671398 (attempt 1) at `9c05a15` succeeded in
+all four cells, with 969 tests per cell (464 unit and 505 integration).
+
+**Status.** OPEN pending focused independent reverification and owner disposition.
+
+### 62-02
+
+**Finding (verbatim, Assignment 62; heading "62-02 · BLOCKING · T-2 can grant authority from a late observation · Blocks C4"):**
+
+Architecture C §5.4 T-2 and trace T-c require an undecided result if the exact backend is not absent within the bound. EffectOwnership.settle:252–285 returns a decision on a negative presence query **before** checking elapsed time. It checks time only on presence or observation error, then sleeps a full 50 ms. Neither pool acquisition nor the SQL call is bounded by the remaining budget.
+
+**Source-derived counterexample.** With 20 ms configured, the first poll sees the attempted backend. It remains present at 20 ms and ends at 30 ms. The next poll after 50 ms observes absence. If the attempted token committed, settle returns RECORDED and acquireUnder returns Acquired. The same issue can settle or retry release too late. This example needs neither pool starvation nor database failure. The actual token may be correct, but T-2 requires referral rather than an affirmative decision in this schedule.
+
+**Minimum closure.** Enforce a single monotonic absence deadline through connection acquisition, observation and polling. Do not accept absence first established after expiry. Bound waits and return undecided with the attempted tuple on expiry or inability to establish timely absence. Preserve no signalling, no effect and no resumed release authority. Cover acquire and release with disappearance just after expiry, delayed checkout or observation, and a timely positive control. The surviving-backend tests cover continuous presence, not this transition.
+
+**Builder response (Assignment 63).** Corrected at `9c05a159b2109766a041c4a5b341d57718c697c1`. Each settlement has one
+monotonic deadline covering connection checkout, both queries, the pauses between polls and the row readback. A
+read-only helper thread observes, because a pool checkout cannot be bounded otherwise; the calling thread alone decides
+and stops waiting at the deadline. A finding completed after it does not count, and a later one is discarded. The result
+is then undecided, with the attempted backend: no authority, no effect and no release retry. No backend is signalled.
+
+**Evidence.** `C4EffectOwnershipIT`, `f62_02_…` (14 cases), for acquisition and release: the backend ends just after the
+deadline (committed and not committed); checkout, presence query or readback held up past it; and timely disappearance as
+the positive control. Same CI run as 62-01.
+
+**Status.** OPEN pending focused independent reverification and owner disposition.
