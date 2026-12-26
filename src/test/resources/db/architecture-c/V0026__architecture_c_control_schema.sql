@@ -6,10 +6,23 @@
 -- to throwaway databases only. It grants nothing: the runtime and administrative grants await OD-6.
 --
 -- One transaction (contract s.7.5 B-3, s.9.2): the schema, the OFFLINE installation state, the SEED receipt and
--- Flyway's own history row are committed together or not at all.
+-- Flyway's own history row are committed together or not at all. Flyway does that only when it migrates on a single
+-- connection (flyway.postgresql.transactional.lock=false). By default it writes its history through a second one, which
+-- commits separately; the first block below refuses that.
 --
 -- Input: every gas_... placeholder is the lowercase hexadecimal form of a UTF-8 text, so no value can end a literal.
 -- A missing placeholder stops Flyway before any statement runs. An empty archive ID means "none".
+
+DO $single$
+BEGIN
+    -- On a single connection, this session is the one holding Flyway's advisory lock.
+    IF NOT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND granted AND pid = pg_backend_pid()
+                      AND database = (SELECT oid FROM pg_database WHERE datname = current_database())) THEN
+        RAISE EXCEPTION 'Control migration refused: its history row would be committed in another transaction'
+            USING ERRCODE = 'object_not_in_prerequisite_state';
+    END IF;
+END
+$single$;
 
 -- ---- Durable effect-owner token (s.5.4): six fields, set together or null together ---------------------------------
 

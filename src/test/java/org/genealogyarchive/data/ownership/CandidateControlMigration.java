@@ -14,7 +14,9 @@ import java.util.UUID;
 
 /**
  * Test-only: applies the candidate Architecture C control migration after the product chain, to throwaway databases. The
- * Flyway settings are those of {@link SchemaMigrator}, plus the seed values, for which the product has no input.
+ * Flyway settings are those of {@link SchemaMigrator}, plus the seed values, for which the product has no input, and the
+ * single connection that makes the history row part of the migration's transaction (contract s.7.5, s.9.2). The product
+ * migrator does not have that setting; whether it gets it is an open owner decision.
  */
 final class CandidateControlMigration {
 
@@ -53,12 +55,17 @@ final class CandidateControlMigration {
     }
 
     static Flyway flyway(DataSource ds, Map<String, String> seed) {
+        return flyway(ds, seed, true);
+    }
+
+    static Flyway flyway(DataSource ds, Map<String, String> seed, boolean singleConnection) {
         Map<String, String> placeholders = new LinkedHashMap<>();
         seed.forEach((k, v) -> placeholders.put(k, HexFormat.of().formatHex(v.getBytes(StandardCharsets.UTF_8))));
         return Flyway.configure()
                 .dataSource(ds).schemas(DataSources.APPLICATION_SCHEMA).defaultSchema(DataSources.APPLICATION_SCHEMA)
                 .createSchemas(true).table(SchemaMigrator.HISTORY_TABLE)
                 .locations(SchemaMigrator.DEFAULT_LOCATION, LOCATION).placeholders(placeholders)
+                .configuration(Map.of("flyway.postgresql.transactional.lock", Boolean.toString(!singleConnection)))
                 .failOnMissingLocations(true).validateMigrationNaming(true).validateOnMigrate(true)
                 .ignoreMigrationPatterns(new String[0]).outOfOrder(false).baselineOnMigrate(false).cleanDisabled(true)
                 .load();

@@ -142,7 +142,7 @@ class C5ControlSchemaIT {
             CandidateControlMigration.migrate(fx.ds, INSTALLATION, HOST);
 
             assertThat(rows(archive)).isEqualTo(before);
-            assertThat(history(archive)).hasSize(26).startsWith(chain.toArray(String[]::new));
+            assertThat(history(archive)).hasSize(chain.size() + 1).startsWith(chain.toArray(String[]::new));
             assertThat(only(archive, "maintenance_receipt")).containsEntry("archive_state", "LEGACY_INITIALIZED")
                     .containsEntry("archive_id", archiveId).containsEntry("start_version", "0025");
             assertThat(archive.sql("SELECT count(*) FROM gas.file_operation WHERE num_nonnulls(" + TOKEN_COLUMNS.replace(' ', ',')
@@ -220,6 +220,15 @@ class C5ControlSchemaIT {
         sql.sql("ALTER TABLE gas.flyway_schema_history ADD CONSTRAINT test_no_0026 CHECK (version <> '0026')").update();
         assertRefusedWithoutTrace(() -> CandidateControlMigration.flyway(ds, seed()).migrate());
         assertThat(sql.sql("SELECT to_regclass('gas.maintenance_receipt') IS NULL").query(Boolean.class).single()).isTrue();
+    }
+
+    /** Flyway's default: a second connection commits the history row separately, so a crash could leave half of it. */
+    @Test
+    void c5_refusal_aHistoryRowInAnotherTransactionIsRefused() {
+        new SchemaMigrator(ds).migrate();
+        assertRefusedWithoutTrace(() -> CandidateControlMigration.flyway(ds, seed(), false).migrate());
+        CandidateControlMigration.migrate(ds, INSTALLATION, HOST);
+        assertOneTransaction(sql);
     }
 
     // ---- isolation from the product ------------------------------------------------------------------------------------------

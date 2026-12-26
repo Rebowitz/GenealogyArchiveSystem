@@ -249,3 +249,26 @@ only; it does not change an older process that is already running. Status unchan
 **[D4-31, 2026-11-17]** The 3.9 note above describes a superseded direction. Old-executable exclusion is now governed
 by Rule C-08 and remains open proof obligation 1 (`PHASE-4-DECISIONS.md`, D4-31). Status unchanged: OPEN.
 
+
+## GAS-P4-037: MAJOR. By default Flyway commits a migration and its history row in separate transactions
+
+| | |
+|---|---|
+| Found | 2026-12-25, D4-46 Assignment 65 (Gate C increment C5), CI run `51897274588`, both Linux cells |
+| Phase | Candidate control migration (development only) corrected in Phase 4 C5. The accepted product migrator is **unchanged** |
+| Status | **Candidate: FIXED** in the commit that adds this entry. **Product `SchemaMigrator`: OPEN, owner decision before activation** |
+| Related | Boundary contract §7.4, §7.5 (B-3), §9.2 (SEED); D4-40 conditional approval D-2 (feasibility branch only) |
+
+**Cause.** Flyway 12.4.0 on PostgreSQL migrates on one connection and writes its history through another, unless
+`flyway.postgresql.transactional.lock=false`. The two transactions commit one after the other.
+
+**Effect.** If the process or a connection is lost between the two commits, one is durable without the other. For the
+control migration the contract requires history row, installation state and SEED receipt "all together, or none".
+Observed: different transaction IDs on the history row and the seed rows. The loss itself was not provoked.
+
+**Fix (candidate).** The disposable runner sets the option, and V0026 refuses unless its own session holds Flyway's
+advisory lock, which is so only on a single connection. Tests: `c5_refusal_aHistoryRowInAnotherTransactionIsRefused` and
+the one-transaction assertions in `C5ControlSchemaIT`.
+
+**Open.** `SchemaMigrator` keeps the default for V0001 to V0025. V0026 in its present form refuses it. Whether the product
+migrator adopts the option (D-2) is an owner decision for the activation step; it was not changed here.
