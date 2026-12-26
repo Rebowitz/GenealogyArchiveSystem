@@ -4,9 +4,14 @@ import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
+import org.genealogyarchive.data.ownership.EffectOwner;
+import org.genealogyarchive.data.ownership.InstallationBinding;
+import org.genealogyarchive.data.ownership.ProcessIdentity;
 
 import java.io.File;
 import java.net.URL;
+import java.time.Instant;
+import java.util.UUID;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
@@ -118,4 +123,33 @@ class ArchitectureTest {
                     "jakarta.persistence..", "org.hibernate..", "redis..", "io.lettuce..", "org.apache.kafka..",
                     "com.rabbitmq..", "org.elasticsearch..", "org.opensearch..", "software.amazon..",
                     "com.amazonaws..", "com.azure..", "com.google.cloud..");
+
+    /**
+     * D4-51D, Gate C increment C4: effect ownership is development-only. Nothing in the product outside its package
+     * depends on it, so no wiring and no configuration setting can reach it. Removing this rule is an activation step
+     * and needs the owner's decision.
+     */
+    @ArchTest
+    static final ArchRule effectOwnershipIsNotWired = noClasses()
+            .that().resideOutsideOfPackage(BASE + ".data.ownership..")
+            .should().dependOnClassesThat().resideInAnyPackage(BASE + ".data.ownership..");
+
+    /** D4-51D: the product has no source of a host binding or process identity: nothing constructs or parses one. */
+    @ArchTest
+    static final ArchRule noProductSourceOfAnOwnerIdentity = noClasses()
+            .should().callConstructor(InstallationBinding.class, String.class, String.class, ProcessIdentity.Platform.class)
+            .orShould().callConstructor(EffectOwner.class, InstallationBinding.class, UUID.class, Instant.class,
+                    ProcessIdentity.class)
+            .orShould().callMethod(ProcessIdentity.class, "parse", String.class);
+
+    /** D4-51D: effect ownership takes its identities as arguments; it reads no configuration, host or process fact. */
+    @ArchTest
+    static final ArchRule effectOwnershipReadsNoHostFact = noClasses()
+            .that().resideInAPackage(BASE + ".data.ownership..")
+            .should().dependOnClassesThat().resideInAnyPackage(BASE + ".platform..", BASE + ".config..", "java.net..",
+                    "java.nio.file..", "java.io..", "java.lang.management..")
+            .orShould().dependOnClassesThat().areAssignableTo(ProcessHandle.class)
+            .orShould().dependOnClassesThat().areAssignableTo(ProcessBuilder.class)
+            .orShould().callMethod(System.class, "getenv", String.class)
+            .orShould().callMethod(System.class, "getenv");
 }

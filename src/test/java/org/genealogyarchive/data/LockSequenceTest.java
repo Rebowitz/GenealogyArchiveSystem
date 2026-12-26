@@ -177,6 +177,50 @@ class LockSequenceTest {
         }).doesNotThrowAnyException();
     }
 
+    /** Gate C increment C4 (contract s.5.4 T-3): the complete operation set first, in UUID order, then the old order. */
+    @Test
+    void c4_operationRowsPrecedeEveryOtherLevelInUuidOrder() {
+        Tracker t = new Tracker(true);
+        t.acquire(a(Level.O_OPERATION, LOW, Mode.UPDATE));
+        t.acquire(a(Level.O_OPERATION, TOP, Mode.UPDATE));
+        assertThatThrownBy(() -> t.acquire(a(Level.O_OPERATION, HIGH, Mode.UPDATE)))
+                .isInstanceOf(LockSequence.LockOrderViolation.class).hasMessageContaining("UUID order");
+        t.acquire(a(Level.L0_RESTRICTION_OPERATION, LOW, Mode.UPDATE));
+        t.acquire(new Acquisition(Level.L1_PHASE3, "archival_file", LOW, Mode.UPDATE));
+        assertThatThrownBy(() -> t.acquire(a(Level.O_OPERATION, new UUID(-1L, -1L), Mode.UPDATE)))
+                .as("no operation row after a later lock").isInstanceOf(LockSequence.LockOrderViolation.class)
+                .hasMessageContaining("reversed");
+        assertThat(Level.values()[0]).isEqualTo(Level.O_OPERATION);
+        Tracker file = new Tracker(true);
+        file.acquire(new Acquisition(Level.L1_PHASE3, "archival_file", LOW, Mode.SHARE));
+        assertThatThrownBy(() -> file.acquire(a(Level.O_OPERATION, LOW, Mode.UPDATE)))
+                .isInstanceOf(LockSequence.LockOrderViolation.class);
+    }
+
+    /** C4: the operation level is announced only by the effect transaction runner, immediately before its lock. */
+    @Test
+    void c4_onlyTheEffectTransactionRunnerAnnouncesOperationRows() throws IOException {
+        List<String> announcing = new ArrayList<>();
+        try (Stream<Path> files = Files.walk(Path.of("src/main/java"))) {
+            for (Path f : files.filter(p -> p.toString().endsWith(".java")).toList()) {
+                if (Files.readString(f).contains("Level.O_OPERATION")) {
+                    announcing.add(f.getFileName().toString());
+                }
+            }
+        }
+        assertThat(announcing).containsExactly("EffectTransactions.java");
+        List<String> runner = Files.readAllLines(
+                Path.of("src/main/java/org/genealogyarchive/data/ownership/EffectTransactions.java"));
+        List<Integer> locks = new ArrayList<>();
+        for (int i = 0; i < runner.size(); i++) {
+            if (runner.get(i).contains("\" FOR NO KEY UPDATE\"")) {
+                locks.add(i);
+            }
+        }
+        assertThat(locks).as("one row-lock statement").hasSize(1);
+        assertThat(announcedInMethod(runner, locks.get(0), "file_operation")).isTrue();
+    }
+
     @Test
     void lo2_withoutTheGuardNothingIsChecked() {
         Tracker t = new Tracker(false);
@@ -208,7 +252,7 @@ class LockSequenceTest {
         Pattern table = Pattern.compile("gas\\.(\\w+)");
         List<String> unregistered = new ArrayList<>();
         int checked = 0;
-        try (Stream<Path> files = Files.list(data)) {
+        try (Stream<Path> files = Files.walk(data)) {
             for (Path f : files.filter(p -> p.toString().endsWith(".java")).toList()) {
                 List<String> lines = Files.readAllLines(f);
                 for (int i = 0; i < lines.size(); i++) {

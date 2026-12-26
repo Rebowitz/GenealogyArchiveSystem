@@ -1,0 +1,109 @@
+package org.genealogyarchive.data.ownership;
+
+import org.genealogyarchive.data.OutermostTransactions;
+import org.genealogyarchive.data.Transactions;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.ConnectionHolder;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.time.OffsetDateTime;
+
+/**
+ * Outermost READ COMMITTED transactions whose COMMIT outcome is never guessed (contract s.5.4 T-2). Each one first
+ * records its own backend {@code (pid, backend_start)}, in memory and in the log. If COMMIT was requested and anything
+ * but its success came back, the transaction ends with {@link CommitUnknown}, whatever the error says (Spring, for one,
+ * reports such a transaction as rolled back), and its connection is aborted rather than returned for reuse. An error
+ * before COMMIT was requested is an ordinary rollback and propagates unchanged.
+ */
+final class OwnTransactions {
+
+    /** COMMIT was requested and its outcome was not received. */
+    static final class CommitUnknown extends RuntimeException {
+        private final transient BackendId backend;
+
+        private CommitUnknown(String operation, BackendId backend, Throwable cause) {
+            super("The COMMIT outcome of " + operation + " is unknown (" + backend + ")", cause);
+            this.backend = backend;
+        }
+
+        BackendId backend() {
+            return backend;
+        }
+    }
+
+    private static final Logger LOG = LoggerFactory.getLogger(OwnTransactions.class);
+
+    private final DataSource dataSource;
+    private final JdbcClient jdbc;
+    private final OutermostTransactions outermost;
+
+    OwnTransactions(DataSource dataSource) {
+        this.dataSource = dataSource;
+        this.jdbc = JdbcClient.create(dataSource);
+        // Explicit, whatever the pool or server default: after a row-lock wait the predicate must be evaluated again
+        // on the current row version (theorem A).
+        TransactionTemplate readCommitted = Transactions.template(dataSource);
+        readCommitted.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        this.outermost = new OutermostTransactions(readCommitted);
+    }
+
+    /**
+     * Runs {@code action} in its own outermost transaction and commits, unless the action marked it for rollback.
+     *
+     * @throws OutermostTransactions.NestedTransactionRefused before any SQL, if a transaction is active
+     * @throws CommitUnknown if COMMIT was requested and not confirmed
+     */
+    <T> T execute(String operation, TransactionCallback<T> action) {
+        Attempt attempt = new Attempt();
+        try {
+            return outermost.execute(operation, status -> {
+                attempt.backend = ownBackend();
+                attempt.connection = ((ConnectionHolder) TransactionSynchronizationManager.getResource(dataSource)).getConnection();
+                TransactionSynchronizationManager.registerSynchronization(attempt);
+                LOG.info("{} runs in database backend {}", operation, attempt.backend);
+                T result = action.doInTransaction(status);
+                attempt.commitRequested = !status.isRollbackOnly();
+                return result;
+            });
+        } catch (RuntimeException | Error e) {
+            if (attempt.commitRequested) {
+                LOG.warn("The COMMIT outcome of {} is unknown; backend {}", operation, attempt.backend, e);
+                throw new CommitUnknown(operation, attempt.backend, e);
+            }
+            throw e;
+        }
+    }
+
+    private BackendId ownBackend() {
+        return jdbc.sql("SELECT pid, backend_start FROM pg_stat_activity WHERE pid = pg_backend_pid()")
+                .query((rs, n) -> new BackendId(rs.getInt(1), rs.getObject(2, OffsetDateTime.class).toInstant())).single();
+    }
+
+    private static final class Attempt implements TransactionSynchronization {
+        private BackendId backend;
+        private Connection connection;
+        private boolean commitRequested;
+
+        /** Runs before the connection goes back to the pool. */
+        @Override
+        public void afterCompletion(int status) {
+            if (commitRequested && status != STATUS_COMMITTED) {
+                try {
+                    connection.abort(Runnable::run);
+                } catch (SQLException e) {
+                    // Then the backend stays present, and nothing is decided from it.
+                    LOG.warn("Could not close the connection of backend {}", backend, e);
+                }
+            }
+        }
+    }
+}

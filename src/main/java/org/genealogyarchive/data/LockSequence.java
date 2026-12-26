@@ -16,12 +16,16 @@ import java.util.function.Consumer;
  * <p>The order is a total order over (level, UUID). Rules:
  * <ol>
  *   <li>Locks are acquired in non-decreasing level order; levels may be skipped, never reversed.</li>
- *   <li>Within a level above L1, rows are locked in ascending UUID order (PostgreSQL's unsigned byte order).</li>
+ *   <li>Within every level except L1, rows are locked in ascending UUID order (PostgreSQL's unsigned byte order).</li>
  *   <li>A row is locked at its final strength the first time: no SHARE to UPDATE upgrade, at any level.</li>
  *   <li>A re-lock of a row already held at the same or a weaker strength never waits; it is recorded, skips the
  *       UUID check of its level, and is still rejected after a higher level (it would reveal a mis-ordered path).
  *       A row is always announced at the same level.</li>
  * </ol>
+ * O (Gate C increment C4, contract s.5.4 T-3) is the complete token-owned set of {@code file_operation} rows of an
+ * effect-dependent transaction, before every other level. Only the effect transaction runner of the {@code ownership}
+ * package announces it, and no operational path uses that runner yet. The terminal single-operation writers of
+ * contract s.5.4.1 hold no other lock and are not announced.
  * L7 (reference rows locked only implicitly by foreign-key checks) has no level here: no writer locks an L7 row
  * explicitly through this class. A level and its checks must be added before any writer does (WP1-R3).
  * L1 is the accepted Phase 3 chain (capture session, worksheet rows, Files, Archival Record), kept exactly as
@@ -37,6 +41,7 @@ public final class LockSequence {
 
     /** Lock levels in acquisition order. Persons precede Places within L2. */
     public enum Level {
+        O_OPERATION,
         L0_RESTRICTION_OPERATION,
         L1_PHASE3,
         L2_PERSON,
