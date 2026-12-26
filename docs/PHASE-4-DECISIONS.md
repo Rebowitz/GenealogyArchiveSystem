@@ -1237,6 +1237,71 @@ AUTHORIZED. All D4-50B and D4-50D fail-closed routes remain in force.
 
 ---
 
+## Owner disposition (2026-12-26, D4-46 Assignment 69): OD-4 governing supplement, 66-02 closed, 66-01 open
+
+The owner accepted Assignment 68 as the completed independent reverification
+(`Gate-C-D4-46-Assignment-68-Focused-Independent-C5-Reverification.md`, 9,042 bytes, SHA-256
+`cf82379fd9b660ae4b3fc8f12ab67cea8575182ff93662bc9944f4ecefe14423`) of corrected C5
+`66674efb021915a797af4630d1529fa573ec3a06`.
+
+- **66-02: CLOSED** on its independently established technical resolution.
+- **66-01: OPEN and blocking.** This supplement is a policy disposition. The Assignment 68 finding, that a COMMIT could
+  still be physically submitted after a recorded mismatch, is **not** represented as technically disproved. It was
+  correct against the requirement then in force.
+
+**OD-4 governing supplement, adopted by the owner.** It supplements the OD-4 adoption of 2026-12-25 above. The contract
+text is not edited. The adopted text, transcribed exactly:
+
+> **A. Final commitment authorization.** For an already legitimately admitted effect-bearing transaction, the final
+> commitment authorization may be defined at an application decision serialized with identity-mismatch latching.
+>
+> **B. Scope of authorization.** The authorization applies to one exact transaction, on its established database
+> connection, after completion of its authorized business work. It is nontransferable and does not authorize further
+> business statements, effects, transaction retries or new intervals.
+>
+> **C. Mismatch first.** If the identity-mismatch latch wins the ordering, final commitment authorization is refused and
+> the pending transaction must roll back.
+>
+> **D. Authorization first.** If final commitment authorization wins the ordering, the specific authorized COMMIT may be
+> submitted and settled even if a mismatch is subsequently recorded. Physical submission need not precede the subsequent
+> mismatch.
+>
+> **E. Continuing refusal.** An established mismatch remains sticky and prevents all subsequent business authorization.
+> Mismatch recognition must not be postponed behind a database operation, commitment response, connection termination or
+> unrelated lock wait.
+>
+> **F. Identity validity.** Final commitment authorization does not excuse operation against an already-known incorrect
+> identity, an unestablished original authorization or a demonstrated violation of existing binding requirements.
+>
+> **G. Settlement.** Preserve truthful commitment classification, registration, ownership-token handling and the
+> installation fence through settlement or safe withdrawal. Unknown outcomes receive the existing conservative treatment.
+>
+> **H. Cancellation.** Connection termination may be used for cleanup, but it is not required to enforce the
+> commitment-authorization boundary.
+>
+> **I. Scope limitation.** This supplement changes the previous requirement concerning preventing physical COMMIT
+> submission after mismatch. All other OD-4 protections, identity requirements, fail-closed behavior, qualification
+> obligations and activation restrictions remain unchanged.
+
+**Explicit consequences.** A previously authorized transaction may commit after a later mismatch. Multiple independently
+authorized transactions may be outstanding concurrently.
+
+**Released by the same assignment:** only the implementation correction needed for this boundary, its tests and records,
+publication on `phase-4`, and existing ordinary CI, under D4-51 isolation. **Review plan (EDI s.10A.1):** the Assignment 69
+commission s.8: one focused independent review of the supplement's faithful implementation, commitment authorization,
+retained safeguards and affected regressions; the supported C5 schema, identity, fence and isolation determinations are
+not reopened. No further speculative correction cycle is authorized; a blocker that needs broader redesign goes to the
+owner.
+
+**Not released:** product migration, operational wiring, automatic reclaim, formal Gate B execution, persistent
+preparation, empirical qualification, activation or incremental expenditure.
+
+**Holds after this entry:** C1, C2, C3 and C4 ACCEPTED (exact scopes). C5: NOT ACCEPTED. Gate C: NOT ACCEPTED. WP1: NOT
+ACCEPTED. Gate B: PARTIALLY ACCEPTED (D4-50A only). AU-9: NOT AUTHORIZED. WP2: HOLD. GAS-P4-037: OPEN. Expenditure: NOT
+AUTHORIZED. All D4-50B and D4-50D fail-closed routes remain in force.
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 
