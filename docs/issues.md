@@ -82,7 +82,7 @@ TO.
 | | |
 |---|---|
 | Found | 2026-11-16, registering the Phase 3 row locks (LO-1 to LO-3) |
-| Status | **OPEN, escalated.** **SUPERSEDED ASSERTION:** the deadlock-freedom premise stated below (L1 is safe because session-first locking serialises it) is **wrong across sessions and subsystems** and must not be relied on; see WP1-R1 (BLOCKING), Scenarios A–D and GAS-P4-003. The replacement protocol is proposed in [`PHASE-4-WP1-LOCK-PROTOCOL-PROPOSAL.md`](PHASE-4-WP1-LOCK-PROTOCOL-PROPOSAL.md), now revision 3.5 (D-LP-1…D-LP-9; modified Option C with P2-8g; global fail-closed activation, §5.6), and is not implemented. Not closed by specification. Response record: [`PHASE-4-WP1-AUDIT-CORRECTIONS.md`](PHASE-4-WP1-AUDIT-CORRECTIONS.md). |
+| Status | **CLOSED** within the released records-domain scope (owner, D4-46 Assignment 75, 2026-12-26), at `9a07c5c`. *Earlier status:* **OPEN, escalated.** **SUPERSEDED ASSERTION:** the deadlock-freedom premise stated below (L1 is safe because session-first locking serialises it) is **wrong across sessions and subsystems** and must not be relied on; see WP1-R1 (BLOCKING), Scenarios A–D and GAS-P4-003. The replacement protocol is proposed in [`PHASE-4-WP1-LOCK-PROTOCOL-PROPOSAL.md`](PHASE-4-WP1-LOCK-PROTOCOL-PROPOSAL.md), now revision 3.5 (D-LP-1…D-LP-9; modified Option C with P2-8g; global fail-closed activation, §5.6), and is not implemented. Not closed by specification. Response record: [`PHASE-4-WP1-AUDIT-CORRECTIONS.md`](PHASE-4-WP1-AUDIT-CORRECTIONS.md). |
 
 **[D4-31, 2026-11-17]** The replacement direction is now Architecture C (owner decision D4-31 in
 [`PHASE-4-DECISIONS.md`](PHASE-4-DECISIONS.md)). Proposal revision 3.9 is superseded as the intended architectural
@@ -99,7 +99,11 @@ released by D4-46 Assignment 73: `phase-4` `e3165e4`, completed by `9a07c5cbf10e
 - Tests: `C6RecordsLockOrderIT`, `LockSequenceTest` (`c6_...`). The opaque-L1 test named below was replaced, because it
   asserted the superseded premise.
 
-Status: **still OPEN**, pending the consolidated independent C6 review and owner disposition.
+Status before Assignment 74 (superseded): still OPEN, pending the consolidated independent C6 review and owner disposition.
+
+**[Owner disposition, D4-46 Assignment 75, 2026-12-26]** **CLOSED** within the released records-domain scope, on the
+Assignment 74 independent review. Preservation-window tokens, prefix and conversion, and the other WP1 lock-ordering
+obligations, stay outstanding; this closure does not cover them.
 
 > **Superseded assertion (kept for the record, do not rely on it):** the text below describes the original premise.
 

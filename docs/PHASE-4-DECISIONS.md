@@ -85,6 +85,10 @@ increment and no activation (D4-51F). C4, WP1 and Gate C remain NOT ACCEPTED.
 2026-12-25 (D4-46 Assignment 65), C5 at `3ec19ab` on 2026-12-26 (D4-46 Assignment 73, on the Assignment 72 confirmation).
 Assignment 73 also releases bounded increment **C6** (records-domain lock ordering, GAS-P4-002) and records **OD-2 adopted:
 D-LP-3** for File correction. See the entries below. C6, WP1 and Gate C remain NOT ACCEPTED.
+**Gate C increment C6** was **ACCEPTED** by the owner on 2026-12-26 (D4-46 Assignment 75, on the Assignment 74 independent
+implementation review), at `9a07c5c`; GAS-P4-002 is closed within the released records-domain scope. The same assignment
+releases bounded increment **C7** (transaction and connection integrity, GAS-P4-038 and GAS-P4-039). See the entry below.
+C7, WP1 and Gate C remain NOT ACCEPTED.
 
 Approval of the decisions does **not** authorize implementation. Phase 4 coding still requires a separate owner
 instruction. See [`PHASE-4-PLAN.md`](PHASE-4-PLAN.md).
@@ -1347,6 +1351,40 @@ execution, persistent preparation, empirical qualification or expenditure.
 **Holds after this entry:** C1 to C5 ACCEPTED (exact scopes). C6, WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY
 ACCEPTED (D4-50A only). AU-9: NOT AUTHORIZED. WP2: HOLD. GAS-P4-037: OPEN. All D4-50B and D4-50D fail-closed routes
 remain in force.
+
+---
+
+## Owner acceptance (2026-12-26, D4-46 Assignment 75): Gate C increment C6, GAS-P4-002 closed, and the C7 release
+
+The owner accepted Assignment 74 and its verdict: `Gate-C-D4-46-Assignment-74-Consolidated-Independent-C6-Implementation-Review.md` (11,095 bytes, SHA-256
+`8ffad4d52e037a9daa1d2db5fec596949fec1a56e4fda111ea571e8a5c0d122c`).
+
+- **C6: ACCEPTED** at exactly `9a07c5cbf10e118d0cc416ba8f4327f414b808d2`, within its released records-domain scope. No
+  further C6 review is required.
+- **GAS-P4-002: CLOSED** within that scope. This claims neither general WP1 deadlock freedom nor completed
+  preservation-window work.
+- **OD-2: satisfied** for File correction (D-LP-3). **D-LP-6a and D-LP-6b: satisfied** as lock order.
+
+**Evidence and its limits (Assignment 74).** CI run `52003325675`: 1,233 tests in each of four cells. The totals rest on
+the hash-verified comparison and the run status, because raw job-log transfers failed for the reviewer. The deadlock
+controls are historical SQL statement orders; the uncorrected services were not run. The three-party schedule of D-LP-6b
+has no separate SQL reproduction. The lock guard sees announced requests only, not implicit foreign-key, index or trigger
+locks. No bound on waiting time is established.
+
+**Still outstanding:** the operation-row prefix, tokens and conversion of the preservation windows; the C4 and
+Assignment 70 conversion conditions; the exact OD-6 grants; OD-8 verification; settlement, network, platform and
+activation qualification; the remaining WP1 lock-ordering obligations.
+
+**C7 released:** GAS-P4-038 and GAS-P4-039 together, as bounded by the Assignment 75 commission, with one consolidated
+independent review. The owner continues to accept loss of pool capacity or a controlled process shutdown in preference to
+unsafe reuse of a connection.
+
+**Not released:** product control-schema migration, preservation-window conversion, wiring or activation of C4 or C5,
+automatic reclaim, formal Gate B execution, persistent preparation, empirical qualification or expenditure.
+
+**Holds after this entry:** C1 to C6 ACCEPTED (exact scopes). C7, WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY
+ACCEPTED (D4-50A only). AU-9: NOT AUTHORIZED. WP2: HOLD. GAS-P4-037, GAS-P4-038 and GAS-P4-039: OPEN. All D4-50B and
+D4-50D fail-closed routes remain in force.
 
 ---
 

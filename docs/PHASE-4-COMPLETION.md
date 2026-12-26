@@ -126,3 +126,25 @@ not a phase completion report, and it does not accept Phase 4, WP1, Gate C or an
    activation and qualification obligations remain. GAS-P4-037, GAS-P4-038 and GAS-P4-039 are OPEN.
 7. **Unresolved specification questions.** None introduced by the acceptance.
 8. **Deviations.** Integration tests ran only in CI.
+
+### Increment C6: records-domain lock ordering (ACCEPTED, released scope)
+
+| | |
+|---|---|
+| Owner disposition | **ACCEPTED** within its released scope (D4-46 Assignment 75, 2026-12-26; `PHASE-4-DECISIONS.md`). GAS-P4-002 is closed within that scope. |
+| Accepted executable | `9a07c5cbf10e118d0cc416ba8f4327f414b808d2` on `phase-4` |
+| Independent review | Assignment 74 (11,095 bytes, SHA-256 `8ffad4d52e037a9daa1d2db5fec596949fec1a56e4fda111ea571e8a5c0d122c`), no material finding |
+| Builder record | Assignment 73 (14,871 bytes, SHA-256 `de8929b5d706e8a811debc2742a3c44f5e9a6765f262450c89ff115ab87e584a`) |
+
+1. **Implemented.** The retained order Session, File, Content, Worksheet, Record, Source, Repository in every
+   records-domain writer, with rows of one table in PostgreSQL's UUID order. Restriction of a File with its derivatives
+   (OD-2, D-LP-3). File-before-content order in destruction and content sharing (D-LP-6a, D-LP-6b).
+2. **Schema/migration changes.** None.
+3. **File/storage behavior.** Lock order only.
+4. **Acceptance tests.** `C6RecordsLockOrderIT` (20 tests) and additions to `LockSequenceTest`.
+5. **Results.** CI run `52003325675`, attempt 1: Linux and Windows × PostgreSQL 16 and 18, 1,233 tests per cell (639 unit,
+   594 integration), 0 failures. Local (Windows 10, JDK 21): 639 unit tests pass; no local PostgreSQL.
+6. **Known limitations.** Implicit locks follow the order by analysis, not by the guard. Waiting is not bounded.
+   Preservation-window tokens, operation-row prefix and conversion remain outstanding.
+7. **Unresolved specification questions.** None.
+8. **Deviations.** Integration tests ran only in CI. The uncorrected services were not run against the new schedules.
