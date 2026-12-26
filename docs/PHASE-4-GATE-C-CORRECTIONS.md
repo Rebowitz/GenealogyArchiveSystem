@@ -203,7 +203,38 @@ OD-4 allows safe completion of an irrevocably submitted decision, T-4 or checkpo
 CI run 51911200698 (attempt 1) at `66674ef` succeeded in all four cells, with 1,174 tests per cell (607 unit and 567
 integration); all 1,143 reviewed tests are retained.
 
-**Status.** OPEN pending focused independent reverification and owner disposition.
+**Status before Assignment 68 (superseded).** OPEN pending focused independent reverification and owner disposition.
+
+**Independent reverification (Assignment 68).** **Not resolved; remains MAJOR and blocking**, at
+`66674efb021915a797af4630d1529fa573ec3a06`. Preventing the COMMIT still depended on the connection being closed in time.
+A holder of the commit decision that is paused, while the mismatch is recorded and closing the connection fails, can
+still send COMMIT afterwards. Report:
+`Gate-C-D4-46-Assignment-68-Focused-Independent-C5-Reverification.md` (9,042 bytes, SHA-256
+`cf82379fd9b660ae4b3fc8f12ab67cea8575182ff93662bc9944f4ecefe14423`).
+
+**Owner disposition (Assignment 69, 2026-12-26).** **Remains OPEN and blocking.** The owner adopted the OD-4 governing
+supplement (`PHASE-4-DECISIONS.md`, 2026-12-26), which changes the requirement: a commit authorized before the mismatch
+may be sent after it. The Assignment 68 finding is not represented as technically disproved.
+
+**Builder response (Assignment 69).** Implemented at `82a8123767d72ce690ecae725039b24dc5247a91`.
+- One decision, made after the work and every callback before the commit and serialized with the mismatch latch, is the
+  final commitment authorization. It exists only as the return of a call made by the committing transaction itself,
+  immediately before that transaction's single JDBC COMMIT, so it cannot be transferred or used again.
+- Mismatch first: COMMIT is not requested, and the transaction rolls back. Authorization first: that one COMMIT may be
+  sent, and is settled as it ended. The mismatch is recorded at once and neither waits nor touches a connection.
+- The connection cutting of Assignment 67 is removed. Closing a connection is cleanup only.
+- **Found by the builder and corrected with it:** the Spring transaction manager restores auto-commit after a
+  transaction, and the PostgreSQL driver then commits whatever is still open. A statement run by a callback after
+  completion, or a transaction whose rollback had failed, could have been committed without authorization. It is now
+  rolled back first; a connection that can be neither rolled back nor closed is not used again by the manager.
+- **Supplement E:** a host or process that contradicts the admitted identity is recorded before the check queries the
+  database (`EffectLifecycle.check`).
+
+**Evidence.** `OwnTransactionsTest`, `EffectLifecycleTest` and `C5AdmittedEffectsIT`, `a69_...` and the retained
+`f66_01_...`. CI run 51927504452 (attempt 1) at `82a8123` succeeded in all four cells, with 1190 tests per cell (616 unit and
+574 integration). The controls of the former requirement that were replaced are listed in the Assignment 69 record.
+
+**Status.** OPEN pending focused independent confirmation and owner disposition.
 
 ### 66-02
 
@@ -222,4 +253,12 @@ identity source was added.
 **Evidence.** `C5AdmittedEffectsIT`, `f66_02_…` (changed host with the schema unavailable; changed process with the host
 unreadable; unavailability alone); `EffectLifecycleTest` and `RuntimeAdmissionTest`, `f66_02_…`. Same CI run as 66-01.
 
-**Status.** OPEN pending focused independent reverification and owner disposition.
+**Status before Assignment 68 (superseded).** OPEN pending focused independent reverification and owner disposition.
+
+**Independent reverification (Assignment 68).** Technically resolved, at
+`66674efb021915a797af4630d1529fa573ec3a06`. Report:
+`Gate-C-D4-46-Assignment-68-Focused-Independent-C5-Reverification.md` (9,042 bytes, SHA-256
+`cf82379fd9b660ae4b3fc8f12ab67cea8575182ff93662bc9944f4ecefe14423`).
+
+**Owner disposition (Assignment 69, 2026-12-26).** **CLOSED** on its independently established technical resolution. C5
+is not accepted by this. The finding text above is unchanged.
