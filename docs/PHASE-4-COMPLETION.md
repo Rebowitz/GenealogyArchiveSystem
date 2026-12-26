@@ -78,3 +78,29 @@ not a phase completion report, and it does not accept Phase 4, WP1, Gate C or an
 8. **Deviations.** The original application-service reproduction and replay requirement was **not executed**; the owner
    accepted the controlled evidence in its place for this gate only. Integration tests ran only in CI (owner-accepted
    substitution for local PostgreSQL).
+
+### Increment C4: durable operation-ownership core (ACCEPTED, isolated development scope)
+
+| | |
+|---|---|
+| Owner disposition | **ACCEPTED**, corrected C4 within its independently reviewed isolated development scope under D4-51 (D4-46 Assignment 65, 2026-12-25; `PHASE-4-DECISIONS.md`). Not activation, and not platform qualification. |
+| Accepted executable | `9c05a159b2109766a041c4a5b341d57718c697c1` on `phase-4` (reviewed C4 `718eea8` plus the 62-01 and 62-02 corrections) |
+| Independent review | Assignment 62 (11,202 bytes, SHA-256 `d6cf0528a0fa9aa63382f6d863d28e2423e945d1253fecfd8ab0380228eaebae`), findings 62-01 and 62-02; Assignment 64 focused reverification (10,217 bytes, SHA-256 `6a0756bc7c3d707873bffff8144bb44f7a69a8629f5b9ce372cb371c6844967a`), both resolved |
+| Builder records | Assignment 61 (14,749 bytes, SHA-256 `ea701ee61a603d0d5efdde98f4a077157f16b2dbb179bbf4a026b6515f2a4281`); Assignment 63 (10,108 bytes, SHA-256 `8e65a80dc85fc9ba190cc13c28a0f88be87585ed7b5aa6eeecfc71eb5277e5f5`) |
+
+1. **Implemented.** Package `data.ownership`, called by no product path: the six-field owner token and strict process
+   identity parsing; T-1 acquisition, ordinary and inserting, in the session holding the operation's advisory lock
+   (62-01); T-4 exact-token release; T-2 settlement within one monotonic deadline (62-02); the T-3 and T-5 effect
+   transaction with its complete operation-row prefix; the operation level of `LockSequence`.
+2. **Schema/migration changes.** None in the product. The columns and `installation_state` existed only in a
+   development-only test migration.
+3. **File/storage behavior.** None changed.
+4. **Acceptance tests.** `C4EffectOwnershipIT` (57 tests), `OwnershipIsolationTest`, `OwnershipValuesTest`, and
+   additions to `ArchitectureTest` and `LockSequenceTest`; existing regressions unchanged.
+5. **Results.** Local (Windows 10, JDK 21): compile and 464 unit tests pass; no local PostgreSQL. CI run
+   `51889671398`, attempt 1: Linux and Windows × PostgreSQL 16 and 18, 969 tests per cell, 0 failures.
+6. **Known limitations.** Development only: no operational protection is delivered. The settlement helper's network
+   timeout is per read and its cancellation is cooperative. Pool cleanup and real network failure are not qualified.
+   The conditions retained before window conversion are listed in the owner's decision entry.
+7. **Unresolved specification questions.** None introduced.
+8. **Deviations.** Integration tests ran only in CI. The corrected tests were not run against the uncorrected code.

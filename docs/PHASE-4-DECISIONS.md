@@ -1183,6 +1183,60 @@ AUTHORIZED. All D4-50B and D4-50D fail-closed routes remain in force.
 
 ---
 
+## Owner acceptance (2026-12-25, D4-46 Assignment 65): Gate C increment C4, OD-4, OD-5, and the C5 release
+
+**C4 acceptance.** The owner accepted Assignment 64 as the completed independent reverification, closed findings
+**62-01** and **62-02**, and accepted **corrected Increment C4** (durable operation-ownership core) within its
+independently reviewed **isolated development scope** under D4-51, **at exactly the reviewed executable**:
+
+| Item | Identity |
+|---|---|
+| Accepted C4 executable (`phase-4`) | `9c05a159b2109766a041c4a5b341d57718c697c1` (parent `718eea8`, the reviewed C4 commit) |
+| Implementation record (Assignment 61) | `Gate-C-D4-46-Assignment-61-D4-51-Adoption-and-C4-Implementation-and-Regression-Record.md` (14,749 bytes, SHA-256 `ea701ee61a603d0d5efdde98f4a077157f16b2dbb179bbf4a026b6515f2a4281`) |
+| Independent review (Assignment 62) | `Gate-C-D4-46-Assignment-62-Consolidated-Independent-C4-Implementation-Review.md` (11,202 bytes, SHA-256 `d6cf0528a0fa9aa63382f6d863d28e2423e945d1253fecfd8ab0380228eaebae`) |
+| Correction record (Assignment 63) | `Gate-C-D4-46-Assignment-63-C4-Ownership-and-Settlement-Correction-and-Regression-Record.md` (10,108 bytes, SHA-256 `8e65a80dc85fc9ba190cc13c28a0f88be87585ed7b5aa6eeecfc71eb5277e5f5`) |
+| Focused reverification (Assignment 64) | `Gate-C-D4-46-Assignment-64-Focused-Independent-C4-Reverification.md` (10,217 bytes, SHA-256 `6a0756bc7c3d707873bffff8144bb44f7a69a8629f5b9ce372cb371c6844967a`): **ACCEPT — READY FOR OWNER C4 ACCEPTANCE CONSIDERATION** |
+| CI regression at the accepted executable | run `51889671398`, attempt 1: four cells, 969 tests each (464 unit + 505 integration), 0 failures |
+
+- Acceptance does **not** authorize activation and establishes no platform qualification.
+- **Retained before any window conversion or operational reliance** (Assignments 62 and 64): handling of a definite
+  COMMIT rejection; common DataSource and owner-thread discipline; complete operation discovery; final lock strengths;
+  filesystem completion; and qualification of pool cleanup and real network failure during settlement. The warning
+  "backend still present" on an undecided result is not affirmative evidence of presence.
+
+**OD-4 adopted.** On a runtime identity mismatch detected after startup: **latch and controlled exit**, as recommended
+in contract s.10.3. No new interval starts; open intervals reach T-4 or stop at a checkpoint keeping their tokens; then
+the process exits. No effect runs under the wrong identity, and the fence is not released while effects remain.
+
+**OD-5 adopted.** Maintenance receipts are kept in a **dedicated append-only table**, as recommended in contract s.9 and
+s.13, under the data contract of s.9.2.
+
+The contract text is not edited; its s.13 table still lists both as open. This entry is the record of the decisions.
+
+**C5 release.** The same assignment releases bounded **Increment C5**, control schema and installation identity, for
+isolated development under D4-51, from `phase-4` `dafdaefcb6a6626ac7c721465090373c89887431`:
+- **Released:** a candidate control migration following V0001–V0025 (`installation_state`, the six token columns, the
+  receipt table and the atomic OFFLINE and SEED initialization), tested only on disposable databases and kept outside the
+  product migration corpus; the OD-8 host-identifier reader; capture of the own native process identity; the OD-3
+  FileChannel fence; the s.10.3 admission predicates; the OD-4 latch and controlled-exit coordination; tests;
+  publication on `phase-4`; existing ordinary CI.
+- **Isolation (D4-51D):** structural and tested. No product migration, entry path, wiring or setting reaches any of it,
+  no unqualified identity or fence confers operational authority, and no existing preservation window is converted.
+- **Review plan (EDI s.10A.1):** the Assignment 65 commission s.9: one consolidated independent C5 implementation review;
+  then focused reverification only of corrected defects and their direct dependencies.
+- **Not released:** operational migration or wiring, activation, reclaim, observation of former owners, role or privilege
+  deployment changes, formal Gate B execution, persistent preparation, empirical qualification, prototype transfer or
+  incremental expenditure.
+
+**Undecided or outstanding:** OD-2 and the exact OD-6 product grants are undecided. OD-8 verification is outstanding. No
+additional Gate B, V-H, P1, P2 or empirical qualification credit is given.
+
+**Holds after this entry:** C1, C2, C3 and C4 ACCEPTED (exact scopes). C5: released, NOT ACCEPTED. Gate C: NOT ACCEPTED.
+WP1: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED (D4-50A only). AU-9: NOT AUTHORIZED. WP2: HOLD. Expenditure: NOT
+AUTHORIZED. All D4-50B and D4-50D fail-closed routes remain in force.
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 

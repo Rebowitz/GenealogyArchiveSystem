@@ -130,7 +130,14 @@ transaction, before the compare-and-set, and after it but before COMMIT, each fo
 that acquires and works; and loss after a valid acquisition. CI run 51889671398 (attempt 1) at `9c05a15` succeeded in
 all four cells, with 969 tests per cell (464 unit and 505 integration).
 
-**Status.** OPEN pending focused independent reverification and owner disposition.
+**Status before Assignment 64 (superseded).** OPEN pending focused independent reverification and owner disposition.
+
+**Independent reverification (Assignment 64).** Resolved, at `9c05a159b2109766a041c4a5b341d57718c697c1`. Report:
+`Gate-C-D4-46-Assignment-64-Focused-Independent-C4-Reverification.md` (10,217 bytes, SHA-256
+`6a0756bc7c3d707873bffff8144bb44f7a69a8629f5b9ce372cb371c6844967a`).
+
+**Owner disposition (Assignment 65, 2026-12-25).** **CLOSED**, with corrected C4 accepted within its isolated development
+scope. The finding text above is unchanged.
 
 ### 62-02
 
@@ -152,4 +159,11 @@ is then undecided, with the attempted backend: no authority, no effect and no re
 deadline (committed and not committed); checkout, presence query or readback held up past it; and timely disappearance as
 the positive control. Same CI run as 62-01.
 
-**Status.** OPEN pending focused independent reverification and owner disposition.
+**Status before Assignment 64 (superseded).** OPEN pending focused independent reverification and owner disposition.
+
+**Independent reverification (Assignment 64).** Resolved, at `9c05a159b2109766a041c4a5b341d57718c697c1`. Report:
+`Gate-C-D4-46-Assignment-64-Focused-Independent-C4-Reverification.md` (10,217 bytes, SHA-256
+`6a0756bc7c3d707873bffff8144bb44f7a69a8629f5b9ce372cb371c6844967a`).
+
+**Owner disposition (Assignment 65, 2026-12-25).** **CLOSED**, with corrected C4 accepted within its isolated development
+scope. The finding text above is unchanged.
