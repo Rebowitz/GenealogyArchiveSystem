@@ -77,6 +77,10 @@ bounded increment **C3** implementing it; see the entry below. C3, WP1 and Gate 
 independent implementation review), at `edca50f`, with a specific owner-approved evidence substitution; finding 59-01
 and issue GAS-P4-003 are closed. See the entry below. WP1 and Gate C remain NOT ACCEPTED, and no further increment is
 released.
+**D4-51** (WP1 Gate C development and activation boundary) was **ADOPTED** by the owner on 2026-12-25 (D4-46
+Assignment 61), exactly as drafted in the Assignment 60 record section 4; see its section below. The same assignment
+releases bounded increment **C4** (durable operation-ownership core), development-only. D4-51 itself releases no
+increment and no activation (D4-51F). C4, WP1 and Gate C remain NOT ACCEPTED.
 
 Approval of the decisions does **not** authorize implementation. Phase 4 coding still requires a separate owner
 instruction. See [`PHASE-4-PLAN.md`](PHASE-4-PLAN.md).
@@ -1115,6 +1119,67 @@ assessment. OD-2 to OD-8 and every deferral are unchanged.
 **Holds after this entry:** C1, C2 and C3 ACCEPTED (exact scopes). No further increment is released. Gate C: NOT
 ACCEPTED. WP1: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED (D4-50A only). AU-9: NOT AUTHORIZED. WP2: HOLD. Expenditure:
 NOT AUTHORIZED. All D4-50B and D4-50D fail-closed routes remain in force.
+
+---
+
+## Adopted decision (owner, 2026-12-25): D4-51 WP1 Gate C development and activation boundary
+
+**Adoption.** Under D4-46 Assignment 61 the owner accepted Assignment 60 as completed work and adopted D4-51 **exactly
+as drafted** in its record section 4: `Gate-C-D4-46-Assignment-60-C3-Acceptance-and-Remaining-Development-Boundary-Record.md`
+(20,281 bytes, SHA-256 `8db81db9940e607826b7efd82596f6b3a58595ac6818558a1cdfd375047b1b24`). No separate governing review
+is commissioned: the consolidated independent C4 review also verifies the fidelity of this text and C4's compliance
+with its isolation requirements. The contract text is not edited. The adopted text, transcribed exactly:
+
+> **D4-51 WP1 Gate C development and activation boundary**
+>
+> **D4-51A Terms.** *Development* is writing product source, development-only schema and tests, and running them only
+> against disposable databases and disposable storage. *Activation* is any use of a mechanism with a non-disposable
+> archive, its installation or deployment for such use, or any reliance on it as qualified.
+>
+> **D4-51B Verification conditions.** Where the contract (§10.1, §13), D4-34, D4-49 or D4-50 requires a selected
+> mechanism to be verified before implementation, that verification is required before **activation**. It is not
+> required before development under a bounded owner release. This applies to OD-3, OD-6 and OD-8 as selected by D4-34,
+> and to the unaccepted populations of D4-50B.
+>
+> **D4-51C Choices.** OD-2, OD-4, OD-5 and the exact OD-6 product grants remain to be decided by the owner before the
+> affected behavior is implemented. OD-5's gate "before DDL" applies to receipt DDL and to every migration in the
+> product corpus. It does not apply to development-only schema that contains no receipt.
+>
+> **D4-51D Isolation.** Each release under this decision states how the mechanism is kept from activation. The means
+> must be structural, must fail closed and must be tested. A configuration setting alone is not sufficient. Test host
+> identities are synthetic, exist only in tests, and are never a product source or fallback.
+>
+> **D4-51E Unchanged.** All safety invariants, exact host and process identity requirements, fail-closed routes and
+> empirical obligations stand. Restrictions on automatic reclaim, maintenance, migration and production operation
+> stand. Development results give no Gate B, V-H, P1 or platform-qualification credit.
+>
+> **D4-51F Activation.** Activation requires a separate owner decision naming the mechanism, the platforms and cells,
+> and the verification relied on. This decision releases no increment, migration, proof execution, deployment or
+> expenditure.
+
+### C4 release (owner, 2026-12-25, D4-46 Assignment 61)
+
+The same assignment releases bounded **Increment C4**, the durable operation-ownership core, as specified in the
+Assignment 60 record section 5, from `phase-4` `99609bb7d0590a67199edd185a1ba22b8714ed16` (accepted C3 executable
+`edca50fe98efd734fb63f52ce051f84028f15ee0`), and approves its section 6 review plan (EDI s.10A.1): one consolidated
+independent review, then focused reverification only of corrected defects and their direct dependencies.
+
+- **Released:** the complete six-field token and strict identity validation; T-1 acquisition, including the inserting
+  form; T-4 exact-token release; T-2 unknown-outcome resolution; the T-3 and T-5 complete operation-row prefix; the
+  operation level of `LockSequence`; the development-only test schema and tests; publication on `phase-4`; existing
+  ordinary CI.
+- **Isolation (D4-51D):** C4 is development-only. It has no product migration, operational caller, application wiring,
+  activating configuration switch, product source of a host identity, or receipt schema, and it changes no existing
+  effect window. The AHEAD schema state alone is not relied on as the isolation boundary.
+- **Not released:** automatic reclaim (any existing token owned by someone else is refused), product migration,
+  operational wiring, prototype transfer, formal Gate B execution, persistent preparation, empirical qualification,
+  deployment, activation, or expenditure.
+- **Undecided or outstanding:** OD-2, OD-4, OD-5 and the exact OD-6 product grants are undecided. OD-8 verification is
+  outstanding. No Gate B, V-H, P1 or platform-qualification credit is given.
+
+**Holds after this entry:** C1, C2 and C3 ACCEPTED (exact scopes). C4: released, NOT ACCEPTED. Gate C: NOT ACCEPTED.
+WP1: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED (D4-50A only). AU-9: NOT AUTHORIZED. WP2: HOLD. Expenditure: NOT
+AUTHORIZED. All D4-50B and D4-50D fail-closed routes remain in force.
 
 ---
 
