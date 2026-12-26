@@ -72,7 +72,8 @@ class C6RecordsLockOrderIT {
 
     @BeforeEach
     void setUp() throws Exception {
-        rx = RecordsFixture.create(temp);
+        // Three services at once, two of which also hold an advisory lock on a second connection.
+        rx = RecordsFixture.withPoolSize(temp, 10);
         sql = JdbcClient.create(rx.fx.ds);
         template = rx.fx.ingest(rx.editor, "template.tif", BYTES);
         rx.syntheticFiles(template, List.of(LOW, MID, TOP));
@@ -599,6 +600,10 @@ class C6RecordsLockOrderIT {
     private Connection hold(String statement, UUID id) throws SQLException {
         Connection c = rx.fx.db.connect();
         controllers.add(c);
+        // As the application's own connections: the restriction triggers name their tables without a schema.
+        try (Statement st = c.createStatement()) {
+            st.execute("SET search_path = gas");
+        }
         c.setAutoCommit(false);
         try (PreparedStatement ps = c.prepareStatement(statement)) {
             ps.setObject(1, id);

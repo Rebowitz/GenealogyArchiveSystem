@@ -309,7 +309,10 @@ public final class CaptureSessionService {
                 } else if (file.lifecycle() == FileLifecycle.DESTROYED) {
                     destroyed++;
                 } else {
-                    provisional.put(fileId, Math.addExact(base, provisional.size() + 1));
+                    if (base > Integer.MAX_VALUE - provisional.size() - 1) {
+                        throw new RuleViolationException("The capture session cannot hold that many Files.");
+                    }
+                    provisional.put(fileId, base + provisional.size() + 1);
                 }
             }
             Set<UUID> added = new HashSet<>();

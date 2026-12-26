@@ -43,6 +43,11 @@ public final class RecordsFixture implements AutoCloseable {
         return new RecordsFixture(PreservationFixture.create(temp));
     }
 
+    /** For tests that keep several services waiting at once. */
+    public static RecordsFixture withPoolSize(Path temp, int poolSize) throws IOException {
+        return new RecordsFixture(PreservationFixture.withPoolSize(temp, poolSize));
+    }
+
     /** A second Editor (another user), created on first use; signs in as {@code editor2}. */
     public Actor otherEditor() {
         if (otherEditor == null) {
