@@ -272,3 +272,39 @@ the one-transaction assertions in `C5ControlSchemaIT`.
 
 **Open.** `SchemaMigrator` keeps the default for V0001 to V0025. V0026 in its present form refuses it. Whether the product
 migrator adopts the option (D-2) is an owner decision for the activation step; it was not changed here.
+
+## GAS-P4-038: MAJOR. An ordinary Spring transaction can commit after a failed rollback (accepted code)
+
+| | |
+|---|---|
+| Found | Assignment 71 (builder limitation) and Assignment 72 (independent confirmation), 2026-12-26 |
+| Phase | Pre-existing, in every service that uses the ordinary transaction manager (`Transactions.template`), including C2's grouping startup |
+| Status | **OPEN.** Must be resolved before operational acceptance of the affected paths. Not part of C5 or C6 |
+| Related | 66-01 (`PHASE-4-GATE-C-CORRECTIONS.md`), which the C5 paths avoid by using `OwnTransactions` |
+
+**Failure condition.** All of these, in order:
+1. A transaction has pending writes and is to be rolled back.
+2. The rollback fails, but the connection still works and its transaction is still open.
+3. Spring's cleanup restores auto-commit, and that call **succeeds**.
+4. PostgreSQL's JDBC driver commits the open transaction when auto-commit is switched on. The rejected writes are durable
+   before any later check can react.
+
+**Evidence.** Source and driver behaviour, as reviewed by Assignment 72. Not reproduced on the ordinary manager with a live
+server. `ContaminatedConnectionTest` covers that manager only when the restoration itself fails, not when it succeeds.
+
+**Required.** Protection against the implicit commit on the ordinary paths, with a control in which the restoration would
+succeed. No general transaction-manager redesign was authorized in C6.
+
+## GAS-P4-039: MINOR. An advisory lock may stay held by a pooled connection if taking it fails uncertainly (accepted code)
+
+| | |
+|---|---|
+| Found | Assignment 71 (builder limitation, by reading the code), retained by Assignment 72, 2026-12-26 |
+| Phase | Pre-existing, `OperationLocks.tryLock` and `tryLockSession` |
+| Status | **OPEN.** Must be resolved before operational acceptance of the affected paths. Not part of C5 or C6 |
+
+**Failure condition.** The server grants the lock, but the response is lost or fails. The caller treats the lock as not
+taken and returns the connection to the pool, where its session may still hold the lock.
+
+**Effect.** No business transaction is open, so nothing can be committed. The operation or session can appear busy until
+that database session ends. Not reproduced.

@@ -104,3 +104,25 @@ not a phase completion report, and it does not accept Phase 4, WP1, Gate C or an
    The conditions retained before window conversion are listed in the owner's decision entry.
 7. **Unresolved specification questions.** None introduced.
 8. **Deviations.** Integration tests ran only in CI. The corrected tests were not run against the uncorrected code.
+
+### Increment C5: control schema, installation identity and runtime admission (ACCEPTED, isolated development scope)
+
+| | |
+|---|---|
+| Owner disposition | **ACCEPTED**, corrected C5 within its isolated development scope under D4-51 (D4-46 Assignment 73, 2026-12-26; `PHASE-4-DECISIONS.md`). Not activation, and not platform qualification. |
+| Accepted executable | `3ec19aba4069ae7dd6d74bd192e70e588b4518ee` on `phase-4` |
+| Independent review | Assignment 66 (12,010 bytes, SHA-256 `69a334fd872581d0f8e11197f0ec0457ace636149cf586eb9354cf3773ffd7d5`), findings 66-01 and 66-02; Assignments 68 and 70 (identities in `PHASE-4-GATE-C-CORRECTIONS.md`); Assignment 72 (8,978 bytes, SHA-256 `4e08b74adf0f36f5c647aef960b5bfeaeaab58e66f94850c63bcb5cd7e9071a9`). Both findings closed. |
+| Builder records | Assignment 65 (16,702 bytes, SHA-256 `82b36b1e98fd45061d4c768f75c93113d6017e394a64cb8e18c295a12770e5ac`); Assignment 67 (9,823 bytes, SHA-256 `0bded9567090549350c816ec615e9a8f7e62c5315523a7ae84ae26941246200d`); Assignment 69 (12,042 bytes, SHA-256 `351df6df68065732647d3d2c3b7e5dcdc9a260fe5919f809858fb1a8259fcdd3`); Assignment 71 (10,508 bytes, SHA-256 `532ba1f406cef86bbd4832d29bafa170b3658c2e3dd8990d82ebe8a054c4fa2b`) |
+
+1. **Implemented.** A candidate control schema; host and process identity; runtime admission with a sticky mismatch latch
+   (OD-4 and its supplement); final commitment authorization; containment of connections that can be neither rolled back
+   nor closed. No operational path calls the admission or ownership code.
+2. **Schema/migration changes.** None in the product corpus. The candidate control migration is development only.
+3. **File/storage behavior.** None changed.
+4. **Acceptance tests.** Listed in the builder records; the last correction added `ContaminatedConnectionTest` (18 cases).
+5. **Results.** CI run `51937018045`, attempt 1: Linux and Windows × PostgreSQL 16 and 18, 1,208 tests per cell (634 unit,
+   574 integration), 0 failures. Local (Windows 10, JDK 21): 634 unit tests pass; no local PostgreSQL.
+6. **Known limitations.** Driver failures are synthetic. A connection that cannot be evicted costs one pool slot. All
+   activation and qualification obligations remain. GAS-P4-037, GAS-P4-038 and GAS-P4-039 are OPEN.
+7. **Unresolved specification questions.** None introduced by the acceptance.
+8. **Deviations.** Integration tests ran only in CI.

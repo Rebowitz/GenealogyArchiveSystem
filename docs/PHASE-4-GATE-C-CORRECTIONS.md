@@ -259,7 +259,16 @@ residual is to be corrected. Losing pool capacity, or a controlled shutdown, is 
 (attempt 1) at `3ec19ab` succeeded in all four cells, with 1,208 tests per cell (634 unit and 574 integration); all 1,190
 reviewed tests are retained. Limitations are listed in the Assignment 71 record.
 
-**Status.** OPEN pending focused independent confirmation of the containment and owner disposition.
+**Status before Assignment 72 (superseded).** OPEN pending focused independent confirmation of the containment and owner
+disposition.
+
+**Independent confirmation (Assignment 72).** The residual is contained at `3ec19aba4069ae7dd6d74bd192e70e588b4518ee`.
+Report: `Gate-C-D4-46-Assignment-72-Focused-Independent-Connection-Containment-Confirmation.md` (8,978 bytes, SHA-256
+`4e08b74adf0f36f5c647aef960b5bfeaeaab58e66f94850c63bcb5cd7e9071a9`).
+
+**Owner disposition (Assignment 73, 2026-12-26).** **CLOSED**, under OD-4 as supplemented and the containment correction. C5
+is accepted at that commit within its isolated development scope. The finding text above is unchanged. The separate risks
+the confirmation names are GAS-P4-038 and GAS-P4-039 in `issues.md`.
 
 ### 66-02
 

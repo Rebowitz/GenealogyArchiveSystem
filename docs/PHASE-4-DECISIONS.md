@@ -81,6 +81,10 @@ released.
 Assignment 61), exactly as drafted in the Assignment 60 record section 4; see its section below. The same assignment
 releases bounded increment **C4** (durable operation-ownership core), development-only. D4-51 itself releases no
 increment and no activation (D4-51F). C4, WP1 and Gate C remain NOT ACCEPTED.
+**Gate C increments C4 and C5** were **ACCEPTED** by the owner within their isolated development scopes: C4 at `9c05a15` on
+2026-12-25 (D4-46 Assignment 65), C5 at `3ec19ab` on 2026-12-26 (D4-46 Assignment 73, on the Assignment 72 confirmation).
+Assignment 73 also releases bounded increment **C6** (records-domain lock ordering, GAS-P4-002) and records **OD-2 adopted:
+D-LP-3** for File correction. See the entries below. C6, WP1 and Gate C remain NOT ACCEPTED.
 
 Approval of the decisions does **not** authorize implementation. Phase 4 coding still requires a separate owner
 instruction. See [`PHASE-4-PLAN.md`](PHASE-4-PLAN.md).
@@ -1299,6 +1303,50 @@ preparation, empirical qualification, activation or incremental expenditure.
 **Holds after this entry:** C1, C2, C3 and C4 ACCEPTED (exact scopes). C5: NOT ACCEPTED. Gate C: NOT ACCEPTED. WP1: NOT
 ACCEPTED. Gate B: PARTIALLY ACCEPTED (D4-50A only). AU-9: NOT AUTHORIZED. WP2: HOLD. GAS-P4-037: OPEN. Expenditure: NOT
 AUTHORIZED. All D4-50B and D4-50D fail-closed routes remain in force.
+
+---
+
+## Owner acceptance (2026-12-26, D4-46 Assignment 73): Gate C increment C5, 66-01 closed, OD-2, and the C6 release
+
+The owner accepted Assignment 72 and its verdict: `Gate-C-D4-46-Assignment-72-Focused-Independent-Connection-Containment-Confirmation.md` (8,978 bytes, SHA-256
+`4e08b74adf0f36f5c647aef960b5bfeaeaab58e66f94850c63bcb5cd7e9071a9`).
+
+- **C5: ACCEPTED** at exactly `3ec19aba4069ae7dd6d74bd192e70e588b4518ee`, within its isolated development scope under
+  D4-51. No further C5 correction or review cycle is authorized.
+- **66-01: CLOSED** under OD-4 as supplemented (Assignment 69) and the containment correction (Assignment 71).
+- **66-02: remains CLOSED.**
+
+**Evidence and its limits (Assignment 72).** CI run `51937018045`: 1,208 tests in each of four cells. The per-cell counts
+rest on the verified comparison, because raw job-log transfers failed for the reviewer. The driver failures are
+synthetic; no live PostgreSQL fault is qualified. Removing only the explicit contamination report survives the tests,
+because an independent check also contains the connection. Neither eviction nor quarantine proves that a backend ended.
+
+**Still structurally isolated.** Acceptance is not activation, operational wiring, product migration or qualification.
+Everything outstanding stays required: the C4 and Assignment 70 conversion conditions; the exact OD-6 grants; OD-8
+verification; settlement, network and platform obligations; maintenance and starting-version safeguards.
+
+**Recorded separately, both OPEN (`issues.md`), and required before the affected paths are operationally accepted:**
+GAS-P4-038 (an ordinary Spring transaction can commit after a failed rollback) and GAS-P4-039 (an advisory lock whose
+acquisition is uncertain). Neither reopens C5 or an earlier acceptance.
+
+**C6 released:** the retained records-domain lock ordering of contract s.4.1 and GAS-P4-002, as bounded by the
+Assignment 73 commission, with one consolidated independent review.
+
+**Two owner decisions during C6 (2026-12-26, answers to the builder's questions):**
+
+- **OD-2 adopted for File correction: D-LP-3 as specified** in lock-protocol proposal s.4.6. Restricting a File locks it
+  and its derivatives in UUID order. If derivatives keep being added, it tries three times, changes nothing and reports
+  the specified Conflict. Administrator retry and closure under the ownership interval are not decided by this.
+- **D-LP-6a and D-LP-6b included in C6, as lock order only:** `destroyHolding` locks both Files before the content, and
+  `commitShared` locks the parent File before the content. This is not preservation-window conversion: tokens and the
+  operation-row prefix stay deferred.
+
+**Not released:** product control-schema migration, wiring or activation of C4 or C5, automatic reclaim, formal Gate B
+execution, persistent preparation, empirical qualification or expenditure.
+
+**Holds after this entry:** C1 to C5 ACCEPTED (exact scopes). C6, WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY
+ACCEPTED (D4-50A only). AU-9: NOT AUTHORIZED. WP2: HOLD. GAS-P4-037: OPEN. All D4-50B and D4-50D fail-closed routes
+remain in force.
 
 ---
 
