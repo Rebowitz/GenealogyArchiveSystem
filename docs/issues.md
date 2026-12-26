@@ -88,6 +88,19 @@ TO.
 [`PHASE-4-DECISIONS.md`](PHASE-4-DECISIONS.md)). Proposal revision 3.9 is superseded as the intended architectural
 direction and retained as historical design and review evidence. Status unchanged: OPEN.
 
+**[Gate C increment C6, 2026-12-26]** Builder implementation of the retained records-domain order (contract s.4.1),
+released by D4-46 Assignment 73: `phase-4` `e3165e4`, completed by `9a07c5cbf10e118d0cc416ba8f4327f414b808d2`.
+- Session, then Files, then worksheet rows, then Record; rows of one table in PostgreSQL's UUID order. This applies to
+  grouping, session additions, removal and marks, and linking.
+- Restricting a File locks its derivatives first (OD-2, D-LP-3). Destruction and content sharing lock their Files before
+  the content (D-LP-6a, D-LP-6b), without tokens or the operation-row prefix.
+- `LockSequence` now checks the order inside L1 and separates a requested lock from one that is held. It cannot see the
+  locks PostgreSQL takes itself for foreign keys, unique indexes and triggers.
+- Tests: `C6RecordsLockOrderIT`, `LockSequenceTest` (`c6_...`). The opaque-L1 test named below was replaced, because it
+  asserted the superseded premise.
+
+Status: **still OPEN**, pending the consolidated independent C6 review and owner disposition.
+
 > **Superseded assertion (kept for the record, do not rely on it):** the text below describes the original premise.
 
 **Cause.**
