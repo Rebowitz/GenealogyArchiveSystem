@@ -213,13 +213,14 @@ not a phase completion report, and it does not accept Phase 4, WP1, Gate C or an
 7. **Unresolved specification questions.** None.
 8. **Deviations.** Integration tests ran only in CI.
 
-### Increment C10: ordinary-product durability (NOT ACCEPTED, pending independent review)
+### Increment C10: ordinary-product durability (ACCEPTED, released scope)
 
 | | |
 |---|---|
-| Owner disposition | Pending. Released by D4-46 Assignment 83 for GAS-P4-041 and GAS-P4-043 together; both stay OPEN. |
-| Executable for review | `4daf3d5ba4810f2c83ac895a06d6ed647311ee85` on `phase-4` |
-| Builder record | Assignment 83 (`D4-46-Assignment-83`), with the CI results |
+| Owner disposition | **ACCEPTED** within its released scope (D4-46 Assignment 85, 2026-12-27; `PHASE-4-DECISIONS.md`). GAS-P4-041 and GAS-P4-043 are closed. |
+| Accepted executable | `4daf3d5ba4810f2c83ac895a06d6ed647311ee85` on `phase-4` |
+| Independent review | Assignment 84 (9,602 bytes, SHA-256 `5813bd0eeea17ad8da01166210dea87d411f801cc9048f4795f18d2ec354a238`), no material finding |
+| Builder record | Assignment 83 (12,663 bytes, SHA-256 `38664c904158dd2251a1566c88647ea0fb3b80819aede1befdea41eb643099dc`) |
 
 1. **Implemented.** The product repeats a required force or flush that an earlier attempt did not establish, before it
    records anything that relies on it. The C9 primitives and services are reused; durable ownership stays isolated.
@@ -229,7 +230,8 @@ not a phase completion report, and it does not accept Phase 4, WP1, Gate C or an
 4. **Acceptance tests.** `C10OrdinaryDurabilityIT`, `AdvisoryEffectsTest`, and additions to `SafeFilesTest`,
    `StagingAreaTest` and `ArchitectureTest`.
 5. **Results.** Local (Windows 10, JDK 21): 697 unit tests pass; no local PostgreSQL. CI run `52162388664`,
-   attempt 1, at the executable: success on Linux and Windows × PostgreSQL 16 and 18; counts are in the builder record.
+   attempt 1, at the executable: success on Linux and Windows × PostgreSQL 16 and 18, 1,436 tests per cell (697 unit, 739
+   integration), 0 failures.
 6. **Known limitations.** Failures are injected at the call; no storage or power failure was exercised. Windows flushes no
    directory. Files published earlier are not verified again. GAS-P4-044 is new and not corrected.
 7. **Unresolved specification questions.** None.

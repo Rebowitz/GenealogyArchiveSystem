@@ -442,7 +442,8 @@ reappearing file is reported by integrity checks. Source-derived, not reproduced
 - Not covered: the creation of the staging directory itself (provisioning), and uploads staged before this correction.
 - Tests: `C10OrdinaryDurabilityIT` (`a83_041_...`), `StagingAreaTest`, `ArchitectureTest`.
 
-Status: **still OPEN**, pending the consolidated independent C10 review and owner disposition.
+**[Owner disposition, 2026-12-27, D4-46 Assignment 85]** Status: **CLOSED** within the released ordinary-product scope, on
+the Assignment 84 independent review of `4daf3d5`.
 
 ## GAS-P4-042: MINOR. A repair overtaken by another repair of the same content stays PROMOTED (accepted code)
 
@@ -461,6 +462,10 @@ not reproduced.
 
 **Open.** Its proper outcome (for example blocking it, so that it can be cancelled) is best decided with the conversion of
 cancellation (Group 3).
+
+**[Owner decision, 2026-12-27, D4-46 Assignment 85]** Once it is conclusively established that another completed repair
+superseded it, the repair becomes visibly BLOCKED and can be cancelled by an authorized user. Its claim and copy stay accounted
+for until then, and nothing is done to the copy merely because the other repair completed. Status: **still OPEN**.
 
 ## GAS-P4-043: MAJOR. A retry after a failed flush goes on without repeating it (accepted code)
 
@@ -493,9 +498,10 @@ takes both a storage error and a power loss. Source-derived, not reproduced.
   for a force after an earlier one failed is believed.
 - Tests: `C10OrdinaryDurabilityIT` (`a83_043_...`), `AdvisoryEffectsTest`, `SafeFilesTest`.
 
-Status: **still OPEN**, pending the consolidated independent C10 review and owner disposition.
+**[Owner disposition, 2026-12-27, D4-46 Assignment 85]** Status: **CLOSED** within the released ordinary-product scope, on
+the Assignment 84 independent review of `4daf3d5`.
 
-## GAS-P4-044: MINOR. A quarantine move or a destruction does not repeat a failed directory flush (accepted code)
+## GAS-P4-044: MAJOR. A quarantine move or a destruction does not repeat a failed directory flush (accepted code)
 
 | | |
 |---|---|
@@ -512,3 +518,11 @@ original is lost. For a destruction, bytes reported as removed may still exist. 
 
 **Open.** Best corrected with the conversion of those paths. The quarantine directory's own entry is now flushed on every
 move, through `SafeFiles.ensurePlainDirectory`.
+
+**[Owner disposition, 2026-12-27, D4-46 Assignment 85]** Severity raised from MINOR to **MAJOR**, as the Assignment 84 review
+recommended for the destruction consequence. The two components are followed separately:
+
+| Component | Route | Status |
+|---|---|---|
+| Quarantine (`QuarantineMoves.settle`) | C11 (Group 3) | OPEN |
+| Destruction (`DestructionProcessor.deleteAuthorized`) | Group 4, not released | OPEN |

@@ -98,8 +98,12 @@ implementation review), at `c4dfc65`; GAS-P4-037 and GAS-P4-040 are closed. The 
 **C9** (ingest and repair windows over durable ownership, isolated development only). See the entry below.
 **Gate C increment C9** was **ACCEPTED** by the owner on 2026-12-27 (D4-46 Assignment 83, on the Assignment 82 independent
 confirmation), at `4f0a62b`, within its isolated development scope; findings 80-01 and 80-02 are closed. The same assignment
-releases bounded increment **C10** (ordinary-product durability, GAS-P4-041 and GAS-P4-043). See the entry below. C10, WP1
-and Gate C remain NOT ACCEPTED.
+releases bounded increment **C10** (ordinary-product durability, GAS-P4-041 and GAS-P4-043). See the entry below.
+**Gate C increment C10** was **ACCEPTED** by the owner on 2026-12-27 (D4-46 Assignment 85, on the Assignment 84 independent
+implementation review), at `4daf3d5`, within its ordinary-product durability scope; GAS-P4-041 and GAS-P4-043 are closed and
+GAS-P4-044 is raised to MAJOR. The same assignment records **OD-2 for administrative retry and closure** and the outcome of a
+**superseded repair** (GAS-P4-042), and releases bounded increment **C11** (the remaining Group 3 preservation windows,
+isolated development only). See the entry below. C11, WP1 and Gate C remain NOT ACCEPTED.
 
 Approval of the decisions does **not** authorize implementation. Phase 4 coding still requires a separate owner
 instruction. See [`PHASE-4-PLAN.md`](PHASE-4-PLAN.md).
@@ -1514,6 +1518,62 @@ preservation-window conversion, persistent preparation, formal Gate B execution,
 **Holds after this entry:** C1 to C9 ACCEPTED (exact scopes). C10, WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED
 (D4-50A only). AU-9: NOT AUTHORIZED. WP2: HOLD. GAS-P4-004, GAS-P4-041, GAS-P4-042 and GAS-P4-043: OPEN. All D4-50B and
 D4-50D fail-closed routes remain in force.
+
+---
+
+## Owner acceptance (2026-12-27, D4-46 Assignment 85): Gate C increment C10, OD-2 for administration, and the C11 release
+
+The owner accepted Assignment 84 and its verdict: `Gate-C-D4-46-Assignment-84-Consolidated-Independent-C10-Ordinary-Product-Durability-Review.md` (9,602 bytes, SHA-256
+`5813bd0eeea17ad8da01166210dea87d411f801cc9048f4795f18d2ec354a238`).
+
+- **C10: ACCEPTED** at exactly `4daf3d5ba4810f2c83ac895a06d6ed647311ee85`, within its released ordinary-product durability
+  scope. No further C10 review is required.
+- **GAS-P4-041 and GAS-P4-043: CLOSED** within that scope.
+- **GAS-P4-044: raised to MAJOR** for its destruction consequence. Its quarantine and destruction components are kept apart;
+  it stays OPEN.
+
+**Evidence and its limits (Assignment 84).** CI run `52162388664`: 1,436 tests in each of four cells (697 unit, 739
+integration). The counts rest on the supplied comparison of the test reports; the reviewer did not recount the raw XML.
+Neither the injected exceptions nor the two mutations qualify physical storage, and six controls model the former omissions
+through an observer. The architecture rule guards two named calls; it cannot detect every raw filesystem or SQL bypass.
+Administrative cleanup relies on the existing exclusion by its callers. Windows gives no directory durability and no assured
+renewed force through a protected file's read handle. Earlier staging, committed or published content, shared originals,
+the provisioning of staging and volume markers, and real storage behaviour after an error are outside the proof.
+
+**OD-2 adopted for administrative retry and closure.** The bounded conflict handling of D-LP-3 applies to the administrative
+retry and closure windows under Architecture C:
+- No more than three attempts, where changed membership or an equivalent failed revalidation requires rediscovery after an
+  established complete rollback.
+- Each attempt establishes its authority, the applicable authorization and the complete required lock population again.
+- After three abandoned attempts, a truthful and suitably restricted conflict or pending-work result.
+- It does not authorize repeating an uncertain COMMIT, an unresolved storage effect, a lost ownership interval or a physical
+  mutation that was completed before.
+- The accepted behaviour for restricting a File is unchanged.
+
+**GAS-P4-042, a superseded repair.** When it is conclusively established that another completed repair superseded a repair, that
+repair becomes visibly **BLOCKED**, and so eligible for an authorized cancellation. Its claim and the accountability for its
+physical copy are kept until that settlement. Its copy is not discarded, overwritten, adopted or released merely because the
+other repair completed.
+
+**C11 released**, as bounded by the Assignment 85 commission: the remaining Group 3 preservation windows and their direct
+dependencies in the isolated assembly (quarantine intent, movement, settlement and reconciliation; unresolved objects;
+administrative retry and cancellation; integrity and recorded-missing reconciliation; the dependent ingest and repair
+continuations), the quarantine component of GAS-P4-044 also in the ordinary product, and one consolidated independent
+implementation review after completion.
+
+**Still outstanding.** *Preservation:* Group 4 conversion (destruction), including the destruction component of GAS-P4-044;
+the implicit-lock audit. *Recovery:* reclaim and the settlement of unknown outcomes; a kept token can strand work until then.
+*Maintenance:* maintenance entry, control-schema migration, admission of historical overlaps, and the migration-corpus
+obligations of the Assignment 79 entry. *Qualification:* the exact OD-6 grants, OD-8 host verification, platform and storage
+qualification. *Activation:* every step of D4-51F.
+
+**Not released:** product control-schema migration, wiring or activation of durable ownership, automatic reclaim, full
+destruction-window conversion, Group 5 maintenance and deployment, formal Gate B execution, persistent preparation,
+operational or empirical qualification, or expenditure.
+
+**Holds after this entry:** C1 to C10 ACCEPTED (exact scopes). C11, WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED
+(D4-50A only). AU-9: NOT AUTHORIZED. WP2: HOLD. GAS-P4-004, GAS-P4-042 and GAS-P4-044: OPEN. All D4-50B and D4-50D
+fail-closed routes remain in force.
 
 ---
 
