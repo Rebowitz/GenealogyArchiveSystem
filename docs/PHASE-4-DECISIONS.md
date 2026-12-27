@@ -89,6 +89,10 @@ D-LP-3** for File correction. See the entries below. C6, WP1 and Gate C remain N
 implementation review), at `9a07c5c`; GAS-P4-002 is closed within the released records-domain scope. The same assignment
 releases bounded increment **C7** (transaction and connection integrity, GAS-P4-038 and GAS-P4-039). See the entry below.
 C7, WP1 and Gate C remain NOT ACCEPTED.
+**Gate C increment C7** was **ACCEPTED** by the owner on 2026-12-26 (D4-46 Assignment 77, on the Assignment 76 independent
+implementation review), at `33f541a`; GAS-P4-038 and GAS-P4-039 are closed. The same assignment records **D-2 adopted for
+the product migrator** and releases bounded increment **C8** (migration integrity, GAS-P4-037 and GAS-P4-040). See the
+entry below. C8, WP1 and Gate C remain NOT ACCEPTED.
 
 Approval of the decisions does **not** authorize implementation. Phase 4 coding still requires a separate owner
 instruction. See [`PHASE-4-PLAN.md`](PHASE-4-PLAN.md).
@@ -1385,6 +1389,47 @@ automatic reclaim, formal Gate B execution, persistent preparation, empirical qu
 **Holds after this entry:** C1 to C6 ACCEPTED (exact scopes). C7, WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY
 ACCEPTED (D4-50A only). AU-9: NOT AUTHORIZED. WP2: HOLD. GAS-P4-037, GAS-P4-038 and GAS-P4-039: OPEN. All D4-50B and
 D4-50D fail-closed routes remain in force.
+
+---
+
+## Owner acceptance (2026-12-26, D4-46 Assignment 77): Gate C increment C7, GAS-P4-038 and GAS-P4-039 closed, D-2, and the C8 release
+
+The owner accepted Assignment 76 and its verdict: `Gate-C-D4-46-Assignment-76-Consolidated-Independent-C7-Implementation-Review.md` (10,087 bytes, SHA-256
+`b34c3fdf8c6db346f3aa213aaf800d7f7287f0dbd66fce88ba35cee26e4d5c49`).
+
+- **C7: ACCEPTED** at exactly `33f541af61629b6868ebd53e1134b28a9eb5eedf`, within its released scope. No further C7 review
+  is required.
+- **GAS-P4-038 and GAS-P4-039: CLOSED** for the released product paths.
+- **C5 remains ACCEPTED** at `3ec19aba4069ae7dd6d74bd192e70e588b4518ee`, although C7 moved its containment into shared
+  code. **66-01 and 66-02 remain CLOSED.**
+
+**Evidence and its limits (Assignment 76).** CI run `52021045788`: 1,267 tests in each of four cells (668 unit, 599
+integration). The per-cell counts rest on the verified comparison and the job status, because raw job-log transfers
+failed for the reviewer. The failures are injected above the driver; no network, process or server fault is qualified.
+Removing only the notice to the lock survives the tests, because an independent check also contains the connection.
+That transaction-scoped advisory locks end with their transaction is established from the source. Neither eviction nor
+quarantine proves that a backend ended. A lost COMMIT answer on an ordinary path may stand for durable work.
+
+**D-2 adopted for the product migrator:** `flyway.postgresql.transactional.lock=false`, that is, Flyway's supported
+single-connection path with a session advisory lock. Before this, D-2 was approved for the feasibility branch only
+(D4-40). This is a product-development decision. It authorizes no migration of a non-disposable archive and no product
+control-schema migration.
+
+**C8 released:** GAS-P4-037 and GAS-P4-040 together, as bounded by the Assignment 77 commission, with one consolidated
+independent review. The owner continues to prefer safe refusal or a controlled shutdown to uncertain commitment or unsafe
+reuse of a connection.
+
+**Still outstanding:** preservation-window tokens, prefix and conversion; the C4 and Assignment 70 conversion conditions;
+the exact OD-6 grants; OD-8 verification; administrative settlement, maintenance-entry safeguards and migration-corpus
+admission (contract s.7.1, s.7.4); network, platform, deployment and activation qualification.
+
+**Not released:** migration of a non-disposable archive, product control-schema migration, preservation-window conversion,
+wiring or activation of C4 or C5, automatic reclaim, formal Gate B execution, persistent preparation, operational
+qualification or expenditure.
+
+**Holds after this entry:** C1 to C7 ACCEPTED (exact scopes). C8, WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY
+ACCEPTED (D4-50A only). AU-9: NOT AUTHORIZED. WP2: HOLD. GAS-P4-037 and GAS-P4-040: OPEN. All D4-50B and D4-50D
+fail-closed routes remain in force.
 
 ---
 

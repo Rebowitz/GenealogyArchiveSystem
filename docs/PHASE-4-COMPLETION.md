@@ -148,3 +148,25 @@ not a phase completion report, and it does not accept Phase 4, WP1, Gate C or an
    Preservation-window tokens, operation-row prefix and conversion remain outstanding.
 7. **Unresolved specification questions.** None.
 8. **Deviations.** Integration tests ran only in CI. The uncorrected services were not run against the new schedules.
+
+### Increment C7: transaction and connection integrity (ACCEPTED, released scope)
+
+| | |
+|---|---|
+| Owner disposition | **ACCEPTED** within its released scope (D4-46 Assignment 77, 2026-12-26; `PHASE-4-DECISIONS.md`). GAS-P4-038 and GAS-P4-039 are closed. |
+| Accepted executable | `33f541af61629b6868ebd53e1134b28a9eb5eedf` on `phase-4` |
+| Independent review | Assignment 76 (10,087 bytes, SHA-256 `b34c3fdf8c6db346f3aa213aaf800d7f7287f0dbd66fce88ba35cee26e4d5c49`), no material finding |
+| Builder record | Assignment 75 (14,191 bytes, SHA-256 `2749980f8059420508c429619c8e4eb00e2ab11875d56ddb747cdca9fd535873`) |
+
+1. **Implemented.** One transaction manager for every product transaction. It rolls back before auto-commit is restored
+   and excludes a connection that can be neither rolled back nor closed. A connection whose advisory-lock request was not
+   answered is excluded, never lent again.
+2. **Schema/migration changes.** None.
+3. **File/storage behavior.** None changed.
+4. **Acceptance tests.** 28 cases in `ContaminatedConnectionTest`, `C7ConnectionIntegrityIT` (5) and one architecture rule.
+5. **Results.** CI run `52021045788`, attempt 1: Linux and Windows × PostgreSQL 16 and 18, 1,267 tests per cell (668 unit,
+   599 integration), 0 failures. Local (Windows 10, JDK 21): 668 unit tests pass; no local PostgreSQL.
+6. **Known limitations.** Failures are injected above the driver. A connection that cannot be evicted costs one pool slot.
+   A lost COMMIT answer on an ordinary path is reported as an error and may stand for durable work.
+7. **Unresolved specification questions.** None.
+8. **Deviations.** Integration tests ran only in CI.

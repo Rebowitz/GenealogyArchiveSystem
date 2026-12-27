@@ -325,6 +325,9 @@ succeed. No general transaction-manager redesign was authorized in C6.
 
 Status: **still OPEN**, pending the consolidated independent C7 review and owner disposition.
 
+**[Owner disposition, 2026-12-26, D4-46 Assignment 77]** Status: **CLOSED** for the released product paths, on the
+Assignment 76 independent review of `33f541a`.
+
 ## GAS-P4-039: MINOR. An advisory lock may stay held by a pooled connection if taking it fails uncertainly (accepted code)
 
 | | |
@@ -346,6 +349,9 @@ that database session ends. Not reproduced.
 - Tests: `ContaminatedConnectionTest` (`c7_039_...`) and `C7ConnectionIntegrityIT`.
 
 Status: **still OPEN**, pending the consolidated independent C7 review and owner disposition.
+
+**[Owner disposition, 2026-12-26, D4-46 Assignment 77]** Status: **CLOSED** for the released product paths, on the
+Assignment 76 independent review of `33f541a`.
 
 ## GAS-P4-040: MAJOR. Flyway can commit part of a failed migration after a failed rollback (accepted code)
 
