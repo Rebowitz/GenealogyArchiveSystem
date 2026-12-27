@@ -447,3 +447,19 @@ not reproduced.
 
 **Open.** Its proper outcome (for example blocking it, so that it can be cancelled) is best decided with the conversion of
 cancellation (Group 3).
+
+## GAS-P4-043: MAJOR. A retry after a failed flush goes on without repeating it (accepted code)
+
+| | |
+|---|---|
+| Found | 2026-12-27, D4-46 Assignment 81 (builder, from finding 80-02 in `PHASE-4-GATE-C-CORRECTIONS.md`) |
+| Phase | Pre-existing, Phase 2 (`SafeFiles.ensurePlainDirectory`, `OperationProcessor.promote`) |
+| Status | **OPEN** for the product, not changed: outside the correction's scope. The converted path does not have it |
+
+**Failure condition.** On Linux, flushing a directory fails after a managed directory or the copy was created, or forcing
+the copy fails. The next attempt finds the directory, or a complete copy, and uses it without flushing or forcing it
+again. The upload is published and its staged file removed. Then the host loses power before the filesystem has
+persisted what was not flushed.
+
+**Effect.** An original that was reported as archived may be missing or incomplete. Integrity checks would report it. It
+takes both a storage error and a power loss. Source-derived, not reproduced.

@@ -296,3 +296,56 @@ unreadable; unavailability alone); `EffectLifecycleTest` and `RuntimeAdmissionTe
 
 **Owner disposition (Assignment 69, 2026-12-26).** **CLOSED** on its independently established technical resolution. C5
 is not accepted by this. The finding text above is unchanged.
+
+## Assignment 80: consolidated independent C9 implementation review
+
+Report: `Gate-C-D4-46-Assignment-80-Consolidated-Independent-C9-Ingest-and-Repair-Review.md` (11,577 bytes, SHA-256
+`0e45319e58af3ae7024c7dd894a5b512a080f9fdfc84f03192fc071dfd318081`). Verdict: **CORRECTIONS REQUIRED**, at
+`d1d0514d77213f201e79891f1c8e57935928ba33`. Owner disposition (Assignment 81, 2026-12-27): accepted as completed
+independent work, verdict retained; both findings are to be corrected together, followed by one focused confirmation.
+
+**Builder response common to both (Assignment 81).** Corrected at `4f0a62b8cea042c7c8273587f57e611fbb39811d`. Every required force and flush of the converted
+work now goes through `OperationEffects.Work`. If one does not return, the interval keeps its token until it ends,
+whatever succeeds later. This record is separate from that of unsettled effects, which a later action at the same path
+still settles. An architecture rule keeps the converted classes from forcing, flushing or preparing directories
+directly. The ordinary product behaves as before.
+
+### 80-01
+
+**Finding (verbatim, Assignment 80):**
+
+**80-01 · MAJOR, blocks C9 · Failed staging durability can be forgotten.** IngestionService.write:347–349 forces the staged bytes and settles the directory. If either throws IOException, receive:285–297 takes the same abandonment route as a short input. OwnedOperationEffects:135–143 has left the path unsettled. After a successful ABANDONED transaction, StagedUploads:22–26 deletes and flushes that same path. The successful second storage call removes the only marker. With cleanup recorded, close:174 can release the token. This affects repair uploads too.
+
+A confirmed removal supports recording removal. It does not satisfy §5.5 C-1's explicit retention on failed force or flush. Recovery sees a free operation with no indication from ownership that storage failed. The short-input control never reaches force and cannot distinguish these outcomes. **Closure** requires retaining failed durability independently of later same-name cleanup. Demonstrate failed file force and failed directory flush separately with subsequent successful cleanup, no release or ordinary reacquisition, alongside clean short-input and late-receiver controls. No need to prohibit ordinary settled discards.
+
+**Builder response (Assignment 81).** The force of the staged bytes and the flush of the staging directory are recorded
+as above, so the removal that follows can be recorded as cleaned but no longer releases the token. An upload that was
+only too short never needed to be durable, and still releases after its removal.
+
+**Evidence.** `C9IngestRepairIT`, `a81_80_01_...`, for uploads and repair uploads; the negative control forgets failed
+durability, as the reviewed code did, and releases. CI identities are in the Assignment 81 record.
+
+**Status.** **OPEN** pending focused independent confirmation and owner disposition.
+
+### 80-02
+
+**Finding (verbatim, Assignment 80):**
+
+**80-02 · MAJOR, blocks C9 · Promotion misses namespace settlement.** OperationProcessor.promote:259 calls ManagedVolume.prepare directly. It can create a missing path component (ManagedVolume:183, SafeFiles:183–186). On Linux a successful mkdir followed by a failed parent flush reaches ioProblem, which notes failure or waits for the volume. Work closes with no unsettled entry for this effect. A fresh worker can find the directory already present, skip that parent flush and proceed. Flushing the leaf after copying does not establish durability of the ancestor entry. This is promotion-time work, separate from administrative volume initialization.
+
+Also, createOwned:210–215 observes CREATE_NEW and records target_created in the claim EDT before the first target-parent flush at :351. SafeFiles.createExclusive only opens the channel. A claim protects accountability, but the Linux namespace outcome required before reliance by that EDT is still outstanding. A later copy failure normally retains ownership and limits exposure. **Closure** requires covering effectful preparation under the same authority and failure tracking, establishing required namespace results before relying on them, preserving exclusive creation, claim ordering, channel cleanup and retention on uncertain creation. Demonstrate the ancestor failure with retry refused and the target-parent failure before claim credit, plus normal success. Windows retains the contract's returned-call limit. No new durability subsystem is indicated.
+
+**Builder response (Assignment 81).**
+- Each directory of the target path is prepared as an effect of the operation, under its authority. The entry of a
+  directory that is already there is flushed as well, because its creator may not have done so.
+- The new copy's name is flushed after the exclusive create and before the claim is recorded. If that fails, the claim
+  rolls back, the channel is closed and the token stays.
+- A copy found from an earlier attempt, and any copy about to be published, is forced and all names down to it are
+  flushed before a record relies on it.
+- On Windows, flushing a directory remains a no-op and nothing more is claimed.
+
+**Evidence.** `C9IngestRepairIT`, `a81_80_02_...`: each of the eleven required outcomes of a promotion fails in turn. The
+negative control releases, and a fresh worker publishes. `ArchitectureTest` and `SafeFilesTest`, one test each. CI
+identities are in the Assignment 81 record. The same weakness in the ordinary product is GAS-P4-043 in `issues.md`.
+
+**Status.** **OPEN** pending focused independent confirmation and owner disposition.
