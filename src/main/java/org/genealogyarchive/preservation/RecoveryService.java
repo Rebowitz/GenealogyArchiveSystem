@@ -4,7 +4,7 @@ import org.genealogyarchive.files.StagingArea;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.io.IOException;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -35,8 +35,13 @@ public final class RecoveryService {
         this.destruction = destruction;
     }
 
-    /** Summary of one recovery pass. */
-    public record Result(int abandoned, int examined, int failed) {
+    /**
+     * Summary of one recovery pass.
+     *
+     * @param cleanupPending finished operations whose staged upload stays because someone may still be working on it
+     *                       (contract s.5.8: renewal or progress absent; cleanup pending)
+     */
+    public record Result(int abandoned, int examined, int failed, int cleanupPending) {
     }
 
     public Result runOnce() {
@@ -46,19 +51,14 @@ public final class RecoveryService {
             log.warn("Upload {} was abandoned: its receiver renewed neither its lease nor its progress within {}", id,
                     ctx.settings().receivingTimeout());
         }
-        // V0016: content whose missing location was recorded by a finding but not (yet) by its state - an
-        // interrupted or legacy recording - is marked missing first, which vacates the location, before any
-        // move is settled or anything is deleted.
-        for (FileContent content : ctx.contents().presentButRecordedMissing()) {
-            if (ctx.contents().setState(content.contentId(), content.state(), ContentState.MISSING)) {
-                log.warn("Content {} had an open MISSING finding but was still {}; recorded as MISSING", content.contentId(),
-                        content.state());
-            }
+        if (ctx.effects().owned()) {
+            log.info("Recorded-missing content and interrupted quarantine moves are not reconciled: not converted to durable ownership");
+        } else {
+            reconcileLocations();
         }
-        // GAS-P2-008: finish quarantine moves interrupted between the move and its record.
-        new QuarantineMoves(ctx).reconcileAll();
         int examined = 0;
         int failed = 0;
+        int cleanupPending = 0;
         for (FileOperation op : ctx.operations().needingAttention()) {
             examined++;
             try {
@@ -73,30 +73,57 @@ public final class RecoveryService {
                         }
                     }
                     case STAGED, PROMOTING, PROMOTED, COMMITTED -> processor.process(op.operationId(), () -> { });
-                    default -> cleanStaging(op);
+                    default -> {
+                        if (!cleanStaging(op)) {
+                            cleanupPending++;
+                        }
+                    }
                 }
             } catch (RuntimeException e) {
                 failed++;
                 log.warn("Recovery could not advance file operation {} ({}): {}", op.operationId(), op.state(), e.getMessage());
             }
         }
-        return new Result(abandoned, examined, failed);
+        return new Result(abandoned, examined, failed, cleanupPending);
     }
 
-    private void cleanStaging(FileOperation op) {
-        // A final operation that still owns a copy keeps its staged upload: it identifies that copy (V0018 audit).
-        if (op.stagingName() == null || op.stagingCleaned() || op.targetCreated()) {
-            return;
-        }
-        ctx.staging().ifPresent(staging -> {
-            try {
-                if (staging.delete(op.operationId())) {
-                    ctx.operations().markStagingCleaned(op.operationId());
-                }
-            } catch (IOException e) {
-                log.warn("Staged temporary of {} could not be removed yet", op.operationId());
+    private void reconcileLocations() {
+        // V0016: content whose missing location was recorded by a finding but not (yet) by its state - an
+        // interrupted or legacy recording - is marked missing first, which vacates the location, before any
+        // move is settled or anything is deleted.
+        for (FileContent content : ctx.contents().presentButRecordedMissing()) {
+            if (ctx.contents().setState(content.contentId(), content.state(), ContentState.MISSING)) {
+                log.warn("Content {} had an open MISSING finding but was still {}; recorded as MISSING", content.contentId(),
+                        content.state());
             }
-        });
+        }
+        // GAS-P2-008: finish quarantine moves interrupted between the move and its record.
+        new QuarantineMoves(ctx).reconcileAll();
+    }
+
+    /** @return false if someone else may be working on the operation, so nothing was removed */
+    private boolean cleanStaging(FileOperation seen) {
+        if (!hasRemovableStaging(seen) || ctx.staging().isEmpty()) {
+            return true;
+        }
+        Optional<OperationEffects.Work> begun = ctx.effects().begin(seen.operationId());
+        if (begun.isEmpty()) {
+            log.warn("Operation {} is {} but someone may still be working on it (renewal or progress absent); cleanup of its "
+                    + "staged upload is pending", seen.operationId(), seen.state());
+            return false;
+        }
+        try (OperationEffects.Work work = begun.get()) {
+            FileOperation op = ctx.operations().find(seen.operationId()).orElseThrow();
+            if (hasRemovableStaging(op)) {
+                StagedUploads.remove(ctx, work, op.operationId(), ctx.staging().get());
+            }
+        }
+        return true;
+    }
+
+    /** A final operation that still owns a copy keeps its staged upload: it identifies that copy (V0018 audit). */
+    private static boolean hasRemovableStaging(FileOperation op) {
+        return op.state().isFinal() && op.stagingName() != null && !op.stagingCleaned() && !op.targetCreated();
     }
 
     /** Exposed for diagnostics. */

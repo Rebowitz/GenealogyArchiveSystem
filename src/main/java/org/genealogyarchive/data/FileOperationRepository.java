@@ -277,9 +277,13 @@ public final class FileOperationRepository {
                 s -> lockedNote(operationId, detail));
     }
 
+    /**
+     * Holds the row at the strength of every other writer of it, which orders the event's number. FOR UPDATE would add
+     * only a conflict with foreign-key checks, and would strengthen the lock an effect transaction already holds.
+     */
     private void lockedNote(UUID operationId, String detail) {
         OperationState state = OperationState.valueOf(jdbc.sql(
-                "SELECT state FROM gas.file_operation WHERE operation_id = :id FOR UPDATE")
+                "SELECT state FROM gas.file_operation WHERE operation_id = :id FOR NO KEY UPDATE")
                 .param("id", operationId).query(String.class).single());
         event(operationId, state, state, detail);
     }
@@ -411,6 +415,12 @@ public final class FileOperationRepository {
                 UPDATE gas.file_operation SET target_created = false, updated_at = clock_timestamp()
                  WHERE volume_id = :v AND target_path = :path AND target_created
                 """).param("v", volumeId).param("path", path).update();
+    }
+
+    /** The operations that own the object at {@code path}: those {@link #releaseTargetsAt} or a retired generation changes. */
+    public List<UUID> ownersOf(UUID volumeId, String path) {
+        return jdbc.sql("SELECT operation_id FROM gas.file_operation WHERE volume_id = :v AND target_path = :path AND target_created")
+                .param("v", volumeId).param("path", path).query(UUID.class).list();
     }
 
     /** Portable target paths planned by unfinished operations on a volume (not yet content generations). */

@@ -24,6 +24,7 @@ import org.genealogyarchive.history.ChangeRecorder;
 import org.genealogyarchive.history.HistoryService;
 import org.genealogyarchive.jobs.JobQueue;
 import org.genealogyarchive.migration.SchemaMigrator;
+import org.genealogyarchive.preservation.AdvisoryEffects;
 import org.genealogyarchive.preservation.FaultPoints;
 import org.genealogyarchive.preservation.PreservationContext;
 import org.genealogyarchive.preservation.PreservationServices;
@@ -96,11 +97,14 @@ public record CoreServices(
                 new SchemaMigrator(dataSource), clock, new SchemaIdentityRepository(dataSource), archiveRepository);
         StorageVolumeService volumes = new StorageVolumeService(volumeRepository, recorder, tx, clock, roots);
         JobQueue jobs = new JobQueue(jobRepository, clock);
-        PreservationContext preservationContext = new PreservationContext(new FileOperationRepository(dataSource),
+        FileOperationRepository operations = new FileOperationRepository(dataSource);
+        OperationLocks operationLocks = new OperationLocks(dataSource);
+        PreservationContext preservationContext = new PreservationContext(operations,
                 new FileContentRepository(dataSource), archivalFiles,
                 new IntegrityRepository(dataSource), new QuarantineRepository(dataSource),
                 new org.genealogyarchive.data.UnresolvedObjectRepository(dataSource), archiveRepository, volumeRepository, friendlyIds,
-                new OperationLocks(dataSource), tx, recorder, jobs, roots, fileSettings, clock, faults);
+                operationLocks, tx, recorder, jobs, roots, fileSettings, clock, faults,
+                new AdvisoryEffects(operationLocks, tx, operations));
         return new CoreServices(
                 systemStatus,
                 new OperationalStatusService(volumes, jobs, presence, clock),

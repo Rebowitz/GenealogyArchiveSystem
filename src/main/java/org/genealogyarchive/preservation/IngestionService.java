@@ -243,34 +243,78 @@ public final class IngestionService {
         }
 
         UUID operationId = GlobalIds.newId();
-        ctx.operations().insert(new FileOperationRepository.NewOperation(operationId, OperationKind.INGEST,
+        OperationEffects.Work work = ctx.effects().beginReceiving(new FileOperationRepository.NewOperation(operationId, OperationKind.INGEST,
                 OperationState.RECEIVING, actor, batch.volumeId(), batch.batchId(), upload.itemKey(),
                 staging.nameFor(operationId), null, null, null, filename, upload.clientLastModified(),
                 blankToNull(upload.sourceNote(), 2000), restriction, upload.parentFileId(), method),
                 "upload started by " + actor.label());
-        stage(operationId, staging, declaredLength, body, max);
+        stage(work, operationId, staging, declaredLength, body, max);
         return shownTo(actor, ctx.operations().find(operationId).orElseThrow());
     }
 
     /**
      * Streams the body into staging. On any failure the partial temporary is removed and the
-     * operation is ABANDONED; the user's source file is never touched.
+     * operation is ABANDONED; the user's source file is never touched. Ends {@code work}, before the
+     * worker is told about the staged upload.
      */
-    void stage(UUID operationId, StagingArea staging, long declaredLength, InputStream body, long max) {
-        // GAS-P2-001: while this method runs, the receiver lease is renewed independently of bytes.
-        ensureLeaseRenewer();
-        receiving.add(operationId);
-        try {
-            receive(operationId, staging, declaredLength, body, max);
+    void stage(OperationEffects.Work work, UUID operationId, StagingArea staging, long declaredLength, InputStream body,
+               long max) {
+        boolean staged;
+        try (work) {
+            // GAS-P2-001: while the upload is received, the receiver lease is renewed independently of bytes.
+            ensureLeaseRenewer();
+            receiving.add(operationId);
+            staged = receive(work, operationId, staging, declaredLength, body, max);
         } finally {
             receiving.remove(operationId);
         }
+        if (staged) {
+            boolean repair = ctx.operations().find(operationId).map(o -> o.kind() == OperationKind.REPAIR).orElse(false);
+            ctx.enqueue(repair ? PreservationContext.JOB_REPAIR : PreservationContext.JOB_INGEST, operationId);
+        }
     }
 
-    private void receive(UUID operationId, StagingArea staging, long declaredLength, InputStream body, long max) {
+    /** What was written to staging. */
+    private record Received(long size, String sha256) {
+    }
+
+    private boolean receive(OperationEffects.Work work, UUID operationId, StagingArea staging, long declaredLength,
+                            InputStream body, long max) {
+        Received received;
+        try {
+            received = work.storage(staging.fileFor(operationId),
+                    () -> write(work, operationId, staging, declaredLength, body, max));
+        } catch (UploadTooLargeException e) {
+            abandon(work, operationId, staging, "The upload exceeded the limit of " + max + " bytes and was discarded.");
+            throw e;
+        } catch (IOException | RuntimeException e) {
+            abandon(work, operationId, staging, readTimedOut(e)
+                    ? "The browser sent no data for longer than the server's read timeout, so the upload was ended; "
+                            + "nothing was archived and the source file was not touched."
+                    : "The upload did not complete (" + e.getMessage() + "); nothing was archived and the source file was not touched.");
+            return false;
+        }
+        try {
+            ctx.faults().reach(FaultPoints.Point.AFTER_STAGING_WRITE, operationId);
+        } catch (IOException e) {
+            abandon(work, operationId, staging, "The upload could not be staged (" + e.getMessage() + ").");
+            return false;
+        }
+        boolean staged = work.apply("the end of receiving operation " + operationId, () -> ctx.operations().transition(
+                operationId, OperationState.RECEIVING, OperationState.STAGED, "received " + received.size() + " bytes",
+                Map.of("expected_size", received.size(), "expected_sha256", received.sha256(),
+                        "received_bytes", received.size())));
+        if (!staged) {
+            log.warn("Upload {} was abandoned by recovery before it could be staged", operationId);
+            StagedUploads.remove(ctx, work, operationId, staging);
+        }
+        return staged;
+    }
+
+    private Received write(OperationEffects.Work work, UUID operationId, StagingArea staging, long declaredLength,
+                           InputStream body, long max) throws IOException {
         MessageDigest digest = Sha256.digest();
         long received = 0;
-        String failure = null;
         try (FileChannel out = staging.create(operationId)) {
             byte[] buffer = new byte[ContentIo.CHUNK];
             long lastBeat = System.nanoTime();
@@ -290,7 +334,9 @@ public final class IngestionService {
                 }
                 if ((System.nanoTime() - lastBeat) / 1_000_000 >= HEARTBEAT_MILLIS) {
                     lastBeat = System.nanoTime();
-                    if (!ctx.operations().heartbeat(operationId, received)) {
+                    long soFar = received;
+                    if (!work.apply("the progress of operation " + operationId,
+                            () -> ctx.operations().heartbeat(operationId, soFar))) {
                         throw new IOException("the upload is no longer being received (it was abandoned)");
                     }
                 }
@@ -299,35 +345,9 @@ public final class IngestionService {
                 throw new IOException("the upload ended after " + received + " of " + declaredLength + " bytes");
             }
             out.force(true);
-        } catch (UploadTooLargeException e) {
-            abandon(operationId, staging, "The upload exceeded the limit of " + max + " bytes and was discarded.");
-            throw e;
-        } catch (IOException | RuntimeException e) {
-            failure = readTimedOut(e)
-                    ? "The browser sent no data for longer than the server's read timeout, so the upload was ended; "
-                            + "nothing was archived and the source file was not touched."
-                    : "The upload did not complete (" + e.getMessage() + "); nothing was archived and the source file was not touched.";
         }
-        if (failure != null) {
-            abandon(operationId, staging, failure);
-            return;
-        }
-        try {
-            ctx.faults().reach(FaultPoints.Point.AFTER_STAGING_WRITE, operationId);
-        } catch (IOException e) {
-            abandon(operationId, staging, "The upload could not be staged (" + e.getMessage() + ").");
-            return;
-        }
-        boolean staged = ctx.operations().transition(operationId, OperationState.RECEIVING, OperationState.STAGED,
-                "received " + received + " bytes", Map.of("expected_size", received,
-                        "expected_sha256", Sha256.hex(digest.digest()), "received_bytes", received));
-        if (staged) {
-            boolean repair = ctx.operations().find(operationId).map(o -> o.kind() == OperationKind.REPAIR).orElse(false);
-            ctx.enqueue(repair ? PreservationContext.JOB_REPAIR : PreservationContext.JOB_INGEST, operationId);
-        } else {
-            log.warn("Upload {} was abandoned by recovery before it could be staged", operationId);
-            cleanup(operationId, staging);
-        }
+        work.settleNames(staging.fileFor(operationId).getParent());
+        return new Received(received, Sha256.hex(digest.digest()));
     }
 
     /** The live-request timeout: the server stopped waiting for a client that sent nothing. */
@@ -340,20 +360,10 @@ public final class IngestionService {
         return false;
     }
 
-    private void abandon(UUID operationId, StagingArea staging, String message) {
-        ctx.operations().transition(operationId, OperationState.RECEIVING, OperationState.ABANDONED, message,
-                Map.of("message", message));
-        cleanup(operationId, staging);
-    }
-
-    private void cleanup(UUID operationId, StagingArea staging) {
-        try {
-            if (staging.delete(operationId)) {
-                ctx.operations().markStagingCleaned(operationId);
-            }
-        } catch (IOException e) {
-            log.warn("Staged temporary of upload {} could not be removed yet; recovery will retry", operationId);
-        }
+    private void abandon(OperationEffects.Work work, UUID operationId, StagingArea staging, String message) {
+        work.apply("the abandonment of operation " + operationId, () -> ctx.operations().transition(operationId,
+                OperationState.RECEIVING, OperationState.ABANDONED, message, Map.of("message", message)));
+        StagedUploads.remove(ctx, work, operationId, staging);
     }
 
     /** Keeps only the final name component as captured; rejects empty and control characters. */

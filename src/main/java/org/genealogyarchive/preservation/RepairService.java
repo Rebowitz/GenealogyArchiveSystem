@@ -46,13 +46,13 @@ public final class RepairService {
         List<IntegrityFinding> open = ctx.integrity().openFindingsFor(contentId);
         StagingArea staging = ctx.requireStaging();
         UUID operationId = GlobalIds.newId();
-        ctx.operations().insert(new FileOperationRepository.NewOperation(operationId, OperationKind.REPAIR,
+        OperationEffects.Work work = ctx.effects().beginReceiving(new FileOperationRepository.NewOperation(operationId, OperationKind.REPAIR,
                 OperationState.RECEIVING, actor, content.volumeId(), null, null, staging.nameFor(operationId), null,
                 contentId, open.isEmpty() ? null : open.get(0).findingId(),
                 IngestionService.originalFilename(suppliedFilename == null ? "replacement" : suppliedFilename),
                 null, null, null, null, null),
                 "repair of content " + contentId + " started by " + actor.label());
-        receiver.stage(operationId, staging, declaredLength, body, max);
+        receiver.stage(work, operationId, staging, declaredLength, body, max);
         FileOperation op = ctx.operations().find(operationId).orElseThrow();
         return op;
     }

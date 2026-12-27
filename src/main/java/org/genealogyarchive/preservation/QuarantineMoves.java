@@ -69,6 +69,7 @@ final class QuarantineMoves {
      */
     QuarantineRepository.Entry move(ManagedVolume volume, UUID operationId, UUID contentId, PortableRelativePath source,
                                     String suffix, Evidence trusted, QuarantineRepository.Reason reason) throws IOException {
+        ctx.effects().requireUnowned("a quarantine move");
         PortableRelativePath q = ManagedVolume.quarantinePath(operationId, suffix);
         QuarantineRepository.Entry entry;
         Optional<QuarantineRepository.Entry> recorded = ctx.quarantine().find(volume.volumeId(), q.value());
@@ -168,6 +169,7 @@ final class QuarantineMoves {
         if (entry.state() != QuarantineRepository.State.INTENDED) {
             return entry;
         }
+        ctx.effects().requireUnowned("the settlement of a quarantine move");
         PortableRelativePath sourceRel = PortableRelativePath.of(entry.sourcePath());
         // V0019 audit: neither end is "absent" unless verified; an inaccessible end leaves the move unsettled.
         boolean sourcePresent = Presence.exists(ctx, volume, entry.sourcePath());

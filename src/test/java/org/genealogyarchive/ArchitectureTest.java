@@ -1,5 +1,8 @@
 package org.genealogyarchive;
 
+import com.tngtech.archunit.core.domain.JavaCall;
+import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.properties.HasOwner;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
@@ -11,6 +14,9 @@ import org.genealogyarchive.data.ownership.EffectOwnership;
 import org.genealogyarchive.data.ownership.EffectTransactions;
 import org.genealogyarchive.data.ownership.InstallationBinding;
 import org.genealogyarchive.data.ownership.ProcessIdentity;
+import org.genealogyarchive.preservation.AdvisoryEffects;
+import org.genealogyarchive.preservation.OperationEffects;
+import org.genealogyarchive.preservation.PreservationContext;
 
 import java.io.File;
 import java.net.URL;
@@ -139,6 +145,24 @@ class ArchitectureTest {
     static final ArchRule effectOwnershipIsNotWired = noClasses()
             .that().resideOutsideOfPackage(BASE + ".data.ownership..")
             .should().dependOnClassesThat().resideInAnyPackage(BASE + ".data.ownership..");
+
+    /**
+     * D4-51D, Gate C increment C9: the product acts on file operations only as accepted in Phase 2. The implementation with
+     * durable ownership is a test source; a second one in the product would be an activation step.
+     */
+    @ArchTest
+    static final ArchRule onlyTheAcceptedOperationEffectsAreInTheProduct = noClasses()
+            .that().doNotBelongToAnyOf(AdvisoryEffects.class)
+            .should().implement(OperationEffects.class)
+            .orShould().implement(OperationEffects.Work.class);
+
+    /** The effects of the product are chosen in one place, which has no choice. */
+    @ArchTest
+    static final ArchRule preservationIsAssembledOnlyWithTheAcceptedEffects = noClasses()
+            .that().doNotHaveFullyQualifiedName(BASE + ".boot.CoreServices")
+            .should().callConstructorWhere(JavaCall.Predicates.target(HasOwner.Predicates.With.owner(
+                    JavaClass.Predicates.equivalentTo(PreservationContext.class)
+                            .or(JavaClass.Predicates.equivalentTo(AdvisoryEffects.class)))));
 
     /** GAS-P4-038: Spring's own managers commit an open transaction when they restore auto-commit after a failed rollback. */
     @ArchTest

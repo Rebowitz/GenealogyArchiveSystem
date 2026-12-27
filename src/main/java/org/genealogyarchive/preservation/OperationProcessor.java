@@ -3,7 +3,6 @@ package org.genealogyarchive.preservation;
 import org.genealogyarchive.data.ArchivalFileRepository;
 import org.genealogyarchive.data.FileContentRepository;
 import org.genealogyarchive.data.LockSequence;
-import org.genealogyarchive.data.OperationLocks;
 import org.genealogyarchive.files.ManagedVolume;
 import org.genealogyarchive.files.PortableRelativePath;
 import org.genealogyarchive.files.StagingArea;
@@ -15,6 +14,7 @@ import org.genealogyarchive.data.IntegrityRepository;
 import org.genealogyarchive.data.QuarantineRepository;
 import org.genealogyarchive.data.UnresolvedObjectRepository;
 import org.genealogyarchive.platform.SafeFiles;
+import org.genealogyarchive.preservation.OperationEffects.Work;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -52,13 +52,12 @@ import java.util.UUID;
  *   <li><b>One File per operation.</b> The database refuses a second File for the same operation, so
  *       recovery and retries converge (TX-003).</li>
  * </ul>
- * Processing of an operation is serialized with a PostgreSQL advisory lock (released automatically if
- * the worker dies) and every state change is a compare-and-set.
+ * Processing of an operation is serialized, and its results recorded, as {@link OperationEffects} says (in the product, a
+ * PostgreSQL advisory lock, released automatically if the worker dies), and every state change is a compare-and-set.
  */
 public final class OperationProcessor {
 
     private static final Logger log = LoggerFactory.getLogger(OperationProcessor.class);
-    private static final String LOCK = "file-operation";
 
     private final PreservationContext ctx;
     private final QuarantineMoves quarantine;
@@ -72,26 +71,26 @@ public final class OperationProcessor {
      * Advances an INGEST or REPAIR operation as far as it can go now.
      *
      * @param leaseGuard called before each consequential step (a background job passes its lease check)
-     * @return true if this call held the operation's lock (false if another process is working on it)
+     * @return true if this call worked on the operation (false if another process may be working on it)
      */
     public boolean process(UUID operationId, Runnable leaseGuard) {
-        Optional<OperationLocks.Held> held = ctx.locks().tryLock(LOCK, operationId);
-        if (held.isEmpty()) {
+        Optional<Work> begun = ctx.effects().begin(operationId);
+        if (begun.isEmpty()) {
             return false;
         }
-        try (OperationLocks.Held lock = held.get()) {
+        try (Work work = begun.get()) {
             for (int step = 0; step < 12; step++) {
                 FileOperation op = ctx.operations().find(operationId).orElseThrow();
                 if (op.kind() == OperationKind.DESTROY) {
                     return true;
                 }
                 boolean progressed = switch (op.state()) {
-                    case STAGED -> plan(op, leaseGuard);
-                    case PROMOTING -> promote(op, leaseGuard);
-                    case PROMOTED -> verifyAndCommit(op, leaseGuard);
-                    case COMMITTED -> finish(op);
-                    case WAITING_FOR_VOLUME -> resume(op);
-                    default -> cleanupFinal(op);
+                    case STAGED -> plan(work, op, leaseGuard);
+                    case PROMOTING -> promote(work, op, leaseGuard);
+                    case PROMOTED -> verifyAndCommit(work, op, leaseGuard);
+                    case COMMITTED -> finish(work, op);
+                    case WAITING_FOR_VOLUME -> resume(work, op);
+                    default -> cleanupFinal(work, op);
                 };
                 if (!progressed) {
                     break;
@@ -103,49 +102,76 @@ public final class OperationProcessor {
 
     // ---- STAGED -----------------------------------------------------------------------------
 
-    private boolean plan(FileOperation op, Runnable guard) {
+    private boolean plan(Work work, FileOperation op, Runnable guard) {
         guard.run();
         StagingArea staging = ctx.requireStaging();
         try {
             if (staging.existing(op.operationId()).isEmpty()) {
-                return block(op, BlockedReason.STAGING_INVALID, "The staged upload is missing; it cannot be archived.");
+                return block(work, op, BlockedReason.STAGING_INVALID, "The staged upload is missing; it cannot be archived.");
             }
         } catch (IOException e) {
-            return block(op, BlockedReason.STAGING_INVALID, "The staged upload is not a plain file in the staging directory.");
+            return block(work, op, BlockedReason.STAGING_INVALID, "The staged upload is not a plain file in the staging directory.");
         }
         if (op.kind() == OperationKind.REPAIR) {
-            return planRepair(op, staging);
+            return planRepair(work, op, staging);
         }
         UUID contentId = GlobalIds.newId();
         PortableRelativePath path = ManagedVolume.originalPath(contentId, 1);
-        return ctx.operations().transition(op.operationId(), OperationState.STAGED, OperationState.PROMOTING,
-                "target planned: " + path.value(), Map.of("content_id", contentId, "target_generation", 1,
-                        "target_path", path.value(), "target_created", false));
+        return move(work, op, OperationState.STAGED, OperationState.PROMOTING, "target planned: " + path.value(),
+                Map.of("content_id", contentId, "target_generation", 1, "target_path", path.value(), "target_created", false));
     }
 
-    private boolean planRepair(FileOperation op, StagingArea staging) {
-        FileContent content = ctx.contents().find(op.contentId()).orElseThrow();
-        if (content.state() != ContentState.MISSING && content.state() != ContentState.DAMAGED) {
-            return reject(op, staging, "The content no longer needs repair (state " + content.state() + ").");
+    /** Decision, reservation of the generation and transition are one transaction (contract s.5.4.2, Wh1). */
+    private boolean planRepair(Work work, FileOperation op, StagingArea staging) {
+        String[] rejection = new String[1];
+        boolean planned = work.apply("the planning of repair " + op.operationId(), () -> {
+            Optional<FileContent> known = ctx.effects().owned() ? ctx.contents().lock(op.contentId())
+                    : ctx.contents().find(op.contentId());
+            FileContent content = known.orElseThrow();
+            if (content.state() != ContentState.MISSING && content.state() != ContentState.DAMAGED) {
+                rejection[0] = "The content no longer needs repair (state " + content.state() + ").";
+                return false;
+            }
+            if (op.expectedSize() == null || op.expectedSize() != content.byteSize()
+                    || !content.sha256().equals(op.expectedSha256())) {
+                rejection[0] = "The supplied bytes do not match the authoritative size and SHA-256 "
+                        + "(expected " + content.byteSize() + " bytes, " + content.sha256() + "); nothing was changed.";
+                return false;
+            }
+            int generation = nextGeneration(op);
+            if (generation == NO_GENERATION) {
+                return generationsExhausted(op);
+            }
+            PortableRelativePath path = ManagedVolume.originalPath(content.contentId(), generation);
+            return ctx.operations().transition(op.operationId(), OperationState.STAGED, OperationState.PROMOTING,
+                    "repair target planned: " + path.value(), Map.of("target_generation", generation,
+                            "target_path", path.value(), "volume_id", content.volumeId(), "target_created", false));
+        });
+        if (rejection[0] != null) {
+            move(work, op, OperationState.STAGED, OperationState.REJECTED, rejection[0], Map.of("message", rejection[0]));
+            StagedUploads.remove(ctx, work, op.operationId(), staging);
         }
-        if (op.expectedSize() == null || op.expectedSize() != content.byteSize()
-                || !content.sha256().equals(op.expectedSha256())) {
-            return reject(op, staging, "The supplied bytes do not match the authoritative size and SHA-256 "
-                    + "(expected " + content.byteSize() + " bytes, " + content.sha256() + "); nothing was changed.");
-        }
-        int previous = op.targetGeneration() == null ? 0 : op.targetGeneration();
-        int generation = Math.max(ctx.contents().maxGeneration(content.contentId()), previous) + 1;
-        PortableRelativePath path = ManagedVolume.originalPath(content.contentId(), generation);
-        return ctx.operations().transition(op.operationId(), OperationState.STAGED, OperationState.PROMOTING,
-                "repair target planned: " + path.value(), Map.of("target_generation", generation,
-                        "target_path", path.value(), "volume_id", content.volumeId(), "target_created", false));
+        return planned;
     }
 
-    private boolean reject(FileOperation op, StagingArea staging, String message) {
-        ctx.operations().transition(op.operationId(), OperationState.STAGED, OperationState.REJECTED,
-                message, Map.of("message", message));
-        deleteStaging(op.operationId(), staging);
-        return false;
+    private static final int NO_GENERATION = -1;
+
+    /**
+     * The generation a new copy of the operation's content gets. With durable ownership no number that any operation ever
+     * planned is used again (contract s.4.2 B-4, GAS-P4-004): the caller's transaction holds the content row, if there is one.
+     */
+    private int nextGeneration(FileOperation op) {
+        int own = op.targetGeneration() == null ? 0 : op.targetGeneration();
+        int highest = Math.max(own, ctx.effects().owned() ? ctx.contents().highestReservedGeneration(op.contentId())
+                : ctx.contents().maxGeneration(op.contentId()));
+        return highest == Integer.MAX_VALUE ? NO_GENERATION : highest + 1;
+    }
+
+    /** In the caller's transaction. */
+    private boolean generationsExhausted(FileOperation op) {
+        String message = "The generation numbering is exhausted for this content; nothing was created.";
+        return ctx.operations().transition(op.operationId(), op.state(), OperationState.BLOCKED, message,
+                Map.of("blocked_reason", BlockedReason.STATE_UNKNOWN, "message", message));
     }
 
     // ---- PROMOTING ----------------------------------------------------------------------------
@@ -157,31 +183,43 @@ public final class OperationProcessor {
      * sees DESTROY_PENDING and creates nothing) or waits until the copy exists and is owned, after which it
      * cannot proceed while this worker holds the operation's lock (see {@code FileService.destroy}).
      *
-     * @return the open channel, or null if the content is being destroyed (nothing was created)
+     * <p>With durable ownership, a repair also creates nothing at a location with an open unresolved record, or if the
+     * operation is no longer planned as {@code op} says (contract s.5.4.2 Wh2, B-5, GAS-P4-004).
+     *
+     * @return the open channel, or null if nothing was created (the content is being destroyed, or the operation is
+     *         now blocked)
      */
-    private FileChannel createOwned(FileOperation op, Path target) throws IOException {
+    private FileChannel createOwned(Work work, FileOperation op, Path target) throws IOException {
         FileChannel[] created = new FileChannel[1];
         try {
-            ctx.tx().executeWithoutResult(status -> {
+            work.apply("the creation of the copy of operation " + op.operationId(), () -> {
                 if (op.kind() == OperationKind.REPAIR) {
                     ContentState state = ctx.contents().lockShared(op.contentId()).map(FileContent::state)
                             .orElse(ContentState.DESTROYED);
                     if (state == ContentState.DESTROY_PENDING || state == ContentState.DESTROYED) {
-                        return;
+                        return false;
+                    }
+                    if (ctx.effects().owned() && targetTaken(op)) {
+                        String message = "The planned target " + op.targetPath() + " has an open unresolved record, or is no "
+                                + "longer this operation's; nothing was created. An Administrator retry plans a new target.";
+                        return ctx.operations().transition(op.operationId(), OperationState.PROMOTING, OperationState.BLOCKED,
+                                message, Map.of("blocked_reason", BlockedReason.COLLISION, "message", message));
                     }
                 }
                 try {
-                    created[0] = SafeFiles.createExclusive(target);
+                    created[0] = work.storage(target, () -> SafeFiles.createExclusive(target));
                 } catch (IOException e) {
                     throw new java.io.UncheckedIOException(e);
                 }
                 // Recorded before any byte is written: from now on the object at the target is ours.
                 ctx.operations().markTargetCreated(op.operationId(), op.targetPath());
+                return true;
             });
         } catch (java.io.UncheckedIOException e) {
             throw e.getCause();
         } catch (RuntimeException e) {
             if (created[0] != null) {
+                work.unrecorded(target);
                 created[0].close();
             }
             throw e;
@@ -189,7 +227,16 @@ public final class OperationProcessor {
         return created[0];
     }
 
-    private boolean promote(FileOperation op, Runnable guard) {
+    /** A statement of its own, after the content row is locked, so it sees what was committed before that. */
+    private boolean targetTaken(FileOperation planned) {
+        FileOperation now = ctx.operations().find(planned.operationId()).orElseThrow();
+        return !planned.contentId().equals(now.contentId()) || !planned.volumeId().equals(now.volumeId())
+                || !planned.targetPath().equals(now.targetPath())
+                || !planned.targetGeneration().equals(now.targetGeneration())
+                || ctx.unresolved().openAt(planned.volumeId(), planned.targetPath()).isPresent();
+    }
+
+    private boolean promote(Work work, FileOperation op, Runnable guard) {
         if (op.kind() == OperationKind.REPAIR) {
             ContentState state = ctx.contents().find(op.contentId()).map(FileContent::state).orElse(ContentState.DESTROYED);
             if (state == ContentState.DESTROY_PENDING || state == ContentState.DESTROYED) {
@@ -202,7 +249,7 @@ public final class OperationProcessor {
         try {
             volume = ctx.openVolume(op.volumeId());
         } catch (ManagedVolume.VolumeUnavailableException e) {
-            return toWaiting(op, e);
+            return toWaiting(work, op, e);
         }
         StagingArea staging = ctx.requireStaging();
         Path staged;
@@ -211,12 +258,12 @@ public final class OperationProcessor {
             staged = staging.existing(op.operationId()).orElse(null);
             target = volume.prepare(PortableRelativePath.of(op.targetPath()));
         } catch (SafeFiles.UnsafePathException e) {
-            return block(op, BlockedReason.UNSAFE_PATH, "A managed directory is a link, junction or reparse point; nothing was written.");
+            return block(work, op, BlockedReason.UNSAFE_PATH, "A managed directory is a link, junction or reparse point; nothing was written.");
         } catch (IOException e) {
-            return ioProblem(op, e);
+            return ioProblem(work, op, e);
         }
 
-        if (op.kind() == OperationKind.INGEST && op.attempts() == 0 && staged != null && tryShare(op, staged, guard)) {
+        if (op.kind() == OperationKind.INGEST && op.attempts() == 0 && staged != null && tryShare(work, op, staged, guard)) {
             return true;
         }
 
@@ -227,11 +274,11 @@ public final class OperationProcessor {
                 try {
                     quarantine.settle(volume, pending);
                 } catch (FileAlreadyExistsException e) {
-                    return block(op, BlockedReason.STATE_UNKNOWN, "An interrupted quarantine move of " + pending.sourcePath()
+                    return block(work, op, BlockedReason.STATE_UNKNOWN, "An interrupted quarantine move of " + pending.sourcePath()
                             + " cannot be completed: both the object and " + pending.quarantinePath()
                             + " exist. Nothing was moved.");
                 } catch (IOException e) {
-                    return ioProblem(op, e);
+                    return ioProblem(work, op, e);
                 }
                 // GAS-P2-FV01: settling released the operation's ownership of the location it vacated.
                 op = ctx.operations().find(op.operationId()).orElseThrow();
@@ -243,13 +290,13 @@ public final class OperationProcessor {
         try {
             targetPresent = Presence.exists(ctx, volume, target);
         } catch (IOException e) {
-            return ioProblem(op, e);
+            return ioProblem(work, op, e);
         }
         if (targetPresent) {
             if (!op.targetCreated()) {
                 // GAS-P2-009: only an object this operation's own exclusive create produced is ever treated
                 // as its copy; anything else at the planned location is left exactly where it is.
-                return block(op, BlockedReason.COLLISION, "An object already exists at the planned location "
+                return block(work, op, BlockedReason.COLLISION, "An object already exists at the planned location "
                         + op.targetPath() + " although this operation never created it. It was not touched.");
             }
             // V0018 audit: the claim says only that this operation once created an object here. The object now
@@ -258,20 +305,20 @@ public final class OperationProcessor {
             try {
                 own = OperationCopies.check(ctx, volume, op, Optional.ofNullable(staged));
             } catch (SafeFiles.UnsafePathException e) {
-                return block(op, BlockedReason.UNSAFE_PATH, "The planned location holds a link or reparse point; it was not touched.");
+                return block(work, op, BlockedReason.UNSAFE_PATH, "The planned location holds a link or reparse point; it was not touched.");
             } catch (IOException e) {
-                return ioProblem(op, e);
+                return ioProblem(work, op, e);
             }
             switch (own.verdict()) {
                 case COMPLETE -> {
-                    return protectAndPromote(op, target, "a complete copy from an earlier attempt was found and verified");
+                    return protectAndPromote(work, op, target, "a complete copy from an earlier attempt was found and verified");
                 }
                 case PARTIAL -> {
                     guard.run();
-                    return quarantinePartialAndReplan(op, volume, own.observed());
+                    return quarantinePartialAndReplan(work, op, volume, own.observed());
                 }
                 case UNVERIFIED -> {
-                    return unverifiedOwnCopy(op, own);
+                    return unverifiedOwnCopy(work, op, own);
                 }
                 default -> {
                     // ABSENT: vanished since the check above; the next pass creates the copy again.
@@ -281,26 +328,34 @@ public final class OperationProcessor {
         }
 
         if (staged == null) {
-            return block(op, BlockedReason.STAGING_INVALID, "The staged upload is missing; nothing was written.");
+            return block(work, op, BlockedReason.STAGING_INVALID, "The staged upload is missing; nothing was written.");
         }
         guard.run();
-        ctx.operations().incrementAttempts(op.operationId());
+        UUID operationId = op.operationId();
+        work.apply("an attempt of operation " + operationId, () -> {
+            ctx.operations().incrementAttempts(operationId);
+            return true;
+        });
         ContentIo.Measurement copied;
         try {
             ctx.faults().reach(FaultPoints.Point.BEFORE_TARGET_CREATE, op.operationId());
-            FileChannel created = createOwned(op, target);
+            FileChannel created = createOwned(work, op, target);
             if (created == null) {
                 return false;
             }
-            try (FileChannel out = created) {
-                copied = ContentIo.copy(staged, out, ctx.faults(), op.operationId());
-            }
-            SafeFiles.flushDirectory(target.getParent());
+            copied = work.storage(target, () -> {
+                ContentIo.Measurement written;
+                try (FileChannel out = created) {
+                    written = ContentIo.copy(staged, out, ctx.faults(), operationId);
+                }
+                SafeFiles.flushDirectory(target.getParent());
+                return written;
+            });
         } catch (FileAlreadyExistsException e) {
-            return block(op, BlockedReason.COLLISION, "An object appeared at the planned location " + op.targetPath()
+            return block(work, op, BlockedReason.COLLISION, "An object appeared at the planned location " + op.targetPath()
                     + " before it could be created. It was not touched.");
         } catch (IOException e) {
-            return ioProblem(op, e);
+            return ioProblem(work, op, e);
         }
         if (!matchesExpected(op, copied)) {
             String where;
@@ -314,32 +369,31 @@ public final class OperationProcessor {
                 log.warn("Operation {}: unverified copy could not be moved to quarantine yet; its intent is recorded",
                         op.operationId());
             }
-            return block(op, BlockedReason.STAGING_INVALID, "The staged bytes changed after they were received "
+            return block(work, op, BlockedReason.STAGING_INVALID, "The staged bytes changed after they were received "
                     + "(size/SHA-256 differ). " + (where == null ? "Moving the copy to quarantine is pending; "
                     : "The copy was moved to " + where + "; ") + "nothing was archived.");
         }
         try {
             ctx.faults().reach(FaultPoints.Point.BEFORE_PROTECT, op.operationId());
         } catch (IOException e) {
-            return ioProblem(op, e);
+            return ioProblem(work, op, e);
         }
-        return protectAndPromote(op, target, "copied " + copied.size() + " bytes into " + op.targetPath());
+        return protectAndPromote(work, op, target, "copied " + copied.size() + " bytes into " + op.targetPath());
     }
 
-    private boolean protectAndPromote(FileOperation op, Path target, String detail) {
+    private boolean protectAndPromote(Work work, FileOperation op, Path target, String detail) {
         try {
-            SafeFiles.makeReadOnly(target);
+            protect(work, target);
         } catch (IOException e) {
-            return block(op, BlockedReason.PROTECTION, "The read-only protection could not be applied to the stored copy ("
+            return block(work, op, BlockedReason.PROTECTION, "The read-only protection could not be applied to the stored copy ("
                     + e.getClass().getSimpleName() + "). The File is not reported as archived until it is.");
         }
         try {
             ctx.faults().reach(FaultPoints.Point.AFTER_PROTECT, op.operationId());
         } catch (IOException e) {
-            return ioProblem(op, e);
+            return ioProblem(work, op, e);
         }
-        return ctx.operations().transition(op.operationId(), OperationState.PROMOTING, OperationState.PROMOTED,
-                detail + "; protected read-only");
+        return move(work, op, OperationState.PROMOTING, OperationState.PROMOTED, detail + "; protected read-only", Map.of());
     }
 
     /**
@@ -347,7 +401,7 @@ public final class OperationProcessor {
      * confirmed after it; if the process stops between the move and this transition, the next attempt
      * settles the ledger entry first (see promote) and then simply writes the target again.
      */
-    private boolean quarantinePartialAndReplan(FileOperation op, ManagedVolume volume, ContentIo.Measurement partial) {
+    private boolean quarantinePartialAndReplan(Work work, FileOperation op, ManagedVolume volume, ContentIo.Measurement partial) {
         QuarantineRepository.Entry moved;
         try {
             // The partial copy was identified as a prefix of the verified staged upload (OperationCopies).
@@ -355,30 +409,37 @@ public final class OperationProcessor {
                     "partial-" + op.attempts(), QuarantineMoves.Evidence.operationCopy(partial),
                     QuarantineRepository.Reason.PARTIAL_COPY);
         } catch (FileAlreadyExistsException e) {
-            return block(op, BlockedReason.STATE_UNKNOWN, "The partial copy at " + op.targetPath()
+            return block(work, op, BlockedReason.STATE_UNKNOWN, "The partial copy at " + op.targetPath()
                     + " cannot be moved to quarantine because its destination already exists. Nothing was moved.");
         } catch (QuarantineMoves.UnexplainedObjectException e) {
-            return block(op, BlockedReason.STATE_UNKNOWN, "The partial copy at " + op.targetPath() + " was not moved: "
+            return block(work, op, BlockedReason.STATE_UNKNOWN, "The partial copy at " + op.targetPath() + " was not moved: "
                     + e.getMessage() + ".");
         } catch (IOException e) {
-            return ioProblem(op, e);
+            return ioProblem(work, op, e);
         }
         try {
             ctx.faults().reach(FaultPoints.Point.AFTER_QUARANTINE_RECORDED, op.operationId());
         } catch (IOException e) {
-            return ioProblem(op, e);
+            return ioProblem(work, op, e);
         }
-        UUID contentId = op.contentId();
-        int next = Math.max(op.targetGeneration() + 1, ctx.contents().maxGeneration(contentId) + 1);
-        PortableRelativePath path = ManagedVolume.originalPath(contentId, next);
-        Map<String, Object> set = new HashMap<>();
-        set.put("target_generation", next);
-        set.put("target_path", path.value());
-        set.put("quarantine_path", moved.quarantinePath());
-        set.put("target_created", false);
-        return ctx.operations().transition(op.operationId(), OperationState.PROMOTING, OperationState.PROMOTING,
-                "partial copy from an interrupted attempt moved to " + moved.quarantinePath() + "; next attempt writes "
-                        + path.value(), set);
+        return work.apply("the new plan of operation " + op.operationId(), () -> {
+            if (ctx.effects().owned() && ctx.contents().lock(op.contentId()).isEmpty() && op.kind() == OperationKind.REPAIR) {
+                throw new IllegalStateException("content " + op.contentId() + " of repair " + op.operationId() + " does not exist");
+            }
+            int next = nextGeneration(op);
+            if (next == NO_GENERATION) {
+                return generationsExhausted(op);
+            }
+            PortableRelativePath path = ManagedVolume.originalPath(op.contentId(), next);
+            Map<String, Object> set = new HashMap<>();
+            set.put("target_generation", next);
+            set.put("target_path", path.value());
+            set.put("quarantine_path", moved.quarantinePath());
+            set.put("target_created", false);
+            return ctx.operations().transition(op.operationId(), OperationState.PROMOTING, OperationState.PROMOTING,
+                    "partial copy from an interrupted attempt moved to " + moved.quarantinePath() + "; next attempt writes "
+                            + path.value(), set);
+        });
     }
 
     /**
@@ -386,24 +447,25 @@ public final class OperationProcessor {
      * moved, adopted or deleted. In one transaction the claim ends, the object is recorded as unresolved and
      * the operation blocks visibly; an Administrator investigates.
      */
-    private boolean unverifiedOwnCopy(FileOperation op, OperationCopies.Check own) {
+    private boolean unverifiedOwnCopy(Work work, FileOperation op, OperationCopies.Check own) {
         String message = "The object at " + op.targetPath() + ", where this operation created its copy, is not shown to "
                 + "be that copy (" + own.reason() + "). It was left untouched and is recorded as unresolved; nothing was "
                 + "archived.";
         log.warn("File operation {} blocked ({}): {}", op.operationId(), BlockedReason.STATE_UNKNOWN, message);
-        ctx.tx().executeWithoutResult(status -> {
-            OperationCopies.claimBecomesUnresolved(ctx, op, own);
-            if (!ctx.operations().transition(op.operationId(), op.state(), OperationState.BLOCKED, message,
-                    Map.of("blocked_reason", BlockedReason.STATE_UNKNOWN, "message", message))) {
-                status.setRollbackOnly();
+        work.apply("the unresolved copy of operation " + op.operationId(), () -> {
+            if (ctx.effects().owned()) {
+                ctx.contents().lock(op.contentId());
             }
+            OperationCopies.claimBecomesUnresolved(ctx, op, own);
+            return ctx.operations().transition(op.operationId(), op.state(), OperationState.BLOCKED, message,
+                    Map.of("blocked_reason", BlockedReason.STATE_UNKNOWN, "message", message));
         });
         return false;
     }
 
     // ---- exact duplicates (P2-B) ----------------------------------------------------------------
 
-    private boolean tryShare(FileOperation op, Path staged, Runnable guard) {
+    private boolean tryShare(Work work, FileOperation op, Path staged, Runnable guard) {
         for (FileContent candidate : ctx.contents().duplicateCandidates(op.expectedSize(), op.expectedSha256())) {
             if (candidate.currentPath() == null || usedByRestrictedFile(candidate.contentId())) {
                 // Never share with content a restricted File uses: the "identical bytes already stored"
@@ -440,36 +502,39 @@ public final class OperationProcessor {
                 continue;
             }
             if (!wasProtected) {
-                ctx.integrity().insertFindingIfNew(null, new IntegrityRepository.NewFinding(FindingKind.NOT_PROTECTED,
+                work.apply("a finding of operation " + op.operationId(), () -> {
+                    ctx.integrity().insertFindingIfNew(null, new IntegrityRepository.NewFinding(FindingKind.NOT_PROTECTED,
                         candidate.volumeId(), candidate.contentId(), candidate.currentGeneration(),
                         candidate.currentPath().value(), op.operationId(), null, null,
                         "Found while sharing an identical upload: the stored original had lost its read-only protection. "
                                 + "The worker re-applied it before the upload was reported as archived."));
+                    return true;
+                });
                 try {
                     ctx.faults().reach(FaultPoints.Point.BEFORE_PROTECT, op.operationId());
-                    SafeFiles.makeReadOnly(existing);
+                    protect(work, existing);
                     if (!SafeFiles.isReadOnly(existing)) {
-                        return block(op, BlockedReason.PROTECTION, "The identical stored original " + candidate.currentPath().value()
+                        return block(work, op, BlockedReason.PROTECTION, "The identical stored original " + candidate.currentPath().value()
                                 + " is still not protected read-only. The upload is not reported as archived.");
                     }
                 } catch (IOException e) {
-                    return block(op, BlockedReason.PROTECTION, "The identical stored original " + candidate.currentPath().value()
+                    return block(work, op, BlockedReason.PROTECTION, "The identical stored original " + candidate.currentPath().value()
                             + " is not protected read-only and protection could not be re-applied ("
                             + e.getClass().getSimpleName() + "). The upload is not reported as archived.");
                 }
             }
             guard.run();
-            if (commitShared(op, candidate, staged)) {
+            if (commitShared(work, op, candidate, staged)) {
                 return true;
             }
         }
         return false;
     }
 
-    private boolean commitShared(FileOperation op, FileContent verified, Path staged) {
+    private boolean commitShared(Work work, FileOperation op, FileContent verified, Path staged) {
         String mediaType = mediaTypeOf(staged);
         UUID contentId = verified.contentId();
-        Boolean done = ctx.tx().execute(status -> {
+        return work.apply("the shared publication of operation " + op.operationId(), () -> {
             // File before content (contract s.4.1; C6), as destruction does.
             if (op.parentFileId() != null) {
                 ctx.files().lock(op.parentFileId());
@@ -489,13 +554,11 @@ public final class OperationProcessor {
             set.put("outcome", "SHARED_CONTENT");
             if (!ctx.operations().transition(op.operationId(), OperationState.PROMOTING, OperationState.COMMITTED,
                     "byte-for-byte identical to stored content " + contentId + "; bytes shared, new File and provenance", set)) {
-                status.setRollbackOnly();
                 return false;
             }
             insertFile(op, fileId, contentId, mediaType, true);
             return true;
         });
-        return Boolean.TRUE.equals(done);
     }
 
     private boolean usedByRestrictedFile(UUID contentId) {
@@ -505,51 +568,51 @@ public final class OperationProcessor {
 
     // ---- PROMOTED ---------------------------------------------------------------------------------
 
-    private boolean verifyAndCommit(FileOperation op, Runnable guard) {
+    private boolean verifyAndCommit(Work work, FileOperation op, Runnable guard) {
         ManagedVolume volume;
         try {
             volume = ctx.openVolume(op.volumeId());
         } catch (ManagedVolume.VolumeUnavailableException e) {
-            return toWaiting(op, e);
+            return toWaiting(work, op, e);
         }
         Path target;
         ContentIo.Measurement m;
         try {
             target = volume.resolveExisting(PortableRelativePath.of(op.targetPath()));
             if (!Presence.exists(ctx, volume, target)) {
-                return block(op, BlockedReason.STATE_UNKNOWN, "The promoted copy at " + op.targetPath()
+                return block(work, op, BlockedReason.STATE_UNKNOWN, "The promoted copy at " + op.targetPath()
                         + " is no longer present; the state cannot be determined safely.");
             }
             if (!SafeFiles.isReadOnly(target)) {
-                SafeFiles.makeReadOnly(target);
+                protect(work, target);
             }
             m = ContentIo.measure(target);
         } catch (SafeFiles.UnsafePathException e) {
-            return block(op, BlockedReason.UNSAFE_PATH, "The stored copy's location is a link or reparse point.");
+            return block(work, op, BlockedReason.UNSAFE_PATH, "The stored copy's location is a link or reparse point.");
         } catch (IOException e) {
-            return ioProblem(op, e);
+            return ioProblem(work, op, e);
         }
         if (!matchesExpected(op, m)) {
-            return block(op, BlockedReason.VERIFY_MISMATCH, "The stored copy did not verify (" + m.size()
+            return block(work, op, BlockedReason.VERIFY_MISMATCH, "The stored copy did not verify (" + m.size()
                     + " bytes, SHA-256 " + m.sha256() + "). Nothing was committed; the copy was left in place.");
         }
         try {
             ctx.faults().reach(FaultPoints.Point.AFTER_VERIFY_BEFORE_COMMIT, op.operationId());
         } catch (IOException e) {
-            return ioProblem(op, e);
+            return ioProblem(work, op, e);
         }
         guard.run();
         if (op.kind() != OperationKind.REPAIR) {
-            return commitNewContent(op, MediaTypes.sniff(m.head()));
+            return commitNewContent(work, op, MediaTypes.sniff(m.head()));
         }
         Superseded old;
         try {
             old = inspectSuperseded(op, volume);
             ctx.faults().reach(FaultPoints.Point.AFTER_SUPERSEDED_INSPECTION, op.operationId());
         } catch (IOException e) {
-            return ioProblem(op, e);
+            return ioProblem(work, op, e);
         }
-        return commitRepair(op, old);
+        return commitRepair(work, op, old);
     }
 
     /** What occupies the location of the generation a repair supersedes, looked at just before the commit. */
@@ -575,12 +638,11 @@ public final class OperationProcessor {
         return new Superseded(content.currentGeneration(), true, ObjectIdentity.of(probe.attributes(), ContentIo.measure(at)));
     }
 
-    private boolean commitNewContent(FileOperation op, String mediaType) {
-        Boolean done = ctx.tx().execute(status -> {
+    private boolean commitNewContent(Work work, FileOperation op, String mediaType) {
+        return work.apply("the publication of operation " + op.operationId(), () -> {
             UUID fileId = GlobalIds.newId();
             if (!ctx.operations().transition(op.operationId(), OperationState.PROMOTED, OperationState.COMMITTED,
                     "verified and committed", Map.of("file_id", fileId, "outcome", "NEW_CONTENT"))) {
-                status.setRollbackOnly();
                 return false;
             }
             Instant now = ctx.clock().instant();
@@ -591,7 +653,6 @@ public final class OperationProcessor {
             insertFile(op, fileId, op.contentId(), mediaType, false);
             return true;
         });
-        return Boolean.TRUE.equals(done);
     }
 
     private void insertFile(FileOperation op, UUID fileId, UUID contentId, String mediaType, boolean shared) {
@@ -633,39 +694,37 @@ public final class OperationProcessor {
                 ChangeKinds.CREATED, fields, null);
     }
 
-    private boolean commitRepair(FileOperation op, Superseded inspected) {
-        Boolean done = ctx.tx().execute(status -> {
+    private boolean commitRepair(Work work, FileOperation op, Superseded inspected) {
+        return work.apply("the publication of repair " + op.operationId(), () -> {
             if (!ctx.operations().transition(op.operationId(), OperationState.PROMOTED, OperationState.COMMITTED,
                     "repaired generation " + op.targetGeneration() + " verified against the authoritative SHA-256",
                     Map.of("outcome", "REPAIRED"))) {
-                status.setRollbackOnly();
                 return false;
             }
             FileContent content = ctx.contents().lock(op.contentId()).orElseThrow();
             if (content.state() != ContentState.MISSING && content.state() != ContentState.DAMAGED) {
-                status.setRollbackOnly();
                 return false;
             }
             int old = content.currentGeneration();
             if (old != inspected.generation()) {
-                status.setRollbackOnly();
                 return false;
             }
+            FileContentRepository.Generation superseded = ctx.contents().generation(content.contentId(), old).orElseThrow();
+            // Retiring a location ends every claim on it (V0015).
+            work.requireTakingPart(() -> ctx.operations().ownersOf(superseded.volumeId(), superseded.storagePath()));
             // V0018 audit: the superseded location is retired by what is physically there. Nothing there: MISSING
             // (truly absent). Anything there - the damaged copy, or something that appeared where the bytes left -
             // cannot be shown to be the archive's (an observed mismatch identifies nothing), so it is UNRESOLVED:
             // left untouched, recorded durably, never moved or deleted without trusted evidence.
-            boolean vacated = ctx.contents().generations(content.contentId()).stream()
-                    .anyMatch(g -> g.generation() == old && g.vacated());
+            boolean vacated = superseded.vacated();
             if (inspected.present()) {
-                FileContentRepository.Generation g = ctx.contents().generation(content.contentId(), old).orElseThrow();
-                ctx.unresolved().recordIfAbsent(new UnresolvedObjectRepository.NewEntry(g.volumeId(), g.storagePath(),
+                ctx.unresolved().recordIfAbsent(new UnresolvedObjectRepository.NewEntry(superseded.volumeId(), superseded.storagePath(),
                         content.contentId(), old, op.operationId(),
                         vacated ? UnresolvedObjectRepository.Kind.OBJECT_AT_VACATED_LOCATION
                                 : UnresolvedObjectRepository.Kind.DAMAGED_COPY,
                         inspected.observed(),
                         "Repair " + op.operationId() + " superseded generation " + old + " (content " + content.state()
-                                + "). An object is at " + g.storagePath() + " that the archive cannot identify as its copy"
+                                + "). An object is at " + superseded.storagePath() + " that the archive cannot identify as its copy"
                                 + (vacated ? " (the archive recorded the bytes leaving this location)" : "")
                                 + ". It was left untouched. An Administrator may attest that it is the archive's damaged "
                                 + "copy (it is then moved to quarantine) or that it is not (it is released)."));
@@ -693,26 +752,28 @@ public final class OperationProcessor {
             }
             return true;
         });
-        return Boolean.TRUE.equals(done);
     }
 
     // ---- COMMITTED ------------------------------------------------------------------------------
 
-    private boolean finish(FileOperation op) {
+    private boolean finish(Work work, FileOperation op) {
         try {
             ctx.faults().reach(FaultPoints.Point.AFTER_COMMIT_BEFORE_CLEANUP, op.operationId());
         } catch (IOException e) {
-            return ioProblem(op, e);
+            return ioProblem(work, op, e);
         }
-        if (op.kind() == OperationKind.REPAIR && !quarantineSuperseded(op)) {
+        if (op.kind() == OperationKind.REPAIR && !quarantineSuperseded(work, op)) {
             return false;
         }
         StagingArea staging = ctx.requireStaging();
-        deleteStaging(op.operationId(), staging);
-        boolean done = ctx.operations().transition(op.operationId(), OperationState.COMMITTED, OperationState.COMPLETED,
-                op.kind() == OperationKind.REPAIR ? "repair complete" : "safely archived");
+        StagedUploads.remove(ctx, work, op.operationId(), staging);
+        boolean done = move(work, op, OperationState.COMMITTED, OperationState.COMPLETED,
+                op.kind() == OperationKind.REPAIR ? "repair complete" : "safely archived", Map.of());
         if (done && op.kind() == OperationKind.INGEST && op.fileId() != null && ctx.settings().cacheDirectory().isPresent()) {
-            ctx.enqueue(PreservationContext.JOB_THUMBNAIL, op.fileId());
+            work.apply("the thumbnail request of operation " + op.operationId(), () -> {
+                ctx.enqueue(PreservationContext.JOB_THUMBNAIL, op.fileId());
+                return true;
+            });
         }
         return false;
     }
@@ -723,7 +784,7 @@ public final class OperationProcessor {
      * interrupted move recorded earlier is settled under its own rules, and then the location is retired by what
      * is there - MISSING if nothing, otherwise UNRESOLVED with a durable record, untouched.
      */
-    private boolean quarantineSuperseded(FileOperation op) {
+    private boolean quarantineSuperseded(Work work, FileOperation op) {
         List<FileContentRepository.Generation> pending = ctx.contents().generations(op.contentId()).stream()
                 .filter(g -> g.state() == GenerationState.QUARANTINE_PENDING).toList();
         if (pending.isEmpty()) {
@@ -733,7 +794,7 @@ public final class OperationProcessor {
         try {
             volume = ctx.openVolume(op.volumeId());
         } catch (ManagedVolume.VolumeUnavailableException e) {
-            ctx.operations().note(op.operationId(), "superseded generation awaits retirement: " + e.getMessage());
+            note(work, op, "superseded generation awaits retirement: " + e.getMessage());
             return false;
         }
         for (FileContentRepository.Generation g : pending) {
@@ -755,7 +816,15 @@ public final class OperationProcessor {
                 UnresolvedObjectRepository.Identity observed = present && probe.attributes().isRegularFile()
                         && !SafeFiles.isLinkOrReparsePoint(probe.path())
                         ? ObjectIdentity.of(probe.attributes(), ContentIo.measure(probe.path())) : null;
-                ctx.tx().executeWithoutResult(status -> {
+                work.apply("the retirement of a generation by operation " + op.operationId(), () -> {
+                    if (ctx.effects().owned()) {
+                        ctx.contents().lock(g.contentId());
+                        if (ctx.contents().generation(g.contentId(), g.generation()).orElseThrow().state()
+                                != GenerationState.QUARANTINE_PENDING) {
+                            return true; // retired meanwhile
+                        }
+                    }
+                    work.requireTakingPart(() -> ctx.operations().ownersOf(g.volumeId(), g.storagePath()));
                     if (present) {
                         ctx.unresolved().recordIfAbsent(new UnresolvedObjectRepository.NewEntry(g.volumeId(), g.storagePath(),
                                 g.contentId(), g.generation(), op.operationId(), UnresolvedObjectRepository.Kind.DAMAGED_COPY,
@@ -766,12 +835,13 @@ public final class OperationProcessor {
                     }
                     ctx.contents().setGenerationState(g.contentId(), g.generation(), GenerationState.QUARANTINE_PENDING,
                             present ? GenerationState.UNRESOLVED : GenerationState.MISSING, null);
+                    return true;
                 });
-                ctx.operations().note(op.operationId(), "superseded generation " + g.generation() + (present
+                note(work, op, "superseded generation " + g.generation() + (present
                         ? " is recorded as unresolved; the object at " + g.storagePath() + " was left untouched"
                         : " was no longer present"));
             } catch (IOException e) {
-                ctx.operations().note(op.operationId(), "superseded generation " + g.generation()
+                note(work, op, "superseded generation " + g.generation()
                         + " could not be retired yet (" + e.getClass().getSimpleName()
                         + (e.getMessage() == null ? "" : ": " + e.getMessage()) + "); it remains accounted for");
                 return false;
@@ -782,41 +852,59 @@ public final class OperationProcessor {
 
     // ---- WAITING_FOR_VOLUME / final ----------------------------------------------------------------
 
-    private boolean resume(FileOperation op) {
+    private boolean resume(Work work, FileOperation op) {
         try {
             ctx.openVolume(op.volumeId());
         } catch (ManagedVolume.VolumeUnavailableException e) {
             return false;
         }
         OperationState next = op.targetPath() == null ? OperationState.STAGED : OperationState.PROMOTING;
-        return ctx.operations().transition(op.operationId(), OperationState.WAITING_FOR_VOLUME, next,
-                "volume available again; resuming");
+        return move(work, op, OperationState.WAITING_FOR_VOLUME, next, "volume available again; resuming", Map.of());
     }
 
-    private boolean cleanupFinal(FileOperation op) {
+    private boolean cleanupFinal(Work work, FileOperation op) {
         // The staged upload is the evidence of a copy the operation still owns (OperationCopies): kept until then.
         if (op.state().isFinal() && op.stagingName() != null && !op.stagingCleaned() && !op.targetCreated()) {
-            ctx.staging().ifPresent(staging -> deleteStaging(op.operationId(), staging));
+            ctx.staging().ifPresent(staging -> StagedUploads.remove(ctx, work, op.operationId(), staging));
         }
         return false;
     }
 
     // ---- helpers --------------------------------------------------------------------------------
 
+    /** A transition that is a transaction of its own. */
+    private boolean move(Work work, FileOperation op, OperationState from, OperationState to, String detail,
+                         Map<String, Object> set) {
+        return work.apply("operation " + op.operationId() + " from " + from + " to " + to,
+                () -> ctx.operations().transition(op.operationId(), from, to, detail, set));
+    }
+
+    private void note(Work work, FileOperation op, String text) {
+        work.apply("a note on operation " + op.operationId(), () -> {
+            ctx.operations().note(op.operationId(), text);
+            return true;
+        });
+    }
+
+    private static void protect(Work work, Path object) throws IOException {
+        work.protection(() -> {
+            SafeFiles.makeReadOnly(object);
+            return null;
+        });
+    }
+
     private boolean matchesExpected(FileOperation op, ContentIo.Measurement m) {
         return op.expectedSize() != null && m.size() == op.expectedSize() && m.sha256().equals(op.expectedSha256());
     }
 
-    private boolean toWaiting(FileOperation op, ManagedVolume.VolumeUnavailableException e) {
-        ctx.operations().transition(op.operationId(), op.state(), OperationState.WAITING_FOR_VOLUME,
-                e.getMessage(), Map.of("message", e.getMessage()));
+    private boolean toWaiting(Work work, FileOperation op, ManagedVolume.VolumeUnavailableException e) {
+        move(work, op, op.state(), OperationState.WAITING_FOR_VOLUME, e.getMessage(), Map.of("message", e.getMessage()));
         return false;
     }
 
-    private boolean block(FileOperation op, BlockedReason reason, String message) {
+    private boolean block(Work work, FileOperation op, BlockedReason reason, String message) {
         log.warn("File operation {} blocked ({}): {}", op.operationId(), reason, message);
-        ctx.operations().transition(op.operationId(), op.state(), OperationState.BLOCKED, message,
-                Map.of("blocked_reason", reason, "message", message));
+        move(work, op, op.state(), OperationState.BLOCKED, message, Map.of("blocked_reason", reason, "message", message));
         return false;
     }
 
@@ -824,25 +912,15 @@ public final class OperationProcessor {
      * An I/O failure during an attempt. If the volume has become unavailable the operation waits for
      * it (TX-004, TX-008); otherwise the failure propagates so the job is retried and stays visible.
      */
-    private boolean ioProblem(FileOperation op, IOException e) {
+    private boolean ioProblem(Work work, FileOperation op, IOException e) {
         try {
             ctx.openVolume(op.volumeId());
         } catch (ManagedVolume.VolumeUnavailableException unavailable) {
-            return toWaiting(op, unavailable);
+            return toWaiting(work, op, unavailable);
         }
-        ctx.operations().note(op.operationId(), "attempt failed: " + e.getClass().getSimpleName()
+        note(work, op, "attempt failed: " + e.getClass().getSimpleName()
                 + (e.getMessage() == null ? "" : ": " + e.getMessage()));
         throw new FileOperationFailedException(op.operationId(), e);
-    }
-
-    private void deleteStaging(UUID operationId, StagingArea staging) {
-        try {
-            if (staging.delete(operationId)) {
-                ctx.operations().markStagingCleaned(operationId);
-            }
-        } catch (IOException e) {
-            log.warn("Staged temporary of operation {} could not be removed yet; recovery will retry", operationId);
-        }
     }
 
     private static String mediaTypeOf(Path file) {

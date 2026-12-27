@@ -4,6 +4,7 @@ import org.genealogyarchive.data.ContainedTransactionManager;
 import org.genealogyarchive.data.ContaminatedConnections;
 import org.genealogyarchive.data.OperationLocks;
 import org.genealogyarchive.data.OutermostTransactions;
+import org.postgresql.util.PSQLException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -24,9 +25,14 @@ import java.util.function.Function;
 /**
  * Outermost READ COMMITTED transactions whose COMMIT outcome is never guessed (contract s.5.4 T-2). Each one first
  * records its own backend {@code (pid, backend_start)}, in memory and in the log. If COMMIT was requested and anything
- * but its success came back, the transaction ends with {@link CommitUnknown}, whatever the error says (Spring, for one,
- * reports such a transaction as rolled back), and its connection is aborted rather than returned for reuse. An error
- * before COMMIT was requested is an ordinary rollback and propagates unchanged.
+ * but its success or its rejection by the server came back, the transaction ends with {@link CommitUnknown}, whatever the
+ * error says (Spring, for one, reports such a transaction as rolled back), and its connection is aborted rather than
+ * returned for reuse. An error before COMMIT was requested is an ordinary rollback and propagates unchanged, and so does a
+ * rejection.
+ *
+ * <p>A rejection is the server's own ERROR reply to the COMMIT, for example from a deferred constraint. PostgreSQL then has
+ * aborted the transaction: it has no ERROR to report once the commit is recorded. Everything else stays unknown: an error
+ * the driver raised itself, a lost connection, and the FATAL or PANIC with which a backend ends.
  *
  * <p>Whether COMMIT is requested at all is decided by the {@link CommitPermit}, immediately before the request, after the
  * action and every callback before the commit (finding 66-01 and the OD-4 supplement). If it refuses by throwing, COMMIT is
@@ -116,12 +122,26 @@ final class OwnTransactions {
                 return result;
             });
         } catch (RuntimeException | Error e) {
+            if (attempt.rejected) {
+                LOG.warn("The server rejected the COMMIT of {}; it is rolled back; backend {}", operation, attempt.backend, e);
+                throw e;
+            }
             if (attempt.commitRequested) {
                 LOG.warn("The COMMIT outcome of {} is unknown; backend {}", operation, attempt.backend, e);
                 throw new CommitUnknown(operation, attempt.backend, e);
             }
             throw e;
         }
+    }
+
+    /** @param failure of the JDBC COMMIT itself. The severity is compared as sent; a localized one is not recognized. */
+    private static boolean rejectedByServer(Throwable failure) {
+        for (Throwable t = failure; t != null; t = t.getCause()) {
+            if (t instanceof PSQLException e) {
+                return e.getServerErrorMessage() != null && "ERROR".equals(e.getServerErrorMessage().getSeverity());
+            }
+        }
+        return false;
     }
 
     private BackendId ownBackend() {
@@ -145,7 +165,12 @@ final class OwnTransactions {
                 attempt.commitRequested = false; // and never will be: this is a known rollback
                 throw refused;
             }
-            super.doCommit(status);
+            try {
+                super.doCommit(status);
+            } catch (RuntimeException e) {
+                attempt.rejected = rejectedByServer(e);
+                throw e;
+            }
         }
     }
 
@@ -154,6 +179,7 @@ final class OwnTransactions {
         private BackendId backend;
         private Connection connection;
         private boolean commitRequested;
+        private boolean rejected;
 
         private Attempt(String operation) {
             this.operation = operation;

@@ -25,7 +25,8 @@ import java.util.UUID;
 
 /**
  * Shared dependencies of the preservation services: repositories, the installation's volume roots,
- * staging and cache locations, transactions, change recording, job queue, clock and fault points.
+ * staging and cache locations, transactions, change recording, job queue, clock, fault points and how the ingest and
+ * repair services act on an operation.
  */
 public record PreservationContext(
         FileOperationRepository operations,
@@ -44,7 +45,8 @@ public record PreservationContext(
         VolumeRoots roots,
         FileSettings settings,
         Clock clock,
-        FaultPoints faults) {
+        FaultPoints faults,
+        OperationEffects effects) {
 
     public static final String JOB_INGEST = "file.ingest";
     public static final String JOB_DESTROY = "file.destroy";
