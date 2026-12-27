@@ -93,6 +93,13 @@ C7, WP1 and Gate C remain NOT ACCEPTED.
 implementation review), at `33f541a`; GAS-P4-038 and GAS-P4-039 are closed. The same assignment records **D-2 adopted for
 the product migrator** and releases bounded increment **C8** (migration integrity, GAS-P4-037 and GAS-P4-040). See the
 entry below. C8, WP1 and Gate C remain NOT ACCEPTED.
+**Gate C increment C8** was **ACCEPTED** by the owner on 2026-12-26 (D4-46 Assignment 79, on the Assignment 78 independent
+implementation review), at `c4dfc65`; GAS-P4-037 and GAS-P4-040 are closed. The same assignment releases bounded increment
+**C9** (ingest and repair windows over durable ownership, isolated development only). See the entry below.
+**Gate C increment C9** was **ACCEPTED** by the owner on 2026-12-27 (D4-46 Assignment 83, on the Assignment 82 independent
+confirmation), at `4f0a62b`, within its isolated development scope; findings 80-01 and 80-02 are closed. The same assignment
+releases bounded increment **C10** (ordinary-product durability, GAS-P4-041 and GAS-P4-043). See the entry below. C10, WP1
+and Gate C remain NOT ACCEPTED.
 
 Approval of the decisions does **not** authorize implementation. Phase 4 coding still requires a separate owner
 instruction. See [`PHASE-4-PLAN.md`](PHASE-4-PLAN.md).
@@ -1467,6 +1474,46 @@ preparation, empirical qualification or expenditure.
 **Holds after this entry:** C1 to C8 ACCEPTED (exact scopes). C9, WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY
 ACCEPTED (D4-50A only). AU-9: NOT AUTHORIZED. WP2: HOLD. GAS-P4-004: OPEN. All D4-50B and D4-50D fail-closed routes
 remain in force.
+
+---
+
+## Owner acceptance (2026-12-27, D4-46 Assignment 83): Gate C increment C9, 80-01 and 80-02 closed, and the C10 release
+
+The owner accepted Assignment 82 and its verdict: `Gate-C-D4-46-Assignment-82-Focused-Independent-C9-Durability-Confirmation.md` (7,857 bytes, SHA-256
+`646a2e25067d193a45cdcb8ef7f0247bd8f75812d0a44ae363c18501e95ffcd2`).
+
+- **C9: ACCEPTED** at exactly `4f0a62b8cea042c7c8273587f57e611fbb39811d` (corrected), within its released scope: the
+  isolated ingest and repair windows. No further C9 review is required.
+- **Findings 80-01 and 80-02: CLOSED.**
+- **C9 stays structurally isolated.** The implementation with durable ownership is a test source; no product entry point,
+  wiring or setting can select it (D4-51). This acceptance activates nothing.
+
+**Evidence and its limits (Assignment 82).** CI run `52101593477`: 1,383 tests in each of four cells (692 unit, 691
+integration). The counts rest on the supplied comparison of the test reports; the reviewer did not recount the raw XML.
+Exceptions stand in for failed durability calls: no physical fault, platform guarantee or hosted rerun is claimed. Two
+staging controls and the ancestor control model the former release rule; they do not run the former executable. The
+architecture rule guards the named calls in seven classes and does not claim to find future helpers. On Windows a
+directory flush is a no-op, and a protected file reopened for reading gives no independent assurance of a renewed force.
+Historical durability, storage errors reported late despite a later successful call, and shared protection against
+destruction remain inherited-state or qualification obligations.
+
+**C10 released:** GAS-P4-041 and GAS-P4-043 together, as bounded by the Assignment 83 commission: staging, promotion and
+retry durability of the ordinary product, reusing the C9 storage primitives, with one consolidated independent
+implementation review. The stronger C9 rule stays: a durability failure within an ownership interval is not cleared by later
+success. The ordinary product gets no token protocol and no durability journal.
+
+**Still outstanding.** *Preservation:* Group 3 and Group 4 conversion (quarantine, administration, integrity, destruction),
+retirement of legacy pending generations and Wh1b coverage, the implicit-lock audit. *Recovery:* reclaim and the settlement
+of unknown outcomes; a kept token can strand work until then. *Maintenance:* maintenance entry, control-schema migration and
+the migration-corpus obligations of the Assignment 79 entry. *Qualification:* the exact OD-6 grants, OD-8 host verification,
+platform and storage qualification. *Activation:* every step of D4-51F.
+
+**Not released:** product control-schema migration, wiring or activation of durable ownership, automatic reclaim, further
+preservation-window conversion, persistent preparation, formal Gate B execution, empirical qualification or expenditure.
+
+**Holds after this entry:** C1 to C9 ACCEPTED (exact scopes). C10, WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED
+(D4-50A only). AU-9: NOT AUTHORIZED. WP2: HOLD. GAS-P4-004, GAS-P4-041, GAS-P4-042 and GAS-P4-043: OPEN. All D4-50B and
+D4-50D fail-closed routes remain in force.
 
 ---
 

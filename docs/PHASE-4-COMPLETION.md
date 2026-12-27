@@ -191,3 +191,24 @@ not a phase completion report, and it does not accept Phase 4, WP1, Gate C or an
    settled. The corpus is not authenticated, and COPY or nontransactional scripts are not yet excluded.
 7. **Unresolved specification questions.** None.
 8. **Deviations.** Integration tests ran only in CI.
+
+### Increment C9: ingest and repair windows over durable ownership (ACCEPTED, isolated development scope)
+
+| | |
+|---|---|
+| Owner disposition | **ACCEPTED** within its isolated development scope (D4-46 Assignment 83, 2026-12-27; `PHASE-4-DECISIONS.md`). Findings 80-01 and 80-02 are closed. |
+| Accepted executable | `4f0a62b8cea042c7c8273587f57e611fbb39811d` on `phase-4` |
+| Independent review | Assignment 80 (11,577 bytes, SHA-256 `0e45319e58af3ae7024c7dd894a5b512a080f9fdfc84f03192fc071dfd318081`), two findings; Assignment 82 confirmation (7,857 bytes, SHA-256 `646a2e25067d193a45cdcb8ef7f0247bd8f75812d0a44ae363c18501e95ffcd2`), both resolved |
+| Builder record | Assignment 81 (11,692 bytes, SHA-256 `b9586e0eaee07958abee6732a6f7c963fcb7ceaf3121d5c5acc133b1504cd97e`) |
+
+1. **Implemented.** The ingest and repair services act through `OperationEffects`. The product has only the accepted
+   advisory-lock implementation; the one with durable ownership is a test source, in an isolated assembly.
+2. **Schema/migration changes.** None.
+3. **File/storage behavior.** In the isolated assembly, a required force or flush that fails keeps the operation's token.
+4. **Acceptance tests.** `C9IngestRepairIT`, `OwnTransactionsTest`, `SafeFilesTest` and architecture rules.
+5. **Results.** CI run `52101593477`, attempt 1: Linux and Windows × PostgreSQL 16 and 18, 1,383 tests per cell (692 unit,
+   691 integration), 0 failures. Local (Windows 10, JDK 21): 692 unit tests pass; no local PostgreSQL.
+6. **Known limitations.** Failures are injected at the call. Windows flushes no directory. Without reclaim, a kept token
+   strands its operation. GAS-P4-004 and GAS-P4-042 stay open.
+7. **Unresolved specification questions.** None.
+8. **Deviations.** Integration tests ran only in CI.

@@ -325,7 +325,15 @@ only too short never needed to be durable, and still releases after its removal.
 **Evidence.** `C9IngestRepairIT`, `a81_80_01_...`, for uploads and repair uploads; the negative control forgets failed
 durability, as the reviewed code did, and releases. CI identities are in the Assignment 81 record.
 
-**Status.** **OPEN** pending focused independent confirmation and owner disposition.
+**Status before Assignment 82 (superseded).** OPEN pending focused independent confirmation and owner disposition.
+
+**Independent confirmation (Assignment 82).** Closed at the implementation gate, at
+`4f0a62b8cea042c7c8273587f57e611fbb39811d`. Report:
+`Gate-C-D4-46-Assignment-82-Focused-Independent-C9-Durability-Confirmation.md` (7,857 bytes, SHA-256
+`646a2e25067d193a45cdcb8ef7f0247bd8f75812d0a44ae363c18501e95ffcd2`).
+
+**Owner disposition (Assignment 83, 2026-12-27).** **CLOSED.** C9 is accepted within its isolated development scope. The
+finding text above is unchanged.
 
 ### 80-02
 
@@ -348,4 +356,12 @@ Also, createOwned:210–215 observes CREATE_NEW and records target_created in th
 negative control releases, and a fresh worker publishes. `ArchitectureTest` and `SafeFilesTest`, one test each. CI
 identities are in the Assignment 81 record. The same weakness in the ordinary product is GAS-P4-043 in `issues.md`.
 
-**Status.** **OPEN** pending focused independent confirmation and owner disposition.
+**Status before Assignment 82 (superseded).** OPEN pending focused independent confirmation and owner disposition.
+
+**Independent confirmation (Assignment 82).** Closed at the implementation gate, at
+`4f0a62b8cea042c7c8273587f57e611fbb39811d`. Report:
+`Gate-C-D4-46-Assignment-82-Focused-Independent-C9-Durability-Confirmation.md` (7,857 bytes, SHA-256
+`646a2e25067d193a45cdcb8ef7f0247bd8f75812d0a44ae363c18501e95ffcd2`).
+
+**Owner disposition (Assignment 83, 2026-12-27).** **CLOSED.** C9 is accepted within its isolated development scope. The
+finding text above is unchanged.
