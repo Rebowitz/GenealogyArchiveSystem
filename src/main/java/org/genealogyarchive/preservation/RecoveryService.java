@@ -91,7 +91,8 @@ public final class RecoveryService {
         for (FileContent content : ctx.contents().presentButRecordedMissing()) {
             try {
                 if (ContentChanges.apply(ctx, "the recorded absence of content " + content.contentId(), content, null, scope ->
-                        ctx.contents().setState(content.contentId(), content.state(), ContentState.MISSING))) {
+                        stillRecordedMissing(content)
+                                && ctx.contents().setState(content.contentId(), content.state(), ContentState.MISSING))) {
                     log.warn("Content {} had an open MISSING finding but was still {}; recorded as MISSING", content.contentId(),
                             content.state());
                 }
@@ -102,6 +103,12 @@ public final class RecoveryService {
         }
         // GAS-P2-008: finish quarantine moves interrupted between the move and its record.
         new QuarantineMoves(ctx).reconcileAll();
+    }
+
+    /** With durable ownership, under the content's lock: a verification may have resolved the finding meanwhile (F5-3). */
+    private boolean stillRecordedMissing(FileContent content) {
+        return !ctx.effects().owned() || ctx.contents().presentButRecordedMissing().stream()
+                .anyMatch(c -> c.contentId().equals(content.contentId()));
     }
 
     /** @return false if the cleanup is still pending: someone else may be working on the operation, or the removal failed */

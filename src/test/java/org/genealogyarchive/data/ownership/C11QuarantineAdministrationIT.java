@@ -241,7 +241,7 @@ class C11QuarantineAdministrationIT extends IsolatedPreservationHarness {
             return;
         }
         for (int i = 0; i < 2; i++) {
-            process(old);
+            ioProblem(old);
             assertThat(op(newer).targetCreated()).isTrue();
             assertThat(entry(old).state()).isEqualTo(QuarantineRepository.State.INTENDED);
             assertThat(Files.notExists(at(source))).as("nothing moved for it").isEqualTo(moved);
@@ -743,19 +743,44 @@ class C11QuarantineAdministrationIT extends IsolatedPreservationHarness {
         isolated.recovery().runOnce();
         assertThat(contentState(f)).as("the finding stays open").isEqualTo(ContentState.ACTIVE);
         admitted.release(held);
-        // The repair itself cannot be published while the content reads ACTIVE; the same pass then records the absence.
+        List<ContentState> found = new ArrayList<>();
+        fx.faults.arm(Point.AFTER_VERIFY_BEFORE_COMMIT, id -> found.add(contentState(f)));
         isolated.recovery().runOnce();
-        assertThat(contentState(f)).isEqualTo(ContentState.MISSING);
-        isolated.recovery().runOnce();
+        assertThat(found).as("recorded before the repair is published, which needs it").containsExactly(ContentState.MISSING);
         assertThat(op(repair).state()).isEqualTo(OperationState.COMPLETED);
+        assertThat(contentState(f)).isEqualTo(ContentState.ACTIVE);
+        assertThat(generation(f.contentId(), 1)).isEqualTo(GenerationState.MISSING);
+    }
+
+    /** F5-3: the finding is resolved by a verification after recovery read it; the content's state alone does not show that. */
+    @Test
+    void c11_rec_absenceThatWasResolvedMeanwhileIsNotRecorded() throws IOException {
+        byte[] bytes = b("letter");
+        ArchivalFile f = missing(bytes);
+        sql.sql("UPDATE gas.file_content SET state = 'ACTIVE' WHERE content_id = :c").param("c", f.contentId()).update();
+        Files.write(fx.storedPath(f), bytes);
+        List<String> attempts = new ArrayList<>();
+        effects.beforeTransaction = what -> {
+            if (what.startsWith("the recorded absence")) {
+                attempts.add(what);
+                assertThat(ordinarily(() -> fx.preservation().integrity().reverify(f.contentId(), "admin1")).booleanValue()).isTrue();
+            }
+        };
+        isolated.recovery().runOnce();
+        assertThat(attempts).hasSize(1);
         assertThat(contentState(f)).isEqualTo(ContentState.ACTIVE);
     }
 
     // ---- superseded repairs (GAS-P4-042) ----------------------------------------------------------------------------------------
 
+    /**
+     * A repair that stopped just before its commit. Its first copy was interrupted and planned anew, so another repair does not
+     * plan the same generation, which the accepted planner otherwise gives to both (GAS-P4-004).
+     */
     private UUID verifiedRepair(ArchivalFile f, byte[] bytes) {
         UUID id = ordinarily(() -> fx.preservation().repair().receive(fx.admin, f.contentId(), "good.tif", bytes.length,
                 new java.io.ByteArrayInputStream(bytes))).operationId();
+        crash(Point.DURING_COPY, () -> fx.process(id));
         crash(Point.AFTER_VERIFY_BEFORE_COMMIT, () -> fx.process(id));
         assertThat(op(id).state()).isEqualTo(OperationState.PROMOTED);
         return id;
@@ -765,7 +790,7 @@ class C11QuarantineAdministrationIT extends IsolatedPreservationHarness {
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void c11_042_aSupersededRepairIsBlockedWithItsClaimUntilItIsCancelled(boolean owned) throws IOException {
-        byte[] bytes = b("parish register");
+        byte[] bytes = large();
         ArchivalFile f = missing(bytes);
         UUID late = verifiedRepair(f, bytes);
         UUID other = ordinarily(() -> fx.preservation().repair().receive(fx.admin, f.contentId(), "good.tif", bytes.length,
@@ -776,8 +801,11 @@ class C11QuarantineAdministrationIT extends IsolatedPreservationHarness {
         Path original = fx.storedPath(f);
         assertThat(copy).isNotEqualTo(original);
         for (int i = 0; i < 2; i++) {
-            boolean done = owned ? process(late) : ordinarily(() -> fx.preservation().processor().process(late, () -> { }));
-            assertThat(done).isFalse();
+            if (owned) {
+                process(late);
+            } else {
+                ordinarily(() -> fx.process(late));
+            }
             assertThat(op(late).state()).isEqualTo(OperationState.BLOCKED);
             assertThat(op(late).blockedReason()).isEqualTo(BlockedReason.STATE_UNKNOWN);
             assertThat(op(late).message()).contains(other.toString(), op(late).targetPath(), "Cancel");
@@ -805,14 +833,14 @@ class C11QuarantineAdministrationIT extends IsolatedPreservationHarness {
     /** Content that is healthy again for another reason proves no completed repair: the operation is not blocked as superseded. */
     @Test
     void c11_042_onlyACompletedRepairSupersedes() throws IOException {
-        byte[] bytes = b("parish register");
+        byte[] bytes = large();
         ArchivalFile f = missing(bytes);
         UUID late = verifiedRepair(f, bytes);
         Files.write(fx.storedPath(f), bytes);
         SafeFiles.makeReadOnly(fx.storedPath(f));
         scan("FULL");
         assertThat(contentState(f)).isEqualTo(ContentState.ACTIVE);
-        assertThat(process(late)).isFalse();
+        process(late);
         assertThat(op(late).state()).isEqualTo(OperationState.PROMOTED);
         assertThat(op(late).targetCreated()).isTrue();
     }
