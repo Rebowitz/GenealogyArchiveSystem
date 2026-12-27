@@ -215,6 +215,21 @@ LP-15(a) characterises it.
 **Proposed fix (not applied).** P2-8g: monotonic generation planning (Wh1) and the OPEN-record check in
 `createOwned` under Ct(X) Sh (Wh2).
 
+**[Gate C increment C9, 2026-12-27]** Prevention developed in the isolated assembly only (D4-46 Assignment 79).
+- **Wh1.** With durable ownership, a repair plans its generation in one transaction that holds the operation row and then
+  the content row. The number is one above every generation ever stored or planned, whatever the state of the operation
+  that planned it. An exhausted numbering blocks the operation.
+- **Wh2.** Before it creates its copy, a repair re-reads its plan and looks for an open unresolved record at the target,
+  holding the content row. If either stands in the way, nothing is created and the operation blocks (COLLISION).
+- **The defect in planning is reproduced:** the accepted planner gives two unfinished repairs of one content the same
+  generation (control in `c9_gen_aPlannedGenerationIsNeverPlannedAgain`).
+- **Not done:** the settlement (Wa2, `QuarantineMoves.settle`), which releases the claim, and the handling of overlaps that
+  exist already. The new plan after a partial copy (Wh1b) uses the same reservation, but is reached only through a
+  quarantine move, which the isolated assembly refuses; so it is not exercised there.
+- **The product is unchanged:** its planner and settlement still behave as described above.
+
+Status: **still OPEN** until the complete mechanism, including settlement, is independently established.
+
 ## GAS-P4-005: MINOR. An older web process keeps writing against a newer schema (accepted Phase 1–2 code)
 
 | | |
@@ -399,3 +414,36 @@ Status: **still OPEN**, pending the consolidated independent C8 review and owner
 
 **[Owner disposition, 2026-12-26, D4-46 Assignment 79]** Status: **CLOSED** for the released product migrator and the
 current transactional corpus, on the Assignment 78 independent review of `c4dfc65`.
+
+## GAS-P4-041: MINOR. A staged upload's directory entry is not flushed before the upload is recorded as staged (accepted code)
+
+| | |
+|---|---|
+| Found | 2026-12-27, D4-46 Assignment 79 (builder, applying contract s.5.5 C-1) |
+| Phase | Pre-existing, Phase 2 receiving (`StagingArea`, `IngestionService`) |
+| Status | **OPEN** for the product, not changed. The converted path, in the isolated assembly, flushes the directory |
+
+**Failure condition.** On Linux, the host loses power after the STAGED transition committed and before the filesystem
+persisted the new directory entry. The bytes were forced, their name was not. The same holds for the removal of a staged
+file, which may then reappear.
+
+**Effect.** The operation blocks visibly (STAGING_INVALID) and the user uploads again; nothing was reported as archived. A
+reappearing file is reported by integrity checks. Source-derived, not reproduced.
+
+## GAS-P4-042: MINOR. A repair overtaken by another repair of the same content stays PROMOTED (accepted code)
+
+| | |
+|---|---|
+| Found | 2026-12-27, D4-46 Assignment 79 (builder, while converting `commitRepair`) |
+| Phase | Pre-existing, Phase 2 (`OperationProcessor.commitRepair`) |
+| Status | **OPEN**, not changed: the accepted outcome is kept by the C9 conversion, and changing it is outside its scope |
+
+**Failure condition.** Two repairs of one content are both PROMOTED. The first commits, so the content is ACTIVE. The
+second then finds that nothing needs repair, rolls back and stays PROMOTED. Every recovery pass verifies it again with the
+same result, and it cannot be cancelled, because only BLOCKED and WAITING_FOR_VOLUME operations can be.
+
+**Effect.** No byte is lost and its copy stays claimed, but the operation never ends without a manual change. Source-derived,
+not reproduced.
+
+**Open.** Its proper outcome (for example blocking it, so that it can be cancelled) is best decided with the conversion of
+cancellation (Group 3).
