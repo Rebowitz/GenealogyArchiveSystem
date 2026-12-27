@@ -11,13 +11,16 @@
   never migrate on startup. Until the schema matches the build, the web application reports not-ready and
   the worker refuses to start.
 - **Each migration is its own PostgreSQL transaction.** A failing migration leaves the schema exactly at the
-  previous version (`MigrationFailureIT`).
+  previous version (`MigrationFailureIT`). The history row is part of the same transaction, because Flyway runs on a
+  single connection (`flyway.postgresql.transactional.lock=false`, owner decision D-2, 2026-12-26).
+- **An uncertain end stops the run.** If a COMMIT or ROLLBACK fails, Flyway's connection is excluded and nothing further
+  is attempted or repeated (`MigrationConnections`, GAS-P4-040). The administrator reads the outcome from the history.
 - **Checksums are validated.** An edited, missing, failed or unknown ("future") migration produces a
   non-CURRENT `SchemaStatus` (INVALID / FAILED / AHEAD) and `migrate` refuses to proceed. An older build
   never runs against a database upgraded by a newer build.
 - **Post-migration validation** (`PostMigrationValidator`) runs after every `migrate`; failures exit with code 4.
   Each later phase adds read-only checks for its own invariants.
-- Flyway takes a PostgreSQL advisory lock, so concurrent `migrate` invocations serialise.
+- Flyway takes a PostgreSQL advisory lock for its session, so concurrent `migrate` invocations serialise.
 
 ## Pre-upgrade recovery
 BUILD-SPEC s.56 requires a recoverable checkpoint before consequential or destructive migrations, and allows

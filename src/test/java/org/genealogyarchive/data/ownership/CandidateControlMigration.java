@@ -15,8 +15,8 @@ import java.util.UUID;
 /**
  * Test-only: applies the candidate Architecture C control migration after the product chain, to throwaway databases. The
  * Flyway settings are those of {@link SchemaMigrator}, plus the seed values, for which the product has no input, and the
- * single connection that makes the history row part of the migration's transaction (contract s.7.5, s.9.2). The product
- * migrator does not have that setting; whether it gets it is an open owner decision.
+ * choice whether the history row is part of the migration's transaction (contract s.7.5, s.9.2), as it is in the product
+ * since D-2 was adopted for it.
  */
 final class CandidateControlMigration {
 

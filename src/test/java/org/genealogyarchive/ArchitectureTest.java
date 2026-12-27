@@ -149,6 +149,12 @@ class ArchitectureTest {
                     "org.springframework.jdbc.datasource.DataSourceTransactionManager")
             .orShould().dependOnClassesThat().resideInAPackage("org.springframework.transaction.annotation..");
 
+    /** GAS-P4-037, GAS-P4-040: only the migrator starts Flyway, on one connection and with connections it can stop. */
+    @ArchTest
+    static final ArchRule flywayIsStartedOnlyByTheMigrator = noClasses()
+            .that().doNotHaveFullyQualifiedName(BASE + ".migration.SchemaMigrator")
+            .should().dependOnClassesThat().haveFullyQualifiedName("org.flywaydb.core.Flyway");
+
     /** D4-51D: the product has no source of a host binding or process identity: nothing constructs or parses one. */
     @ArchTest
     static final ArchRule noProductSourceOfAnOwnerIdentity = noClasses()

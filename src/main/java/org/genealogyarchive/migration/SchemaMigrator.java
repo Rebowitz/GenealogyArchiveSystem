@@ -12,15 +12,20 @@ import javax.sql.DataSource;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Explicit, sequential, versioned schema migration (BUILD-SPEC s.56, UP-004/UP-005).
  * <p>
  * Migrations are plain SQL files {@code db/migration/V####__description.sql}. Each runs in its own
- * PostgreSQL transaction, so a failing migration leaves the schema exactly as it was before that
- * migration. Applied migrations are checksummed; an edited, missing or unknown migration is
- * reported, never silently accepted. Migration is invoked deliberately by the {@code migrate}
- * command; the web application and worker never migrate on startup.
+ * PostgreSQL transaction together with its history row, so a failing migration leaves the schema exactly
+ * as it was before that migration, and none is applied without being recorded (GAS-P4-037). Applied
+ * migrations are checksummed; an edited, missing or unknown migration is reported, never silently
+ * accepted. Migration is invoked deliberately by the {@code migrate} command; the web application and
+ * worker never migrate on startup.
+ * <p>
+ * If a migration transaction can be neither committed nor rolled back with certainty, the run stops
+ * with {@link MigrationUnresolvedException} and is not repeated ({@link MigrationConnections}).
  * <p>
  * Destructive or consequential migrations in later phases must be preceded by a recoverable
  * pre-upgrade backup (BUILD-SPEC s.56); the backup mechanism itself is Phase 8.
@@ -30,7 +35,15 @@ public final class SchemaMigrator {
     public static final String DEFAULT_LOCATION = "classpath:db/migration";
     public static final String HISTORY_TABLE = "flyway_schema_history";
 
+    /** Flyway's supported single-connection path: a session advisory lock instead of a second, locking transaction (D-2). */
+    private static final Map<String, String> SINGLE_CONNECTION = Map.of("flyway.postgresql.transactional.lock", "false");
+
+    private final DataSource dataSource;
+    private final String targetVersion;
+    private final String[] locations;
+    /** For inspection only; every migration run has its own. */
     private final Flyway flyway;
+    private boolean unresolved;
 
     public SchemaMigrator(DataSource dataSource) {
         this(dataSource, DEFAULT_LOCATION);
@@ -38,7 +51,7 @@ public final class SchemaMigrator {
 
     /** Additional locations are used by tests only (for example deliberately failing migrations). */
     public SchemaMigrator(DataSource dataSource, String... locations) {
-        this(configure(dataSource, null, locations));
+        this(null, dataSource, locations);
     }
 
     /**
@@ -46,20 +59,24 @@ public final class SchemaMigrator {
      * earlier accepted schema state (for example Phase 0 = version 0001) when testing upgrades.
      */
     public static SchemaMigrator upTo(DataSource dataSource, String targetVersion) {
-        return new SchemaMigrator(configure(dataSource, targetVersion, DEFAULT_LOCATION));
+        return new SchemaMigrator(targetVersion, dataSource, DEFAULT_LOCATION);
     }
 
-    private SchemaMigrator(Flyway flyway) {
-        this.flyway = flyway;
+    private SchemaMigrator(String targetVersion, DataSource dataSource, String... locations) {
+        this.dataSource = dataSource;
+        this.targetVersion = targetVersion;
+        this.locations = locations;
+        this.flyway = configure(dataSource);
     }
 
-    private static Flyway configure(DataSource dataSource, String targetVersion, String... locations) {
+    private Flyway configure(DataSource connections) {
         var configuration = Flyway.configure();
         if (targetVersion != null) {
             configuration = configuration.target(targetVersion);
         }
         return configuration
-                .dataSource(dataSource)
+                .dataSource(connections)
+                .configuration(SINGLE_CONNECTION)
                 .schemas(DataSources.APPLICATION_SCHEMA)
                 .defaultSchema(DataSources.APPLICATION_SCHEMA)
                 .createSchemas(true)
@@ -76,19 +93,55 @@ public final class SchemaMigrator {
                 .load();
     }
 
-    /** Applies all pending migrations in order. */
+    /**
+     * Applies all pending migrations in order.
+     *
+     * @throws MigrationUnresolvedException if it is not established whether a transaction took effect; this migrator
+     *                                      then refuses to migrate again
+     */
     public MigrationReport migrate() {
+        if (unresolved) {
+            throw new MigrationUnresolvedException(null);
+        }
         SchemaStatus before = status();
         if (before.state() == SchemaStatus.State.AHEAD
                 || before.state() == SchemaStatus.State.FAILED
                 || before.state() == SchemaStatus.State.INVALID) {
             throw new MigrationRefusedException(before);
         }
-        MigrateResult result = flyway.migrate();
+        MigrateResult result = run();
         return new MigrationReport(
                 before.currentVersion(),
                 result.targetSchemaVersion != null ? result.targetSchemaVersion : before.currentVersion(),
                 result.migrationsExecuted);
+    }
+
+    private MigrateResult run() {
+        try (MigrationConnections connections = new MigrationConnections(dataSource)) {
+            MigrateResult result = null;
+            Throwable failure = null;
+            try {
+                result = configure(connections).migrate();
+            } catch (RuntimeException | Error e) {
+                failure = e;
+            }
+            // Flyway only logs some of these failures, so the connections decide, not what Flyway reports.
+            Throwable end = connections.unresolved().orElse(null);
+            if (end != null) {
+                unresolved = true;
+                MigrationUnresolvedException stopped = new MigrationUnresolvedException(end);
+                if (failure != null) {
+                    stopped.addSuppressed(failure);
+                }
+                throw stopped;
+            }
+            if (failure instanceof Error e) {
+                throw e;
+            } else if (failure != null) {
+                throw (RuntimeException) failure;
+            }
+            return result;
+        }
     }
 
     /** Inspects the database without changing it. */
@@ -161,6 +214,14 @@ public final class SchemaMigrator {
 
         public SchemaStatus status() {
             return status;
+        }
+    }
+
+    /** A migration transaction could not be ended with certainty. Nothing further was attempted. */
+    public static final class MigrationUnresolvedException extends RuntimeException {
+        private MigrationUnresolvedException(Throwable cause) {
+            super("It is not established whether the last migration transaction took effect. The migration has stopped and "
+                    + "was not repeated.", cause);
         }
     }
 }

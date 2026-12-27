@@ -186,7 +186,7 @@ public final class Cli {
     }
 
     private Outcome migrate(InstallationConfig config) {
-        // Flyway may use a second connection for its lock/history handling.
+        // Flyway uses one connection; if that has to be excluded, the other is left for the pool.
         try (HikariDataSource ds = DataSources.create(config.database(), "migrate", 2)) {
             new PostgresServer(ds).requireSupportedVersion();
             SchemaMigrator migrator = new SchemaMigrator(ds);
@@ -206,6 +206,11 @@ public final class Cli {
         } catch (PostgresServer.UnsupportedDatabaseException | DataAccessException e) {
             err.println("Database problem: " + e.getMessage());
             return Outcome.exit(EXIT_DATABASE_PROBLEM);
+        } catch (SchemaMigrator.MigrationUnresolvedException e) {
+            err.println("Migration STOPPED: " + e.getMessage());
+            err.println("Make sure that no database session of this command is left, then run 'status': the schema version it "
+                    + "reports includes the migration if it took effect. Only then run 'migrate' again.");
+            return Outcome.exit(EXIT_MIGRATION_FAILED);
         } catch (SchemaMigrator.MigrationRefusedException | FlywayException e) {
             err.println("Migration FAILED: " + e.getMessage());
             err.println("The schema was left at its last successfully applied version. "
