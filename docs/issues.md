@@ -230,6 +230,21 @@ LP-15(a) characterises it.
 
 Status: **still OPEN** until the complete mechanism, including settlement, is independently established.
 
+**[Gate C increment C11, 2026-12-27, D4-46 Assignment 85]** Settlement developed at
+`e0e053a36ca668e46e6a6d48f18430a7ab10096c`.
+- **Ordinary product and isolated assembly:** a move is settled only through work on the operation that its entry names; a
+  repair that finds another operation's entry first begins work on that operation.
+- **Isolated assembly only:** a settlement never ends the claim of another unfinished operation. It then leaves the entry
+  INTENDED, before anything is moved if the claim is already there. Every operation whose row it changes takes part, or it
+  rolls back and determines them again, at most three times (OD-2). Wh1b and the retirement of pending generations are
+  exercised.
+- **The defect in settlement is reproduced:** the accepted settlement releases the newer claim (control in
+  `c11_clm_anOlderSettlementLeavesANewerClaim`, on a claim inserted by the test).
+- **Not done:** the ordinary product still plans and settles as described above. Admission of overlaps that exist already, the
+  destruction writers (Group 4) and activation remain.
+
+Status: **still OPEN**.
+
 ## GAS-P4-005: MINOR. An older web process keeps writing against a newer schema (accepted Phase 1–2 code)
 
 | | |
@@ -467,6 +482,17 @@ cancellation (Group 3).
 superseded it, the repair becomes visibly BLOCKED and can be cancelled by an authorized user. Its claim and copy stay accounted
 for until then, and nothing is done to the copy merely because the other repair completed. Status: **still OPEN**.
 
+**[Gate C increment C11, 2026-12-27, D4-46 Assignment 85]** Implemented at `e0e053a36ca668e46e6a6d48f18430a7ab10096c`, in
+the ordinary product too.
+- When the content does not need the repair, one transaction blocks the operation (STATE_UNKNOWN, naming the other repair)
+  only if the content is ACTIVE and its current copy came from another COMPLETED repair that was committed after this one was
+  received. The claim and the copy are kept. Cancelling moves the copy to quarantine.
+- **Not covered:** content that is healthy again for another reason, for example because the original came back and was
+  verified. No completed repair superseded the operation then, so it stays PROMOTED, as before.
+- Tests: `C11QuarantineAdministrationIT` (`c11_042_...`).
+
+Status: **still OPEN**, pending independent review.
+
 ## GAS-P4-043: MAJOR. A retry after a failed flush goes on without repeating it (accepted code)
 
 | | |
@@ -524,5 +550,17 @@ recommended for the destruction consequence. The two components are followed sep
 
 | Component | Route | Status |
 |---|---|---|
-| Quarantine (`QuarantineMoves.settle`) | C11 (Group 3) | OPEN |
+| Quarantine (`QuarantineMoves.settle`) | C11 (Group 3) | OPEN; corrected at `e0e053a`, pending independent review |
 | Destruction (`DestructionProcessor.deleteAuthorized`) | Group 4, not released | OPEN |
+
+**[Gate C increment C11, 2026-12-27, D4-46 Assignment 85]** Quarantine component corrected at
+`e0e053a36ca668e46e6a6d48f18430a7ab10096c`, in the ordinary product too.
+- Before a move is settled, both parent directories are flushed, also when the object is found already moved or at neither
+  place. If a flush fails, the entry stays INTENDED and the claim is kept. The ordinary product tries again; with durable
+  ownership the interval is kept.
+- If the source's directory no longer exists, the nearest directory above it is flushed.
+- **Not covered:** moves already recorded as settled, and Windows, where directories are not flushed.
+- Tests: `C10OrdinaryDurabilityIT` (`a85_044_...`, with a control that reproduces the defect), `C11QuarantineAdministrationIT`
+  (`c11_dur_...`). Failures are raised at the call.
+
+The destruction component is unchanged and OPEN (Group 4).

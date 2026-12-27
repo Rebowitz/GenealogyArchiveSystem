@@ -236,3 +236,26 @@ not a phase completion report, and it does not accept Phase 4, WP1, Gate C or an
    directory. Files published earlier are not verified again. GAS-P4-044 is new and not corrected.
 7. **Unresolved specification questions.** None.
 8. **Deviations.** Integration tests ran only in CI.
+
+### Increment C11: quarantine, administration, unresolved objects and integrity (NOT ACCEPTED)
+
+| | |
+|---|---|
+| Status | Implemented; awaiting one consolidated independent review (D4-46 Assignment 85) |
+| Executable for review | `e0e053a36ca668e46e6a6d48f18430a7ab10096c` on `phase-4` |
+
+1. **Implemented.** The remaining Group 3 windows act through `OperationEffects`: quarantine intent, movement, settlement and
+   reconciliation; cancellation and retry; release, attestation, quarantine and closing of unresolved objects; integrity
+   checks, re-verification and recorded absence. Durable ownership stays a test source. Destruction refuses it (Group 4).
+2. **Schema/migration changes.** None.
+3. **File/storage behavior.** Ordinary product: a quarantine move is settled only after both directories were flushed, also if
+   an earlier attempt moved the object (GAS-P4-044, quarantine); a superseded repair is blocked and can be cancelled
+   (GAS-P4-042); a repair settles another operation's move only under that operation's lock.
+4. **Acceptance tests.** `C11QuarantineAdministrationIT`, additions to `C10OrdinaryDurabilityIT` and `ArchitectureTest`.
+5. **Results.** Local (Windows 10, JDK 21): 698 unit tests pass; no local PostgreSQL. CI run `52183256898`, attempt 1, at the
+   executable: success on Linux and Windows × PostgreSQL 16 and 18, 1,483 tests per cell (698 unit, 785 integration),
+   0 failures. The first run, `52181482027` at `15b641e`, failed in six new cases with wrong schedules or expectations.
+6. **Known limitations.** Failures are injected at the call. Windows flushes no directory. Without reclaim, a kept token strands
+   its operation. An unfinished destruction always refuses integrity changes (Group 4). GAS-P4-004, -042 and -044 stay OPEN.
+7. **Unresolved specification questions.** None.
+8. **Deviations.** Integration tests ran only in CI.
