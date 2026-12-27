@@ -430,6 +430,20 @@ file, which may then reappear.
 **Effect.** The operation blocks visibly (STAGING_INVALID) and the user uploads again; nothing was reported as archived. A
 reappearing file is reported by integrity checks. Source-derived, not reproduced.
 
+**[Gate C increment C10, 2026-12-27, D4-46 Assignment 83]** Corrected in the ordinary product at
+`4daf3d5ba4810f2c83ac895a06d6ed647311ee85`.
+- An upload becomes STAGED only after its bytes were forced and the staging directory was flushed. If either fails it is
+  ABANDONED, and the user uploads again.
+- `staging_cleaned` is recorded only after the file is gone and the directory was flushed. Otherwise the cleanup stays
+  pending, recovery counts it as pending, and the next pass flushes the directory even if the file is already gone.
+- Four further removals had the same defect: cancellation, the request for a destruction, and two in the removal of the
+  bytes. All now use the same implementation, and an architecture rule keeps it the only one.
+- A staged file that cannot be examined is no longer taken to be gone.
+- Not covered: the creation of the staging directory itself (provisioning), and uploads staged before this correction.
+- Tests: `C10OrdinaryDurabilityIT` (`a83_041_...`), `StagingAreaTest`, `ArchitectureTest`.
+
+Status: **still OPEN**, pending the consolidated independent C10 review and owner disposition.
+
 ## GAS-P4-042: MINOR. A repair overtaken by another repair of the same content stays PROMOTED (accepted code)
 
 | | |
@@ -463,3 +477,38 @@ persisted what was not flushed.
 
 **Effect.** An original that was reported as archived may be missing or incomplete. Integrity checks would report it. It
 takes both a storage error and a power loss. Source-derived, not reproduced.
+
+**[Gate C increment C10, 2026-12-27, D4-46 Assignment 83]** Corrected in the ordinary product at
+`4daf3d5ba4810f2c83ac895a06d6ed647311ee85`.
+- Every attempt flushes the entry of each directory of the target path, also of one that it finds
+  (`OperationProcessor.prepareTarget`, `SafeFiles.ensurePlainDirectory`).
+- A complete copy from an earlier attempt is forced, and every name down to it flushed, before the operation becomes
+  PROMOTED, and any copy again before it is published. While that fails, nothing is published, the staged upload is kept and
+  the operation is retried.
+- The name of a new copy is still not flushed before its claim. In the ordinary product a failure there would undo the claim,
+  and every retry would end as a COLLISION with the operation's own file. The name is flushed after the copy and again before
+  publication.
+- Not covered: files published before this correction, and an upload already COMMITTED but not yet finished when it is
+  installed. On Windows directories are not flushed, and a protected copy is not forced again. A host that reports success
+  for a force after an earlier one failed is believed.
+- Tests: `C10OrdinaryDurabilityIT` (`a83_043_...`), `AdvisoryEffectsTest`, `SafeFilesTest`.
+
+Status: **still OPEN**, pending the consolidated independent C10 review and owner disposition.
+
+## GAS-P4-044: MINOR. A quarantine move or a destruction does not repeat a failed directory flush (accepted code)
+
+| | |
+|---|---|
+| Found | 2026-12-27, D4-46 Assignment 83 (builder, from the population of GAS-P4-043) |
+| Phase | Pre-existing, Phase 2 (`QuarantineMoves.settle`, `DestructionProcessor.deleteAuthorized`) |
+| Status | **OPEN**, not changed: quarantine and destruction are outside the C10 scope (Group 3 and Group 4) |
+
+**Failure condition.** On Linux, an object was moved to quarantine or deleted, and flushing the directory then fails. The
+next attempt finds the object already moved, or already gone, and records that without flushing again. Then the host loses
+power before the filesystem has persisted the change.
+
+**Effect.** The object may be back at its former place although it is recorded as quarantined or destroyed. No archived
+original is lost. For a destruction, bytes reported as removed may still exist. Source-derived, not reproduced.
+
+**Open.** Best corrected with the conversion of those paths. The quarantine directory's own entry is now flushed on every
+move, through `SafeFiles.ensurePlainDirectory`.

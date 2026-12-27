@@ -212,3 +212,25 @@ not a phase completion report, and it does not accept Phase 4, WP1, Gate C or an
    strands its operation. GAS-P4-004 and GAS-P4-042 stay open.
 7. **Unresolved specification questions.** None.
 8. **Deviations.** Integration tests ran only in CI.
+
+### Increment C10: ordinary-product durability (NOT ACCEPTED, pending independent review)
+
+| | |
+|---|---|
+| Owner disposition | Pending. Released by D4-46 Assignment 83 for GAS-P4-041 and GAS-P4-043 together; both stay OPEN. |
+| Executable for review | `4daf3d5ba4810f2c83ac895a06d6ed647311ee85` on `phase-4` |
+| Builder record | Assignment 83 (`D4-46-Assignment-83`), with the CI results |
+
+1. **Implemented.** The product repeats a required force or flush that an earlier attempt did not establish, before it
+   records anything that relies on it. The C9 primitives and services are reused; durable ownership stays isolated.
+2. **Schema/migration changes.** None.
+3. **File/storage behavior.** Staging and its cleanup are recorded only after the directory was flushed. Promotion flushes
+   directories it finds, and forces and flushes a copy before it is promoted and published.
+4. **Acceptance tests.** `C10OrdinaryDurabilityIT`, `AdvisoryEffectsTest`, and additions to `SafeFilesTest`,
+   `StagingAreaTest` and `ArchitectureTest`.
+5. **Results.** Local (Windows 10, JDK 21): 697 unit tests pass; no local PostgreSQL. CI run `52162388664`,
+   attempt 1, at the executable: success on Linux and Windows × PostgreSQL 16 and 18; counts are in the builder record.
+6. **Known limitations.** Failures are injected at the call; no storage or power failure was exercised. Windows flushes no
+   directory. Files published earlier are not verified again. GAS-P4-044 is new and not corrected.
+7. **Unresolved specification questions.** None.
+8. **Deviations.** Integration tests ran only in CI.
