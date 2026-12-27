@@ -290,6 +290,17 @@ the one-transaction assertions in `C5ControlSchemaIT`.
 **Open.** `SchemaMigrator` keeps the default for V0001 to V0025. V0026 in its present form refuses it. Whether the product
 migrator adopts the option (D-2) is an owner decision for the activation step; it was not changed here.
 
+**[Gate C increment C8, 2026-12-26]** Builder correction at `phase-4` `c4dfc65dd404d2cf752aca149ee4fd2e5b5a771a` (D-2 adopted
+for the product and C8 released by D4-46 Assignment 77).
+- `SchemaMigrator` sets the option. Flyway then uses one connection and a session advisory lock, and a migration commits
+  together with its history row.
+- Tests: `MigrationIntegrityIT` (`c8_037_...`). Each of V0001 to V0025 shares its transaction with its history row. If the
+  commit that carries the history row fails, the earlier configuration leaves the migration applied but unrecorded; the
+  product leaves nothing. Concurrent runs are still serialized.
+- The control migration remains development only.
+
+Status: **still OPEN**, pending the consolidated independent C8 review and owner disposition.
+
 ## GAS-P4-038: MAJOR. An ordinary Spring transaction can commit after a failed rollback (accepted code)
 
 | | |
@@ -369,3 +380,16 @@ auto-commit, which commits what the migration had done so far.
 afterwards. Not reproduced. Migrations run only from the command line, never in the web application or the worker.
 
 **Open.** Whether and how to contain this is an owner decision, best taken with GAS-P4-037.
+
+**[Gate C increment C8, 2026-12-26]** Builder correction at `phase-4` `c4dfc65dd404d2cf752aca149ee4fd2e5b5a771a`.
+- **Reproduced** with complete Flyway runs on real PostgreSQL, with the earlier configuration and with D-2 alone: the failed
+  migration stays committed without a history row. D-2 does not contain this defect.
+- **Precise condition.** The failure must arise on the client's side (a lost or refused call). After an error reported by
+  the server, PostgreSQL turns the later COMMIT into a rollback.
+- Flyway now gets its connections through `MigrationConnections`. After a failed COMMIT, ROLLBACK or change of auto-commit,
+  the connection is closed and excluded, no further call reaches it, no other is given out, and the run ends with
+  `MigrationUnresolvedException`. Nothing is repeated. An architecture rule lets only `SchemaMigrator` start Flyway.
+- Flyway itself still logs "Changes successfully rolled back" in this case. That line is not evidence.
+- Tests: `MigrationConnectionsTest` and `MigrationIntegrityIT` (`c8_040_...`).
+
+Status: **still OPEN**, pending the consolidated independent C8 review and owner disposition.
