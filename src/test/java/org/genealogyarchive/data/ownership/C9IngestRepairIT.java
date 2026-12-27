@@ -44,6 +44,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -62,6 +63,7 @@ import java.sql.Statement;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -793,6 +795,207 @@ class C9IngestRepairIT {
         } else {
             assertThat(op(id).state()).isEqualTo(OperationState.COMPLETED);
         }
+    }
+
+    // ---- required durability (contract s.5.5 C-1; Assignment 80, findings 80-01 and 80-02) ------------------------------------------
+
+    /** Every required force (the file) and flush (the directory) in order; the one numbered {@code failing}, from 0, fails. */
+    private List<Path> durability(int failing) {
+        List<Path> seen = new CopyOnWriteArrayList<>();
+        effects.beforeDurability = (id, path) -> {
+            seen.add(path);
+            if (seen.size() == failing + 1) {
+                throw new IOException("synthetic: not durable");
+            }
+        };
+        return seen;
+    }
+
+    /** Nobody else gets authority over the operation: not a worker, not recovery, not an acquisition. */
+    private void assertKept(UUID id, UUID token) {
+        assertThat(token).isNotNull();
+        effects.beforeDurability = (operation, path) -> { };
+        FileOperation before = op(id);
+        assertThat(process(id)).isFalse();
+        isolated.recovery().runOnce();
+        assertThat(admitted.acquire(id, owner())).isInstanceOf(EffectOwnership.Refused.class);
+        assertThat(token(id)).isEqualTo(token);
+        assertThat(op(id).state()).isEqualTo(before.state());
+        assertThat(op(id).targetCreated()).isEqualTo(before.targetCreated());
+    }
+
+    /** 80-01: the file is forced first, then its directory flushed. Either fails; the removal that follows succeeds. */
+    @ParameterizedTest
+    @CsvSource({"0,false", "1,false", "0,true", "1,true"})
+    void a81_80_01_aSuccessfulCleanupDoesNotExcuseFailedStagingDurability(int failing, boolean repair) throws IOException {
+        ArchivalFile f = repair ? missing(b("parish register")) : null;
+        List<Path> seen = durability(failing);
+        FileOperation op = repair ? receiveRepair(f, b("parish register")) : receive(b("letter"));
+        UUID id = op.operationId();
+        assertThat(seen).as("the last is the flush of the removal").containsExactlyElementsOf(failing == 0
+                ? List.of(staged(id), fx.staging) : List.of(staged(id), fx.staging, fx.staging));
+        assertThat(op.state()).isEqualTo(OperationState.ABANDONED);
+        assertThat(op.stagingCleaned()).as("the removal itself is established").isTrue();
+        assertThat(staged(id)).doesNotExist();
+        assertKept(id, token(id));
+    }
+
+    /** Negative control: as reviewed, the same schedules give the token up and anyone can take the operation over. */
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    void a81_80_01_control_theReviewedRuleReleases(int failing) {
+        effects.forgetsFailedDurability = true;
+        durability(failing);
+        FileOperation op = receive(b("letter"));
+        assertThat(op.state()).isEqualTo(OperationState.ABANDONED);
+        assertThat(op.stagingCleaned()).isTrue();
+        assertThat(token(op.operationId())).isNull();
+        assertThat(admitted.acquire(op.operationId(), owner())).isInstanceOf(Acquired.class);
+    }
+
+    /** The upload was only too short, so nothing had to be durable; the removal was not made durable. */
+    @Test
+    void a81_80_01_aRemovalThatIsNotDurableIsNotRecorded() {
+        List<Path> seen = durability(0);
+        FileOperation op = receive(100, new ByteArrayInputStream(b("too short")));
+        assertThat(seen).containsExactly(fx.staging);
+        assertThat(op.state()).isEqualTo(OperationState.ABANDONED);
+        assertThat(op.stagingCleaned()).isFalse();
+        assertKept(op.operationId(), token(op.operationId()));
+    }
+
+    private static final int TARGET_NAME = 3;
+    private static final int TARGET_BYTES = 4;
+    private static final int BEFORE_PUBLICATION = 6;
+
+    /** What a promotion makes durable, in order, up to its publication. */
+    private List<Path> promotionDurability(UUID id) {
+        Path target = target(id);
+        Path second = target.getParent();
+        Path first = second.getParent();
+        Path originals = first.getParent();
+        return List.of(fx.volumeRoot, originals, first, second, target, second,
+                target, second, first, originals, fx.volumeRoot);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void a81_80_02_aHealthyPromotionEstablishesEverythingBeforeItsRecords(boolean repair) throws IOException {
+        ArchivalFile f = repair ? missing(b("parish register")) : null;
+        FileOperation op = repair ? receiveRepair(f, b("parish register")) : receive(b("letter"));
+        UUID id = op.operationId();
+        List<String> seen = new CopyOnWriteArrayList<>();
+        List<Path> paths = new CopyOnWriteArrayList<>();
+        effects.beforeDurability = (operation, path) -> {
+            paths.add(path);
+            seen.add(op(id).state() + (op(id).targetCreated() ? " claimed" : ""));
+        };
+        assertThat(process(id)).isTrue();
+        List<Path> expected = new ArrayList<>(promotionDurability(id));
+        expected.add(fx.staging);
+        assertThat(paths).containsExactlyElementsOf(expected);
+        assertThat(seen.subList(0, TARGET_BYTES)).as("before the claim").containsOnly("PROMOTING");
+        assertThat(seen.subList(TARGET_BYTES, BEFORE_PUBLICATION)).containsOnly("PROMOTING claimed");
+        assertThat(seen.subList(BEFORE_PUBLICATION, seen.size() - 1)).as("before the publication").containsOnly("PROMOTED claimed");
+        assertThat(op(id).state()).isEqualTo(OperationState.COMPLETED);
+        assertThat(token(id)).isNull();
+    }
+
+    /** 80-02: each required outcome of a promotion fails in turn. Nothing that relies on it is recorded. */
+    @ParameterizedTest
+    @CsvSource({"0,false", "1,false", "2,false", "3,false", "4,false", "5,false", "6,false", "7,false", "8,false", "9,false",
+            "10,false", "2,true", "3,true", "5,true", "8,true"})
+    void a81_80_02_aPromotionWithoutARequiredOutcomeKeepsTheToken(int failing, boolean repair) throws IOException {
+        ArchivalFile f = repair ? missing(b("parish register")) : null;
+        UUID id = (repair ? receiveRepair(f, b("parish register")) : receive(b("letter"))).operationId();
+        List<Path> seen = durability(failing);
+        assertThatThrownBy(() -> process(id)).isInstanceOf(FileOperationFailedException.class);
+        assertThat(seen).containsExactlyElementsOf(promotionDurability(id).subList(0, failing + 1));
+        assertThat(op(id).state()).isEqualTo(failing < BEFORE_PUBLICATION ? OperationState.PROMOTING : OperationState.PROMOTED);
+        assertThat(op(id).targetCreated()).as("claimed only with a durable name").isEqualTo(failing > TARGET_NAME);
+        if (failing < TARGET_NAME) {
+            assertThat(originals()).isEmpty();
+        } else {
+            assertThat(target(id)).exists();
+        }
+        assertThat(count("file_content")).isEqualTo(repair ? 1 : 0);
+        if (repair) {
+            assertThat(contentState(f)).isEqualTo(ContentState.MISSING);
+        }
+        assertKept(id, token(id));
+    }
+
+    /** Negative control: as reviewed, a fresh worker finds the directory and publishes. */
+    @Test
+    void a81_80_02_control_theReviewedRuleReleasesAndPublishes() throws IOException {
+        UUID id = receive(b("letter")).operationId();
+        effects.forgetsFailedDurability = true;
+        durability(1);
+        assertThatThrownBy(() -> process(id)).isInstanceOf(FileOperationFailedException.class);
+        assertThat(target(id).getParent().getParent()).as("created, its entry not flushed").isDirectory();
+        assertThat(token(id)).isNull();
+        assertThat(process(id)).isTrue();
+        assertThat(op(id).state()).isEqualTo(OperationState.COMPLETED);
+    }
+
+    /** The volume is gone as well: the operation waits for it, which ends the attempt normally and still releases nothing. */
+    @Test
+    void a81_80_02_waitingForTheVolumeDoesNotExcuseIt() throws IOException {
+        UUID id = receive(b("letter")).operationId();
+        Path marker;
+        try (Stream<Path> s = Files.list(fx.volumeRoot)) {
+            marker = s.filter(Files::isRegularFile).findFirst().orElseThrow();
+        }
+        Path aside = temp.resolve("marker-aside");
+        effects.beforeDurability = (operation, path) -> {
+            Files.move(marker, aside);
+            throw new IOException("synthetic: not durable");
+        };
+        assertThat(process(id)).isTrue();
+        assertThat(op(id).state()).isEqualTo(OperationState.WAITING_FOR_VOLUME);
+        Files.move(aside, marker);
+        assertKept(id, token(id));
+    }
+
+    /** Directories that an earlier attempt left are not taken to be durable because they are there. */
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2})
+    void a81_80_02_directoriesFoundThereAreEstablishedToo(int failing) {
+        UUID id = receive(b("letter")).operationId();
+        fx.faults.crashAt(Point.BEFORE_TARGET_CREATE);
+        assertThatThrownBy(() -> process(id)).isInstanceOf(SimulatedCrash.class);
+        assertThat(target(id).getParent()).isDirectory();
+        assertThat(token(id)).as("nothing was left unfinished").isNull();
+        List<Path> seen = durability(failing);
+        assertThatThrownBy(() -> process(id)).isInstanceOf(FileOperationFailedException.class);
+        assertThat(seen).containsExactlyElementsOf(promotionDurability(id).subList(0, failing + 1));
+        assertThat(target(id)).doesNotExist();
+        assertKept(id, token(id));
+    }
+
+    /** A complete copy that a former worker left is adopted only once its bytes and names are durable. */
+    @ParameterizedTest
+    @CsvSource({"BEFORE_PROTECT,3", "BEFORE_PROTECT,4", "BEFORE_PROTECT,7", "AFTER_VERIFY_BEFORE_COMMIT,0",
+            "AFTER_VERIFY_BEFORE_COMMIT,1", "AFTER_VERIFY_BEFORE_COMMIT,4"})
+    void a81_80_02_aFormerWorkersCopyIsEstablishedBeforeItIsReliedOn(Point crash, int failing) throws IOException {
+        UUID id = ordinarily(() -> fx.receive(fx.editor, "a.tif", b("genuine"))).operationId();
+        fx.faults.crashAt(crash);
+        ordinarily(() -> assertThatThrownBy(() -> fx.process(id)).isInstanceOf(SimulatedCrash.class));
+        OperationState found = op(id).state();
+        List<Path> all = promotionDurability(id);
+        List<Path> settling = all.subList(BEFORE_PUBLICATION, all.size());
+        List<Path> expected = new ArrayList<>();
+        if (found == OperationState.PROMOTING) {
+            expected.addAll(all.subList(0, TARGET_NAME));
+        }
+        expected.addAll(settling);
+        List<Path> seen = durability(failing);
+        assertThatThrownBy(() -> process(id)).isInstanceOf(FileOperationFailedException.class);
+        assertThat(seen).containsExactlyElementsOf(expected.subList(0, failing + 1));
+        assertThat(op(id).state()).isEqualTo(found);
+        assertThat(count("file_content")).isZero();
+        assertThat(target(id)).hasBinaryContent(b("genuine"));
+        assertKept(id, token(id));
     }
 
     // ---- repair -----------------------------------------------------------------------------------------------------------------

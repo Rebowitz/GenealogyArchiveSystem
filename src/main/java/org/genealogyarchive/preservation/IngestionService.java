@@ -344,7 +344,7 @@ public final class IngestionService {
             if (declaredLength >= 0 && received != declaredLength) {
                 throw new IOException("the upload ended after " + received + " of " + declaredLength + " bytes");
             }
-            out.force(true);
+            work.force(staging.fileFor(operationId), out);
         }
         work.settleNames(staging.fileFor(operationId).getParent());
         return new Received(received, Sha256.hex(digest.digest()));

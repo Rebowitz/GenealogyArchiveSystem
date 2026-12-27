@@ -174,13 +174,24 @@ public final class ManagedVolume {
 
     /** Like {@link #resolveExisting}, creating any missing directories (each checked as plain). */
     public Path prepare(PortableRelativePath path) throws IOException {
+        return prepare(path, SafeFiles::ensurePlainDirectory);
+    }
+
+    /** Ensures that one directory exists and is plain; its parent has been ensured before. */
+    @FunctionalInterface
+    public interface DirectoryStep {
+        void ensure(Path directory) throws IOException;
+    }
+
+    /** {@link #prepare(PortableRelativePath)}, with each directory ensured by {@code step}, from the top down. */
+    public Path prepare(PortableRelativePath path, DirectoryStep step) throws IOException {
         Path target = path.toNative(root);
         Path current = root;
         Path relativeParent = root.relativize(target).getParent();
         if (relativeParent != null) {
             for (Path name : relativeParent) {
                 current = current.resolve(name);
-                SafeFiles.ensurePlainDirectory(current);
+                step.ensure(current);
             }
         }
         SafeFiles.requirePlainDirectoryChain(root, target);

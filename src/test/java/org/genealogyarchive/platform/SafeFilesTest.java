@@ -116,6 +116,23 @@ class SafeFilesTest {
         }
     }
 
+    /** Contract s.5.5 C-1: the bytes of a copy found at its location are forced without being changed, protected or not. */
+    @Test
+    void forcingAnExistingFileChangesNothingAndNeedsAPlainFile() throws IOException {
+        Path file = temp.resolve("copy");
+        try (FileChannel channel = SafeFiles.createExclusive(file)) {
+            write(channel, "content");
+        }
+        SafeFiles.forceExisting(file);
+        SafeFiles.makeReadOnly(file);
+        SafeFiles.forceExisting(file);
+        assertThat(Files.readString(file)).isEqualTo("content");
+        assertThat(SafeFiles.isReadOnly(file)).isTrue();
+        SafeFiles.clearReadOnly(file);
+        assertThatThrownBy(() -> SafeFiles.forceExisting(temp.resolve("missing"))).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> SafeFiles.forceExisting(temp)).isInstanceOf(SafeFiles.UnsafePathException.class);
+    }
+
     @Test
     void sharingRetryReturnsTheResultAndDoesNotRetryDefiniteFailures() throws IOException {
         assertThat(SafeFiles.withSharingRetry(() -> "done")).isEqualTo("done");

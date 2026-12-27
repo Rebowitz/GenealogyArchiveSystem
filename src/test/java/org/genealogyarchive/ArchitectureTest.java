@@ -14,12 +14,17 @@ import org.genealogyarchive.data.ownership.EffectOwnership;
 import org.genealogyarchive.data.ownership.EffectTransactions;
 import org.genealogyarchive.data.ownership.InstallationBinding;
 import org.genealogyarchive.data.ownership.ProcessIdentity;
+import org.genealogyarchive.files.ManagedVolume;
+import org.genealogyarchive.files.PortableRelativePath;
+import org.genealogyarchive.platform.SafeFiles;
 import org.genealogyarchive.preservation.AdvisoryEffects;
 import org.genealogyarchive.preservation.OperationEffects;
 import org.genealogyarchive.preservation.PreservationContext;
 
 import java.io.File;
 import java.net.URL;
+import java.nio.channels.FileChannel;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.UUID;
@@ -155,6 +160,20 @@ class ArchitectureTest {
             .that().doNotBelongToAnyOf(AdvisoryEffects.class)
             .should().implement(OperationEffects.class)
             .orShould().implement(OperationEffects.Work.class);
+
+    /**
+     * Contract s.5.5 C-1 (findings 80-01, 80-02): the converted ingest and repair code forces, flushes and creates directories
+     * only through {@link OperationEffects.Work}, which remembers a failure until the work ends.
+     */
+    @ArchTest
+    static final ArchRule convertedWorkSettlesStorageOnlyThroughItsEffects = noClasses()
+            .that().haveNameMatching(".*\\.preservation\\.(OperationProcessor|OperationCopies|ContentIo|IngestionService"
+                    + "|RepairService|RecoveryService|StagedUploads)(\\$.*)?")
+            .should().callMethod(FileChannel.class, "force", boolean.class)
+            .orShould().callMethod(SafeFiles.class, "flushDirectory", Path.class)
+            .orShould().callMethod(SafeFiles.class, "forceExisting", Path.class)
+            .orShould().callMethod(SafeFiles.class, "ensurePlainDirectory", Path.class)
+            .orShould().callMethod(ManagedVolume.class, "prepare", PortableRelativePath.class);
 
     /** The effects of the product are chosen in one place, which has no choice. */
     @ArchTest

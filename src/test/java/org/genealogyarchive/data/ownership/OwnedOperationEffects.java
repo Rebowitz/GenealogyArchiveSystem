@@ -14,8 +14,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.nio.channels.FileChannel;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -38,6 +41,12 @@ final class OwnedOperationEffects implements OperationEffects {
         void at(UUID operationId, Path subject) throws IOException;
     }
 
+    /** Runs before each required force ({@code path} is the file) or flush (the directory); it may throw instead. */
+    @FunctionalInterface
+    interface BeforeDurability {
+        void at(UUID operationId, Path path) throws IOException;
+    }
+
     static final class EffectRefusedException extends IllegalStateException {
         private EffectRefusedException(String message) {
             super(message);
@@ -56,6 +65,12 @@ final class OwnedOperationEffects implements OperationEffects {
     private final EffectLifecycle lifecycle;
     private final EffectOwner owner;
     volatile BeforeStorage beforeStorage = (operation, subject) -> { };
+    volatile BeforeDurability beforeDurability = (operation, path) -> { };
+    /**
+     * Negative control: forgets failed durability as the code reviewed by Assignment 80 did (80-01: a later success at the same
+     * path was enough; 80-02: the creation of directories was not tracked).
+     */
+    volatile boolean forgetsFailedDurability;
 
     OwnedOperationEffects(AdmittedEffects effects, EffectLifecycle lifecycle, EffectOwner owner) {
         this.effects = effects;
@@ -100,7 +115,10 @@ final class OwnedOperationEffects implements OperationEffects {
 
     private final class OwnedWork implements Work {
         private final EffectInterval interval;
+        /** Physical effects that did not return; a later one at the same path settles them. */
         private final Set<Path> unsettled = new HashSet<>();
+        /** Failed durability and unrecorded effects; nothing settles them within this interval. */
+        private final List<String> kept = new ArrayList<>();
         private LockedOperations locked;
 
         private OwnedWork(EffectInterval interval) {
@@ -143,12 +161,53 @@ final class OwnedOperationEffects implements OperationEffects {
                     unsettled.remove(subject);
                 }
                 throw e;
+            } finally {
+                if (forgetsFailedDurability && Files.isDirectory(subject)) {
+                    unsettled.remove(subject);
+                }
+            }
+        }
+
+        private void durable(Path path, SafeFiles.IoAction<?> action) throws IOException {
+            boolean established = false;
+            try {
+                beforeDurability.at(interval.operationId(), path);
+                action.run();
+                established = true;
+            } finally {
+                if (!established && !forgetsFailedDurability) {
+                    kept.add("not durable: " + path);
+                }
             }
         }
 
         @Override
+        public void force(Path file, FileChannel channel) throws IOException {
+            durable(file, () -> {
+                channel.force(true);
+                return null;
+            });
+        }
+
+        @Override
+        public void flushNames(Path directory) throws IOException {
+            durable(directory, () -> {
+                SafeFiles.flushDirectory(directory);
+                return null;
+            });
+        }
+
+        @Override
         public void settleNames(Path directory) throws IOException {
-            SafeFiles.flushDirectory(directory);
+            flushNames(directory);
+        }
+
+        @Override
+        public void settleContent(Path file) throws IOException {
+            durable(file, () -> {
+                SafeFiles.forceExisting(file);
+                return null;
+            });
         }
 
         @Override
@@ -166,12 +225,12 @@ final class OwnedOperationEffects implements OperationEffects {
 
         @Override
         public void unrecorded(Path subject) {
-            unsettled.add(subject);
+            kept.add("not recorded: " + subject);
         }
 
         @Override
         public void close() {
-            if (unsettled.isEmpty()) {
+            if (unsettled.isEmpty() && kept.isEmpty()) {
                 try {
                     if (!(effects.release(interval) instanceof Released)) {
                         LOG.warn("The release of operation {} is not established", interval.operationId());
@@ -181,7 +240,7 @@ final class OwnedOperationEffects implements OperationEffects {
                     LOG.warn("Operation {} keeps its token for recovery: {}", interval.operationId(), e.getMessage());
                 }
             } else {
-                LOG.warn("Operation {} keeps its token for recovery; unsettled: {}", interval.operationId(), unsettled);
+                LOG.warn("Operation {} keeps its token for recovery; unsettled: {}; {}", interval.operationId(), unsettled, kept);
             }
             effects.withdraw(interval);
         }

@@ -4,6 +4,7 @@ import org.genealogyarchive.data.FileOperationRepository.NewOperation;
 import org.genealogyarchive.platform.SafeFiles;
 
 import java.io.IOException;
+import java.nio.channels.FileChannel;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Optional;
@@ -70,19 +71,40 @@ public interface OperationEffects {
          * Creates, writes or deletes the object at {@code subject}. Unless the action returns, what is there is unsettled
          * (contract s.5.5 C-1) until a later action on the same path returns. Only an exclusive create that finds something
          * there is known to have done nothing.
+         *
+         * <p>That a later action can settle the path does not excuse a failed force or flush: see {@link #force}.
          */
         <T> T storage(Path subject, SafeFiles.IoAction<T> action) throws IOException;
 
-        /** Part of a {@link #storage} action: makes creations and deletions in {@code directory} durable where supported. */
+        /**
+         * Forces what was written to {@code file} to storage. If this, {@link #flushNames}, {@link #settleNames} or
+         * {@link #settleContent} does not return, a required durability outcome is missing for good (contract s.5.5 C-1):
+         * ownership is not given up at the end of the work, whatever succeeds later, at that path or elsewhere.
+         */
+        void force(Path file, FileChannel channel) throws IOException;
+
+        /** Makes creations and deletions in {@code directory} durable where the host supports it (not on Windows). */
+        void flushNames(Path directory) throws IOException;
+
+        /** {@link #flushNames} where only durable ownership requires it; the accepted effects do nothing here. */
         void settleNames(Path directory) throws IOException;
+
+        /**
+         * With durable ownership: forces the bytes of a finished copy that this work may not have written itself. The
+         * accepted effects do nothing here.
+         */
+        void settleContent(Path file) throws IOException;
 
         /** Changes the protection of an object. It is examined again before anything relies on it. */
         void protection(SafeFiles.IoAction<?> action) throws IOException;
 
-        /** What was done at {@code subject} could not be recorded, so it stays unsettled. */
+        /** What was done at {@code subject} could not be recorded: ownership is not given up at the end of the work. */
         void unrecorded(Path subject);
 
-        /** Ends the work. Ownership is given up only if nothing is unsettled and every transaction's outcome is known. */
+        /**
+         * Ends the work. Ownership is given up only if nothing is unsettled or unrecorded, every required force and flush
+         * returned, and every transaction's outcome is known.
+         */
         @Override
         void close();
     }

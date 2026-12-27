@@ -184,7 +184,8 @@ public final class OperationProcessor {
      * cannot proceed while this worker holds the operation's lock (see {@code FileService.destroy}).
      *
      * <p>With durable ownership, a repair also creates nothing at a location with an open unresolved record, or if the
-     * operation is no longer planned as {@code op} says (contract s.5.4.2 Wh2, B-5, GAS-P4-004).
+     * operation is no longer planned as {@code op} says (contract s.5.4.2 Wh2, B-5, GAS-P4-004). The new name is made
+     * durable before the claim that relies on it is recorded (s.5.5 C-1).
      *
      * @return the open channel, or null if nothing was created (the content is being destroyed, or the operation is
      *         now blocked)
@@ -207,7 +208,11 @@ public final class OperationProcessor {
                     }
                 }
                 try {
-                    created[0] = work.storage(target, () -> SafeFiles.createExclusive(target));
+                    work.storage(target, () -> {
+                        created[0] = SafeFiles.createExclusive(target);
+                        work.settleNames(target.getParent());
+                        return null;
+                    });
                 } catch (IOException e) {
                     throw new java.io.UncheckedIOException(e);
                 }
@@ -215,16 +220,51 @@ public final class OperationProcessor {
                 ctx.operations().markTargetCreated(op.operationId(), op.targetPath());
                 return true;
             });
-        } catch (java.io.UncheckedIOException e) {
-            throw e.getCause();
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | Error e) {
             if (created[0] != null) {
                 work.unrecorded(target);
-                created[0].close();
+                try {
+                    created[0].close();
+                } catch (IOException close) {
+                    e.addSuppressed(close);
+                }
+            }
+            if (e instanceof java.io.UncheckedIOException io) {
+                throw io.getCause();
             }
             throw e;
         }
         return created[0];
+    }
+
+    /**
+     * The native target path, with its directories. Creating one is an effect of this operation like any other. With durable
+     * ownership the entry of a directory found there is flushed too, because its creator may not have done so.
+     */
+    private static Path prepareTarget(Work work, ManagedVolume volume, FileOperation op) throws IOException {
+        return volume.prepare(PortableRelativePath.of(op.targetPath()), directory -> {
+            work.storage(directory, () -> {
+                if (SafeFiles.createDirectory(directory)) {
+                    work.flushNames(directory.getParent());
+                } else {
+                    work.settleNames(directory.getParent());
+                }
+                return null;
+            });
+            SafeFiles.requirePlainDirectory(directory);
+        });
+    }
+
+    /**
+     * Before a record that relies on a copy found at the target: a former worker may have ended before its bytes and names
+     * were durable, and reading them does not show it (contract s.5.5 C-1, C-3). Without durable ownership this does nothing.
+     */
+    private static void settleCopy(Work work, ManagedVolume volume, Path target) throws IOException {
+        work.settleContent(target);
+        Path root = volume.root().toAbsolutePath().normalize();
+        for (Path d = target.getParent(); d != null && d.startsWith(root); d = d.getParent()) {
+            work.settleNames(d);
+        }
     }
 
     /** A statement of its own, after the content row is locked, so it sees what was committed before that. */
@@ -256,7 +296,7 @@ public final class OperationProcessor {
         Path target;
         try {
             staged = staging.existing(op.operationId()).orElse(null);
-            target = volume.prepare(PortableRelativePath.of(op.targetPath()));
+            target = prepareTarget(work, volume, op);
         } catch (SafeFiles.UnsafePathException e) {
             return block(work, op, BlockedReason.UNSAFE_PATH, "A managed directory is a link, junction or reparse point; nothing was written.");
         } catch (IOException e) {
@@ -311,6 +351,11 @@ public final class OperationProcessor {
             }
             switch (own.verdict()) {
                 case COMPLETE -> {
+                    try {
+                        settleCopy(work, volume, target);
+                    } catch (IOException e) {
+                        return ioProblem(work, op, e);
+                    }
                     return protectAndPromote(work, op, target, "a complete copy from an earlier attempt was found and verified");
                 }
                 case PARTIAL -> {
@@ -346,9 +391,9 @@ public final class OperationProcessor {
             copied = work.storage(target, () -> {
                 ContentIo.Measurement written;
                 try (FileChannel out = created) {
-                    written = ContentIo.copy(staged, out, ctx.faults(), operationId);
+                    written = ContentIo.copy(work, staged, target, out, ctx.faults(), operationId);
                 }
-                SafeFiles.flushDirectory(target.getParent());
+                work.flushNames(target.getParent());
                 return written;
             });
         } catch (FileAlreadyExistsException e) {
@@ -597,6 +642,7 @@ public final class OperationProcessor {
                     + " bytes, SHA-256 " + m.sha256() + "). Nothing was committed; the copy was left in place.");
         }
         try {
+            settleCopy(work, volume, target);
             ctx.faults().reach(FaultPoints.Point.AFTER_VERIFY_BEFORE_COMMIT, op.operationId());
         } catch (IOException e) {
             return ioProblem(work, op, e);

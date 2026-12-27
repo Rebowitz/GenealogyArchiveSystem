@@ -7,6 +7,7 @@ import org.genealogyarchive.platform.SafeFiles;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
+import java.nio.channels.FileChannel;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Optional;
@@ -82,8 +83,23 @@ public final class AdvisoryEffects implements OperationEffects {
         }
 
         @Override
+        public void force(Path file, FileChannel channel) throws IOException {
+            channel.force(true);
+        }
+
+        @Override
+        public void flushNames(Path directory) throws IOException {
+            SafeFiles.flushDirectory(directory);
+        }
+
+        @Override
         public void settleNames(Path directory) {
-            // Not part of the accepted staging behaviour.
+            // Not part of the accepted behaviour.
+        }
+
+        @Override
+        public void settleContent(Path file) {
+            // Not part of the accepted behaviour.
         }
 
         @Override

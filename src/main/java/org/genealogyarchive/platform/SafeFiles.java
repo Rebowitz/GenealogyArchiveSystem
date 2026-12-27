@@ -181,13 +181,40 @@ public final class SafeFiles {
 
     /** Creates one directory (not parents) if missing and requires it to be a plain directory. */
     public static void ensurePlainDirectory(Path dir) throws IOException {
-        try {
-            Files.createDirectory(dir);
+        if (createDirectory(dir)) {
             flushDirectory(dir.getParent());
-        } catch (FileAlreadyExistsException e) {
-            // existed already: verified below
         }
         requirePlainDirectory(dir);
+    }
+
+    /**
+     * Creates one directory (not parents) if nothing exists at that name. The caller flushes the parent and checks what is
+     * there.
+     *
+     * @return false if something exists there; nothing was done
+     */
+    public static boolean createDirectory(Path dir) throws IOException {
+        try {
+            Files.createDirectory(dir);
+            return true;
+        } catch (FileAlreadyExistsException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Forces the bytes of an existing file to storage without changing them. Windows does this only through a handle that may
+     * write, so a file that is already protected read-only is not forced again there.
+     */
+    public static void forceExisting(Path file) throws IOException {
+        requirePlainFile(file);
+        OpenOption access = isReadOnly(file) ? StandardOpenOption.READ : StandardOpenOption.WRITE;
+        withSharingRetry(() -> {
+            try (FileChannel channel = FileChannel.open(file, access, LinkOption.NOFOLLOW_LINKS)) {
+                channel.force(true);
+            }
+            return null;
+        });
     }
 
     /**

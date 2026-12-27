@@ -51,11 +51,12 @@ final class ContentIo {
 
     /**
      * Copies {@code source} into the already-created {@code target} channel, hashing the source bytes
-     * as they are read, then forces the target to stable storage.
+     * as they are read, then forces the target to stable storage as part of {@code work}.
      *
      * @return size and SHA-256 of the bytes read from {@code source}
      */
-    static Measurement copy(Path source, FileChannel target, FaultPoints faults, UUID operationId) throws IOException {
+    static Measurement copy(OperationEffects.Work work, Path source, Path targetFile, FileChannel target, FaultPoints faults,
+                            UUID operationId) throws IOException {
         MessageDigest digest = Sha256.digest();
         long size = 0;
         boolean first = true;
@@ -79,7 +80,7 @@ final class ContentIo {
                 }
             }
         }
-        target.force(true);
+        work.force(targetFile, target);
         return new Measurement(size, Sha256.hex(digest.digest()), new byte[0]);
     }
 
