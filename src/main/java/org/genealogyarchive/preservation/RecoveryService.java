@@ -52,11 +52,7 @@ public final class RecoveryService {
             log.warn("Upload {} was abandoned: its receiver renewed neither its lease nor its progress within {}", id,
                     ctx.settings().receivingTimeout());
         }
-        if (ctx.effects().owned()) {
-            log.info("Recorded-missing content and interrupted quarantine moves are not reconciled: not converted to durable ownership");
-        } else {
-            reconcileLocations();
-        }
+        reconcileLocations();
         int examined = 0;
         int failed = 0;
         int cleanupPending = 0;
@@ -93,9 +89,15 @@ public final class RecoveryService {
         // interrupted or legacy recording - is marked missing first, which vacates the location, before any
         // move is settled or anything is deleted.
         for (FileContent content : ctx.contents().presentButRecordedMissing()) {
-            if (ctx.contents().setState(content.contentId(), content.state(), ContentState.MISSING)) {
-                log.warn("Content {} had an open MISSING finding but was still {}; recorded as MISSING", content.contentId(),
-                        content.state());
+            try {
+                if (ContentChanges.apply(ctx, "the recorded absence of content " + content.contentId(), content, null, scope ->
+                        ctx.contents().setState(content.contentId(), content.state(), ContentState.MISSING))) {
+                    log.warn("Content {} had an open MISSING finding but was still {}; recorded as MISSING", content.contentId(),
+                            content.state());
+                }
+            } catch (OperationEffects.RefusedException e) {
+                log.warn("Content {} has an open MISSING finding but is still {}; not reconciled yet: {}", content.contentId(),
+                        content.state(), e.getMessage());
             }
         }
         // GAS-P2-008: finish quarantine moves interrupted between the move and its record.

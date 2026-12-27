@@ -162,14 +162,25 @@ class ArchitectureTest {
             .should().implement(OperationEffects.class)
             .orShould().implement(OperationEffects.Work.class);
 
+    /** Everything over {@link OperationEffects}; the File service and destruction are not converted. */
+    private static final String CONVERTED = "OperationProcessor|OperationCopies|ContentIo|IngestionService|RepairService"
+            + "|RecoveryService|StagedUploads|QuarantineMoves|UnresolvedObjects|OperationAdminService|IntegrityService"
+            + "|LocationClaims|ContentChanges|BoundedAttempts";
+
+    /** Gate C increment C11: converted code has no way around its effects to the advisory lock or an ordinary transaction. */
+    @ArchTest
+    static final ArchRule convertedWorkIsCoordinatedOnlyThroughItsEffects = noClasses()
+            .that().haveNameMatching(".*\\.preservation\\.(" + CONVERTED + ")(\\$.*)?")
+            .should().callMethod(PreservationContext.class, "locks")
+            .orShould().callMethod(PreservationContext.class, "tx");
+
     /**
-     * Contract s.5.5 C-1 (findings 80-01, 80-02): the converted ingest and repair code forces, flushes and creates directories
+     * Contract s.5.5 C-1 (findings 80-01, 80-02, GAS-P4-044): the converted code forces, flushes and creates directories
      * only through {@link OperationEffects.Work}, which remembers a failure until the work ends.
      */
     @ArchTest
     static final ArchRule convertedWorkSettlesStorageOnlyThroughItsEffects = noClasses()
-            .that().haveNameMatching(".*\\.preservation\\.(OperationProcessor|OperationCopies|ContentIo|IngestionService"
-                    + "|RepairService|RecoveryService|StagedUploads)(\\$.*)?")
+            .that().haveNameMatching(".*\\.preservation\\.(" + CONVERTED + ")(\\$.*)?")
             .should().callMethod(FileChannel.class, "force", boolean.class)
             .orShould().callMethod(SafeFiles.class, "flushDirectory", Path.class)
             .orShould().callMethod(SafeFiles.class, "forceExisting", Path.class)

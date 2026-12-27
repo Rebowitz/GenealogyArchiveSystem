@@ -5,6 +5,8 @@ import org.genealogyarchive.data.UnresolvedObjectRepository;
 import org.genealogyarchive.files.ManagedVolume;
 import org.genealogyarchive.files.PortableRelativePath;
 import org.genealogyarchive.platform.SafeFiles;
+import org.genealogyarchive.preservation.OperationEffects.RefusedException;
+import org.genealogyarchive.preservation.OperationEffects.Work;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -16,6 +18,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.UUID;
 
 /**
@@ -36,6 +39,12 @@ import java.util.UUID;
  * operation's ownership of it ends and a superseded generation stored there becomes QUARANTINED (or
  * MISSING). The copy is then accounted by the ledger alone; the vacated path is only historical, and a
  * copy an operation later creates there is owned again from its exclusive create.
+ *
+ * <p>A move is made and settled only through the {@link OperationEffects.Work} of the operation its entry names; work on
+ * another operation gives no authority over it. Settling needs the flush of both parent directories, also if an earlier
+ * attempt already moved the object: finding it at its destination does not show that the move is durable (GAS-P4-044). With
+ * durable ownership (Gate C increment C11) both transactions first lock the content and establish again what they rely on,
+ * and a settlement never ends the claim of another unfinished operation (GAS-P4-004): the entry then stays INTENDED.
  */
 final class QuarantineMoves {
 
@@ -67,9 +76,9 @@ final class QuarantineMoves {
      * otherwise nothing is recorded or moved and the discrepancy is reported. The intent records that evidence
      * and its basis, never a fresh hash of whatever is at the source.
      */
-    QuarantineRepository.Entry move(ManagedVolume volume, UUID operationId, UUID contentId, PortableRelativePath source,
+    QuarantineRepository.Entry move(Work work, ManagedVolume volume, UUID contentId, PortableRelativePath source,
                                     String suffix, Evidence trusted, QuarantineRepository.Reason reason) throws IOException {
-        ctx.effects().requireUnowned("a quarantine move");
+        UUID operationId = work.operationId();
         PortableRelativePath q = ManagedVolume.quarantinePath(operationId, suffix);
         QuarantineRepository.Entry entry;
         Optional<QuarantineRepository.Entry> recorded = ctx.quarantine().find(volume.volumeId(), q.value());
@@ -86,14 +95,66 @@ final class QuarantineMoves {
                 throw new UnexplainedObjectException("the object at " + source.value() + " is not the object identified "
                         + "earlier (size and SHA-256 differ); it was not moved");
             }
-            entry = ctx.quarantine().intend(volume.volumeId(), operationId, contentId, source.value(), q.value(), reason,
-                    trusted.size(), seen.lastModifiedTime().to(TimeUnit.MICROSECONDS), trusted.sha256(), trusted.basis());
+            entry = intend(work, volume, contentId, source.value(), reason, () -> ctx.quarantine().intend(volume.volumeId(),
+                    operationId, contentId, source.value(), q.value(), reason, trusted.size(),
+                    seen.lastModifiedTime().to(TimeUnit.MICROSECONDS), trusted.sha256(), trusted.basis()));
         } else {
-            entry = ctx.quarantine().intend(volume.volumeId(), operationId, contentId, source.value(), q.value(), reason,
-                    null, null, null, trusted.basis());
+            entry = intend(work, volume, contentId, source.value(), reason, () -> ctx.quarantine().intend(volume.volumeId(),
+                    operationId, contentId, source.value(), q.value(), reason, null, null, null, trusted.basis()));
         }
         ctx.faults().reach(FaultPoints.Point.AFTER_QUARANTINE_INTENT, operationId);
-        return settle(volume, entry);
+        return settle(work, volume, entry);
+    }
+
+    /** Commits the intent before anything is moved. */
+    private QuarantineRepository.Entry intend(Work work, ManagedVolume volume, UUID contentId, String source,
+                                              QuarantineRepository.Reason reason, Supplier<QuarantineRepository.Entry> intent)
+            throws IOException {
+        QuarantineRepository.Entry[] entry = new QuarantineRepository.Entry[1];
+        try {
+            work.apply("the intent of a quarantine move by operation " + work.operationId(), () -> {
+                if (ctx.effects().owned()) {
+                    requireIntentAllowed(work.operationId(), volume.volumeId(), contentId, source, reason);
+                }
+                entry[0] = intent.get();
+                return true;
+            });
+        } catch (RefusedException e) {
+            throw new UnsettledMoveException(e);
+        }
+        return entry[0];
+    }
+
+    /** What the move rests on, established again in the transaction that records its intent. */
+    private void requireIntentAllowed(UUID operationId, UUID volumeId, UUID contentId, String source,
+                                      QuarantineRepository.Reason reason) {
+        if (contentId != null) {
+            ContentState state = ctx.contents().lock(contentId).map(FileContent::state).orElse(null);
+            if (state == ContentState.DESTROY_PENDING || state == ContentState.DESTROYED) {
+                throw new RefusedException("Content " + contentId + " is being destroyed; its copies are left to the destruction "
+                        + "(Group 4)");
+            }
+        }
+        LocationClaims.requireNoOtherClaim(ctx, volumeId, source, operationId);
+        boolean authorized;
+        if (reason == QuarantineRepository.Reason.ATTESTED_OBJECT) {
+            authorized = ctx.unresolved().openAt(volumeId, source).filter(u -> u.operationId().equals(operationId)
+                    && u.attested() && u.decisionConfirmed()).isPresent();
+        } else {
+            FileOperation op = ctx.operations().find(operationId).orElseThrow();
+            authorized = op.targetCreated() && volumeId.equals(op.volumeId()) && source.equals(op.targetPath());
+        }
+        if (!authorized) {
+            throw new RefusedException("Nothing authorizes operation " + operationId + " to move the object at " + source
+                    + " any more");
+        }
+    }
+
+    /** The move could not be recorded or settled now because of other work; its entry, if there is one, stays INTENDED. */
+    static final class UnsettledMoveException extends IOException {
+        private UnsettledMoveException(RefusedException cause) {
+            super(cause.getMessage(), cause);
+        }
     }
 
     /** Thrown when the object at a move's source or destination is not the one the move was recorded for. */
@@ -164,12 +225,47 @@ final class QuarantineMoves {
         return !there.absent() && ObjectIdentity.matchesMove(there.identity(), entry);
     }
 
-    /** Finishes an INTENDED entry from the state on disk; other states are returned unchanged. */
-    QuarantineRepository.Entry settle(ManagedVolume volume, QuarantineRepository.Entry entry) throws IOException {
+    /**
+     * With durable ownership: what contradicts settling the entry. Looked at before anything is moved, and again in the
+     * settlement, under its locks.
+     *
+     * @param object whether an object is moved, not only its absence recorded
+     */
+    private void requireSettleable(QuarantineRepository.Entry entry, boolean object) {
+        LocationClaims.requireNoOtherClaim(ctx, entry.volumeId(), entry.sourcePath(), entry.operationId());
+        if (entry.contentId() != null && ctx.contents().generations(entry.contentId()).stream().anyMatch(g ->
+                g.state() == GenerationState.CURRENT && !g.vacated() && g.volumeId().equals(entry.volumeId())
+                        && g.storagePath().equals(entry.sourcePath()))) {
+            throw new RefusedException("The stored original of content " + entry.contentId() + " is at " + entry.sourcePath());
+        }
+        if (!object) {
+            return;
+        }
+        Optional<UnresolvedObjectRepository.Entry> open = ctx.unresolved().openAt(entry.volumeId(), entry.sourcePath());
+        boolean consistent = entry.reason() == QuarantineRepository.Reason.ATTESTED_OBJECT
+                ? open.filter(u -> ObjectIdentity.bindsMove(u, entry)).isPresent()
+                : open.isEmpty() || open.get().recordedIdentity().filter(i -> i.size() == entry.sourceSize()
+                && i.sha256().equals(entry.sourceSha256())).isPresent();
+        if (!consistent) {
+            throw new RefusedException("The unresolved record at " + entry.sourcePath() + " is not about the object that this "
+                    + "move was recorded for, or no longer authorizes it");
+        }
+    }
+
+    /**
+     * Finishes an INTENDED entry from the state on disk; other states are returned unchanged.
+     *
+     * @param work on the operation that the entry names
+     * @throws UnsettledMoveException if other work is in the way; the entry stays INTENDED
+     */
+    QuarantineRepository.Entry settle(Work work, ManagedVolume volume, QuarantineRepository.Entry entry) throws IOException {
         if (entry.state() != QuarantineRepository.State.INTENDED) {
             return entry;
         }
-        ctx.effects().requireUnowned("the settlement of a quarantine move");
+        if (!work.operationId().equals(entry.operationId())) {
+            throw new IllegalStateException("Refused: work on operation " + work.operationId() + " cannot settle a move of operation "
+                    + entry.operationId());
+        }
         PortableRelativePath sourceRel = PortableRelativePath.of(entry.sourcePath());
         // V0019 audit: neither end is "absent" unless verified; an inaccessible end leaves the move unsettled.
         boolean sourcePresent = Presence.exists(ctx, volume, entry.sourcePath());
@@ -177,7 +273,7 @@ final class QuarantineMoves {
         if (sourcePresent && source.isEmpty()) {
             throw new Presence.InconclusiveException(entry.sourcePath(), "it vanished while being examined");
         }
-        Path destination = volume.prepare(PortableRelativePath.of(entry.quarantinePath()));
+        Path destination = OperationProcessor.prepareDirectories(work, volume, PortableRelativePath.of(entry.quarantinePath()));
         boolean destinationPresent = Presence.exists(ctx, volume, destination);
         if (sourcePresent && destinationPresent) {
             throw new FileAlreadyExistsException(entry.quarantinePath(), entry.sourcePath(),
@@ -204,21 +300,24 @@ final class QuarantineMoves {
             throw new UnexplainedObjectException("the object at " + entry.quarantinePath() + " is not shown to be the one moved "
                     + "from " + entry.sourcePath() + " (" + unverifiedReason(entry) + "); nothing was confirmed");
         }
+        if (ctx.effects().owned()) {
+            try {
+                requireSettleable(entry, sourcePresent || destinationPresent);
+            } catch (RefusedException e) {
+                throw new UnsettledMoveException(e);
+            }
+        }
         QuarantineRepository.State outcome;
         String detail;
         if (sourcePresent) {
             SafeFiles.requirePlainFile(source.get());
             Path from = source.get();
             ctx.faults().reach(FaultPoints.Point.BEFORE_QUARANTINE_RENAME, entry.operationId());
-            SafeFiles.withSharingRetry(() -> Files.move(from, destination, LinkOption.NOFOLLOW_LINKS));
-            SafeFiles.flushDirectory(destination.getParent());
-            SafeFiles.flushDirectory(from.getParent());
+            rename(work, from, destination);
             // The object could have been replaced between the check above and the rename (no portable API moves
             // "this open file"). Verify what arrived; if it is not the recorded object, put it back untouched.
             if (!arrived(volume, entry, destination)) {
-                SafeFiles.withSharingRetry(() -> Files.move(destination, from, LinkOption.NOFOLLOW_LINKS));
-                SafeFiles.flushDirectory(from.getParent());
-                SafeFiles.flushDirectory(destination.getParent());
+                rename(work, destination, from);
                 throw new UnexplainedObjectException("the object at " + entry.sourcePath() + " changed while it was being "
                         + "moved; it was returned to where it was and not adopted");
             }
@@ -226,9 +325,11 @@ final class QuarantineMoves {
             outcome = QuarantineRepository.State.QUARANTINED;
             detail = "moved from " + entry.sourcePath();
         } else if (destinationPresent) {
+            flushBothEnds(work, volume, entry, destination);
             outcome = QuarantineRepository.State.QUARANTINED;
             detail = "an earlier attempt had already moved it from " + entry.sourcePath() + "; confirmed";
         } else {
+            flushBothEnds(work, volume, entry, destination);
             outcome = QuarantineRepository.State.SOURCE_ABSENT;
             detail = "nothing was found at " + entry.sourcePath() + " or in quarantine";
         }
@@ -237,36 +338,83 @@ final class QuarantineMoves {
         QuarantineRepository.State settled = outcome;
         // GAS-P2-IV01: in the same transaction, the source location becomes historical for every record that
         // claimed it - every operation's ownership and a superseded generation's storage location.
-        ctx.tx().executeWithoutResult(status -> {
-            if (ctx.quarantine().setState(entry.quarantineId(), QuarantineRepository.State.INTENDED, settled, detail)) {
-                ctx.operations().releaseTargetsAt(entry.volumeId(), entry.sourcePath());
-                // V0019: an unresolved record at the source closes with the move: the object it described was
-                // identified by trusted evidence and is now in quarantine, or nothing is there any more.
-                ctx.unresolved().openAt(entry.volumeId(), entry.sourcePath()).ifPresent(u -> ctx.unresolved().resolve(
-                        u.unresolvedId(), settled == QuarantineRepository.State.QUARANTINED
-                                ? UnresolvedObjectRepository.Resolution.QUARANTINED : UnresolvedObjectRepository.Resolution.ABSENT,
-                        settled == QuarantineRepository.State.QUARANTINED ? "moved to " + entry.quarantinePath()
-                                + " (" + entry.basis() + ")" : "nothing was at " + entry.sourcePath() + " any more", null));
-                if (entry.contentId() != null) {
-                    ctx.contents().retireGenerationAt(entry.contentId(), entry.sourcePath(),
-                            settled == QuarantineRepository.State.QUARANTINED ? entry.quarantinePath() : null);
-                }
-            }
-        });
+        String what = "the settlement of a quarantine move of operation " + entry.operationId();
+        try {
+            BoundedAttempts.run(what, () -> work.applyWith(what,
+                    LocationClaims.concerned(ctx, entry.volumeId(), entry.sourcePath()), () -> {
+                        record(work, entry, settled, detail);
+                        return true;
+                    }));
+        } catch (RefusedException e) {
+            throw new UnsettledMoveException(e);
+        }
         return ctx.quarantine().find(entry.volumeId(), entry.quarantinePath()).orElseThrow();
+    }
+
+    /** The settlement, in one transaction. */
+    private void record(Work work, QuarantineRepository.Entry entry, QuarantineRepository.State settled, String detail) {
+        if (ctx.effects().owned()) {
+            if (entry.contentId() != null) {
+                ctx.contents().lock(entry.contentId());
+            }
+            LocationClaims.requireOurs(ctx, work, entry.volumeId(), entry.sourcePath(), entry.operationId());
+            requireSettleable(entry, settled == QuarantineRepository.State.QUARANTINED);
+        }
+        if (ctx.quarantine().setState(entry.quarantineId(), QuarantineRepository.State.INTENDED, settled, detail)) {
+            ctx.operations().releaseTargetsAt(entry.volumeId(), entry.sourcePath());
+            // V0019: an unresolved record at the source closes with the move: the object it described was
+            // identified by trusted evidence and is now in quarantine, or nothing is there any more.
+            ctx.unresolved().openAt(entry.volumeId(), entry.sourcePath()).ifPresent(u -> ctx.unresolved().resolve(
+                    u.unresolvedId(), settled == QuarantineRepository.State.QUARANTINED
+                            ? UnresolvedObjectRepository.Resolution.QUARANTINED : UnresolvedObjectRepository.Resolution.ABSENT,
+                    settled == QuarantineRepository.State.QUARANTINED ? "moved to " + entry.quarantinePath()
+                            + " (" + entry.basis() + ")" : "nothing was at " + entry.sourcePath() + " any more", null));
+            if (entry.contentId() != null) {
+                ctx.contents().retireGenerationAt(entry.contentId(), entry.sourcePath(),
+                        settled == QuarantineRepository.State.QUARANTINED ? entry.quarantinePath() : null);
+            }
+        }
+    }
+
+    /** Moves the object and makes both ends of the move durable. */
+    private static void rename(Work work, Path from, Path to) throws IOException {
+        work.storage(to, () -> {
+            SafeFiles.withSharingRetry(() -> Files.move(from, to, LinkOption.NOFOLLOW_LINKS));
+            work.flushNames(to.getParent());
+            work.flushNames(from.getParent());
+            return null;
+        });
+    }
+
+    /**
+     * Before a settlement that only observed the ends of the move: whoever moved the object may have failed to make that
+     * durable (GAS-P4-044). If the source's directory is gone too, what is flushed is the nearest one that is still there.
+     */
+    private static void flushBothEnds(Work work, ManagedVolume volume, QuarantineRepository.Entry entry, Path destination)
+            throws IOException {
+        work.flushNames(destination.getParent());
+        Path root = volume.root();
+        Path directory = PortableRelativePath.of(entry.sourcePath()).toNative(root).getParent();
+        while (!directory.equals(root) && Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)) {
+            directory = directory.getParent();
+        }
+        work.flushNames(directory);
     }
 
     /** Recovery: settles every unconfirmed move whose volume is available. @return entries settled */
     int reconcileAll() {
         int settled = 0;
         for (QuarantineRepository.Entry entry : ctx.quarantine().intended()) {
-            // The operation's lock keeps recovery and a worker from settling the same move at once.
-            var held = ctx.locks().tryLock("file-operation", entry.operationId());
-            if (held.isEmpty()) {
-                continue;
-            }
-            try (var lock = held.get()) {
-                settle(ctx.openVolume(entry.volumeId()), entry);
+            // Work on the operation keeps recovery and a worker from settling the same move at once.
+            try {
+                Optional<Work> begun = ctx.effects().begin(entry.operationId());
+                if (begun.isEmpty()) {
+                    continue;
+                }
+                try (Work work = begun.get()) {
+                    settle(work, ctx.openVolume(entry.volumeId()),
+                            ctx.quarantine().find(entry.volumeId(), entry.quarantinePath()).orElseThrow());
+                }
                 settled++;
             } catch (ManagedVolume.VolumeUnavailableException e) {
                 // reconciled when the volume returns

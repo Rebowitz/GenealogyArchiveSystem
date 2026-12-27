@@ -180,6 +180,15 @@ public final class FileOperationRepository {
                 """).param("c", contentId).query(OPERATION).list();
     }
 
+    /** Every operation on {@code contentId}, of any kind, that is not final. */
+    public List<FileOperation> unfinishedOn(UUID contentId) {
+        return jdbc.sql("SELECT " + COLUMNS + """
+                 FROM gas.file_operation
+                WHERE content_id = :c AND state NOT IN ('COMPLETED', 'ABANDONED', 'CANCELLED', 'REJECTED')
+                ORDER BY created_at, operation_id
+                """).param("c", contentId).query(OPERATION).list();
+    }
+
     public Map<OperationState, Long> countsByState() {
         Map<OperationState, Long> counts = new LinkedHashMap<>();
         jdbc.sql("SELECT state, count(*) AS n FROM gas.file_operation GROUP BY state")

@@ -19,7 +19,7 @@ final class StagedUploads {
     private StagedUploads() {
     }
 
-    /** Removal by administration or destruction, which has just ended the operation. */
+    /** Removal by destruction, which has just ended the operation. */
     static void removeAfterEnd(PreservationContext ctx, UUID operationId) {
         ctx.staging().ifPresent(staging -> {
             try (OperationEffects.Work work = ctx.effects().cleanupOf(operationId)) {

@@ -10,10 +10,11 @@ import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
- * How the ingest and repair services act on a file operation (Architecture C contract s.5; Gate C increment C9): who may
+ * How the preservation services act on a file operation (Architecture C contract s.5; Gate C increments C9, C11): who may
  * act, in which transactions the results are recorded, and when the work has ended.
  *
  * <p>The product has one implementation, {@link AdvisoryEffects}: the accepted advisory lock and ordinary transactions.
@@ -35,8 +36,8 @@ public interface OperationEffects {
     Work beginReceiving(NewOperation operation, String detail);
 
     /**
-     * The removal of the staged upload of an operation that administration or destruction has just ended. The caller sees to
-     * it that nobody else works on the operation, as accepted; nothing is acquired here.
+     * Work on an operation by a destruction, or the removal of the staged upload of one that a destruction has just ended.
+     * The caller sees to it that nobody else works on the operation, as accepted; nothing is acquired here.
      *
      * @throws UnconvertedPathException if work rests on durable ownership; nothing was done
      */
@@ -49,6 +50,34 @@ public interface OperationEffects {
      */
     void requireUnowned(String path);
 
+    /**
+     * One transaction about stored content that no operation is the subject of (integrity, recovery; contract s.5.4.2). It
+     * commits if {@code change} returns true. With durable ownership every operation of {@code unfinished} takes part, and
+     * the transaction is refused while any operation on the content has an open interval; otherwise this is an ordinary
+     * transaction, as accepted.
+     *
+     * @param unfinished the unfinished operations on the content
+     * @throws RefusedException if someone may be working on the content; nothing was done
+     */
+    boolean applyToContent(String what, UUID contentId, Collection<UUID> unfinished, Predicate<Scope> change);
+
+    /** Refused for now because of other work. Nothing was changed; it is safe to try again later. */
+    class RefusedException extends IllegalStateException {
+        public RefusedException(String message) {
+            super(message);
+        }
+    }
+
+    /**
+     * What a transaction relied on had changed, for instance which operations it concerns. It is known to have rolled back
+     * completely. {@link BoundedAttempts} may find out again and repeat it.
+     */
+    final class ChangedException extends RefusedException {
+        public ChangedException(String message) {
+            super(message);
+        }
+    }
+
     /** The path would act without the ownership its effects need. */
     final class UnconvertedPathException extends IllegalStateException {
         public UnconvertedPathException(String path) {
@@ -56,11 +85,27 @@ public interface OperationEffects {
         }
     }
 
+    /** What a running transaction covers. */
+    interface Scope {
+
+        /**
+         * Before a change that also touches the rows of other operations (contract s.5.4 T-3): refuses, and so rolls back, if
+         * any of them is not taking part.
+         */
+        void requireTakingPart(Supplier<? extends Collection<UUID>> operations);
+
+        /** Changes the protection of an object. It is examined again before anything relies on it. */
+        void protection(SafeFiles.IoAction<?> action) throws IOException;
+    }
+
     /**
      * Work on one operation, by one thread. Every change of the filesystem and every database write that depends on the
      * work goes through this object. {@link #close} never throws, so it hides no failure of the work itself.
      */
-    interface Work extends AutoCloseable {
+    interface Work extends Scope, AutoCloseable {
+
+        /** The operation this is work on. It gives no authority over any other. */
+        UUID operationId();
 
         /**
          * One transaction. It commits if {@code change} returns true, and rolls back if it returns false or throws.
@@ -70,10 +115,14 @@ public interface OperationEffects {
         boolean apply(String what, BooleanSupplier change);
 
         /**
-         * Within {@link #apply}, before a change that also touches the rows of other operations (contract s.5.4 T-3):
-         * refuses, and so rolls back, if any of them is not taking part.
+         * As {@link #apply}, for a change that also touches the rows of {@code others}. With durable ownership each of them is
+         * acquired for this transaction, and given up after it. {@code change} determines the operations again under its locks
+         * and passes them to {@link #requireTakingPart}.
+         *
+         * @throws ChangedException if one was not among {@code others}
+         * @throws RefusedException if someone else may be working on one of them; nothing was done
          */
-        void requireTakingPart(Supplier<? extends Collection<UUID>> operations);
+        boolean applyWith(String what, Collection<UUID> others, BooleanSupplier change);
 
         /**
          * Creates, writes or deletes the object at {@code subject}. Unless the action returns, what is there is unsettled
@@ -97,9 +146,6 @@ public interface OperationEffects {
 
         /** Forces the bytes of a finished copy that this work may not have written itself ({@link SafeFiles#forceExisting}). */
         void settleContent(Path file) throws IOException;
-
-        /** Changes the protection of an object. It is examined again before anything relies on it. */
-        void protection(SafeFiles.IoAction<?> action) throws IOException;
 
         /** What was done at {@code subject} could not be recorded: ownership is not given up at the end of the work. */
         void unrecorded(Path subject);

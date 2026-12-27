@@ -4,23 +4,28 @@ import org.genealogyarchive.data.OperationLocks;
 import org.genealogyarchive.data.Transactions;
 import org.genealogyarchive.preservation.DestructionProcessor;
 import org.genealogyarchive.preservation.IngestionService;
+import org.genealogyarchive.preservation.IntegrityService;
+import org.genealogyarchive.preservation.OperationAdminService;
 import org.genealogyarchive.preservation.OperationEffects.UnconvertedPathException;
 import org.genealogyarchive.preservation.OperationProcessor;
 import org.genealogyarchive.preservation.PreservationContext;
 import org.genealogyarchive.preservation.RecoveryService;
 import org.genealogyarchive.preservation.RepairService;
+import org.genealogyarchive.preservation.UnresolvedObjects;
 
 import javax.sql.DataSource;
 import java.lang.reflect.Proxy;
 
 /**
- * Test-only assembly of the product's converted ingest and repair services over durable ownership (Gate C increment C9). It
- * has no administration, destruction, integrity, quarantine or File service. What those need, the advisory lock and the
+ * Test-only assembly of the product's converted preservation services over durable ownership (Gate C increments C9, C11):
+ * ingest, repair, quarantine, recovery, administration, unresolved objects and integrity. It has no File service, and
+ * destruction (Group 4) refuses. What those need, the advisory lock and the
  * ordinary transaction of {@link PreservationContext}, refuses here, so a converted service cannot fall back on them, and
  * the destruction processor that recovery is given can start nothing.
  */
 record IsolatedPreservation(PreservationContext context, IngestionService ingestion, RepairService repair,
-                            OperationProcessor processor, RecoveryService recovery) {
+                            OperationProcessor processor, RecoveryService recovery, OperationAdminService operations,
+                            UnresolvedObjects unresolved, IntegrityService integrity) {
 
     /** @param product a context on the DataSource the effects use */
     static IsolatedPreservation over(PreservationContext product, OwnedOperationEffects effects) {
@@ -38,6 +43,7 @@ record IsolatedPreservation(PreservationContext context, IngestionService ingest
         IngestionService ingestion = new IngestionService(ctx);
         OperationProcessor processor = new OperationProcessor(ctx);
         return new IsolatedPreservation(ctx, ingestion, new RepairService(ctx, ingestion), processor,
-                new RecoveryService(ctx, processor, new DestructionProcessor(ctx)));
+                new RecoveryService(ctx, processor, new DestructionProcessor(ctx)), new OperationAdminService(ctx),
+                new UnresolvedObjects(ctx), new IntegrityService(ctx));
     }
 }

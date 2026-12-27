@@ -10,6 +10,7 @@ import org.genealogyarchive.files.ManagedVolume;
 import org.genealogyarchive.files.StagingArea;
 import org.genealogyarchive.identity.GlobalIds;
 import org.genealogyarchive.platform.SafeFiles;
+import org.genealogyarchive.preservation.OperationEffects.RefusedException;
 import org.genealogyarchive.service.NotFoundException;
 import org.genealogyarchive.storage.StorageVolume;
 import org.genealogyarchive.service.RuleViolationException;
@@ -40,6 +41,8 @@ import java.util.UUID;
  *   <li>An unavailable volume is reported as such; its files are not declared missing.</li>
  *   <li>Each run is recorded in scan history (IV-006).</li>
  * </ul>
+ * What a check changes in stored content goes through {@link ContentChanges}. With durable ownership it refuses beside other
+ * work on the content; the scan then says that it could not decide, and the next one looks again.
  */
 public final class IntegrityService {
 
@@ -91,8 +94,8 @@ public final class IntegrityService {
         }
         ctx.integrity().startScan(scanId);
         boolean full = "FULL".equals(scan.kind());
-        // counts: [0] contents checked, [1] newly opened findings, [2] unresolved findings observed again
-        int[] counts = {0, 0, 0};
+        // counts: [0] contents checked, [1] newly opened findings, [2] unresolved findings observed again, [3] not decided
+        int[] counts = {0, 0, 0, 0};
         try {
             Map<UUID, Optional<ManagedVolume>> volumes = new HashMap<>();
             for (FileContent content : ctx.contents().expectedOnDisk()) {
@@ -132,7 +135,7 @@ public final class IntegrityService {
 
     /** GAS-P2-011: a scan reports damage that is still unresolved, not only newly found problems. */
     static String summary(int[] counts) {
-        if (counts[1] == 0 && counts[2] == 0) {
+        if (counts[1] == 0 && counts[2] == 0 && counts[3] == 0) {
             return "No problems found.";
         }
         StringBuilder b = new StringBuilder();
@@ -141,6 +144,10 @@ public final class IntegrityService {
         }
         if (counts[2] > 0) {
             b.append(b.isEmpty() ? "" : " ").append(counts[2]).append(" previously recorded problem(s) still unresolved.");
+        }
+        if (counts[3] > 0) {
+            b.append(b.isEmpty() ? "" : " ").append(counts[3]).append(" observation(s) not decided because of other work on the "
+                    + "content; scan again.");
         }
         return b.toString();
     }
@@ -173,6 +180,19 @@ public final class IntegrityService {
         }
     }
 
+    /** A change of the content's state that rests on what {@code object} found. */
+    private void decide(FileContent content, ContentChanges.Observed object, int[] counts, Runnable change) {
+        try {
+            ContentChanges.apply(ctx, "an integrity observation of content " + content.contentId(), content, object, scope -> {
+                change.run();
+                return true;
+            });
+        } catch (RefusedException e) {
+            counts[3]++;
+            log.warn("Integrity check: nothing was decided about content {}: {}", content.contentId(), e.getMessage());
+        }
+    }
+
     private void checkContent(UUID scanId, ManagedVolume volume, FileContent content, boolean full, int[] counts) {
         String where = content.currentPath() == null ? null : content.currentPath().value();
         try {
@@ -180,11 +200,16 @@ public final class IntegrityService {
             // the original is missing, so it can be repaired.
             // V0019 audit: MISSING only on verified absence. A location that cannot be examined (permission, I/O,
             // a vanished mount) is reported UNREADABLE below and decides nothing.
-            if (!Presence.exists(ctx, volume, content.currentPath().value())) {
+            Presence.Probe found = Presence.probe(ctx, volume, content.currentPath().value());
+            if (!found.present() && !found.verifiedAbsent()) {
+                throw new Presence.InconclusiveException(where, found.problem());
+            }
+            ContentChanges.Observed object = new ContentChanges.Observed(volume, found);
+            if (found.verifiedAbsent()) {
                 IntegrityRepository.NewFinding missing = finding(FindingKind.MISSING, content, null, null,
                         "Expected stored original not found at " + where);
                 // V0016: the finding and the content state (which vacates the location) are one transaction.
-                ctx.tx().executeWithoutResult(status -> {
+                decide(content, object, counts, () -> {
                     record(scanId, missing, counts);
                     try {
                         ctx.faults().reach(FaultPoints.Point.AFTER_MISSING_FINDING, content.contentId());
@@ -218,8 +243,7 @@ public final class IntegrityService {
                                     + "it is not restored until it is protected read-only"), counts);
                             return;
                         }
-                        ctx.contents().markVerified(content.contentId(), ctx.clock().instant());
-                        reappeared(content, "The stored original is present again, matches its authoritative SHA-256 and is "
+                        reappeared(content, object, counts, "The stored original is present again, matches its authoritative SHA-256 and is "
                                 + "protected read-only.");
                         return;
                     }
@@ -239,7 +263,7 @@ public final class IntegrityService {
             if (size != content.byteSize()) {
                 // The observed SHA-256 is recorded too (diagnostic: it identifies what was seen, not whose it is).
                 ContentIo.Measurement damaged = ContentIo.measure(path);
-                damaged(scanId, content, damaged, finding(FindingKind.SIZE_MISMATCH, content, damaged.size(), damaged.sha256(),
+                damaged(scanId, content, object, damaged, finding(FindingKind.SIZE_MISMATCH, content, damaged.size(), damaged.sha256(),
                         "Stored size " + size + " differs from the authoritative " + content.byteSize() + " bytes"), counts);
                 return;
             }
@@ -250,11 +274,11 @@ public final class IntegrityService {
             if (full) {
                 ContentIo.Measurement m = ContentIo.measure(path);
                 if (!m.sha256().equals(content.sha256())) {
-                    damaged(scanId, content, m, finding(FindingKind.HASH_MISMATCH, content, m.size(), m.sha256(),
+                    damaged(scanId, content, object, m, finding(FindingKind.HASH_MISMATCH, content, m.size(), m.sha256(),
                             "SHA-256 of the stored original differs from the authoritative ingestion hash"), counts);
                     return;
                 }
-                ctx.contents().markVerified(content.contentId(), ctx.clock().instant());
+                decide(content, object, counts, () -> ctx.contents().markVerified(content.contentId(), ctx.clock().instant()));
             }
         } catch (SafeFiles.UnsafePathException e) {
             record(scanId, finding(FindingKind.LINK_OR_REPARSE, content, null, null,
@@ -272,11 +296,11 @@ public final class IntegrityService {
      * nothing moves or deletes bytes on its strength (V0018 audit, V0019). Never from MISSING (V0016), never
      * replaced; if the bytes at a DAMAGED content's location change again, that change is reported.
      */
-    private void damaged(UUID scanId, FileContent content, ContentIo.Measurement observed, IntegrityRepository.NewFinding f,
-                         int[] counts) {
+    private void damaged(UUID scanId, FileContent content, ContentChanges.Observed object, ContentIo.Measurement observed,
+                         IntegrityRepository.NewFinding f, int[] counts) {
         Optional<FileContentRepository.Generation> current = ctx.contents().generations(content.contentId()).stream()
                 .filter(g -> g.generation() == content.currentGeneration()).findFirst();
-        ctx.tx().executeWithoutResult(status -> {
+        decide(content, object, counts, () -> {
             record(scanId, f, counts);
             if (content.state() == ContentState.ACTIVE
                     && ctx.contents().setState(content.contentId(), ContentState.ACTIVE, ContentState.DAMAGED)) {
@@ -314,8 +338,9 @@ public final class IntegrityService {
         }
     }
 
-    private void reappeared(FileContent content, String resolution) {
-        ctx.tx().executeWithoutResult(s -> {
+    private void reappeared(FileContent content, ContentChanges.Observed object, int[] counts, String resolution) {
+        decide(content, object, counts, () -> {
+            ctx.contents().markVerified(content.contentId(), ctx.clock().instant());
             if (ctx.contents().setState(content.contentId(), ContentState.MISSING, ContentState.ACTIVE)) {
                 for (IntegrityFinding f : ctx.integrity().openFindingsFor(content.contentId())) {
                     if (f.kind() == FindingKind.MISSING) {
@@ -429,7 +454,11 @@ public final class IntegrityService {
      * stored original and, only if it matches the authoritative SHA-256, returns the content to ACTIVE
      * and resolves its open findings. Never changes the authoritative hash.
      *
+     * <p>With durable ownership the protection is changed inside the transaction that records the result, which holds the
+     * content and every unfinished operation on it, so neither a repair nor a destruction can start in between.
+     *
      * @return true if the content verified
+     * @throws RefusedException with durable ownership, if other work on the content is in the way; nothing was changed
      */
     public boolean reverify(UUID contentId, String requestedBy) {
         FileContent content = ctx.contents().find(contentId).orElseThrow(() -> new NotFoundException("The content"));
@@ -443,31 +472,40 @@ public final class IntegrityService {
             throw new RuleViolationException(e.getMessage());
         }
         ContentIo.Measurement m;
+        ContentChanges.Observed object;
+        Path path;
         try {
             Presence.Probe probe = Presence.probe(ctx, volume, content.currentPath().value());
             if (!probe.present()) {
                 return false;
             }
-            Path path = probe.path();
+            object = new ContentChanges.Observed(volume, probe);
+            path = probe.path();
             SafeFiles.requirePlainFile(path);
             // Bytes first: an object that is not the content is never touched, not even its protection.
             m = ContentIo.measure(path);
             if (m.size() != content.byteSize() || !m.sha256().equals(content.sha256())) {
                 return false;
             }
-            if (!SafeFiles.isReadOnly(path)) {
-                SafeFiles.makeReadOnly(path);
-            }
-            if (!SafeFiles.isReadOnly(path)) {
-                ctx.integrity().insertFindingIfNew(null, finding(FindingKind.NOT_PROTECTED, content, m.size(), m.sha256(),
-                        "Re-verification found the authoritative bytes but could not protect them read-only; not restored"));
-                return false;
+            if (!ctx.effects().owned() && !protectAgain(path, SafeFiles.IoAction::run)) {
+                return notProtected(content, m);
             }
         } catch (IOException e) {
-            log.warn("Re-verification of content {} could not read the stored original: {}", contentId, e.getClass().getSimpleName());
-            return false;
+            return unread(contentId, e);
         }
-        ctx.tx().executeWithoutResult(s -> {
+        IOException[] failure = new IOException[1];
+        boolean[] unprotected = new boolean[1];
+        boolean verified = ContentChanges.apply(ctx, "the re-verification of content " + contentId, content, object, scope -> {
+            if (ctx.effects().owned()) {
+                try {
+                    unprotected[0] = !protectAgain(path, scope::protection);
+                } catch (IOException e) {
+                    failure[0] = e;
+                }
+                if (unprotected[0] || failure[0] != null) {
+                    return false;
+                }
+            }
             if (content.state() != ContentState.ACTIVE) {
                 ctx.contents().setState(contentId, content.state(), ContentState.ACTIVE);
             }
@@ -476,7 +514,38 @@ public final class IntegrityService {
                 ctx.integrity().resolve(f.findingId(), "Re-verified at the request of " + requestedBy
                         + ": the stored original matches its authoritative size and SHA-256 and is protected.", null);
             }
+            return true;
         });
-        return true;
+        if (failure[0] != null) {
+            return unread(contentId, failure[0]);
+        }
+        return unprotected[0] ? notProtected(content, m) : verified;
+    }
+
+    @FunctionalInterface
+    private interface Protection {
+        void change(SafeFiles.IoAction<?> action) throws IOException;
+    }
+
+    /** @return whether the object is protected now */
+    private static boolean protectAgain(Path path, Protection protection) throws IOException {
+        if (!SafeFiles.isReadOnly(path)) {
+            protection.change(() -> {
+                SafeFiles.makeReadOnly(path);
+                return null;
+            });
+        }
+        return SafeFiles.isReadOnly(path);
+    }
+
+    private boolean notProtected(FileContent content, ContentIo.Measurement m) {
+        ctx.integrity().insertFindingIfNew(null, finding(FindingKind.NOT_PROTECTED, content, m.size(), m.sha256(),
+                "Re-verification found the authoritative bytes but could not protect them read-only; not restored"));
+        return false;
+    }
+
+    private static boolean unread(UUID contentId, IOException e) {
+        log.warn("Re-verification of content {} could not read the stored original: {}", contentId, e.getClass().getSimpleName());
+        return false;
     }
 }

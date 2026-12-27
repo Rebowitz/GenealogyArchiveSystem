@@ -1,11 +1,7 @@
 package org.genealogyarchive.data.ownership;
 
-import org.genealogyarchive.boot.CoreServices;
-import org.genealogyarchive.data.LockSequence;
 import org.genealogyarchive.data.LockSequence.Acquisition;
 import org.genealogyarchive.data.LockSequence.Level;
-import org.genealogyarchive.data.OperationLocks;
-import org.genealogyarchive.data.Transactions;
 import org.genealogyarchive.data.UnresolvedObjectRepository;
 import org.genealogyarchive.data.ownership.EffectLifecycle.EffectsStoppedException;
 import org.genealogyarchive.data.ownership.EffectOwnership.Acquired;
@@ -14,19 +10,15 @@ import org.genealogyarchive.data.ownership.EffectTransactions.EffectOutcomeUnkno
 import org.genealogyarchive.data.ownership.EffectTransactions.LateOperationException;
 import org.genealogyarchive.data.ownership.EffectTransactions.OwnershipLostException;
 import org.genealogyarchive.data.ownership.OwnedOperationEffects.EffectRefusedException;
-import org.genealogyarchive.data.ownership.RuntimeAdmission.Admitted;
 import org.genealogyarchive.data.ownership.RuntimeAdmission.Check;
-import org.genealogyarchive.data.ownership.RuntimeAdmission.Expected;
-import org.genealogyarchive.data.ownership.RuntimeAdmission.HostFacts;
 import org.genealogyarchive.data.ownership.RuntimeAdmission.NotAdmitted;
 import org.genealogyarchive.data.ownership.RuntimeAdmission.Problem;
-import org.genealogyarchive.files.VolumeRoots;
-import org.genealogyarchive.migration.SchemaStatus;
 import org.genealogyarchive.platform.HostPlatform;
 import org.genealogyarchive.platform.SafeFiles;
 import org.genealogyarchive.preservation.ArchivalFile;
 import org.genealogyarchive.preservation.BlockedReason;
 import org.genealogyarchive.preservation.ContentState;
+import org.genealogyarchive.preservation.DestructionProcessor;
 import org.genealogyarchive.preservation.FaultPoints.Point;
 import org.genealogyarchive.preservation.FileOperation;
 import org.genealogyarchive.preservation.GenerationState;
@@ -36,37 +28,24 @@ import org.genealogyarchive.preservation.OperationProcessor.FileOperationFailedE
 import org.genealogyarchive.preservation.OperationState;
 import org.genealogyarchive.preservation.RecoveryService;
 import org.genealogyarchive.preservation.Restriction;
-import org.genealogyarchive.security.PasswordHasher;
 import org.genealogyarchive.testsupport.PreservationFixture;
 import org.genealogyarchive.testsupport.ScriptedFaults.SimulatedCrash;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-import javax.sql.DataSource;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Proxy;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
-import java.sql.SQLException;
 import java.sql.Statement;
-import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -85,268 +64,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * <p>For every test, a trigger records each change of an operation row that is made without a recorded token and is not one
  * of the token-free transitions of contract s.5.1; none may be left at the end.
  */
-class C9IngestRepairIT {
-
-    private static final String INSTALLATION = "synthetic-test-installation";
-    private static final String HOST = "synthetic-test-host";
-    private static final String PROCESS = "gas-pid/1;windows;pid=4242;created=134112345678901234";
-    /** More than one copy chunk, so an interrupted copy is a part of it. */
-    private static final int LARGE = 5 * 1024 * 1024;
-
-    @TempDir
-    Path temp;
-    private PreservationFixture fx;
-    private DataSource ds;
-    private JdbcClient sql;
-    private final EffectLifecycle lifecycle = new EffectLifecycle();
-    private OwnedOperationEffects effects;
-    private AdmittedEffects admitted;
-    private IsolatedPreservation isolated;
-    private final AtomicReference<ReplacedCommit> nextCommit = new AtomicReference<>();
-    private final List<List<Acquisition>> locks = new CopyOnWriteArrayList<>();
-    private AutoCloseable observer;
-
-    @FunctionalInterface
-    private interface Commit {
-        void commit(Connection real) throws SQLException;
-    }
-
-    /** Only a COMMIT of the thread that armed it: the lease renewal commits on its own. */
-    private record ReplacedCommit(Thread thread, Commit instead) {
-    }
-
-    @BeforeEach
-    void setUp() throws IOException {
-        fx = PreservationFixture.withPoolSize(temp, 10);
-        ds = controlled(fx.ds, DataSource.class);
-        sql = JdbcClient.create(fx.ds);
-        CandidateControlMigration.migrate(fx.ds, INSTALLATION, HOST);
-        sql.sql("UPDATE gas.installation_state SET mode = 'READY', ready_report_digest = sha256('synthetic report')").update();
-        lifecycle.apply(new RuntimeAdmission(
-                new Expected(INSTALLATION, sql.sql("SELECT archive_id FROM gas.archive_instance").query(UUID.class).single()),
-                new SyntheticHost(), () -> new SchemaStatus(SchemaStatus.State.CURRENT, "0026", List.of(), List.of()),
-                new ControlStateReader(fx.ds)::read).check());
-        isolated = assemble(ds, fx, lifecycle);
-        sql.sql("CREATE TABLE gas.c9_unowned (operation_id uuid, change text)").update();
-        sql.sql("""
-                CREATE FUNCTION gas.c9_watch() RETURNS trigger LANGUAGE plpgsql AS $$
-                DECLARE
-                    token CONSTANT text[] := ARRAY['effect_owner_instance', 'effect_owner_host', 'effect_owner_pid',
-                        'effect_owner_started_at', 'effect_owner_process_id', 'effect_interval_id'];
-                BEGIN
-                    IF current_setting('c9.outside', true) = 'on' OR OLD.effect_interval_id IS NOT NULL
-                       OR to_jsonb(OLD) - token = to_jsonb(NEW) - token
-                       OR to_jsonb(OLD) - 'receiver_alive_at' = to_jsonb(NEW) - 'receiver_alive_at'
-                       OR (OLD.state = 'RECEIVING' AND NEW.state = 'ABANDONED'
-                           AND NEW.message LIKE 'The process receiving this upload stopped%') THEN
-                        RETURN NULL;
-                    END IF;
-                    INSERT INTO gas.c9_unowned VALUES (NEW.operation_id, OLD.state || ' -> ' || NEW.state);
-                    RETURN NULL;
-                END
-                $$
-                """).update();
-        sql.sql("CREATE TRIGGER c9_watch AFTER UPDATE ON gas.file_operation FOR EACH ROW EXECUTE FUNCTION gas.c9_watch()").update();
-        observer = LockSequence.observe(locks::add);
-    }
-
-    @AfterEach
-    void tearDown() throws Exception {
-        try {
-            observer.close();
-            assertThat(unowned()).as("changes of operation rows without ownership").isEmpty();
-        } finally {
-            fx.close();
-        }
-    }
-
-    private List<String> unowned() {
-        return sql.sql("SELECT change FROM gas.c9_unowned").query(String.class).list();
-    }
-
-    private static final class SyntheticHost implements HostFacts {
-        @Override
-        public Optional<String> fenceProblem() {
-            return Optional.empty();
-        }
-
-        @Override
-        public String hostId() {
-            return HOST;
-        }
-
-        @Override
-        public String processIdentity() {
-            return PROCESS;
-        }
-    }
-
-    private IsolatedPreservation assemble(DataSource on, PreservationFixture of, EffectLifecycle with) {
-        CoreServices product = CoreServices.create(on, new VolumeRoots(Map.of(of.volumeId, of.volumeRoot)), Clock.systemUTC(),
-                new PasswordHasher(4), of.settings(), of.faults);
-        admitted = new AdmittedEffects(with, on, Duration.ofSeconds(20));
-        effects = new OwnedOperationEffects(admitted, with, owner());
-        return IsolatedPreservation.over(product.preservation().context(), effects);
-    }
-
-    private static EffectOwner owner() {
-        return new EffectOwner(new InstallationBinding(INSTALLATION, HOST, ProcessIdentity.Platform.WINDOWS), UUID.randomUUID(),
-                Instant.parse("2026-12-25T10:11:12.123456Z"), ProcessIdentity.parse(PROCESS));
-    }
-
-    private <T> T controlled(T real, Class<T> type) {
-        return type.cast(Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {type}, (p, m, args) -> {
-            if (m.getDeclaringClass() == Object.class) {
-                return switch (m.getName()) {
-                    case "equals" -> p == args[0];
-                    case "hashCode" -> System.identityHashCode(p);
-                    default -> "controlled " + real;
-                };
-            }
-            ReplacedCommit replaced = m.getName().equals("commit") ? nextCommit.get() : null;
-            if (replaced != null && replaced.thread() == Thread.currentThread()) {
-                nextCommit.set(null);
-                replaced.instead().commit((Connection) real);
-                return null;
-            }
-            try {
-                Object result = m.invoke(real, args);
-                return result instanceof Connection c ? controlled(c, Connection.class) : result;
-            } catch (InvocationTargetException e) {
-                throw e.getCause();
-            }
-        }));
-    }
-
-    /** The next COMMIT of this thread takes effect or not, and its reply does not arrive. */
-    private void loseNextCommitReply(boolean committed) {
-        nextCommit.set(new ReplacedCommit(Thread.currentThread(), real -> {
-            if (committed) {
-                real.commit();
-            }
-            throw new SQLException("synthetic: COMMIT outcome lost", "08006");
-        }));
-    }
-
-    // ---- helpers --------------------------------------------------------------------------------------------------------------
-
-    private static byte[] b(String text) {
-        return text.getBytes(StandardCharsets.UTF_8);
-    }
-
-    private static byte[] large() {
-        byte[] bytes = new byte[LARGE];
-        for (int i = 0; i < bytes.length; i++) {
-            bytes[i] = (byte) (i * 31 + i / 4096);
-        }
-        return bytes;
-    }
-
-    private IngestionService.Upload upload(String name, UUID parent) {
-        return new IngestionService.Upload(isolated.ingestion().startBatch(fx.editor, null).batchId(), fx.nextKey(), name, null,
-                Restriction.NORMAL, null, parent, parent == null ? null : "cropped");
-    }
-
-    private FileOperation receive(long length, InputStream body) {
-        return isolated.ingestion().receive(fx.editor, upload("scan.tif", null), length, body);
-    }
-
-    private FileOperation receive(byte[] bytes) {
-        return receive(bytes.length, new ByteArrayInputStream(bytes));
-    }
-
-    private FileOperation receiveRepair(ArchivalFile f, byte[] bytes) {
-        return isolated.repair().receive(fx.admin, f.contentId(), "good.tif", bytes.length, new ByteArrayInputStream(bytes));
-    }
-
-    private boolean process(UUID id) {
-        return isolated.processor().process(id, () -> { });
-    }
-
-    private FileOperation op(UUID id) {
-        return fx.operation(id);
-    }
-
-    private UUID token(UUID id) {
-        return sql.sql("SELECT effect_interval_id FROM gas.file_operation WHERE operation_id = :id").param("id", id)
-                .query((rs, n) -> Optional.ofNullable(rs.getObject(1, UUID.class))).single().orElse(null);
-    }
-
-    private long count(String from) {
-        return sql.sql("SELECT count(*) FROM gas." + from).query(Long.class).single();
-    }
-
-    private Path staged(UUID id) {
-        return fx.staging.resolve(id + ".part");
-    }
-
-    private Path target(UUID id) {
-        return fx.volumeRoot.resolve(op(id).targetPath());
-    }
-
-    private List<Path> originals() throws IOException {
-        try (Stream<Path> s = Files.walk(fx.volumeRoot.resolve("originals"))) {
-            return s.filter(Files::isRegularFile).toList();
-        }
-    }
-
-    /** A change by the test itself or by the ordinary product, which the watch does not count. */
-    private void outside(String statement, UUID id) {
-        Transactions.template(fx.ds).executeWithoutResult(s -> {
-            sql.sql("SELECT set_config('c9.outside', 'on', true)").query(String.class).single();
-            assertThat(sql.sql(statement).param("id", id).update()).isEqualTo(1);
-        });
-    }
-
-    /** Ordinary product steps before the isolated ones. */
-    private <T> T ordinarily(java.util.function.Supplier<T> steps) {
-        try {
-            return steps.get();
-        } finally {
-            sql.sql("DELETE FROM gas.c9_unowned").update();
-            locks.clear();
-        }
-    }
-
-    private ArchivalFile archived(byte[] bytes) {
-        return ordinarily(() -> fx.ingest(fx.editor, "original.tif", bytes));
-    }
-
-    private ArchivalFile missing(byte[] bytes) throws IOException {
-        ArchivalFile f = archived(bytes);
-        SafeFiles.clearReadOnly(fx.storedPath(f));
-        Files.delete(fx.storedPath(f));
-        ordinarily(() -> fx.scan(fx.services(), "QUICK"));
-        assertThat(contentState(f)).isEqualTo(ContentState.MISSING);
-        return f;
-    }
-
-    private ContentState contentState(ArchivalFile f) {
-        return fx.preservation().context().contents().find(f.contentId()).orElseThrow().state();
-    }
-
-    private GenerationState generation(UUID contentId, int generation) {
-        return fx.preservation().context().contents().generation(contentId, generation).orElseThrow().state();
-    }
-
-    /** The ordered locks of the last transaction that locked at {@code level}. */
-    private List<Level> locksOfTransactionWith(Level level) {
-        return locks.stream().map(t -> t.stream().map(Acquisition::level).toList()).filter(t -> t.contains(level))
-                .reduce((x, y) -> y).orElseThrow();
-    }
-
-    private boolean advisoryLockIsFree(UUID id) {
-        var held = new OperationLocks(fx.ds).tryLock("file-operation", id);
-        held.ifPresent(OperationLocks.Held::close);
-        return held.isPresent();
-    }
-
-    private void rejectAtCommit(String when) {
-        sql.sql("CREATE FUNCTION gas.c9_reject() RETURNS trigger LANGUAGE plpgsql AS "
-                + "'BEGIN RAISE EXCEPTION ''synthetic: rejected at COMMIT''; END'").update();
-        sql.sql("CREATE CONSTRAINT TRIGGER c9_reject AFTER UPDATE ON gas.file_operation DEFERRABLE INITIALLY DEFERRED "
-                + "FOR EACH ROW WHEN (" + when + ") EXECUTE FUNCTION gas.c9_reject()").update();
-    }
+class C9IngestRepairIT extends IsolatedPreservationHarness {
 
     // ---- structural isolation, admission --------------------------------------------------------------------------------------
 
@@ -425,23 +143,10 @@ class C9IngestRepairIT {
         assertThat(r.failed()).isEqualTo(1);
         assertThat(op(destroy).state()).isEqualTo(OperationState.CLEANUP_PENDING);
         assertThat(stored).exists();
-
-        // A part of a copy, which only a quarantine move could clear away.
-        byte[] bytes = large();
-        UUID id = ordinarily(() -> fx.receive(fx.editor, "large.tif", bytes)).operationId();
-        fx.faults.crashAt(Point.DURING_COPY);
-        ordinarily(() -> assertThatThrownBy(() -> fx.process(id)).isInstanceOf(SimulatedCrash.class));
-        Path target = target(id);
-        long part = Files.size(target);
-        assertThat(part).isPositive().isLessThan(bytes.length);
-        List<?> events = fx.preservation().context().operations().events(id);
-        assertThatThrownBy(() -> process(id)).isInstanceOf(UnconvertedPathException.class);
-        assertThat(Files.size(target)).isEqualTo(part);
-        assertThat(op(id).state()).isEqualTo(OperationState.PROMOTING);
-        assertThat(op(id).targetCreated()).as("still accounted for").isTrue();
-        assertThat(fx.preservation().context().operations().events(id)).hasSameSizeAs(events);
-        assertThat(count("quarantine_object")).isZero();
-        assertThat(token(id)).as("nothing was left unfinished").isNull();
+        assertThatThrownBy(() -> new DestructionProcessor(isolated.context()).process(destroy))
+                .isInstanceOf(UnconvertedPathException.class);
+        assertThat(token(destroy)).as("nothing was left unfinished").isNull();
+        // The quarantine of a partial copy also refused here until C11: see C11QuarantineAdministrationIT.
     }
 
     // ---- receiving ------------------------------------------------------------------------------------------------------------
@@ -798,31 +503,6 @@ class C9IngestRepairIT {
     }
 
     // ---- required durability (contract s.5.5 C-1; Assignment 80, findings 80-01 and 80-02) ------------------------------------------
-
-    /** Every required force (the file) and flush (the directory) in order; the one numbered {@code failing}, from 0, fails. */
-    private List<Path> durability(int failing) {
-        List<Path> seen = new CopyOnWriteArrayList<>();
-        effects.beforeDurability = (id, path) -> {
-            seen.add(path);
-            if (seen.size() == failing + 1) {
-                throw new IOException("synthetic: not durable");
-            }
-        };
-        return seen;
-    }
-
-    /** Nobody else gets authority over the operation: not a worker, not recovery, not an acquisition. */
-    private void assertKept(UUID id, UUID token) {
-        assertThat(token).isNotNull();
-        effects.beforeDurability = (operation, path) -> { };
-        FileOperation before = op(id);
-        assertThat(process(id)).isFalse();
-        isolated.recovery().runOnce();
-        assertThat(admitted.acquire(id, owner())).isInstanceOf(EffectOwnership.Refused.class);
-        assertThat(token(id)).isEqualTo(token);
-        assertThat(op(id).state()).isEqualTo(before.state());
-        assertThat(op(id).targetCreated()).isEqualTo(before.targetCreated());
-    }
 
     /** 80-01: the file is forced first, then its directory flushed. Either fails; the removal that follows succeeds. */
     @ParameterizedTest

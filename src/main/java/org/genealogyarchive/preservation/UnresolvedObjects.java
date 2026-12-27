@@ -3,11 +3,14 @@ package org.genealogyarchive.preservation;
 import org.genealogyarchive.access.AccessPolicy;
 import org.genealogyarchive.access.Actor;
 import org.genealogyarchive.access.Permission;
-import org.genealogyarchive.data.OperationLocks;
 import org.genealogyarchive.data.QuarantineRepository;
 import org.genealogyarchive.data.UnresolvedObjectRepository;
 import org.genealogyarchive.files.ManagedVolume;
 import org.genealogyarchive.files.PortableRelativePath;
+import org.genealogyarchive.preservation.OperationEffects.ChangedException;
+import org.genealogyarchive.preservation.OperationEffects.RefusedException;
+import org.genealogyarchive.preservation.OperationEffects.Work;
+import org.genealogyarchive.service.ConflictException;
 import org.genealogyarchive.service.NotFoundException;
 import org.genealogyarchive.service.RuleViolationException;
 import org.slf4j.Logger;
@@ -17,6 +20,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * Unresolved objects (V0018 audit, V0019): occupied locations whose object the archive cannot show to be its
@@ -30,6 +34,9 @@ import java.util.UUID;
  *       to quarantine against that hash (QUARANTINED), or destruction removes it (DESTROYED). An object that no
  *       longer matches the attested hash is not moved.</li>
  * </ul>
+ * Every decision is made as work on the operation that the record names, begun before the object is examined. With durable
+ * ownership (Gate C increment C11) the record is compared again with what was examined, under its locks, and a decision whose
+ * basis changes is tried a bounded number of times (OD-2).
  */
 public final class UnresolvedObjects {
 
@@ -63,22 +70,60 @@ public final class UnresolvedObjects {
      * otherwise it resolves the record, which no worker, retry or recovery can act on afterwards.
      */
     public UnresolvedObjectRepository.Entry release(Actor actor, UUID unresolvedId, String reason) {
-        UnresolvedObjectRepository.Entry u = get(actor, unresolvedId);
-        String why = requireReason(reason);
-        var held = ctx.locks().tryLock("file-operation", u.operationId());
-        if (held.isEmpty()) {
-            throw new RuleViolationException("This object is being worked on right now (a move to quarantine or a "
-                    + "destruction is using it). Nothing was changed; try again in a moment.");
+        return decide(unresolvedId, () -> releaseOnce(actor, unresolvedId, reason));
+    }
+
+    /** Each attempt establishes the authorization, the ownership and the object again. */
+    private UnresolvedObjectRepository.Entry decide(UUID unresolvedId, Supplier<UnresolvedObjectRepository.Entry> attempt) {
+        try {
+            return BoundedAttempts.run("the decision about unresolved object " + unresolvedId, attempt);
+        } catch (RefusedException e) {
+            log.warn("Nothing was decided about unresolved object {}: {}", unresolvedId, e.getMessage());
+            throw ConflictException.withMessage("Other work concerning this object is in progress, or its record kept changing. "
+                    + "Nothing was changed; try again later.");
         }
-        try (var lock = held.get()) {
+    }
+
+    private Work begin(UnresolvedObjectRepository.Entry u) {
+        return ctx.effects().begin(u.operationId()).orElseThrow(() -> new RuleViolationException("This object is being worked on "
+                + "right now (a move to quarantine or a destruction is using it). Nothing was changed; try again in a moment."));
+    }
+
+    /** In the transaction of a decision: locks what it concerns, and the record itself last. */
+    private UnresolvedObjectRepository.Entry lockUnchanged(Work work, UnresolvedObjectRepository.Entry examined) {
+        lockConcerned(ctx, work, examined);
+        UnresolvedObjectRepository.Entry current = ctx.unresolved().lockForUpdate(examined.unresolvedId()).orElseThrow();
+        if (ctx.effects().owned() && !current.equals(examined)) {
+            throw new ChangedException("Unresolved object " + examined.unresolvedId() + " changed after it was examined");
+        }
+        return current;
+    }
+
+    private static void lockConcerned(PreservationContext ctx, Work work, UnresolvedObjectRepository.Entry u) {
+        if (ctx.effects().owned()) {
+            if (u.contentId() != null) {
+                ctx.contents().lock(u.contentId());
+            }
+            LocationClaims.requireOurs(ctx, work, u.volumeId(), u.path(), u.operationId());
+        }
+    }
+
+    private UnresolvedObjectRepository.Entry releaseOnce(Actor actor, UUID unresolvedId, String reason) {
+        UnresolvedObjectRepository.Entry named = get(actor, unresolvedId);
+        String why = requireReason(reason);
+        if (!named.open()) {
+            throw new RuleViolationException("This object was already resolved (" + named.resolution() + ").");
+        }
+        try (Work work = begin(named)) {
+            UnresolvedObjectRepository.Entry u = get(actor, unresolvedId);
             // V0020: the decision is bound to the object examined for it, under the lock - CONFIRMED only if it is
             // exactly the recorded object. A release is never refused for that (leaving an object is never destructive),
             // but only a CONFIRMED release identifies an object later.
             String examined = examine(u);
             UnresolvedObjectRepository.DecisionEvidence evidence = examined == null
                     ? UnresolvedObjectRepository.DecisionEvidence.CONFIRMED : UnresolvedObjectRepository.DecisionEvidence.UNCONFIRMED;
-            ctx.tx().executeWithoutResult(status -> {
-                UnresolvedObjectRepository.Entry current = ctx.unresolved().lockForUpdate(unresolvedId).orElseThrow();
+            work.applyWith("the release of unresolved object " + unresolvedId, LocationClaims.concerned(ctx, u.volumeId(), u.path()), () -> {
+                UnresolvedObjectRepository.Entry current = lockUnchanged(work, u);
                 if (!current.open()) {
                     throw new RuleViolationException("This object was already resolved (" + current.resolution() + ").");
                 }
@@ -99,6 +144,7 @@ public final class UnresolvedObjects {
                         ? " (its earlier attestation is withdrawn; no move of it had been recorded)" : "") + ": " + why
                         + (examined == null ? "; the object examined was exactly the one recorded"
                         : "; the release identifies no object later, because " + examined));
+                return true;
             });
         }
         return ctx.unresolved().find(unresolvedId).orElseThrow();
@@ -113,22 +159,26 @@ public final class UnresolvedObjects {
      * attestation already recorded is returned as it is and no second job is created.
      */
     public UnresolvedObjectRepository.Entry attest(Actor actor, UUID unresolvedId, String reason) {
-        UnresolvedObjectRepository.Entry u = get(actor, unresolvedId);
+        return decide(unresolvedId, () -> attestOnce(actor, unresolvedId, reason));
+    }
+
+    private UnresolvedObjectRepository.Entry attestOnce(Actor actor, UUID unresolvedId, String reason) {
+        UnresolvedObjectRepository.Entry named = get(actor, unresolvedId);
         String why = requireReason(reason);
         if (actor.isSystem() || actor.userId() == null) {
             throw new RuleViolationException("An attestation is made by a named Administrator.");
         }
-        if (u.attested() || !u.open()) {
-            return attestUnderLock(actor, u, why);
+        // Neither is ever undone, so this needs no authority, and it changes nothing.
+        if (!named.open()) {
+            throw new RuleViolationException("This object was already resolved (" + named.resolution() + ").");
+        }
+        if (named.attested()) {
+            return named;
         }
         // V0020: an attestation is bound to the object examined for it. It is made only if the object at the location
         // is exactly the one recorded - examined under the lock every move, release or destruction of it needs.
-        var held = ctx.locks().tryLock("file-operation", u.operationId());
-        if (held.isEmpty()) {
-            throw new RuleViolationException("This object is being worked on right now (a move to quarantine or a "
-                    + "destruction is using it). Nothing was changed; try again in a moment.");
-        }
-        try (var lock = held.get()) {
+        try (Work work = begin(named)) {
+            UnresolvedObjectRepository.Entry u = get(actor, unresolvedId);
             if (u.identityEvidence() == UnresolvedObjectRepository.IdentityEvidence.LEGACY) {
                 throw new RuleViolationException("This object was recorded before the archive kept identity evidence "
                         + "(times and file key), so an attestation could not be bound to it. Release it, or remove it on "
@@ -140,19 +190,19 @@ public final class UnresolvedObjects {
                         + "), so it cannot be attested. Nothing was changed. Release this record; whatever is there now is "
                         + "recorded afresh by the next check.");
             }
-            return attestUnderLock(actor, u, why);
+            return attest(work, actor, u, why);
         }
     }
 
-    private UnresolvedObjectRepository.Entry attestUnderLock(Actor actor, UnresolvedObjectRepository.Entry u, String why) {
+    private UnresolvedObjectRepository.Entry attest(Work work, Actor actor, UnresolvedObjectRepository.Entry u, String why) {
         UUID unresolvedId = u.unresolvedId();
-        ctx.tx().executeWithoutResult(status -> {
-            UnresolvedObjectRepository.Entry current = ctx.unresolved().lockForUpdate(unresolvedId).orElseThrow();
+        work.applyWith("the attestation of unresolved object " + unresolvedId, LocationClaims.concerned(ctx, u.volumeId(), u.path()), () -> {
+            UnresolvedObjectRepository.Entry current = lockUnchanged(work, u);
             if (!current.open()) {
                 throw new RuleViolationException("This object was already resolved (" + current.resolution() + ").");
             }
             if (current.attested()) {
-                return;
+                return true;
             }
             if (current.observedSha256() == null) {
                 throw new RuleViolationException("No size and SHA-256 were recorded for this object, so there is nothing to "
@@ -165,6 +215,7 @@ public final class UnresolvedObjects {
                     + actor.label() + " as the archive's object (SHA-256 " + current.observedSha256() + "; the object "
                     + "examined was exactly the one recorded): " + why);
             ctx.enqueue(PreservationContext.JOB_QUARANTINE_ATTESTED, current.unresolvedId());
+            return true;
         });
         return ctx.unresolved().find(unresolvedId).orElseThrow();
     }
@@ -241,14 +292,19 @@ public final class UnresolvedObjects {
                 return false;
             }
         }
-        var held = ctx.locks().tryLock("file-operation", first.operationId());
-        if (held.isEmpty()) {
+        Optional<Work> begun = ctx.effects().begin(first.operationId());
+        if (begun.isEmpty()) {
             throw new IllegalStateException("operation " + first.operationId() + " is busy; the attested move will be retried");
         }
-        UnresolvedObjectRepository.Entry u = first;
-        try (var lock = held.get()) {
+        try (Work work = begun.get()) {
+            return quarantineAttested(work, unresolvedId);
+        }
+    }
+
+    private boolean quarantineAttested(Work work, UUID unresolvedId) {
+        UnresolvedObjectRepository.Entry u = ctx.unresolved().find(unresolvedId).orElseThrow();
+        try {
             // The current authorization, read under the lock a release needs: nothing can withdraw it from here on.
-            u = ctx.unresolved().find(unresolvedId).orElseThrow();
             if (!u.open()) {
                 return true;
             }
@@ -258,7 +314,7 @@ public final class UnresolvedObjects {
             ManagedVolume volume = ctx.openVolume(u.volumeId());
             // V0020: only an attestation bound to the object (CONFIRMED) moves anything, and only that object.
             if (!u.decisionConfirmed()) {
-                ctx.operations().note(u.operationId(), "attested object at " + u.path() + " was not moved: the attestation "
+                OperationProcessor.note(ctx, work, "attested object at " + u.path() + " was not moved: the attestation "
                         + "was made before identity evidence was kept, so it is not bound to an object. Release the record, "
                         + "or remove the object on the volume.");
                 return false;
@@ -266,25 +322,25 @@ public final class UnresolvedObjects {
             ObjectIdentity.Observation now = ObjectIdentity.observe(ctx, volume, u.path());
             String changed = now.absent() ? null : ObjectIdentity.difference(u.recordedIdentity().orElseThrow(), now.identity());
             if (changed != null) {
-                ctx.operations().note(u.operationId(), "attested object at " + u.path() + " was not moved: the object there "
+                OperationProcessor.note(ctx, work, "attested object at " + u.path() + " was not moved: the object there "
                         + "is not the one attested (" + changed + "). It is left untouched; the record stays open.");
                 return false;
             }
             ctx.faults().reach(FaultPoints.Point.BEFORE_QUARANTINE_MOVE, u.operationId());
-            QuarantineRepository.Entry moved = new QuarantineMoves(ctx).move(volume, u.operationId(), u.contentId(),
+            QuarantineRepository.Entry moved = new QuarantineMoves(ctx).move(work, volume, u.contentId(),
                     PortableRelativePath.of(u.path()), attestedSuffix(u),
                     new QuarantineMoves.Evidence(u.observedSize(), u.observedSha256(),
                             QuarantineRepository.Basis.ADMINISTRATOR_ATTESTED),
                     QuarantineRepository.Reason.ATTESTED_OBJECT);
-            ctx.operations().note(u.operationId(), "attested object from " + u.path() + (moved.state()
+            OperationProcessor.note(ctx, work, "attested object from " + u.path() + (moved.state()
                     == QuarantineRepository.State.QUARANTINED ? " moved to " + moved.quarantinePath() : " was no longer there"));
             return true;
         } catch (QuarantineMoves.UnexplainedObjectException e) {
-            ctx.operations().note(u.operationId(), "attested object at " + u.path() + " was not moved: " + e.getMessage());
+            OperationProcessor.note(ctx, work, "attested object at " + u.path() + " was not moved: " + e.getMessage());
             log.warn("Attested quarantine of {} refused: {}", u.path(), e.getMessage());
             return false;
         } catch (IOException e) {
-            ctx.operations().note(u.operationId(), "attested object at " + u.path() + " could not be moved yet ("
+            OperationProcessor.note(ctx, work, "attested object at " + u.path() + " could not be moved yet ("
                     + e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage()) + ")");
             throw new IllegalStateException("attested move of " + u.path() + " failed; it will be retried", e);
         }
@@ -309,14 +365,12 @@ public final class UnresolvedObjects {
      */
     static boolean closeIfVerifiedAbsent(PreservationContext ctx, ManagedVolume volume, UnresolvedObjectRepository.Entry u,
                                          String how, boolean operationLockHeld) {
-        Optional<OperationLocks.Held> held = Optional.empty();
-        if (!operationLockHeld) {
-            held = ctx.locks().tryLock("file-operation", u.operationId());
-            if (held.isEmpty()) {
-                return false;
-            }
+        Optional<Work> begun = operationLockHeld ? Optional.of(ctx.effects().cleanupOf(u.operationId()))
+                : ctx.effects().begin(u.operationId());
+        if (begun.isEmpty()) {
+            return false;
         }
-        try {
+        try (Work work = begun.get()) {
             if (!ctx.quarantine().intendedFrom(u.volumeId(), u.path()).isEmpty()) {
                 return false;
             }
@@ -324,7 +378,9 @@ public final class UnresolvedObjects {
                 return false;
             }
             ctx.faults().reach(FaultPoints.Point.BEFORE_ABSENCE_RECORDED, u.operationId());
-            Boolean closed = ctx.tx().execute(status -> {
+            String what = "the closing of unresolved object " + u.unresolvedId();
+            return BoundedAttempts.run(what, () -> work.applyWith(what, LocationClaims.concerned(ctx, u.volumeId(), u.path()), () -> {
+                lockConcerned(ctx, work, u);
                 UnresolvedObjectRepository.Entry current = ctx.unresolved().lockForUpdate(u.unresolvedId()).orElseThrow();
                 if (!current.open() || !ctx.quarantine().intendedFrom(u.volumeId(), u.path()).isEmpty()) {
                     return false;
@@ -332,12 +388,12 @@ public final class UnresolvedObjects {
                 ctx.unresolved().resolve(current.unresolvedId(), UnresolvedObjectRepository.Resolution.ABSENT, how, null);
                 new UnresolvedObjects(ctx).retireGeneration(current, GenerationState.MISSING);
                 return true;
-            });
-            return Boolean.TRUE.equals(closed);
+            }));
         } catch (IOException e) {
             return false;
-        } finally {
-            held.ifPresent(OperationLocks.Held::close);
+        } catch (RefusedException e) {
+            log.warn("The record of the object that was at {} stays open: {}", u.path(), e.getMessage());
+            return false;
         }
     }
 

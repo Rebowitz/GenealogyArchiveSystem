@@ -8,6 +8,10 @@ import org.genealogyarchive.data.QuarantineRepository;
 import org.genealogyarchive.files.ManagedVolume;
 import org.genealogyarchive.files.PortableRelativePath;
 import org.genealogyarchive.platform.SafeFiles;
+import org.genealogyarchive.preservation.OperationEffects.ChangedException;
+import org.genealogyarchive.preservation.OperationEffects.RefusedException;
+import org.genealogyarchive.preservation.OperationEffects.Work;
+import org.genealogyarchive.service.ConflictException;
 import org.genealogyarchive.service.NotFoundException;
 import org.genealogyarchive.service.RuleViolationException;
 
@@ -18,6 +22,7 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -97,29 +102,23 @@ public final class OperationAdminService {
     /**
      * Retries a BLOCKED operation. A collision gets a new, never-used target; other blocks return to
      * promotion, where a matching complete copy is verified and anything else is moved to quarantine.
+     *
+     * <p>With durable ownership, putting a BLOCKED operation back needs ownership of it, and is tried a bounded number of times
+     * (OD-2). For an operation in any other state this only records the request and queues the job.
+     *
+     * @throws ConflictException with durable ownership, if someone may be working on the operation; nothing was changed
      */
     public FileOperation retry(Actor actor, UUID operationId) {
         FileOperation op = get(actor, operationId);
-        switch (op.state()) {
-            case BLOCKED -> {
-                if (op.blockedReason() == BlockedReason.STAGING_INVALID) {
-                    throw new RuleViolationException("The staged bytes are not usable; cancel this operation and upload again.");
-                }
-                if (op.blockedReason() == BlockedReason.COLLISION) {
-                    Map<String, Object> set = new HashMap<>();
-                    set.put("message", "retried by " + actor.label() + " after a collision; a new target will be planned");
-                    ctx.operations().transition(operationId, OperationState.BLOCKED,
-                            op.kind() == OperationKind.REPAIR ? OperationState.STAGED : OperationState.STAGED,
-                            "retry after collision by " + actor.label(), set);
-                } else {
-                    ctx.operations().transition(operationId, OperationState.BLOCKED,
-                            op.targetPath() == null ? OperationState.STAGED : OperationState.PROMOTING,
-                            "retry by " + actor.label() + " after " + op.blockedReason(), Map.of());
-                }
+        if (ctx.effects().owned() && op.state() == OperationState.BLOCKED) {
+            try {
+                BoundedAttempts.run("the retry of operation " + operationId, () -> putBack(actor, operationId));
+            } catch (RefusedException e) {
+                throw ConflictException.withMessage("This operation is being worked on or is changing, or an earlier attempt has not "
+                        + "ended. Nothing was changed; try again later.");
             }
-            case CLEANUP_INCOMPLETE, WAITING_FOR_VOLUME, STAGED, PROMOTING, PROMOTED, COMMITTED -> ctx.operations().note(operationId,
-                    "retry requested by " + actor.label());
-            default -> throw new RuleViolationException("This operation is " + op.state().name().toLowerCase() + " and cannot be retried.");
+        } else {
+            recordRetry(actor, op);
         }
         String job = switch (op.kind()) {
             case INGEST -> PreservationContext.JOB_INGEST;
@@ -128,6 +127,49 @@ public final class OperationAdminService {
         };
         ctx.enqueue(job, operationId);
         return ctx.operations().find(operationId).orElseThrow();
+    }
+
+    /** One attempt, with its own authorization, ownership and view of the operation. */
+    private boolean putBack(Actor actor, UUID operationId) {
+        Optional<Work> begun = ctx.effects().begin(operationId);
+        if (begun.isEmpty()) {
+            throw new RefusedException("Someone may be working on operation " + operationId);
+        }
+        try (Work work = begun.get()) {
+            FileOperation op = get(actor, operationId);
+            return work.apply("the retry of operation " + operationId, () -> {
+                if (!recordRetry(actor, op)) {
+                    throw new ChangedException("Operation " + operationId + " is no longer " + op.state());
+                }
+                return true;
+            });
+        }
+    }
+
+    /** @return false if the operation is no longer in the state of {@code op}; nothing was recorded */
+    private boolean recordRetry(Actor actor, FileOperation op) {
+        UUID operationId = op.operationId();
+        switch (op.state()) {
+            case BLOCKED -> {
+                if (op.blockedReason() == BlockedReason.STAGING_INVALID) {
+                    throw new RuleViolationException("The staged bytes are not usable; cancel this operation and upload again.");
+                }
+                if (op.blockedReason() == BlockedReason.COLLISION) {
+                    Map<String, Object> set = new HashMap<>();
+                    set.put("message", "retried by " + actor.label() + " after a collision; a new target will be planned");
+                    return ctx.operations().transition(operationId, OperationState.BLOCKED, OperationState.STAGED,
+                            "retry after collision by " + actor.label(), set);
+                } else {
+                    return ctx.operations().transition(operationId, OperationState.BLOCKED,
+                            op.targetPath() == null ? OperationState.STAGED : OperationState.PROMOTING,
+                            "retry by " + actor.label() + " after " + op.blockedReason(), Map.of());
+                }
+            }
+            case CLEANUP_INCOMPLETE, WAITING_FOR_VOLUME, STAGED, PROMOTING, PROMOTED, COMMITTED -> ctx.operations().note(operationId,
+                    "retry requested by " + actor.label());
+            default -> throw new RuleViolationException("This operation is " + op.state().name().toLowerCase() + " and cannot be retried.");
+        }
+        return true;
     }
 
     /**
@@ -158,29 +200,31 @@ public final class OperationAdminService {
     }
 
     /**
-     * Worker side of cancellation, under the operation's lock. If the operation has meanwhile moved on
-     * (for example a waiting operation resumed and completed), the request is recorded and ignored.
+     * Worker side of cancellation, as work on the operation from the first look to the removal of the staged upload. If
+     * someone may be working on the operation, or an earlier interval on it has not ended, the request stays pending. If the
+     * operation has meanwhile moved on (for example a waiting operation resumed and completed), the request is recorded
+     * and ignored.
      *
      * @return true if the operation is now CANCELLED
      */
     public boolean performCancel(UUID operationId, String requestedBy) {
-        var held = ctx.locks().tryLock("file-operation", operationId);
-        if (held.isEmpty()) {
+        Optional<Work> begun = ctx.effects().begin(operationId);
+        if (begun.isEmpty()) {
             throw new IllegalStateException("file operation " + operationId + " is busy; the cancellation will be retried");
         }
-        try (var lock = held.get()) {
+        try (Work work = begun.get()) {
             FileOperation op = ctx.operations().find(operationId).orElseThrow();
             if (op.kind() == OperationKind.DESTROY
                     || (op.state() != OperationState.BLOCKED && op.state() != OperationState.WAITING_FOR_VOLUME)) {
-                ctx.operations().note(operationId, "cancellation by " + requestedBy + " not applied: the operation is now "
+                OperationProcessor.note(ctx, work, "cancellation by " + requestedBy + " not applied: the operation is now "
                         + op.state());
                 return false;
             }
-            return applyCancel(op, requestedBy);
+            return applyCancel(work, op, requestedBy);
         }
     }
 
-    private boolean applyCancel(FileOperation requested, String requestedBy) {
+    private boolean applyCancel(Work work, FileOperation requested, String requestedBy) {
         UUID operationId = requested.operationId();
         // As promotion does: a quarantine move of this operation that was interrupted is settled first, under its
         // own recorded evidence. If it cannot be (something else is at its source now), nothing is cancelled or
@@ -191,11 +235,11 @@ public final class OperationAdminService {
                 for (QuarantineRepository.Entry pending : ctx.quarantine().forOperation(operationId)) {
                     if (pending.state() == QuarantineRepository.State.INTENDED) {
                         volume = volume == null ? ctx.openVolume(requested.volumeId()) : volume;
-                        new QuarantineMoves(ctx).settle(volume, pending);
+                        new QuarantineMoves(ctx).settle(work, volume, pending);
                     }
                 }
             } catch (ManagedVolume.VolumeUnavailableException | IOException e) {
-                ctx.operations().note(operationId, "cancellation by " + requestedBy + " is waiting: an interrupted quarantine "
+                OperationProcessor.note(ctx, work, "cancellation by " + requestedBy + " is waiting: an interrupted quarantine "
                         + "move could not be settled (" + e.getClass().getSimpleName()
                         + (e.getMessage() == null ? "" : ": " + e.getMessage()) + "); nothing was moved");
                 throw new IllegalStateException("interrupted quarantine move of " + operationId + " could not be settled", e);
@@ -232,7 +276,7 @@ public final class OperationAdminService {
                     QuarantineMoves.Evidence evidence = own.verified() ? QuarantineMoves.Evidence.operationCopy(own.observed())
                             : new QuarantineMoves.Evidence(op.expectedSize(), op.expectedSha256(),
                             QuarantineRepository.Basis.OPERATION_COPY_VERIFIED);
-                    QuarantineRepository.Entry moved = new QuarantineMoves(ctx).move(volume, operationId, op.contentId(),
+                    QuarantineRepository.Entry moved = new QuarantineMoves(ctx).move(work, volume, op.contentId(),
                             PortableRelativePath.of(op.targetPath()), "cancelled", evidence,
                             QuarantineRepository.Reason.CANCELLED_COPY);
                     if (moved.state() == QuarantineRepository.State.QUARANTINED) {
@@ -240,7 +284,7 @@ public final class OperationAdminService {
                     }
                 }
             } catch (ManagedVolume.VolumeUnavailableException | IOException e) {
-                ctx.operations().note(operationId, "cancellation by " + requestedBy + " is waiting: the uncommitted copy "
+                OperationProcessor.note(ctx, work, "cancellation by " + requestedBy + " is waiting: the uncommitted copy "
                         + "could not be moved to quarantine yet (" + e.getClass().getSimpleName()
                         + (e.getMessage() == null ? "" : ": " + e.getMessage()) + ")");
                 throw new IllegalStateException("uncommitted copy of " + operationId + " could not be quarantined yet", e);
@@ -271,22 +315,21 @@ public final class OperationAdminService {
         boolean release = releaseOnly;
         String detail = "cancelled by " + requestedBy + (quarantine == null ? "" : "; uncommitted copy moved to " + quarantine)
                 + (leftInPlace == null ? "" : "; " + untouched);
-        Boolean cancelled = ctx.tx().execute(status -> {
+        boolean cancelled = work.apply("the cancellation of operation " + operationId, () -> {
+            if (ctx.effects().owned() && op.contentId() != null) {
+                ctx.contents().lock(op.contentId());
+            }
             if (unresolved != null) {
                 OperationCopies.claimBecomesUnresolved(ctx, op, unresolved);
             } else if (release) {
                 ctx.operations().releaseTarget(operationId, op.targetPath());
             }
-            if (!ctx.operations().transition(operationId, op.state(), OperationState.CANCELLED, detail, set)) {
-                status.setRollbackOnly();
-                return false;
-            }
-            return true;
+            return ctx.operations().transition(operationId, op.state(), OperationState.CANCELLED, detail, set);
         });
-        if (!Boolean.TRUE.equals(cancelled)) {
+        if (!cancelled) {
             return false;
         }
-        StagedUploads.removeAfterEnd(ctx, operationId);
+        ctx.staging().ifPresent(staging -> StagedUploads.remove(ctx, work, operationId, staging));
         return true;
     }
 }

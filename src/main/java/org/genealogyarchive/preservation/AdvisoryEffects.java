@@ -13,6 +13,7 @@ import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -41,18 +42,34 @@ public final class AdvisoryEffects implements OperationEffects {
 
     @Override
     public Optional<Work> begin(UUID operationId) {
-        return locks.tryLock(LOCK, operationId).map(held -> new AdvisoryWork(held::close));
+        return locks.tryLock(LOCK, operationId).map(held -> new AdvisoryWork(operationId, held::close));
     }
 
     @Override
     public Work beginReceiving(NewOperation operation, String detail) {
         operations.insert(operation, detail);
-        return new AdvisoryWork(() -> { });
+        return new AdvisoryWork(operation.operationId(), () -> { });
     }
 
     @Override
     public Work cleanupOf(UUID operationId) {
-        return new AdvisoryWork(() -> { });
+        return new AdvisoryWork(operationId, () -> { });
+    }
+
+    /** The accepted coordination of integrity and recovery: compare-and-set on the content's state, no lock. */
+    @Override
+    public boolean applyToContent(String what, UUID contentId, Collection<UUID> unfinished, Predicate<Scope> change) {
+        return transaction(() -> change.test(new AdvisoryScope()));
+    }
+
+    private boolean transaction(BooleanSupplier change) {
+        return Boolean.TRUE.equals(tx.execute(status -> {
+            boolean changed = change.getAsBoolean();
+            if (!changed) {
+                status.setRollbackOnly();
+            }
+            return changed;
+        }));
     }
 
     @Override
@@ -60,27 +77,40 @@ public final class AdvisoryEffects implements OperationEffects {
         // Every path of the product is unowned.
     }
 
-    private final class AdvisoryWork implements Work {
+    private static class AdvisoryScope implements Scope {
+        @Override
+        public void requireTakingPart(Supplier<? extends Collection<UUID>> others) {
+            // The advisory lock covers one operation only, as accepted.
+        }
+
+        @Override
+        public void protection(SafeFiles.IoAction<?> action) throws IOException {
+            action.run();
+        }
+    }
+
+    private final class AdvisoryWork extends AdvisoryScope implements Work {
+        private final UUID operationId;
         private final Runnable end;
 
-        private AdvisoryWork(Runnable end) {
+        private AdvisoryWork(UUID operationId, Runnable end) {
+            this.operationId = operationId;
             this.end = end;
         }
 
         @Override
-        public boolean apply(String what, BooleanSupplier change) {
-            return Boolean.TRUE.equals(tx.execute(status -> {
-                boolean changed = change.getAsBoolean();
-                if (!changed) {
-                    status.setRollbackOnly();
-                }
-                return changed;
-            }));
+        public UUID operationId() {
+            return operationId;
         }
 
         @Override
-        public void requireTakingPart(Supplier<? extends Collection<UUID>> others) {
-            // The advisory lock covers this operation only, as accepted.
+        public boolean apply(String what, BooleanSupplier change) {
+            return transaction(change);
+        }
+
+        @Override
+        public boolean applyWith(String what, Collection<UUID> others, BooleanSupplier change) {
+            return transaction(change);
         }
 
         @Override
@@ -101,11 +131,6 @@ public final class AdvisoryEffects implements OperationEffects {
         @Override
         public void settleContent(Path file) throws IOException {
             SafeFiles.forceExisting(file);
-        }
-
-        @Override
-        public void protection(SafeFiles.IoAction<?> action) throws IOException {
-            action.run();
         }
 
         @Override

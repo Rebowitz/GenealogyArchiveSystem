@@ -44,6 +44,7 @@ public final class DestructionProcessor {
 
     /** @return true if this call held the operation's lock */
     public boolean process(UUID operationId) {
+        ctx.effects().requireUnowned("destruction"); // Group 4
         Optional<OperationLocks.Held> held = ctx.locks().tryLock("file-operation", operationId);
         if (held.isEmpty()) {
             return false;
@@ -259,7 +260,10 @@ public final class DestructionProcessor {
                 if (!entry.volumeId().equals(volume.volumeId())) {
                     throw new IOException("a quarantined copy is on another volume: " + entry.quarantinePath());
                 }
-                moves.settle(volume, entry);
+                // This removal holds the lock of the operation the entry names (otherWriters).
+                try (OperationEffects.Work work = ctx.effects().cleanupOf(entry.operationId())) {
+                    moves.settle(work, volume, entry);
+                }
             }
             // An interrupted or legacy missing recording is reconciled before anything is deleted (V0016).
             Set<String> recordedMissing = new java.util.HashSet<>();

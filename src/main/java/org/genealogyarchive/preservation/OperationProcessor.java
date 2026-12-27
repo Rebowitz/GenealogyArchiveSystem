@@ -246,7 +246,11 @@ public final class OperationProcessor {
      * a directory found there is flushed too, because its creator may not have done so (GAS-P4-043).
      */
     private static Path prepareTarget(Work work, ManagedVolume volume, FileOperation op) throws IOException {
-        return volume.prepare(PortableRelativePath.of(op.targetPath()), directory -> {
+        return prepareDirectories(work, volume, PortableRelativePath.of(op.targetPath()));
+    }
+
+    static Path prepareDirectories(Work work, ManagedVolume volume, PortableRelativePath path) throws IOException {
+        return volume.prepare(path, directory -> {
             work.storage(directory, () -> {
                 SafeFiles.createDirectory(directory);
                 work.flushNames(directory.getParent());
@@ -313,7 +317,7 @@ public final class OperationProcessor {
         for (QuarantineRepository.Entry pending : ctx.quarantine().forOperation(op.operationId())) {
             if (pending.state() == QuarantineRepository.State.INTENDED) {
                 try {
-                    quarantine.settle(volume, pending);
+                    quarantine.settle(work, volume, pending);
                 } catch (FileAlreadyExistsException e) {
                     return block(work, op, BlockedReason.STATE_UNKNOWN, "An interrupted quarantine move of " + pending.sourcePath()
                             + " cannot be completed: both the object and " + pending.quarantinePath()
@@ -407,7 +411,7 @@ public final class OperationProcessor {
             String where;
             try {
                 // The bytes this worker just wrote, measured while writing them, identify the copy (V0019).
-                where = quarantine.move(volume, op.operationId(), op.contentId(), PortableRelativePath.of(op.targetPath()),
+                where = quarantine.move(work, volume, op.contentId(), PortableRelativePath.of(op.targetPath()),
                         "unverified-copy-" + (op.attempts() + 1), QuarantineMoves.Evidence.operationCopy(copied),
                         QuarantineRepository.Reason.UNVERIFIED_COPY).quarantinePath();
             } catch (IOException e) {
@@ -451,7 +455,7 @@ public final class OperationProcessor {
         QuarantineRepository.Entry moved;
         try {
             // The partial copy was identified as a prefix of the verified staged upload (OperationCopies).
-            moved = quarantine.move(volume, op.operationId(), op.contentId(), PortableRelativePath.of(op.targetPath()),
+            moved = quarantine.move(work, volume, op.contentId(), PortableRelativePath.of(op.targetPath()),
                     "partial-" + op.attempts(), QuarantineMoves.Evidence.operationCopy(partial),
                     QuarantineRepository.Reason.PARTIAL_COPY);
         } catch (FileAlreadyExistsException e) {
@@ -469,8 +473,14 @@ public final class OperationProcessor {
             return ioProblem(work, op, e);
         }
         return work.apply("the new plan of operation " + op.operationId(), () -> {
-            if (ctx.effects().owned() && ctx.contents().lock(op.contentId()).isEmpty() && op.kind() == OperationKind.REPAIR) {
-                throw new IllegalStateException("content " + op.contentId() + " of repair " + op.operationId() + " does not exist");
+            if (ctx.effects().owned()) {
+                ContentState state = ctx.contents().lock(op.contentId()).map(FileContent::state).orElse(null);
+                if (state == null && op.kind() == OperationKind.REPAIR) {
+                    throw new IllegalStateException("content " + op.contentId() + " of repair " + op.operationId() + " does not exist");
+                }
+                if (state == ContentState.DESTROY_PENDING || state == ContentState.DESTROYED) {
+                    return false; // as promote: nothing more is written for it
+                }
             }
             int next = nextGeneration(op);
             if (next == NO_GENERATION) {
@@ -659,7 +669,7 @@ public final class OperationProcessor {
         } catch (IOException e) {
             return ioProblem(work, op, e);
         }
-        return commitRepair(work, op, old);
+        return commitRepair(work, op, old) || blockIfSuperseded(work, op);
     }
 
     /** What occupies the location of the generation a repair supersedes, looked at just before the commit. */
@@ -801,6 +811,44 @@ public final class OperationProcessor {
         });
     }
 
+    /**
+     * GAS-P4-042: a repair whose content another completed repair has restored can never be published. It is blocked, so that it
+     * is visible and can be cancelled. It keeps its claim, and its copy is left as it is, until that cancellation.
+     *
+     * @return false: there is nothing more to do now
+     */
+    private boolean blockIfSuperseded(Work work, FileOperation op) {
+        Optional<UUID> other = ctx.contents().find(op.contentId()).flatMap(content -> supersededBy(op, content));
+        if (other.isEmpty()) {
+            return false;
+        }
+        String message = "Repair " + other.get() + " has restored this content meanwhile, so this repair is not needed any more. "
+                + "Its copy at " + op.targetPath() + " was left as it is and is still accounted for. Cancel this operation to move "
+                + "the copy to quarantine.";
+        boolean blocked = work.apply("the end of the superseded repair " + op.operationId(), () ->
+                ctx.operations().transition(op.operationId(), OperationState.PROMOTED, OperationState.BLOCKED, message,
+                        Map.of("blocked_reason", BlockedReason.STATE_UNKNOWN, "message", message))
+                        && supersededBy(op, ctx.contents().lock(op.contentId()).orElseThrow()).equals(other));
+        if (blocked) {
+            log.warn("File operation {} blocked: {}", op.operationId(), message);
+        }
+        return false;
+    }
+
+    /** The completed repair whose copy is the current one, if it was published after {@code op} was received. */
+    private Optional<UUID> supersededBy(FileOperation op, FileContent content) {
+        if (content.state() != ContentState.ACTIVE) {
+            return Optional.empty();
+        }
+        return ctx.contents().generation(content.contentId(), content.currentGeneration())
+                .flatMap(g -> ctx.operations().find(g.operationId()))
+                .filter(o -> !o.operationId().equals(op.operationId()) && o.kind() == OperationKind.REPAIR
+                        && o.state() == OperationState.COMPLETED && content.contentId().equals(o.contentId())
+                        && ctx.operations().events(o.operationId()).stream().anyMatch(e ->
+                        OperationState.COMMITTED.name().equals(e.toState()) && e.occurredAt().isAfter(op.createdAt())))
+                .map(FileOperation::operationId);
+    }
+
     // ---- COMMITTED ------------------------------------------------------------------------------
 
     private boolean finish(Work work, FileOperation op) {
@@ -847,8 +895,9 @@ public final class OperationProcessor {
         for (FileContentRepository.Generation g : pending) {
             try {
                 for (QuarantineRepository.Entry entry : ctx.quarantine().forContent(g.contentId())) {
-                    if (entry.state() == QuarantineRepository.State.INTENDED && entry.sourcePath().equals(g.storagePath())) {
-                        quarantine.settle(volume, entry);
+                    if (entry.state() == QuarantineRepository.State.INTENDED && entry.sourcePath().equals(g.storagePath())
+                            && !settleFor(work, op, volume, entry)) {
+                        return false;
                     }
                 }
                 FileContentRepository.Generation now = ctx.contents().generation(g.contentId(), g.generation()).orElseThrow();
@@ -863,7 +912,8 @@ public final class OperationProcessor {
                 UnresolvedObjectRepository.Identity observed = present && probe.attributes().isRegularFile()
                         && !SafeFiles.isLinkOrReparsePoint(probe.path())
                         ? ObjectIdentity.of(probe.attributes(), ContentIo.measure(probe.path())) : null;
-                work.apply("the retirement of a generation by operation " + op.operationId(), () -> {
+                String what = "the retirement of a generation by operation " + op.operationId();
+                BoundedAttempts.run(what, () -> work.applyWith(what, LocationClaims.concerned(ctx, g.volumeId(), g.storagePath()), () -> {
                     if (ctx.effects().owned()) {
                         ctx.contents().lock(g.contentId());
                         if (ctx.contents().generation(g.contentId(), g.generation()).orElseThrow().state()
@@ -871,7 +921,7 @@ public final class OperationProcessor {
                             return true; // retired meanwhile
                         }
                     }
-                    work.requireTakingPart(() -> ctx.operations().ownersOf(g.volumeId(), g.storagePath()));
+                    LocationClaims.requireOurs(ctx, work, g.volumeId(), g.storagePath(), op.operationId());
                     if (present) {
                         ctx.unresolved().recordIfAbsent(new UnresolvedObjectRepository.NewEntry(g.volumeId(), g.storagePath(),
                                 g.contentId(), g.generation(), op.operationId(), UnresolvedObjectRepository.Kind.DAMAGED_COPY,
@@ -883,16 +933,40 @@ public final class OperationProcessor {
                     ctx.contents().setGenerationState(g.contentId(), g.generation(), GenerationState.QUARANTINE_PENDING,
                             present ? GenerationState.UNRESOLVED : GenerationState.MISSING, null);
                     return true;
-                });
+                }));
                 note(work, op, "superseded generation " + g.generation() + (present
                         ? " is recorded as unresolved; the object at " + g.storagePath() + " was left untouched"
                         : " was no longer present"));
-            } catch (IOException e) {
+            } catch (IOException | OperationEffects.RefusedException e) {
                 note(work, op, "superseded generation " + g.generation()
                         + " could not be retired yet (" + e.getClass().getSimpleName()
                         + (e.getMessage() == null ? "" : ": " + e.getMessage()) + "); it remains accounted for");
                 return false;
             }
+        }
+        return true;
+    }
+
+    /**
+     * Settles a move that may be another operation's. That takes work on that operation: work on this one gives no authority
+     * over its entry.
+     *
+     * @return false if someone else may be working on it
+     */
+    private boolean settleFor(Work work, FileOperation op, ManagedVolume volume, QuarantineRepository.Entry entry)
+            throws IOException {
+        if (entry.operationId().equals(op.operationId())) {
+            quarantine.settle(work, volume, entry);
+            return true;
+        }
+        Optional<Work> begun = ctx.effects().begin(entry.operationId());
+        if (begun.isEmpty()) {
+            note(work, op, "the superseded copy at " + entry.sourcePath() + " awaits operation " + entry.operationId()
+                    + ", which may be in progress");
+            return false;
+        }
+        try (Work other = begun.get()) {
+            quarantine.settle(other, volume, ctx.quarantine().find(entry.volumeId(), entry.quarantinePath()).orElseThrow());
         }
         return true;
     }
@@ -927,8 +1001,12 @@ public final class OperationProcessor {
     }
 
     private void note(Work work, FileOperation op, String text) {
-        work.apply("a note on operation " + op.operationId(), () -> {
-            ctx.operations().note(op.operationId(), text);
+        note(ctx, work, text);
+    }
+
+    static void note(PreservationContext ctx, Work work, String text) {
+        work.apply("a note on operation " + work.operationId(), () -> {
+            ctx.operations().note(work.operationId(), text);
             return true;
         });
     }

@@ -1,13 +1,16 @@
 package org.genealogyarchive.preservation;
 
 import org.genealogyarchive.data.FileOperationRepository.NewOperation;
+import org.genealogyarchive.data.QuarantineRepository;
 import org.genealogyarchive.files.PortableRelativePath;
 import org.genealogyarchive.platform.SafeFiles;
 import org.genealogyarchive.preservation.OperationProcessor.FileOperationFailedException;
 import org.genealogyarchive.testsupport.PreservationFixture;
+import org.genealogyarchive.testsupport.ScriptedFaults;
 import org.genealogyarchive.testsupport.ScriptedFaults.SimulatedCrash;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -28,6 +31,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
@@ -86,6 +90,11 @@ class C10OrdinaryDurabilityIT {
             product.requireUnowned(path);
         }
 
+        @Override
+        public boolean applyToContent(String what, UUID contentId, Collection<UUID> unfinished, Predicate<Scope> change) {
+            return product.applyToContent(what, contentId, unfinished, change);
+        }
+
         private final class ObservedWork implements Work {
             private final UUID id;
             private final Work work;
@@ -95,6 +104,16 @@ class C10OrdinaryDurabilityIT {
             private ObservedWork(UUID id, Work work) {
                 this.id = id;
                 this.work = work;
+            }
+
+            @Override
+            public UUID operationId() {
+                return work.operationId();
+            }
+
+            @Override
+            public boolean applyWith(String what, Collection<UUID> others, BooleanSupplier change) {
+                return work.applyWith(what, others, change);
             }
 
             @Override
@@ -575,5 +594,86 @@ class C10OrdinaryDurabilityIT {
         assertThat(process(id)).isTrue();
         assertThat(seen).as("what failed was never established").doesNotContain(failed.get(0));
         assertPublishedOnce(id, f);
+    }
+
+    // ---- GAS-P4-044, quarantine moves (Gate C increment C11) ----------------------------------------------------------------------
+
+    /** An upload whose copy was interrupted in the middle, and where that part is. */
+    private UUID withPartialCopy() {
+        byte[] large = new byte[5 * 1024 * 1024];
+        java.util.Arrays.fill(large, (byte) 7);
+        UUID id = receive(large.length, large).operationId();
+        fx.faults.crashAt(FaultPoints.Point.DURING_COPY);
+        assertThatThrownBy(() -> process(id)).isInstanceOf(ScriptedFaults.SimulatedCrash.class);
+        return id;
+    }
+
+    private QuarantineRepository.Entry move(UUID id) {
+        return fx.preservation().context().quarantine().forOperation(id).getFirst();
+    }
+
+    /** Once the object has left {@code source}, one of the two directories cannot be flushed. */
+    private void failAfterMove(UUID id, Path source, boolean destination) {
+        effects.before = (operation, path) -> {
+            if (Files.notExists(source) && !fx.preservation().context().quarantine().forOperation(id).isEmpty()
+                    && path.equals(destination ? inQuarantine(move(id)).getParent() : source.getParent())) {
+                throw new IOException("synthetic: not durable");
+            }
+        };
+    }
+
+    private Path inQuarantine(QuarantineRepository.Entry e) {
+        return PortableRelativePath.of(e.quarantinePath()).toNative(fx.volumeRoot);
+    }
+
+    /**
+     * The move happened and a flush failed. Every later attempt finds the object at its destination, which does not stand in for
+     * the flush; only an attempt that flushes both directories settles the move. Negative control: without the flushes that this
+     * correction added, the second attempt settles a move that was never made durable.
+     */
+    @ParameterizedTest
+    @CsvSource({"true,false", "false,false", "true,true", "false,true"})
+    void a85_044_aMoveIsSettledOnlyOnceBothDirectoriesAreFlushed(boolean destination, boolean control) throws IOException {
+        UUID id = withPartialCopy();
+        Path source = target(id);
+        failAfterMove(id, source, destination);
+        assertThatThrownBy(() -> process(id)).isInstanceOf(OperationProcessor.FileOperationFailedException.class);
+        assertThat(source).doesNotExist();
+        assertThat(inQuarantine(move(id))).exists();
+        assertThat(move(id).state()).isEqualTo(QuarantineRepository.State.INTENDED);
+        assertThat(op(id).targetCreated()).isTrue();
+        if (control) {
+            effects.asBefore = true;
+            product.recovery().runOnce();
+            assertThat(move(id).state()).as("the defect").isEqualTo(QuarantineRepository.State.QUARANTINED);
+            return;
+        }
+        for (int i = 0; i < 3; i++) {
+            product.recovery().runOnce();
+            assertThat(move(id).state()).isEqualTo(QuarantineRepository.State.INTENDED);
+            assertThat(op(id).targetCreated()).isTrue();
+            assertThat(op(id).state()).isEqualTo(OperationState.PROMOTING);
+        }
+        List<Path> flushed = healthy();
+        product.recovery().runOnce();
+        assertThat(flushed).contains(inQuarantine(move(id)).getParent(), source.getParent());
+        assertThat(move(id).state()).isEqualTo(QuarantineRepository.State.QUARANTINED);
+        assertThat(op(id).state()).isEqualTo(OperationState.COMPLETED);
+    }
+
+    /** Work on one operation does not settle the move of another. */
+    @Test
+    void a85_004_workOnOneOperationSettlesNoOtherMove() throws IOException {
+        UUID id = withPartialCopy();
+        fx.faults.crashAt(FaultPoints.Point.AFTER_QUARANTINE_INTENT);
+        assertThatThrownBy(() -> process(id)).isInstanceOf(ScriptedFaults.SimulatedCrash.class);
+        UUID other = staged(null);
+        PreservationContext c = fx.preservation().context();
+        try (OperationEffects.Work work = effects.begin(other).orElseThrow()) {
+            assertThatThrownBy(() -> new QuarantineMoves(c).settle(work, c.openVolume(fx.volumeId), move(id)))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("cannot settle a move of operation " + id);
+        }
+        assertThat(move(id).state()).isEqualTo(QuarantineRepository.State.INTENDED);
+        assertThat(target(id)).exists();
     }
 }

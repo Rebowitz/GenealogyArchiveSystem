@@ -1,18 +1,23 @@
 package org.genealogyarchive.data.ownership;
 
 import org.genealogyarchive.data.FileOperationRepository.NewOperation;
+import org.genealogyarchive.data.LockSequence;
 import org.genealogyarchive.data.ownership.EffectOwnership.Acquired;
 import org.genealogyarchive.data.ownership.EffectOwnership.Acquisition;
 import org.genealogyarchive.data.ownership.EffectOwnership.AcquisitionUndecided;
 import org.genealogyarchive.data.ownership.EffectOwnership.Refusal;
 import org.genealogyarchive.data.ownership.EffectOwnership.Refused;
 import org.genealogyarchive.data.ownership.EffectOwnership.Released;
+import org.genealogyarchive.data.ownership.EffectTransactions.EffectOutcomeUnknownException;
+import org.genealogyarchive.data.ownership.EffectTransactions.LateOperationException;
 import org.genealogyarchive.data.ownership.EffectTransactions.LockedOperations;
 import org.genealogyarchive.platform.SafeFiles;
 import org.genealogyarchive.preservation.OperationEffects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
+import javax.sql.DataSource;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.file.FileAlreadyExistsException;
@@ -26,10 +31,11 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
- * Test-only (D4-51, Gate C increment C9): {@link OperationEffects} over the accepted {@link AdmittedEffects}. It is a test
+ * Test-only (D4-51, Gate C increments C9, C11): {@link OperationEffects} over the accepted {@link AdmittedEffects}. It is a test
  * source because the product may not depend on effect ownership ({@code ArchitectureTest}). There is no fallback: without
  * admission, the control schema or a free token, nothing starts.
  */
@@ -45,6 +51,12 @@ final class OwnedOperationEffects implements OperationEffects {
     @FunctionalInterface
     interface BeforeDurability {
         void at(UUID operationId, Path path) throws IOException;
+    }
+
+    /** Runs before each transaction, when it is known which operations are to take part; other sessions may act here. */
+    @FunctionalInterface
+    interface BeforeTransaction {
+        void at(String what);
     }
 
     static final class EffectRefusedException extends IllegalStateException {
@@ -64,6 +76,9 @@ final class OwnedOperationEffects implements OperationEffects {
     private final AdmittedEffects effects;
     private final EffectLifecycle lifecycle;
     private final EffectOwner owner;
+    private final JdbcClient jdbc;
+    private final OwnTransactions contentTransactions;
+    volatile BeforeTransaction beforeTransaction = what -> { };
     volatile BeforeStorage beforeStorage = (operation, subject) -> { };
     volatile BeforeDurability beforeDurability = (operation, path) -> { };
     /**
@@ -72,7 +87,9 @@ final class OwnedOperationEffects implements OperationEffects {
      */
     volatile boolean forgetsFailedDurability;
 
-    OwnedOperationEffects(AdmittedEffects effects, EffectLifecycle lifecycle, EffectOwner owner) {
+    OwnedOperationEffects(AdmittedEffects effects, EffectLifecycle lifecycle, EffectOwner owner, DataSource dataSource) {
+        this.jdbc = JdbcClient.create(dataSource);
+        this.contentTransactions = new OwnTransactions(dataSource, lifecycle::requireNotStopped);
         this.effects = effects;
         this.lifecycle = lifecycle;
         this.owner = owner;
@@ -110,12 +127,141 @@ final class OwnedOperationEffects implements OperationEffects {
 
     @Override
     public Work cleanupOf(UUID operationId) {
-        throw new UnconvertedPathException("the cleanup after an administrative end");
+        throw new UnconvertedPathException("work or cleanup under the exclusion of a destruction");
     }
 
     @Override
     public void requireUnowned(String path) {
         throw new UnconvertedPathException(path);
+    }
+
+    /**
+     * Acquires each operation, in UUID order, for one transaction.
+     *
+     * @throws RefusedException if one of them carries a token or is busy; what was acquired is given up again
+     */
+    private List<EffectInterval> join(Collection<UUID> operations) {
+        List<EffectInterval> joined = new ArrayList<>();
+        try {
+            for (UUID id : LockSequence.ordered(operations)) {
+                Acquisition a = effects.acquire(id, owner);
+                if (a instanceof Refused r && r.reason() != Refusal.INSTALLATION_NOT_READY) {
+                    throw new RefusedException("Operation " + id + " may be in progress elsewhere: " + r.reason());
+                }
+                joined.add(acquired(id, a));
+            }
+            return joined;
+        } catch (RuntimeException e) {
+            part(joined);
+            throw e;
+        }
+    }
+
+    /** Nothing but the transaction was done under these intervals, so they end with it, unless its outcome is unknown. */
+    private void part(List<EffectInterval> joined) {
+        for (EffectInterval interval : joined) {
+            try {
+                effects.release(interval);
+            } catch (RuntimeException e) {
+                LOG.warn("Operation {} keeps its token for recovery: {}", interval.operationId(), e.getMessage());
+                effects.withdraw(interval);
+            }
+        }
+    }
+
+    /** Commits if {@code change} returns true. */
+    private boolean transaction(String what, List<EffectInterval> intervals, Predicate<LockedOperations> change) {
+        try {
+            return effects.<Boolean>run(what, intervals, operations -> {
+                if (!change.test(operations)) {
+                    throw new NotApplied();
+                }
+                return true;
+            });
+        } catch (NotApplied e) {
+            return false;
+        }
+    }
+
+    /**
+     * Contract s.5.4.2, s.5.8: there is no fictitious operation row. The unfinished operations on the content are acquired, so
+     * none of them has or gets an open interval meanwhile. Any other recorded token on an operation of the content refuses.
+     */
+    @Override
+    public boolean applyToContent(String what, UUID contentId, Collection<UUID> unfinished, Predicate<Scope> change) {
+        beforeTransaction.at(what);
+        List<EffectInterval> joined = join(unfinished);
+        try {
+            if (!joined.isEmpty()) {
+                return transaction(what, joined, operations -> {
+                    requireNoOtherInterval(contentId, unfinished);
+                    return change.test(new ContentScope(operations));
+                });
+            }
+            try (EffectLifecycle.Registration registration = lifecycle.start(what)) {
+                return contentTransactions.<Boolean>execute(what, status -> {
+                    requireReady();
+                    requireNoOtherInterval(contentId, unfinished);
+                    if (!change.test(new ContentScope(null))) {
+                        throw new NotApplied();
+                    }
+                    return true;
+                });
+            } catch (NotApplied e) {
+                return false;
+            } catch (OwnTransactions.CommitUnknown e) {
+                throw new EffectOutcomeUnknownException(e);
+            }
+        } catch (LateOperationException e) {
+            throw new ChangedException(e.getMessage());
+        } finally {
+            part(joined);
+        }
+    }
+
+    private void requireReady() {
+        boolean ready = jdbc.sql("SELECT EXISTS (SELECT 1 FROM gas.installation_state WHERE mode = 'READY' "
+                        + "AND installation_id = :i AND host_id = :h)").param("i", owner.binding().installationId())
+                .param("h", owner.binding().hostId()).query(Boolean.class).single();
+        if (!ready) {
+            throw new EffectRefusedException("Refused: " + Refusal.INSTALLATION_NOT_READY);
+        }
+    }
+
+    private void requireNoOtherInterval(UUID contentId, Collection<UUID> joined) {
+        List<UUID> open = new ArrayList<>(jdbc.sql("SELECT operation_id FROM gas.file_operation WHERE content_id = :c "
+                + "AND effect_interval_id IS NOT NULL").param("c", contentId).query(UUID.class).list());
+        open.removeAll(joined);
+        if (!open.isEmpty()) {
+            throw new RefusedException("Operations " + open + " on content " + contentId + " have an open interval");
+        }
+    }
+
+    private final class ContentScope implements Scope {
+        /** Null if no operation takes part. */
+        private final LockedOperations locked;
+
+        private ContentScope(LockedOperations locked) {
+            this.locked = locked;
+        }
+
+        @Override
+        public void requireTakingPart(Supplier<? extends Collection<UUID>> operations) {
+            Collection<UUID> ids = operations.get();
+            if (locked != null) {
+                locked.require(ids);
+            } else if (!ids.isEmpty()) {
+                throw new ChangedException("Operations " + ids + " appeared after it was determined that there are none");
+            }
+        }
+
+        @Override
+        public void protection(SafeFiles.IoAction<?> action) throws IOException {
+            if (lifecycle.stopped()) {
+                throw new EffectRefusedException("Refused: the identity of this process is no longer admitted");
+            }
+            action.run();
+        }
     }
 
     private final class OwnedWork implements Work {
@@ -131,19 +277,40 @@ final class OwnedOperationEffects implements OperationEffects {
         }
 
         @Override
+        public UUID operationId() {
+            return interval.operationId();
+        }
+
+        @Override
         public boolean apply(String what, BooleanSupplier change) {
+            beforeTransaction.at(what);
+            return with(what, List.of(interval), change);
+        }
+
+        private boolean with(String what, List<EffectInterval> intervals, BooleanSupplier change) {
             try {
-                return effects.<Boolean>run(what, List.of(interval), operations -> {
+                return transaction(what, intervals, operations -> {
                     locked = operations;
-                    if (!change.getAsBoolean()) {
-                        throw new NotApplied();
-                    }
-                    return true;
+                    return change.getAsBoolean();
                 });
-            } catch (NotApplied e) {
-                return false;
             } finally {
                 locked = null;
+            }
+        }
+
+        @Override
+        public boolean applyWith(String what, Collection<UUID> others, BooleanSupplier change) {
+            beforeTransaction.at(what);
+            interval.requireOpen(what);
+            List<EffectInterval> joined = join(others.stream().filter(id -> !id.equals(interval.operationId())).toList());
+            try {
+                List<EffectInterval> all = new ArrayList<>(joined);
+                all.add(interval);
+                return with(what, all, change);
+            } catch (LateOperationException e) {
+                throw new ChangedException(e.getMessage()); // rolled back
+            } finally {
+                part(joined);
             }
         }
 
