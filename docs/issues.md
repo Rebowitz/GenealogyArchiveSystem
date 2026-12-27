@@ -301,6 +301,9 @@ for the product and C8 released by D4-46 Assignment 77).
 
 Status: **still OPEN**, pending the consolidated independent C8 review and owner disposition.
 
+**[Owner disposition, 2026-12-26, D4-46 Assignment 79]** Status: **CLOSED** for the released product migrator and the
+current transactional corpus, on the Assignment 78 independent review of `c4dfc65`.
+
 ## GAS-P4-038: MAJOR. An ordinary Spring transaction can commit after a failed rollback (accepted code)
 
 | | |
@@ -393,3 +396,6 @@ afterwards. Not reproduced. Migrations run only from the command line, never in 
 - Tests: `MigrationConnectionsTest` and `MigrationIntegrityIT` (`c8_040_...`).
 
 Status: **still OPEN**, pending the consolidated independent C8 review and owner disposition.
+
+**[Owner disposition, 2026-12-26, D4-46 Assignment 79]** Status: **CLOSED** for the released product migrator and the
+current transactional corpus, on the Assignment 78 independent review of `c4dfc65`.

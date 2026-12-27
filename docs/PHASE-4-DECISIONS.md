@@ -1433,6 +1433,43 @@ fail-closed routes remain in force.
 
 ---
 
+## Owner acceptance (2026-12-26, D4-46 Assignment 79): Gate C increment C8, GAS-P4-037 and GAS-P4-040 closed, and the C9 release
+
+The owner accepted Assignment 78 and its verdict: `Gate-C-D4-46-Assignment-78-Consolidated-Independent-C8-Migration-Integrity-Review.md` (10,084 bytes, SHA-256
+`b957aebe3f0aba0b7388aaf229b59d009184e3a98d4e5382e89f21e62b1dc4c6`).
+
+- **C8: ACCEPTED** at exactly `c4dfc65dd404d2cf752aca149ee4fd2e5b5a771a`, within its released product-migrator scope. No
+  further C8 review is required.
+- **GAS-P4-037 and GAS-P4-040: CLOSED** for the released product migrator and the current transactional corpus
+  (V0001 to V0025).
+
+**Evidence and its limits (Assignment 78).** CI run `52039523773`: 1,302 tests in each of four cells (685 unit, 617
+integration). The counts rest on the verified comparison, because the raw job logs were unavailable to the reviewer. The
+command-line message was not fault-tested. The JDBC failures are controlled; no real network, server or process fault is
+qualified. The timed observation alone does not identify what the second migrator waits for. A raw handle (`unwrap`,
+COPY) could bypass the guard. Neither the message nor a status query is the settlement of contract s.7.4.
+
+**Still outstanding, migration corpus:** authenticated corpus and parser admission; rejection or containment of COPY,
+bypass-capable callbacks, nontransactional scripts and transaction-control statements before admission.
+**Settlement:** exact backend and transition recording; independent confirmation of absence; checksum, prefix and
+kind-specific receipt reconciliation. **Maintenance and activation:** maintenance entry and the exclusive fence; pristine
+bootstrap and legacy transition; the exact OD-6 grants; OD-8 verification; preservation-window conversion; operational
+qualification.
+
+**C9 released:** the ingest and repair windows (Assignment 60 s.7, Group 2), as bounded by the Assignment 79 commission:
+development and isolated testing under D4-51, with one consolidated independent review. The converted paths run only in a
+structurally isolated assembly on disposable databases and storage. Ordinary product entry points do not activate them.
+
+**Not released:** product control-schema migration, operational activation or deployment, preservation effects against a
+non-disposable archive, automatic reclaim, full conversion of Group 3 or Group 4, formal Gate B execution, persistent
+preparation, empirical qualification or expenditure.
+
+**Holds after this entry:** C1 to C8 ACCEPTED (exact scopes). C9, WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY
+ACCEPTED (D4-50A only). AU-9: NOT AUTHORIZED. WP2: HOLD. GAS-P4-004: OPEN. All D4-50B and D4-50D fail-closed routes
+remain in force.
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 

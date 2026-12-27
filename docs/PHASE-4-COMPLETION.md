@@ -170,3 +170,24 @@ not a phase completion report, and it does not accept Phase 4, WP1, Gate C or an
    A lost COMMIT answer on an ordinary path is reported as an error and may stand for durable work.
 7. **Unresolved specification questions.** None.
 8. **Deviations.** Integration tests ran only in CI.
+
+### Increment C8: product migration integrity (ACCEPTED, released scope)
+
+| | |
+|---|---|
+| Owner disposition | **ACCEPTED** within its released product-migrator scope (D4-46 Assignment 79, 2026-12-26; `PHASE-4-DECISIONS.md`). GAS-P4-037 and GAS-P4-040 are closed for that scope. |
+| Accepted executable | `c4dfc65dd404d2cf752aca149ee4fd2e5b5a771a` on `phase-4` |
+| Independent review | Assignment 78 (10,084 bytes, SHA-256 `b957aebe3f0aba0b7388aaf229b59d009184e3a98d4e5382e89f21e62b1dc4c6`), no material finding |
+| Builder record | Assignment 77 (13,046 bytes, SHA-256 `dc3ab0f4de9b9d5217dced03f50f94ed059b72302f2213125566e7ebe3f7067b`) |
+
+1. **Implemented.** Flyway runs on a single connection (D-2), so a migration and its history row commit together. Its
+   connections are guarded: after an uncertain COMMIT, ROLLBACK or change of auto-commit the run stops and nothing repeats.
+2. **Schema/migration changes.** None. The corpus is still V0001 to V0025.
+3. **File/storage behavior.** None changed.
+4. **Acceptance tests.** `MigrationConnectionsTest`, `MigrationIntegrityIT` and one architecture rule.
+5. **Results.** CI run `52039523773`, attempt 1: Linux and Windows × PostgreSQL 16 and 18, 1,302 tests per cell (685 unit,
+   617 integration), 0 failures. Local (Windows 10, JDK 21): 685 unit tests pass; no local PostgreSQL.
+6. **Known limitations.** Failures are controlled at the JDBC level. An uncertain migration outcome is reported, not
+   settled. The corpus is not authenticated, and COPY or nontransactional scripts are not yet excluded.
+7. **Unresolved specification questions.** None.
+8. **Deviations.** Integration tests ran only in CI.
