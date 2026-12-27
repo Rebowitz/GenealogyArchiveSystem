@@ -344,6 +344,18 @@ class MigrationConnectionsTest {
         assertThat(committed).isEmpty();
     }
 
+    /** Without any earlier failure: switching auto-commit on is not a way to commit. */
+    @Test
+    void c8_040_restoringAutoCommitNeverCommitsAnOpenTransaction() throws Exception {
+        Connection c = run.getConnection();
+        c.setAutoCommit(false);
+        c.createStatement().execute("work");
+        c.setAutoCommit(true);
+        assertThat(first().calls).containsExactly("auto-commit false", "work", "rollback", "auto-commit true");
+        assertThat(committed).isEmpty();
+        assertThat(run.unresolved()).isEmpty();
+    }
+
     /** Flyway may give up without closing: the end of the run ends what is left. */
     @Test
     void c8_040_theEndOfTheRunEndsItsConnections() throws Exception {
