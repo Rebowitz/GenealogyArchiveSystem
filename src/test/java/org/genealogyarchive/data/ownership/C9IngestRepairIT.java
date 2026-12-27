@@ -22,6 +22,7 @@ import org.genealogyarchive.data.ownership.RuntimeAdmission.NotAdmitted;
 import org.genealogyarchive.data.ownership.RuntimeAdmission.Problem;
 import org.genealogyarchive.files.VolumeRoots;
 import org.genealogyarchive.migration.SchemaStatus;
+import org.genealogyarchive.platform.HostPlatform;
 import org.genealogyarchive.platform.SafeFiles;
 import org.genealogyarchive.preservation.ArchivalFile;
 import org.genealogyarchive.preservation.BlockedReason;
@@ -353,9 +354,12 @@ class C9IngestRepairIT {
         assertThat(count("installation_state WHERE mode = 'READY'")).isEqualTo(1);
         assertThat(fx.preservation().context().effects().owned()).isFalse();
         UUID id = ordinarily(() -> fx.receive(fx.editor, "a.tif", b("a"))).operationId();
-        ordinarily(() -> fx.process(id));
+        fx.process(id);
         assertThat(op(id).state()).isEqualTo(OperationState.COMPLETED);
         assertThat(token(id)).isNull();
+        assertThat(unowned()).as("positive control of the watch").contains("STAGED -> PROMOTING", "PROMOTING -> PROMOTING",
+                "PROMOTING -> PROMOTED", "PROMOTED -> COMMITTED", "COMMITTED -> COMPLETED");
+        sql.sql("DELETE FROM gas.c9_unowned").update();
         assertThat(isolated.context().effects().owned()).isTrue();
     }
 
@@ -510,6 +514,36 @@ class C9IngestRepairIT {
         assertThat(staged(op.operationId())).doesNotExist();
         assertThat(token(op.operationId())).isNull();
         assertThat(count("background_job WHERE kind = 'file.ingest'")).isZero();
+    }
+
+    /** Control: the accepted recovery does not notice the receiver and cleans up under it (contract s.5.8). */
+    @Test
+    void c9_rcv_control_theAcceptedRecoveryCleansUpUnderALiveReceiver() {
+        AtomicReference<RecoveryService.Result> recovery = new AtomicReference<>();
+        InputStream body = new InputStream() {
+            @Override
+            public int read() {
+                throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public int read(byte[] buffer) {
+                UUID id = sql.sql("SELECT operation_id FROM gas.file_operation WHERE state = 'RECEIVING'").query(UUID.class).single();
+                assertThat(staged(id)).exists();
+                for (int i = 0; i < 5 && op(id).state() == OperationState.RECEIVING; i++) {
+                    outside("UPDATE gas.file_operation SET last_progress_at = clock_timestamp() - interval '1 day', "
+                            + "receiver_alive_at = clock_timestamp() - interval '1 day' WHERE operation_id = :id", id);
+                    recovery.set(CompletableFuture.supplyAsync(() -> fx.preservation().recovery().runOnce()).join());
+                }
+                if (HostPlatform.current() != HostPlatform.WINDOWS) { // where an open file may only be marked for deletion
+                    assertThat(staged(id)).as("removed while it is being received").doesNotExist();
+                }
+                return -1;
+            }
+        };
+        ordinarily(() -> fx.preservation().ingestion().receive(fx.editor, upload("scan.tif", null), 0, body));
+        assertThat(recovery.get().abandoned()).isEqualTo(1);
+        assertThat(recovery.get().cleanupPending()).as("the receiver is not noticed").isZero();
     }
 
     @Test
