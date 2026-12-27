@@ -346,7 +346,7 @@ public final class IngestionService {
             }
             work.force(staging.fileFor(operationId), out);
         }
-        work.settleNames(staging.fileFor(operationId).getParent());
+        work.flushNames(staging.fileFor(operationId).getParent());
         return new Received(received, Sha256.hex(digest.digest()));
     }
 

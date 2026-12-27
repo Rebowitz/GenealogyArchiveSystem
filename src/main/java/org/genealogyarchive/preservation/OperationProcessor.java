@@ -185,7 +185,9 @@ public final class OperationProcessor {
      *
      * <p>With durable ownership, a repair also creates nothing at a location with an open unresolved record, or if the
      * operation is no longer planned as {@code op} says (contract s.5.4.2 Wh2, B-5, GAS-P4-004). The new name is made
-     * durable before the claim that relies on it is recorded (s.5.5 C-1).
+     * durable before the claim that relies on it is recorded (s.5.5 C-1). Otherwise it is made durable after the copy and
+     * again before publication: a failure here would undo the claim, and the next attempt would find an object that is not
+     * known to be the operation's own.
      *
      * @return the open channel, or null if nothing was created (the content is being destroyed, or the operation is
      *         now blocked)
@@ -210,7 +212,9 @@ public final class OperationProcessor {
                 try {
                     work.storage(target, () -> {
                         created[0] = SafeFiles.createExclusive(target);
-                        work.settleNames(target.getParent());
+                        if (ctx.effects().owned()) {
+                            work.flushNames(target.getParent());
+                        }
                         return null;
                     });
                 } catch (IOException e) {
@@ -238,17 +242,14 @@ public final class OperationProcessor {
     }
 
     /**
-     * The native target path, with its directories. Creating one is an effect of this operation like any other. With durable
-     * ownership the entry of a directory found there is flushed too, because its creator may not have done so.
+     * The native target path, with its directories. Creating one is an effect of this operation like any other. The entry of
+     * a directory found there is flushed too, because its creator may not have done so (GAS-P4-043).
      */
     private static Path prepareTarget(Work work, ManagedVolume volume, FileOperation op) throws IOException {
         return volume.prepare(PortableRelativePath.of(op.targetPath()), directory -> {
             work.storage(directory, () -> {
-                if (SafeFiles.createDirectory(directory)) {
-                    work.flushNames(directory.getParent());
-                } else {
-                    work.settleNames(directory.getParent());
-                }
+                SafeFiles.createDirectory(directory);
+                work.flushNames(directory.getParent());
                 return null;
             });
             SafeFiles.requirePlainDirectory(directory);
@@ -256,14 +257,14 @@ public final class OperationProcessor {
     }
 
     /**
-     * Before a record that relies on a copy found at the target: a former worker may have ended before its bytes and names
-     * were durable, and reading them does not show it (contract s.5.5 C-1, C-3). Without durable ownership this does nothing.
+     * Before a record that relies on a copy found at the target: an earlier attempt may have ended before its bytes and names
+     * were durable, and reading them does not show it (contract s.5.5 C-1, C-3; GAS-P4-043).
      */
     private static void settleCopy(Work work, ManagedVolume volume, Path target) throws IOException {
         work.settleContent(target);
         Path root = volume.root().toAbsolutePath().normalize();
         for (Path d = target.getParent(); d != null && d.startsWith(root); d = d.getParent()) {
-            work.settleNames(d);
+            work.flushNames(d);
         }
     }
 

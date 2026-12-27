@@ -76,6 +76,26 @@ class StagingAreaTest {
         assertThat(staging.existing(op)).isEmpty();
     }
 
+    /** GAS-P4-041: a removal is not credited because the staged file could not be examined. */
+    @Test
+    void aStagedFileThatCannotBeExaminedIsNotGone() throws IOException {
+        StagingArea staging = new StagingArea(temp.resolve("staging"));
+        staging.verify();
+        UUID op = UUID.randomUUID();
+        assertThat(staging.delete(op)).as("nothing is there").isTrue();
+        staging.create(op).close();
+        if (posix(temp)) {
+            Files.setPosixFilePermissions(staging.directory(), PosixFilePermissions.fromString("rw-------"));
+            try {
+                assertThatThrownBy(() -> staging.delete(op)).isInstanceOf(IOException.class);
+            } finally {
+                Files.setPosixFilePermissions(staging.directory(), PosixFilePermissions.fromString("rwx------"));
+            }
+        }
+        assertThat(staging.existing(op)).isPresent();
+        assertThat(staging.delete(op)).isTrue();
+    }
+
     @Test
     void aLinkPlantedAtAStagedNameIsNotAcceptedAsTheStagedFile() throws Exception {
         StagingArea staging = new StagingArea(temp.resolve("staging"));

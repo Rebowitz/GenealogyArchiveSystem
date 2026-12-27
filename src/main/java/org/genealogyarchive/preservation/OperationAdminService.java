@@ -286,15 +286,7 @@ public final class OperationAdminService {
         if (!Boolean.TRUE.equals(cancelled)) {
             return false;
         }
-        ctx.staging().ifPresent(staging -> {
-            try {
-                if (staging.delete(operationId)) {
-                    ctx.operations().markStagingCleaned(operationId);
-                }
-            } catch (IOException e) {
-                // recovery retries the clean-up
-            }
-        });
+        StagedUploads.removeAfterEnd(ctx, operationId);
         return true;
     }
 }

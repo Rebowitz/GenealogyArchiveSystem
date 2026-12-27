@@ -300,15 +300,7 @@ public final class FileService {
             if (ctx.operations().find(repair).map(FileOperation::targetCreated).orElse(false)) {
                 continue;
             }
-            ctx.staging().ifPresent(staging -> {
-                try {
-                    if (staging.delete(repair)) {
-                        ctx.operations().markStagingCleaned(repair);
-                    }
-                } catch (IOException e) {
-                    // recovery retries the clean-up of a final operation's staged bytes
-                }
-            });
+            StagedUploads.removeAfterEnd(ctx, repair);
         }
         return op;
     }

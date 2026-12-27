@@ -35,6 +35,14 @@ public interface OperationEffects {
     Work beginReceiving(NewOperation operation, String detail);
 
     /**
+     * The removal of the staged upload of an operation that administration or destruction has just ended. The caller sees to
+     * it that nobody else works on the operation, as accepted; nothing is acquired here.
+     *
+     * @throws UnconvertedPathException if work rests on durable ownership; nothing was done
+     */
+    Work cleanupOf(UUID operationId);
+
+    /**
      * Called before the first effect of a path that has not been converted to durable ownership.
      *
      * @throws UnconvertedPathException if work rests on durable ownership; nothing was done
@@ -77,22 +85,17 @@ public interface OperationEffects {
         <T> T storage(Path subject, SafeFiles.IoAction<T> action) throws IOException;
 
         /**
-         * Forces what was written to {@code file} to storage. If this, {@link #flushNames}, {@link #settleNames} or
-         * {@link #settleContent} does not return, a required durability outcome is missing for good (contract s.5.5 C-1):
-         * ownership is not given up at the end of the work, whatever succeeds later, at that path or elsewhere.
+         * Forces what was written to {@code file} to storage. If this, {@link #flushNames} or {@link #settleContent} does not
+         * return, nothing that relies on the outcome is recorded, and a later attempt establishes it again (GAS-P4-043). With
+         * durable ownership the outcome is missing for good (contract s.5.5 C-1): ownership is not given up at the end of the
+         * work, whatever succeeds later, at that path or elsewhere.
          */
         void force(Path file, FileChannel channel) throws IOException;
 
         /** Makes creations and deletions in {@code directory} durable where the host supports it (not on Windows). */
         void flushNames(Path directory) throws IOException;
 
-        /** {@link #flushNames} where only durable ownership requires it; the accepted effects do nothing here. */
-        void settleNames(Path directory) throws IOException;
-
-        /**
-         * With durable ownership: forces the bytes of a finished copy that this work may not have written itself. The
-         * accepted effects do nothing here.
-         */
+        /** Forces the bytes of a finished copy that this work may not have written itself ({@link SafeFiles#forceExisting}). */
         void settleContent(Path file) throws IOException;
 
         /** Changes the protection of an object. It is examined again before anything relies on it. */

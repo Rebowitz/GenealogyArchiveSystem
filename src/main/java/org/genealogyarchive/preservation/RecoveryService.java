@@ -39,7 +39,8 @@ public final class RecoveryService {
      * Summary of one recovery pass.
      *
      * @param cleanupPending finished operations whose staged upload stays because someone may still be working on it
-     *                       (contract s.5.8: renewal or progress absent; cleanup pending)
+     *                       (contract s.5.8: renewal or progress absent; cleanup pending), or whose removal is not
+     *                       established yet (GAS-P4-041)
      */
     public record Result(int abandoned, int examined, int failed, int cleanupPending) {
     }
@@ -101,7 +102,7 @@ public final class RecoveryService {
         new QuarantineMoves(ctx).reconcileAll();
     }
 
-    /** @return false if someone else may be working on the operation, so nothing was removed */
+    /** @return false if the cleanup is still pending: someone else may be working on the operation, or the removal failed */
     private boolean cleanStaging(FileOperation seen) {
         if (!hasRemovableStaging(seen) || ctx.staging().isEmpty()) {
             return true;
@@ -114,11 +115,8 @@ public final class RecoveryService {
         }
         try (OperationEffects.Work work = begun.get()) {
             FileOperation op = ctx.operations().find(seen.operationId()).orElseThrow();
-            if (hasRemovableStaging(op)) {
-                StagedUploads.remove(ctx, work, op.operationId(), ctx.staging().get());
-            }
+            return !hasRemovableStaging(op) || StagedUploads.remove(ctx, work, op.operationId(), ctx.staging().get());
         }
-        return true;
     }
 
     /** A final operation that still owns a copy keeps its staged upload: it identifies that copy (V0018 audit). */

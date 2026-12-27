@@ -16,6 +16,7 @@ import org.genealogyarchive.data.ownership.InstallationBinding;
 import org.genealogyarchive.data.ownership.ProcessIdentity;
 import org.genealogyarchive.files.ManagedVolume;
 import org.genealogyarchive.files.PortableRelativePath;
+import org.genealogyarchive.files.StagingArea;
 import org.genealogyarchive.platform.SafeFiles;
 import org.genealogyarchive.preservation.AdvisoryEffects;
 import org.genealogyarchive.preservation.OperationEffects;
@@ -174,6 +175,13 @@ class ArchitectureTest {
             .orShould().callMethod(SafeFiles.class, "forceExisting", Path.class)
             .orShould().callMethod(SafeFiles.class, "ensurePlainDirectory", Path.class)
             .orShould().callMethod(ManagedVolume.class, "prepare", PortableRelativePath.class);
+
+    /** GAS-P4-041: a staged upload is removed, and its removal recorded, in one place, which flushes the directory in between. */
+    @ArchTest
+    static final ArchRule stagedUploadsAreRemovedInOnePlace = noClasses()
+            .that().haveNameNotMatching(".*\\.preservation\\.StagedUploads")
+            .should().callMethod(StagingArea.class, "delete", UUID.class)
+            .orShould().callMethod(FileOperationRepository.class, "markStagingCleaned", UUID.class);
 
     /** The effects of the product are chosen in one place, which has no choice. */
     @ArchTest

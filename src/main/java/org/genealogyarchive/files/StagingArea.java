@@ -99,12 +99,13 @@ public final class StagingArea {
         return Optional.of(file);
     }
 
-    /** Deletes an operation's staged file if present. @return true if it is gone afterwards */
+    /**
+     * Deletes an operation's staged file if present. A file that cannot be examined is an error, never "gone".
+     *
+     * @return true if it is gone afterwards
+     */
     public boolean delete(UUID operationId) throws IOException {
         Path file = fileFor(operationId);
-        if (!Files.exists(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-            return true;
-        }
         SafeFiles.withSharingRetry(() -> Files.deleteIfExists(file));
         try {
             Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes.class, java.nio.file.LinkOption.NOFOLLOW_LINKS);

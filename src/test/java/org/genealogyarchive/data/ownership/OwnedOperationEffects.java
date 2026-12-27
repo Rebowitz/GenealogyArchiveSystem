@@ -109,6 +109,11 @@ final class OwnedOperationEffects implements OperationEffects {
     }
 
     @Override
+    public Work cleanupOf(UUID operationId) {
+        throw new UnconvertedPathException("the cleanup after an administrative end");
+    }
+
+    @Override
     public void requireUnowned(String path) {
         throw new UnconvertedPathException(path);
     }
@@ -195,11 +200,6 @@ final class OwnedOperationEffects implements OperationEffects {
                 SafeFiles.flushDirectory(directory);
                 return null;
             });
-        }
-
-        @Override
-        public void settleNames(Path directory) throws IOException {
-            flushNames(directory);
         }
 
         @Override

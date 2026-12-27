@@ -150,15 +150,7 @@ public final class DestructionProcessor {
                     // it is removed after that copy is.
                     continue;
                 }
-                ctx.staging().ifPresent(staging -> {
-                    try {
-                        if (staging.delete(w.operationId())) {
-                            ctx.operations().markStagingCleaned(w.operationId());
-                        }
-                    } catch (IOException e) {
-                        // recovery retries the clean-up of a final operation's staged bytes
-                    }
-                });
+                StagedUploads.removeAfterEnd(ctx, w.operationId());
             }
         }
     }
@@ -490,15 +482,7 @@ public final class DestructionProcessor {
         }
         // The staged uploads kept as evidence of the stopped repairs' copies are no longer needed.
         for (Owned o : release) {
-            ctx.staging().ifPresent(staging -> {
-                try {
-                    if (staging.delete(o.operationId())) {
-                        ctx.operations().markStagingCleaned(o.operationId());
-                    }
-                } catch (IOException e) {
-                    // recovery retries the clean-up of a final operation's staged bytes
-                }
-            });
+            StagedUploads.removeAfterEnd(ctx, o.operationId());
         }
     }
 

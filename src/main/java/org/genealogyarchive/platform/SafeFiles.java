@@ -179,11 +179,13 @@ public final class SafeFiles {
         return a.isSymbolicLink() || (a.isOther() && !a.isRegularFile()) || isWindowsReparsePoint(path);
     }
 
-    /** Creates one directory (not parents) if missing and requires it to be a plain directory. */
+    /**
+     * Creates one directory (not parents) if missing and requires it to be a plain directory. Its entry is flushed also if it
+     * was there already: whoever created it may have failed to do so (GAS-P4-043).
+     */
     public static void ensurePlainDirectory(Path dir) throws IOException {
-        if (createDirectory(dir)) {
-            flushDirectory(dir.getParent());
-        }
+        createDirectory(dir);
+        flushDirectory(dir.getParent());
         requirePlainDirectory(dir);
     }
 

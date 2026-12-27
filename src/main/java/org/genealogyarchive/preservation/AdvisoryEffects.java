@@ -17,7 +17,8 @@ import java.util.function.Supplier;
 
 /**
  * The product's {@link OperationEffects}, as accepted in Phase 2: a worker holds the operation's session advisory lock,
- * which ends with its database session; a receiver holds none and is told from a stopped one by its lease.
+ * which ends with its database session; a receiver holds none and is told from a stopped one by its lease. A failed force or
+ * flush is not remembered: whoever works on the operation next establishes it again before relying on it (GAS-P4-043).
  */
 public final class AdvisoryEffects implements OperationEffects {
 
@@ -46,6 +47,11 @@ public final class AdvisoryEffects implements OperationEffects {
     @Override
     public Work beginReceiving(NewOperation operation, String detail) {
         operations.insert(operation, detail);
+        return new AdvisoryWork(() -> { });
+    }
+
+    @Override
+    public Work cleanupOf(UUID operationId) {
         return new AdvisoryWork(() -> { });
     }
 
@@ -93,13 +99,8 @@ public final class AdvisoryEffects implements OperationEffects {
         }
 
         @Override
-        public void settleNames(Path directory) {
-            // Not part of the accepted behaviour.
-        }
-
-        @Override
-        public void settleContent(Path file) {
-            // Not part of the accepted behaviour.
+        public void settleContent(Path file) throws IOException {
+            SafeFiles.forceExisting(file);
         }
 
         @Override

@@ -8,9 +8,11 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -114,6 +116,25 @@ class SafeFilesTest {
         } finally {
             Files.delete(link);
         }
+    }
+
+    /** GAS-P4-043: a parent that cannot be opened cannot be flushed. That its entry is already there does not excuse it. */
+    @Test
+    void theEntryOfADirectoryAlreadyThereIsFlushedToo() throws IOException {
+        Path parent = Files.createDirectory(temp.resolve("parent"));
+        Path dir = parent.resolve("shard");
+        SafeFiles.ensurePlainDirectory(dir);
+        if (SafeFiles.host() == HostPlatform.WINDOWS) {
+            SafeFiles.ensurePlainDirectory(dir); // a directory is not flushed there
+            return;
+        }
+        Files.setPosixFilePermissions(parent, PosixFilePermissions.fromString("-wx------"));
+        try {
+            assertThatThrownBy(() -> SafeFiles.ensurePlainDirectory(dir)).isInstanceOf(AccessDeniedException.class);
+        } finally {
+            Files.setPosixFilePermissions(parent, PosixFilePermissions.fromString("rwx------"));
+        }
+        SafeFiles.ensurePlainDirectory(dir);
     }
 
     /** Contract s.5.5 C-1: the bytes of a copy found at its location are forced without being changed, protected or not. */
