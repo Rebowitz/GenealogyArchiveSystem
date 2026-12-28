@@ -3,7 +3,6 @@ package org.genealogyarchive.preservation;
 import org.genealogyarchive.preservation.OperationEffects.RefusedException;
 import org.genealogyarchive.preservation.OperationEffects.Scope;
 
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -43,7 +42,7 @@ final class ContentChanges {
             if (now.currentPath() != null && !ctx.operations().ownersOf(now.volumeId(), now.currentPath().value()).isEmpty()) {
                 throw new RefusedException("An operation claims the location of the stored original of content " + id);
             }
-            if (object != null && !object.sameAs(object.again(ctx, now))) {
+            if (object != null && !object.probe().sameAs(object.again(ctx, now))) {
                 throw new RefusedException("The object at the location of content " + id + " changed while it was examined");
             }
             return change.test(scope);
@@ -66,20 +65,6 @@ final class ContentChanges {
 
         private Presence.Probe again(PreservationContext ctx, FileContent content) {
             return Presence.probe(ctx, volume, content.currentPath().value());
-        }
-
-        private boolean sameAs(Presence.Probe now) {
-            if (probe.verifiedAbsent()) {
-                return now.verifiedAbsent();
-            }
-            if (!now.present()) {
-                return false;
-            }
-            BasicFileAttributes a = probe.attributes();
-            BasicFileAttributes b = now.attributes();
-            return a.size() == b.size() && a.lastModifiedTime().equals(b.lastModifiedTime())
-                    && a.creationTime().equals(b.creationTime()) && Objects.equals(a.fileKey(), b.fileKey())
-                    && a.isRegularFile() == b.isRegularFile();
         }
     }
 }

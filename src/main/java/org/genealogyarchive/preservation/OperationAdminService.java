@@ -240,8 +240,7 @@ public final class OperationAdminService {
                 }
             } catch (ManagedVolume.VolumeUnavailableException | IOException e) {
                 OperationProcessor.note(ctx, work, "cancellation by " + requestedBy + " is waiting: an interrupted quarantine "
-                        + "move could not be settled (" + e.getClass().getSimpleName()
-                        + (e.getMessage() == null ? "" : ": " + e.getMessage()) + "); nothing was moved");
+                        + "move could not be settled (" + QuarantineMoves.describe(e) + ")");
                 throw new IllegalStateException("interrupted quarantine move of " + operationId + " could not be settled", e);
             }
         }
@@ -284,10 +283,10 @@ public final class OperationAdminService {
                     }
                 }
             } catch (ManagedVolume.VolumeUnavailableException | IOException e) {
-                OperationProcessor.note(ctx, work, "cancellation by " + requestedBy + " is waiting: the uncommitted copy "
-                        + "could not be moved to quarantine yet (" + e.getClass().getSimpleName()
-                        + (e.getMessage() == null ? "" : ": " + e.getMessage()) + ")");
-                throw new IllegalStateException("uncommitted copy of " + operationId + " could not be quarantined yet", e);
+                OperationProcessor.note(ctx, work, "cancellation by " + requestedBy + " is waiting: the move of the "
+                        + "uncommitted copy to quarantine is not finished (" + QuarantineMoves.describe(e) + ")");
+                throw new IllegalStateException("the quarantine move of the uncommitted copy of " + operationId
+                        + " is not finished", e);
             }
         } else if (op.targetPath() != null) {
             try {

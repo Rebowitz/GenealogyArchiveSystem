@@ -45,6 +45,10 @@ import java.util.UUID;
  * attempt already moved the object: finding it at its destination does not show that the move is durable (GAS-P4-044). With
  * durable ownership (Gate C increment C11) both transactions first lock the content and establish again what they rely on,
  * and a settlement never ends the claim of another unfinished operation (GAS-P4-004): the entry then stays INTENDED.
+ *
+ * <p>Every attempt to settle establishes for itself where the object is, that it is the recorded one and that this is durable
+ * (finding 86-01). If that no longer holds, nothing is settled, and the next pass begins from what is on disk. The object is
+ * never moved again because a settlement rolled back.
  */
 final class QuarantineMoves {
 
@@ -120,7 +124,7 @@ final class QuarantineMoves {
                 return true;
             });
         } catch (RefusedException e) {
-            throw new UnsettledMoveException(e);
+            throw unsettled(false, "", e);
         }
         return entry[0];
     }
@@ -150,11 +154,34 @@ final class QuarantineMoves {
         }
     }
 
-    /** The move could not be recorded or settled now because of other work; its entry, if there is one, stays INTENDED. */
+    /**
+     * The move could not be recorded or settled now; its entry, if there is one, stays INTENDED. The message says what is known
+     * about the object: that this attempt moved nothing, that it was moved, or that neither is established.
+     */
     static final class UnsettledMoveException extends IOException {
-        private UnsettledMoveException(RefusedException cause) {
-            super(cause.getMessage(), cause);
+        private UnsettledMoveException(String known, Exception cause) {
+            super(known + ": " + (cause instanceof RefusedException ? cause.getMessage() : named(cause)), cause);
         }
+    }
+
+    private static UnsettledMoveException unsettled(boolean moved, String fromTo, Exception cause) {
+        return new UnsettledMoveException(moved ? "the object was moved" + fromTo + ", but the move is not settled"
+                : "this attempt moved nothing, and the move is not settled", cause);
+    }
+
+    private static String fromTo(QuarantineRepository.Entry entry) {
+        return " from " + entry.sourcePath() + " to " + entry.quarantinePath();
+    }
+
+    /** A failure for a note. Unless the failure itself says what became of the object, that is not established. */
+    static String describe(Exception e) {
+        boolean says = e instanceof UnsettledMoveException || e instanceof UnexplainedObjectException
+                || e instanceof FileAlreadyExistsException;
+        return named(e) + (says ? "" : "; this does not establish whether the object was moved");
+    }
+
+    private static String named(Exception e) {
+        return e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage());
     }
 
     /** Thrown when the object at a move's source or destination is not the one the move was recorded for. */
@@ -256,7 +283,8 @@ final class QuarantineMoves {
      * Finishes an INTENDED entry from the state on disk; other states are returned unchanged.
      *
      * @param work on the operation that the entry names
-     * @throws UnsettledMoveException if other work is in the way; the entry stays INTENDED
+     * @throws UnsettledMoveException if other work is in the way, or what the settlement rests on is not (or no longer)
+     *                                established; the entry stays INTENDED
      */
     QuarantineRepository.Entry settle(Work work, ManagedVolume volume, QuarantineRepository.Entry entry) throws IOException {
         if (entry.state() != QuarantineRepository.State.INTENDED) {
@@ -277,7 +305,7 @@ final class QuarantineMoves {
         boolean destinationPresent = Presence.exists(ctx, volume, destination);
         if (sourcePresent && destinationPresent) {
             throw new FileAlreadyExistsException(entry.quarantinePath(), entry.sourcePath(),
-                    "both the object and its quarantine destination exist; nothing was moved");
+                    "both the object and its quarantine destination exist; this attempt moved nothing");
         }
         // V0019: only a move whose evidence identified the archive's object when it was recorded may move anything.
         if (sourcePresent && (!entry.hasTrustedEvidence() || !isRecordedObject(entry, source.get()))) {
@@ -304,61 +332,97 @@ final class QuarantineMoves {
             try {
                 requireSettleable(entry, sourcePresent || destinationPresent);
             } catch (RefusedException e) {
-                throw new UnsettledMoveException(e);
+                throw unsettled(destinationPresent, fromTo(entry), e);
             }
         }
-        QuarantineRepository.State outcome;
+        boolean object = sourcePresent || destinationPresent;
         String detail;
         if (sourcePresent) {
             SafeFiles.requirePlainFile(source.get());
-            Path from = source.get();
             ctx.faults().reach(FaultPoints.Point.BEFORE_QUARANTINE_RENAME, entry.operationId());
-            rename(work, from, destination);
-            // The object could have been replaced between the check above and the rename (no portable API moves
-            // "this open file"). Verify what arrived; if it is not the recorded object, put it back untouched.
-            if (!arrived(volume, entry, destination)) {
-                rename(work, destination, from);
-                throw new UnexplainedObjectException("the object at " + entry.sourcePath() + " changed while it was being "
-                        + "moved; it was returned to where it was and not adopted");
-            }
-            ctx.faults().reach(FaultPoints.Point.AFTER_QUARANTINE_MOVE, entry.operationId());
-            outcome = QuarantineRepository.State.QUARANTINED;
+            relocate(work, volume, entry, source.get(), destination);
             detail = "moved from " + entry.sourcePath();
         } else if (destinationPresent) {
-            flushBothEnds(work, volume, entry, destination);
-            outcome = QuarantineRepository.State.QUARANTINED;
             detail = "an earlier attempt had already moved it from " + entry.sourcePath() + "; confirmed";
         } else {
-            flushBothEnds(work, volume, entry, destination);
-            outcome = QuarantineRepository.State.SOURCE_ABSENT;
             detail = "nothing was found at " + entry.sourcePath() + " or in quarantine";
         }
         // GAS-P2-FV01: the object's new location (or its absence) and the end of the operation's ownership of
         // the place it left are recorded together. The operation owns whatever it creates there later.
-        QuarantineRepository.State settled = outcome;
+        QuarantineRepository.State settled = object ? QuarantineRepository.State.QUARANTINED
+                : QuarantineRepository.State.SOURCE_ABSENT;
         // GAS-P2-IV01: in the same transaction, the source location becomes historical for every record that
         // claimed it - every operation's ownership and a superseded generation's storage location.
         String what = "the settlement of a quarantine move of operation " + entry.operationId();
         try {
-            BoundedAttempts.run(what, () -> work.applyWith(what,
-                    LocationClaims.concerned(ctx, entry.volumeId(), entry.sourcePath()), () -> {
-                        record(work, entry, settled, detail);
-                        return true;
-                    }));
-        } catch (RefusedException e) {
-            throw new UnsettledMoveException(e);
+            if (sourcePresent) {
+                ctx.faults().reach(FaultPoints.Point.AFTER_QUARANTINE_MOVE, entry.operationId());
+            }
+            BoundedAttempts.run(what, () -> {
+                Presence.Probe arrived = establish(work, volume, entry, destination, object);
+                return work.applyWith(what, LocationClaims.concerned(ctx, entry.volumeId(), entry.sourcePath()), () -> {
+                    record(work, volume, entry, settled, detail, arrived);
+                    return true;
+                });
+            });
+        } catch (RefusedException | IOException e) {
+            throw unsettled(object, fromTo(entry), e);
         }
         return ctx.quarantine().find(entry.volumeId(), entry.quarantinePath()).orElseThrow();
     }
 
+    /**
+     * What one attempt to settle rests on: the source verifiably absent; at the destination the recorded object, or verified
+     * absence there too; and both directories flushed since that was seen. It is only looked at: nothing is moved here.
+     *
+     * @return what is at the destination
+     */
+    private Presence.Probe establish(Work work, ManagedVolume volume, QuarantineRepository.Entry entry, Path destination,
+                                     boolean object) throws IOException {
+        Presence.Probe there = Presence.probe(ctx, volume, destination);
+        String contradiction = contradiction(volume, entry, there, object);
+        if (contradiction == null && object && !arrived(volume, entry, destination)) {
+            contradiction = "the object now at " + entry.quarantinePath() + " is not shown to be the one that was moved there";
+        }
+        if (contradiction != null) {
+            throw new RefusedException(contradiction);
+        }
+        flushBothEnds(work, volume, entry, destination);
+        return there;
+    }
+
+    /** Why the two ends of the move do not (or no longer) show its outcome, or null if they do. */
+    private String contradiction(ManagedVolume volume, QuarantineRepository.Entry entry, Presence.Probe there, boolean object) {
+        Presence.Probe source = Presence.probe(ctx, volume, entry.sourcePath());
+        if (!source.verifiedAbsent()) {
+            return source.present() ? "an object is at " + entry.sourcePath() + " now"
+                    : "whether anything is at " + entry.sourcePath() + " could not be determined (" + source.problem() + ")";
+        }
+        if (object ? there.present() : there.verifiedAbsent()) {
+            return null;
+        }
+        return there.present() ? "an object is at " + entry.quarantinePath() + " now"
+                : there.verifiedAbsent() ? "nothing is at " + entry.quarantinePath() + " any more"
+                : "whether anything is at " + entry.quarantinePath() + " could not be determined (" + there.problem() + ")";
+    }
+
     /** The settlement, in one transaction. */
-    private void record(Work work, QuarantineRepository.Entry entry, QuarantineRepository.State settled, String detail) {
+    private void record(Work work, ManagedVolume volume, QuarantineRepository.Entry entry, QuarantineRepository.State settled,
+                        String detail, Presence.Probe arrived) {
         if (ctx.effects().owned()) {
             if (entry.contentId() != null) {
                 ctx.contents().lock(entry.contentId());
             }
             LocationClaims.requireOurs(ctx, work, entry.volumeId(), entry.sourcePath(), entry.operationId());
             requireSettleable(entry, settled == QuarantineRepository.State.QUARANTINED);
+        }
+        Presence.Probe there = Presence.probe(ctx, volume, entry.quarantinePath());
+        String contradiction = contradiction(volume, entry, there, settled == QuarantineRepository.State.QUARANTINED);
+        if (contradiction == null && !arrived.sameAs(there)) {
+            contradiction = "the object at " + entry.quarantinePath() + " changed after it was verified";
+        }
+        if (contradiction != null) {
+            throw new RefusedException(contradiction);
         }
         if (ctx.quarantine().setState(entry.quarantineId(), QuarantineRepository.State.INTENDED, settled, detail)) {
             ctx.operations().releaseTargetsAt(entry.volumeId(), entry.sourcePath());
@@ -376,10 +440,43 @@ final class QuarantineMoves {
         }
     }
 
-    /** Moves the object and makes both ends of the move durable. */
-    private static void rename(Work work, Path from, Path to) throws IOException {
+    /**
+     * Moves the object. It could have been replaced between the check and the rename (no portable API moves "this open file"):
+     * what arrived is verified, and put back untouched if it is not the recorded object.
+     */
+    private void relocate(Work work, ManagedVolume volume, QuarantineRepository.Entry entry, Path from, Path to) throws IOException {
+        boolean[] moved = new boolean[1];
+        try {
+            rename(work, from, to, moved);
+        } catch (FileAlreadyExistsException e) {
+            throw e; // nothing was done
+        } catch (IOException e) {
+            throw moved[0] ? unsettled(true, fromTo(entry), e)
+                    : new UnsettledMoveException("whether the object was moved" + fromTo(entry) + " is not established", e);
+        }
+        try {
+            if (arrived(volume, entry, to)) {
+                return;
+            }
+        } catch (IOException e) {
+            throw new UnsettledMoveException("an object was moved" + fromTo(entry) + ", but whether it is the recorded one is not "
+                    + "established", e);
+        }
+        try {
+            rename(work, to, from, new boolean[1]);
+        } catch (IOException e) {
+            throw new UnsettledMoveException("the object at " + entry.sourcePath() + " changed while it was being moved to "
+                    + entry.quarantinePath() + ", and its return is not established", e);
+        }
+        throw new UnexplainedObjectException("the object at " + entry.sourcePath() + " changed while it was being "
+                + "moved; it was returned to where it was and not adopted");
+    }
+
+    /** Moves an object and makes both ends of the move durable. {@code moved[0]} tells whether the move itself returned. */
+    private static void rename(Work work, Path from, Path to, boolean[] moved) throws IOException {
         work.storage(to, () -> {
             SafeFiles.withSharingRetry(() -> Files.move(from, to, LinkOption.NOFOLLOW_LINKS));
+            moved[0] = true;
             work.flushNames(to.getParent());
             work.flushNames(from.getParent());
             return null;
@@ -387,8 +484,9 @@ final class QuarantineMoves {
     }
 
     /**
-     * Before a settlement that only observed the ends of the move: whoever moved the object may have failed to make that
-     * durable (GAS-P4-044). If the source's directory is gone too, what is flushed is the nearest one that is still there.
+     * Before each attempt to settle: whoever moved the object may have failed to make that durable (GAS-P4-044), and what is
+     * seen now need not be what was flushed then. If the source's directory is gone too, what is flushed is the nearest one
+     * that is still there.
      */
     private static void flushBothEnds(Work work, ManagedVolume volume, QuarantineRepository.Entry entry, Path destination)
             throws IOException {

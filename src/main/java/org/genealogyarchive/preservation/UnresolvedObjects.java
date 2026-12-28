@@ -76,7 +76,7 @@ public final class UnresolvedObjects {
     /** Each attempt establishes the authorization, the ownership and the object again. */
     private UnresolvedObjectRepository.Entry decide(UUID unresolvedId, Supplier<UnresolvedObjectRepository.Entry> attempt) {
         try {
-            return BoundedAttempts.run("the decision about unresolved object " + unresolvedId, attempt);
+            return BoundedAttempts.run("the decision about unresolved object " + unresolvedId, attempt::get);
         } catch (RefusedException e) {
             log.warn("Nothing was decided about unresolved object {}: {}", unresolvedId, e.getMessage());
             throw ConflictException.withMessage("Other work concerning this object is in progress, or its record kept changing. "
@@ -336,12 +336,13 @@ public final class UnresolvedObjects {
                     == QuarantineRepository.State.QUARANTINED ? " moved to " + moved.quarantinePath() : " was no longer there"));
             return true;
         } catch (QuarantineMoves.UnexplainedObjectException e) {
-            OperationProcessor.note(ctx, work, "attested object at " + u.path() + " was not moved: " + e.getMessage());
+            OperationProcessor.note(ctx, work, "the move of the attested object at " + u.path() + " to quarantine was refused: "
+                    + e.getMessage());
             log.warn("Attested quarantine of {} refused: {}", u.path(), e.getMessage());
             return false;
         } catch (IOException e) {
-            OperationProcessor.note(ctx, work, "attested object at " + u.path() + " could not be moved yet ("
-                    + e.getClass().getSimpleName() + (e.getMessage() == null ? "" : ": " + e.getMessage()) + ")");
+            OperationProcessor.note(ctx, work, "the move of the attested object at " + u.path() + " to quarantine is not finished ("
+                    + QuarantineMoves.describe(e) + ")");
             throw new IllegalStateException("attested move of " + u.path() + " failed; it will be retried", e);
         }
     }
@@ -356,7 +357,8 @@ public final class UnresolvedObjects {
      *       it tries once and, if it is busy, leaves the record open for a later pass);</li>
      *   <li>when no move from that location is recorded but unsettled - absence caused by a move in progress is
      *       the move's to settle, which records the single final disposition;</li>
-     *   <li>on a probe taken after the lock was acquired that verifies absence on the configured volume;</li>
+     *   <li>on a probe taken after the lock was acquired that verifies absence on the configured volume - taken by each
+     *       attempt for itself, and once more in its transaction (finding 86-01);</li>
      *   <li>in a transaction holding the record's row lock, if it is still open.</li>
      * </ul>
      *
@@ -374,21 +376,24 @@ public final class UnresolvedObjects {
             if (!ctx.quarantine().intendedFrom(u.volumeId(), u.path()).isEmpty()) {
                 return false;
             }
-            if (!Presence.probe(ctx, volume, u.path()).verifiedAbsent()) {
-                return false;
-            }
-            ctx.faults().reach(FaultPoints.Point.BEFORE_ABSENCE_RECORDED, u.operationId());
             String what = "the closing of unresolved object " + u.unresolvedId();
-            return BoundedAttempts.run(what, () -> work.applyWith(what, LocationClaims.concerned(ctx, u.volumeId(), u.path()), () -> {
-                lockConcerned(ctx, work, u);
-                UnresolvedObjectRepository.Entry current = ctx.unresolved().lockForUpdate(u.unresolvedId()).orElseThrow();
-                if (!current.open() || !ctx.quarantine().intendedFrom(u.volumeId(), u.path()).isEmpty()) {
+            return BoundedAttempts.run(what, () -> {
+                if (!Presence.probe(ctx, volume, u.path()).verifiedAbsent()) {
                     return false;
                 }
-                ctx.unresolved().resolve(current.unresolvedId(), UnresolvedObjectRepository.Resolution.ABSENT, how, null);
-                new UnresolvedObjects(ctx).retireGeneration(current, GenerationState.MISSING);
-                return true;
-            }));
+                ctx.faults().reach(FaultPoints.Point.BEFORE_ABSENCE_RECORDED, u.operationId());
+                return work.applyWith(what, LocationClaims.concerned(ctx, u.volumeId(), u.path()), () -> {
+                    lockConcerned(ctx, work, u);
+                    UnresolvedObjectRepository.Entry current = ctx.unresolved().lockForUpdate(u.unresolvedId()).orElseThrow();
+                    if (!current.open() || !ctx.quarantine().intendedFrom(u.volumeId(), u.path()).isEmpty()
+                            || !Presence.probe(ctx, volume, u.path()).verifiedAbsent()) {
+                        return false;
+                    }
+                    ctx.unresolved().resolve(current.unresolvedId(), UnresolvedObjectRepository.Resolution.ABSENT, how, null);
+                    new UnresolvedObjects(ctx).retireGeneration(current, GenerationState.MISSING);
+                    return true;
+                });
+            });
         } catch (IOException e) {
             return false;
         } catch (RefusedException e) {

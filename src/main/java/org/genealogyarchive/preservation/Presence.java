@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.util.Objects;
 
 /**
  * Whether an object is at a location on a managed volume (V0019 audit, finding 3). Three answers, never
@@ -39,6 +40,21 @@ final class Presence {
 
         boolean verifiedAbsent() {
             return state == State.VERIFIED_ABSENT;
+        }
+
+        /**
+         * Whether a later probe of the location still supports what was concluded from this one: verified absence both times, or
+         * an object with the same attributes. An UNKNOWN answer supports nothing.
+         */
+        boolean sameAs(Probe later) {
+            if (!present() || !later.present()) {
+                return verifiedAbsent() && later.verifiedAbsent();
+            }
+            BasicFileAttributes a = attributes;
+            BasicFileAttributes b = later.attributes;
+            return a.size() == b.size() && a.lastModifiedTime().equals(b.lastModifiedTime())
+                    && a.creationTime().equals(b.creationTime()) && Objects.equals(a.fileKey(), b.fileKey())
+                    && a.isRegularFile() == b.isRegularFile();
         }
     }
 

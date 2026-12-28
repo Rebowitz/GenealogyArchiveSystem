@@ -321,7 +321,7 @@ public final class OperationProcessor {
                 } catch (FileAlreadyExistsException e) {
                     return block(work, op, BlockedReason.STATE_UNKNOWN, "An interrupted quarantine move of " + pending.sourcePath()
                             + " cannot be completed: both the object and " + pending.quarantinePath()
-                            + " exist. Nothing was moved.");
+                            + " exist. This attempt moved nothing.");
                 } catch (IOException e) {
                     return ioProblem(work, op, e);
                 }
@@ -460,9 +460,10 @@ public final class OperationProcessor {
                     QuarantineRepository.Reason.PARTIAL_COPY);
         } catch (FileAlreadyExistsException e) {
             return block(work, op, BlockedReason.STATE_UNKNOWN, "The partial copy at " + op.targetPath()
-                    + " cannot be moved to quarantine because its destination already exists. Nothing was moved.");
+                    + " cannot be moved to quarantine because its destination already exists. This attempt moved nothing.");
         } catch (QuarantineMoves.UnexplainedObjectException e) {
-            return block(work, op, BlockedReason.STATE_UNKNOWN, "The partial copy at " + op.targetPath() + " was not moved: "
+            return block(work, op, BlockedReason.STATE_UNKNOWN, "The move of the partial copy at " + op.targetPath()
+                    + " to quarantine was refused: "
                     + e.getMessage() + ".");
         } catch (IOException e) {
             return ioProblem(work, op, e);
@@ -904,39 +905,11 @@ public final class OperationProcessor {
                 if (now.state() != GenerationState.QUARANTINE_PENDING) {
                     continue;
                 }
-                Presence.Probe probe = Presence.probe(ctx, volume, g.storagePath());
-                if (!probe.present() && !probe.verifiedAbsent()) {
-                    throw new Presence.InconclusiveException(g.storagePath(), probe.problem());
-                }
-                boolean present = probe.present();
-                UnresolvedObjectRepository.Identity observed = present && probe.attributes().isRegularFile()
-                        && !SafeFiles.isLinkOrReparsePoint(probe.path())
-                        ? ObjectIdentity.of(probe.attributes(), ContentIo.measure(probe.path())) : null;
                 String what = "the retirement of a generation by operation " + op.operationId();
-                BoundedAttempts.run(what, () -> work.applyWith(what, LocationClaims.concerned(ctx, g.volumeId(), g.storagePath()), () -> {
-                    if (ctx.effects().owned()) {
-                        ctx.contents().lock(g.contentId());
-                        if (ctx.contents().generation(g.contentId(), g.generation()).orElseThrow().state()
-                                != GenerationState.QUARANTINE_PENDING) {
-                            return true; // retired meanwhile
-                        }
-                    }
-                    LocationClaims.requireOurs(ctx, work, g.volumeId(), g.storagePath(), op.operationId());
-                    if (present) {
-                        ctx.unresolved().recordIfAbsent(new UnresolvedObjectRepository.NewEntry(g.volumeId(), g.storagePath(),
-                                g.contentId(), g.generation(), op.operationId(), UnresolvedObjectRepository.Kind.DAMAGED_COPY,
-                                observed,
-                                "Generation " + g.generation() + " was superseded by repair " + op.operationId() + " and was "
-                                        + "awaiting quarantine. The object at " + g.storagePath() + " cannot be identified as the "
-                                        + "archive's damaged copy (only an observation was recorded), so it was left untouched."));
-                    }
-                    ctx.contents().setGenerationState(g.contentId(), g.generation(), GenerationState.QUARANTINE_PENDING,
-                            present ? GenerationState.UNRESOLVED : GenerationState.MISSING, null);
-                    return true;
-                }));
-                note(work, op, "superseded generation " + g.generation() + (present
-                        ? " is recorded as unresolved; the object at " + g.storagePath() + " was left untouched"
-                        : " was no longer present"));
+                BoundedAttempts.run(what, () -> retire(work, op, volume, g, what)).ifPresent(retired ->
+                        note(work, op, "superseded generation " + g.generation() + (retired == GenerationState.UNRESOLVED
+                                ? " is recorded as unresolved; the object at " + g.storagePath() + " was left untouched"
+                                : " was no longer present")));
             } catch (IOException | OperationEffects.RefusedException e) {
                 note(work, op, "superseded generation " + g.generation()
                         + " could not be retired yet (" + e.getClass().getSimpleName()
@@ -945,6 +918,50 @@ public final class OperationProcessor {
             }
         }
         return true;
+    }
+
+    /**
+     * One attempt to retire a pending generation by what is at its location now. What was found decides, so it is examined by
+     * each attempt, and must still be the same under the locks (finding 86-01).
+     *
+     * @return the new state, or nothing if the generation was retired meanwhile
+     */
+    private Optional<GenerationState> retire(Work work, FileOperation op, ManagedVolume volume, FileContentRepository.Generation g,
+                                             String what) throws IOException {
+        Presence.Probe probe = Presence.probe(ctx, volume, g.storagePath());
+        if (!probe.present() && !probe.verifiedAbsent()) {
+            throw new Presence.InconclusiveException(g.storagePath(), probe.problem());
+        }
+        boolean present = probe.present();
+        UnresolvedObjectRepository.Identity observed = present && probe.attributes().isRegularFile()
+                && !SafeFiles.isLinkOrReparsePoint(probe.path())
+                ? ObjectIdentity.of(probe.attributes(), ContentIo.measure(probe.path())) : null;
+        GenerationState retired = present ? GenerationState.UNRESOLVED : GenerationState.MISSING;
+        boolean done = work.applyWith(what, LocationClaims.concerned(ctx, g.volumeId(), g.storagePath()), () -> {
+            if (ctx.effects().owned()) {
+                ctx.contents().lock(g.contentId());
+                if (ctx.contents().generation(g.contentId(), g.generation()).orElseThrow().state()
+                        != GenerationState.QUARANTINE_PENDING) {
+                    return false; // retired meanwhile
+                }
+            }
+            LocationClaims.requireOurs(ctx, work, g.volumeId(), g.storagePath(), op.operationId());
+            if (!probe.sameAs(Presence.probe(ctx, volume, g.storagePath()))) {
+                throw new OperationEffects.RefusedException("What is at " + g.storagePath() + " changed after it was examined, or "
+                        + "can no longer be determined");
+            }
+            if (present) {
+                ctx.unresolved().recordIfAbsent(new UnresolvedObjectRepository.NewEntry(g.volumeId(), g.storagePath(),
+                        g.contentId(), g.generation(), op.operationId(), UnresolvedObjectRepository.Kind.DAMAGED_COPY,
+                        observed,
+                        "Generation " + g.generation() + " was superseded by repair " + op.operationId() + " and was "
+                                + "awaiting quarantine. The object at " + g.storagePath() + " cannot be identified as the "
+                                + "archive's damaged copy (only an observation was recorded), so it was left untouched."));
+            }
+            ctx.contents().setGenerationState(g.contentId(), g.generation(), GenerationState.QUARANTINE_PENDING, retired, null);
+            return true;
+        });
+        return done ? Optional.of(retired) : Optional.empty();
     }
 
     /**
