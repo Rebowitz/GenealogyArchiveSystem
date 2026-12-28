@@ -35,9 +35,9 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
- * Test-only (D4-51, Gate C increments C9, C11): {@link OperationEffects} over the accepted {@link AdmittedEffects}. It is a test
+ * Test-only (D4-51, Gate C increments C9, C11, C12): {@link OperationEffects} over the accepted {@link AdmittedEffects}. It is a test
  * source because the product may not depend on effect ownership ({@code ArchitectureTest}). There is no fallback: without
- * admission, the control schema or a free token, nothing starts.
+ * admission, the control schema, or a token that is free or can be reclaimed, nothing starts.
  */
 final class OwnedOperationEffects implements OperationEffects {
 
@@ -78,6 +78,8 @@ final class OwnedOperationEffects implements OperationEffects {
     private final EffectOwner owner;
     private final JdbcClient jdbc;
     private final OwnTransactions contentTransactions;
+    /** From here on this process ends work as if it had died: its tokens stay, and only its database sessions end. */
+    volatile boolean died;
     volatile BeforeTransaction beforeTransaction = what -> { };
     volatile BeforeStorage beforeStorage = (operation, subject) -> { };
     volatile BeforeDurability beforeDurability = (operation, path) -> { };
@@ -100,10 +102,15 @@ final class OwnedOperationEffects implements OperationEffects {
         return true;
     }
 
-    /** A recorded token is refused whatever its age: there is no reclaim. */
+    /** T-1, or T-6 if someone else's token is recorded. */
+    private Acquisition take(UUID operationId) {
+        Acquisition a = effects.acquire(operationId, owner);
+        return a instanceof Refused r && r.reason() == Refusal.ALREADY_OWNED ? effects.reclaim(operationId, owner) : a;
+    }
+
     @Override
     public Optional<Work> begin(UUID operationId) {
-        Acquisition a = effects.acquire(operationId, owner);
+        Acquisition a = take(operationId);
         if (a instanceof Refused r && r.reason() != Refusal.INSTALLATION_NOT_READY && r.reason() != Refusal.NO_SUCH_OPERATION) {
             LOG.info("Operation {} is not worked on: {}", operationId, r.reason());
             return Optional.empty();
@@ -136,7 +143,7 @@ final class OwnedOperationEffects implements OperationEffects {
     }
 
     /**
-     * Acquires each operation, in UUID order, for one transaction.
+     * Acquires or reclaims each operation, in UUID order, for one transaction.
      *
      * @throws RefusedException if one of them carries a token or is busy; what was acquired is given up again
      */
@@ -144,7 +151,7 @@ final class OwnedOperationEffects implements OperationEffects {
         List<EffectInterval> joined = new ArrayList<>();
         try {
             for (UUID id : LockSequence.ordered(operations)) {
-                Acquisition a = effects.acquire(id, owner);
+                Acquisition a = take(id);
                 if (a instanceof Refused r && r.reason() != Refusal.INSTALLATION_NOT_READY) {
                     throw new RefusedException("Operation " + id + " may be in progress elsewhere: " + r.reason());
                 }
@@ -185,11 +192,14 @@ final class OwnedOperationEffects implements OperationEffects {
 
     /**
      * Contract s.5.4.2, s.5.8: there is no fictitious operation row. The unfinished operations on the content are acquired, so
-     * none of them has or gets an open interval meanwhile. Any other recorded token on an operation of the content refuses.
+     * none of them has or gets an open interval meanwhile. Any other recorded token on an operation of the content refuses,
+     * unless it can be reclaimed.
      */
     @Override
-    public boolean applyToContent(String what, UUID contentId, Collection<UUID> unfinished, Predicate<Scope> change) {
+    public boolean applyToContent(String what, UUID contentId, Collection<UUID> concerned, Predicate<Scope> change) {
         beforeTransaction.at(what);
+        Set<UUID> unfinished = new HashSet<>(concerned);
+        unfinished.addAll(openOn(contentId));
         List<EffectInterval> joined = join(unfinished);
         try {
             if (!joined.isEmpty()) {
@@ -229,12 +239,16 @@ final class OwnedOperationEffects implements OperationEffects {
     }
 
     private void requireNoOtherInterval(UUID contentId, Collection<UUID> joined) {
-        List<UUID> open = new ArrayList<>(jdbc.sql("SELECT operation_id FROM gas.file_operation WHERE content_id = :c "
-                + "AND effect_interval_id IS NOT NULL").param("c", contentId).query(UUID.class).list());
+        List<UUID> open = new ArrayList<>(openOn(contentId));
         open.removeAll(joined);
         if (!open.isEmpty()) {
             throw new RefusedException("Operations " + open + " on content " + contentId + " have an open interval");
         }
+    }
+
+    private List<UUID> openOn(UUID contentId) {
+        return jdbc.sql("SELECT operation_id FROM gas.file_operation WHERE content_id = :c AND effect_interval_id IS NOT NULL")
+                .param("c", contentId).query(UUID.class).list();
     }
 
     private final class ContentScope implements Scope {
@@ -397,7 +411,7 @@ final class OwnedOperationEffects implements OperationEffects {
 
         @Override
         public void close() {
-            if (unsettled.isEmpty() && kept.isEmpty()) {
+            if (unsettled.isEmpty() && kept.isEmpty() && !died) {
                 try {
                     if (!(effects.release(interval) instanceof Released)) {
                         LOG.warn("The release of operation {} is not established", interval.operationId());

@@ -25,9 +25,10 @@ class InstallationIsolationTest {
         assertThat(publicStatics(HostIdentifier.class)).containsExactly("read()");
         assertThat(publicStatics(OwnProcess.class)).containsExactly("capture()");
         assertThat(publicStatics(InstallationFence.class)).containsExactly("hold(Path,Mode)");
+        assertThat(publicStatics(FormerProcess.class)).as("the recorded identity and host are data, not sources").containsExactly("observe(String,String)");
         assertThat(InstallationFence.class.getConstructors()).isEmpty();
         for (Class<?> internal : List.of(HostProtection.class, HostProtection.Rule.class, LinuxOwnProcess.class,
-                LinuxOwnProcess.Procfs.class, WindowsNativeQuery.class)) {
+                LinuxOwnProcess.Procfs.class, FormerProcess.HostId.class, WindowsNativeQuery.class)) {
             assertThat(Modifier.isPublic(internal.getModifiers())).as(internal.getName()).isFalse();
         }
     }

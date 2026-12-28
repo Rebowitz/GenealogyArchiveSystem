@@ -12,6 +12,7 @@ import org.genealogyarchive.data.ownership.AdmittedEffects;
 import org.genealogyarchive.data.ownership.EffectOwner;
 import org.genealogyarchive.data.ownership.EffectOwnership;
 import org.genealogyarchive.data.ownership.EffectTransactions;
+import org.genealogyarchive.data.ownership.FormerOwnerExclusion;
 import org.genealogyarchive.data.ownership.InstallationBinding;
 import org.genealogyarchive.data.ownership.ProcessIdentity;
 import org.genealogyarchive.files.ManagedVolume;
@@ -162,7 +163,7 @@ class ArchitectureTest {
             .should().implement(OperationEffects.class)
             .orShould().implement(OperationEffects.Work.class);
 
-    /** Everything over {@link OperationEffects}; the File service and destruction are not converted. */
+    /** Everything over {@link OperationEffects}. The File service and destruction are not converted. */
     private static final String CONVERTED = "OperationProcessor|OperationCopies|ContentIo|IngestionService|RepairService"
             + "|RecoveryService|StagedUploads|QuarantineMoves|UnresolvedObjects|OperationAdminService|IntegrityService"
             + "|LocationClaims|ContentChanges|BoundedAttempts";
@@ -217,13 +218,20 @@ class ArchitectureTest {
             .that().doNotHaveFullyQualifiedName(BASE + ".migration.SchemaMigrator")
             .should().dependOnClassesThat().haveFullyQualifiedName("org.flywaydb.core.Flyway");
 
-    /** D4-51D: the product has no source of a host binding or process identity: nothing constructs or parses one. */
+    /**
+     * D4-51D: the product has no source of a host binding or process identity: nothing constructs one, and only the recorded
+     * token of another process is parsed, to compare it.
+     */
     @ArchTest
     static final ArchRule noProductSourceOfAnOwnerIdentity = noClasses()
             .should().callConstructor(InstallationBinding.class, String.class, String.class, ProcessIdentity.Platform.class)
             .orShould().callConstructor(EffectOwner.class, InstallationBinding.class, UUID.class, Instant.class,
-                    ProcessIdentity.class)
-            .orShould().callMethod(ProcessIdentity.class, "parse", String.class);
+                    ProcessIdentity.class);
+
+    @ArchTest
+    static final ArchRule onlyARecordedIdentityIsParsed = noClasses()
+            .that().haveNameNotMatching(".*\\.data\\.ownership\\.OwnerToken(\\$.*)?")
+            .should().callMethod(ProcessIdentity.class, "parse", String.class);
 
     /** D4-51D: effect ownership takes its identities as arguments; it reads no configuration, host or process fact. */
     @ArchTest
@@ -253,5 +261,12 @@ class ArchitectureTest {
             .should().callMethod(EffectOwnership.class, "acquire", UUID.class, EffectOwner.class)
             .orShould().callMethod(EffectOwnership.class, "acquireInserting", FileOperationRepository.NewOperation.class,
                     String.class, EffectOwner.class)
+            .orShould().callMethod(EffectOwnership.class, "reclaim", UUID.class, EffectOwner.class, FormerOwnerExclusion.class)
             .orShould().callMethod(EffectTransactions.class, "run", String.class, Collection.class, Function.class);
+
+    /** D4-51, Gate C increment C12: the product has nothing that could exclude a former owner, so it can reclaim nothing. */
+    @ArchTest
+    static final ArchRule theProductExcludesNoFormerOwner = noClasses()
+            .that().haveNameNotMatching(".*\\.FormerOwnerExclusion\\$1")
+            .should().implement(FormerOwnerExclusion.class);
 }

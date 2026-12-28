@@ -50,7 +50,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * The isolated assembly ({@link IsolatedPreservation}) on a throwaway database and storage, shared by the integration tests of
- * Gate C increments C9 and C11. The host and process are synthetic.
+ * Gate C increments C9, C11 and C12. The host and process are synthetic.
  *
  * <p>For every test, a trigger records each change of an operation row that is made without a recorded token and is not one
  * of the token-free transitions of contract s.5.1; none may be left at the end.
@@ -92,10 +92,7 @@ abstract class IsolatedPreservationHarness {
         sql = JdbcClient.create(fx.ds);
         CandidateControlMigration.migrate(fx.ds, INSTALLATION, HOST);
         sql.sql("UPDATE gas.installation_state SET mode = 'READY', ready_report_digest = sha256('synthetic report')").update();
-        lifecycle.apply(new RuntimeAdmission(
-                new Expected(INSTALLATION, sql.sql("SELECT archive_id FROM gas.archive_instance").query(UUID.class).single()),
-                new SyntheticHost(), () -> new SchemaStatus(SchemaStatus.State.CURRENT, "0026", List.of(), List.of()),
-                new ControlStateReader(fx.ds)::read).check());
+        admit(lifecycle, process());
         isolated = assemble(ds, fx, lifecycle);
         sql.sql("CREATE TABLE gas.c9_unowned (operation_id uuid, change text)").update();
         sql.sql("""
@@ -134,7 +131,14 @@ abstract class IsolatedPreservationHarness {
         return sql.sql("SELECT change FROM gas.c9_unowned").query(String.class).list();
     }
 
-    static final class SyntheticHost implements HostFacts {
+    void admit(EffectLifecycle lifecycle, String process) {
+        lifecycle.apply(new RuntimeAdmission(
+                new Expected(INSTALLATION, sql.sql("SELECT archive_id FROM gas.archive_instance").query(UUID.class).single()),
+                new SyntheticHost(process), () -> new SchemaStatus(SchemaStatus.State.CURRENT, "0026", List.of(), List.of()),
+                new ControlStateReader(fx.ds)::read).check());
+    }
+
+    record SyntheticHost(String process) implements HostFacts {
         @Override
         public Optional<String> fenceProblem() {
             return Optional.empty();
@@ -147,21 +151,40 @@ abstract class IsolatedPreservationHarness {
 
         @Override
         public String processIdentity() {
-            return PROCESS;
+            return process;
         }
     }
 
     IsolatedPreservation assemble(DataSource on, PreservationFixture of, EffectLifecycle with) {
+        admitted = new AdmittedEffects(with, on, Duration.ofSeconds(20), exclusion());
+        effects = new OwnedOperationEffects(admitted, with, owner(), on);
+        return over(on, of, effects);
+    }
+
+    static IsolatedPreservation over(DataSource on, PreservationFixture of, OwnedOperationEffects effects) {
         CoreServices product = CoreServices.create(on, new VolumeRoots(Map.of(of.volumeId, of.volumeRoot)), Clock.systemUTC(),
                 new PasswordHasher(4), of.settings(), of.faults);
-        admitted = new AdmittedEffects(with, on, Duration.ofSeconds(20));
-        effects = new OwnedOperationEffects(admitted, with, owner(), on);
         return IsolatedPreservation.over(product.preservation().context(), effects);
     }
 
-    static EffectOwner owner() {
-        return new EffectOwner(new InstallationBinding(INSTALLATION, HOST, ProcessIdentity.Platform.WINDOWS), UUID.randomUUID(),
-                Instant.parse("2026-12-25T10:11:12.123456Z"), ProcessIdentity.parse(PROCESS));
+    /** What the assembly may rely on to reclaim. Unless a test class says otherwise, nothing, as in the product. */
+    FormerOwnerExclusion exclusion() {
+        return FormerOwnerExclusion.NONE;
+    }
+
+    /** The synthetic process of the isolated assembly. */
+    String process() {
+        return PROCESS;
+    }
+
+    EffectOwner owner() {
+        return owner(process());
+    }
+
+    static EffectOwner owner(String process) {
+        ProcessIdentity identity = ProcessIdentity.parse(process);
+        return new EffectOwner(new InstallationBinding(INSTALLATION, HOST, identity.platform()), UUID.randomUUID(),
+                Instant.parse("2026-12-25T10:11:12.123456Z"), identity);
     }
 
     <T> T controlled(T real, Class<T> type) {

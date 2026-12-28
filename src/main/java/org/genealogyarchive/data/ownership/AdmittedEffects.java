@@ -5,6 +5,8 @@ import org.genealogyarchive.data.ownership.EffectLifecycle.EffectsStoppedExcepti
 import org.genealogyarchive.data.ownership.EffectLifecycle.Registration;
 import org.genealogyarchive.data.ownership.EffectOwnership.Acquired;
 import org.genealogyarchive.data.ownership.EffectOwnership.Acquisition;
+import org.genealogyarchive.data.ownership.EffectOwnership.Created;
+import org.genealogyarchive.data.ownership.EffectOwnership.Creation;
 import org.genealogyarchive.data.ownership.EffectOwnership.Release;
 import org.genealogyarchive.data.ownership.EffectTransactions.LockedOperations;
 import org.genealogyarchive.data.ownership.RuntimeAdmission.Admitted;
@@ -15,6 +17,8 @@ import java.util.Collection;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
@@ -34,10 +38,18 @@ public final class AdmittedEffects {
     private final EffectLifecycle lifecycle;
     private final EffectOwnership ownership;
     private final EffectTransactions transactions;
+    private final FormerOwnerExclusion exclusion;
     private final Map<EffectInterval, Registration> open = new ConcurrentHashMap<>();
 
     /** @param backendAbsenceWait see {@link EffectOwnership#EffectOwnership(DataSource, Duration)} */
     public AdmittedEffects(EffectLifecycle lifecycle, DataSource dataSource, Duration backendAbsenceWait) {
+        this(lifecycle, dataSource, backendAbsenceWait, FormerOwnerExclusion.NONE);
+    }
+
+    /** @param exclusion what a reclaim may rely on; see {@link EffectOwnership#reclaim} */
+    AdmittedEffects(EffectLifecycle lifecycle, DataSource dataSource, Duration backendAbsenceWait,
+                    FormerOwnerExclusion exclusion) {
+        this.exclusion = exclusion;
         this.lifecycle = lifecycle;
         CommitPermit permit = lifecycle::requireNotStopped;
         this.ownership = new EffectOwnership(dataSource, backendAbsenceWait, permit);
@@ -54,6 +66,29 @@ public final class AdmittedEffects {
      */
     public Acquisition acquire(UUID operationId, EffectOwner owner) {
         return start("starting work on operation " + operationId, owner, () -> ownership.acquire(operationId, owner));
+    }
+
+    /** {@link EffectOwnership#reclaim}, as {@link #acquire}. */
+    public Acquisition reclaim(UUID operationId, EffectOwner owner) {
+        return start("taking over operation " + operationId, owner, () -> ownership.reclaim(operationId, owner, exclusion));
+    }
+
+    /**
+     * {@link EffectOwnership#create}, refused or rolled back as {@link #run} is. If a mismatch is found after the COMMIT, the
+     * transaction remains in effect, as for {@link #acquireInserting}.
+     */
+    public <T> Created<T> create(String what, Collection<EffectInterval> participants, UUID operationId, EffectOwner owner,
+                                 BiFunction<LockedOperations, Creation, T> work) {
+        participants.forEach(this::requireOpenHere);
+        AtomicReference<Created<T>> created = new AtomicReference<>();
+        start(what, owner, () -> {
+            created.set(ownership.create(what, participants, operationId, owner, transactions, (locked, creation) -> {
+                lifecycle.requireNotStopped(what);
+                return work.apply(locked, creation);
+            }));
+            return new Acquired(created.get().interval());
+        });
+        return created.get();
     }
 
     /** {@link EffectOwnership#acquireInserting}, as {@link #acquire}. */

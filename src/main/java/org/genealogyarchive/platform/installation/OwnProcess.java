@@ -6,7 +6,7 @@ import java.time.Instant;
 
 /**
  * The running JVM's own identity in the canonical native form of contract s.5.3 ({@code gas-pid/1;...}). It only ever
- * describes this process: there is no way to ask about another one, so nothing here can support a reclaim.
+ * describes this process. Another one is observed only by {@link FormerProcess}.
  *
  * <p><b>Development only (D4-51).</b> P1 is not passed on every platform, no product code calls this, and the captured
  * text is not an owner identity until an activation step, not implemented, makes it one.

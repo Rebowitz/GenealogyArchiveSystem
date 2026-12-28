@@ -9,6 +9,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -74,6 +75,23 @@ public final class EffectTransactions {
         }
     }
 
+    /**
+     * The COMMIT was not confirmed at first, but it is established that the transaction did not commit (T-2). Nothing was
+     * recorded; its intervals remain usable.
+     */
+    public static final class NotCommittedException extends IllegalStateException {
+        NotCommittedException(OwnTransactions.CommitUnknown unknown) {
+            super(unknown.getMessage() + "; it is established that it did not commit", unknown);
+        }
+    }
+
+    /** What the owner of a transaction could establish about its unconfirmed COMMIT (T-2). */
+    enum Established {
+        COMMITTED,
+        NOT_COMMITTED,
+        UNKNOWN
+    }
+
     /** The operation rows locked by the running transaction. */
     public static final class LockedOperations {
         private final Set<UUID> ids;
@@ -122,14 +140,27 @@ public final class EffectTransactions {
      * @throws EffectInterval.IntervalNotUsable before any SQL, if an interval is not open or not this thread's
      */
     public <T> T run(String operation, Collection<EffectInterval> intervals, Function<LockedOperations, T> work) {
+        if (intervals.isEmpty()) {
+            throw new IllegalArgumentException("An effect transaction needs the interval of an operation");
+        }
+        return run(operation, intervals, work, backend -> Established.UNKNOWN);
+    }
+
+    /**
+     * @param intervals  may be empty: the work then changes only operations that it creates
+     * @param settlement what is established about a COMMIT that was not confirmed, given its backend
+     */
+    <T> T run(String operation, Collection<EffectInterval> intervals, Function<LockedOperations, T> work,
+              Function<BackendId, Established> settlement) {
         OutermostTransactions.requireOutermost(operation);
         List<EffectInterval> ordered = intervals.stream()
                 .sorted((x, y) -> LockSequence.compareUnsigned(x.operationId(), y.operationId())).toList();
         Set<UUID> ids = ordered.stream().map(EffectInterval::operationId).collect(Collectors.toUnmodifiableSet());
-        if (ordered.isEmpty() || ids.size() != ordered.size()) {
+        if (ids.size() != ordered.size()) {
             throw new IllegalArgumentException("An effect transaction needs exactly one interval for each of its operations");
         }
         ordered.forEach(i -> i.requireOpen(operation));
+        AtomicReference<T> done = new AtomicReference<>();
         try {
             return transactions.execute(operation, status -> {
                 ordered.forEach(this::lock);
@@ -138,9 +169,17 @@ public final class EffectTransactions {
                 if (locked.late != null) {
                     throw locked.late;
                 }
+                done.set(result);
                 return result;
             });
         } catch (OwnTransactions.CommitUnknown unknown) {
+            switch (settlement.apply(unknown.backend())) {
+                case COMMITTED -> {
+                    return done.get();
+                }
+                case NOT_COMMITTED -> throw new NotCommittedException(unknown);
+                case UNKNOWN -> { }
+            }
             ordered.forEach(i -> i.stop(EffectInterval.State.OUTCOME_UNKNOWN));
             throw new EffectOutcomeUnknownException(unknown);
         }

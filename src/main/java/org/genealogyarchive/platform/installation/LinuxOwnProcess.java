@@ -3,6 +3,7 @@ package org.genealogyarchive.platform.installation;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -44,9 +45,11 @@ final class LinuxOwnProcess {
         }
     };
 
-    private static final String BOOT_ID = "/proc/sys/kernel/random/boot_id";
+    static final String BOOT_ID = "/proc/sys/kernel/random/boot_id";
     /** The initial PID namespace has a fixed inode (PROC_PID_INIT_INO). */
     private static final String INITIAL_PID_NAMESPACE = "pid:[4026531836]";
+    /** The initial time namespace (PROC_TIME_INIT_INO). In another one, procfs shifts the start times it shows. */
+    private static final String INITIAL_TIME_NAMESPACE = "time:[4026531834]";
     private static final Pattern UUID_TEXT = Pattern.compile("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
     private static final Pattern NUMBER = Pattern.compile("0|[1-9][0-9]{0,17}");
 
@@ -61,7 +64,8 @@ final class LinuxOwnProcess {
             List<String> namespacePids = host.text(own + "/status").lines().filter(l -> l.startsWith("NSpid:")).toList();
             require(namespacePids.size() == 1 && namespacePids.get(0).substring(6).strip().equals(Long.toString(pid)),
                     "the PID is not this process's only PID");
-            long procfs = visibleProcfs(host.text(own + "/mountinfo"), own);
+            requireInitialTimeNamespace(host, own);
+            long procfs = visibleProcfs(host.text(own + "/mountinfo"), own, own);
             for (String used : List.of("/proc", "/proc/self", own, own + "/status", own + "/mountinfo", own + "/stat", BOOT_ID)) {
                 require(host.device(used) == procfs, used + " is not on the visible procfs");
             }
@@ -73,8 +77,18 @@ final class LinuxOwnProcess {
         }
     }
 
+    private static void requireInitialTimeNamespace(Procfs host, String own) throws IOException, NotEstablishedException {
+        String namespace;
+        try {
+            namespace = host.link(own + "/ns/time");
+        } catch (NoSuchFileException e) {
+            return; // a kernel without time namespaces
+        }
+        require(namespace.equals(INITIAL_TIME_NAMESPACE), "not in the initial time namespace");
+    }
+
     /** Field 22 of proc_pid_stat(5). The command name, field 2, may contain spaces and parentheses. */
-    private static String startTicks(String stat, long pid) throws NotEstablishedException {
+    static String startTicks(String stat, long pid) throws NotEstablishedException {
         int nameEnd = stat.lastIndexOf(')');
         require(stat.startsWith(pid + " (") && nameEnd > 0, "the process status is malformed or another process's");
         String[] fromState = stat.substring(nameEnd + 1).strip().split(" ");
@@ -82,9 +96,13 @@ final class LinuxOwnProcess {
         return fromState[19];
     }
 
-    /** The device of the one procfs mount at {@code /proc}, with nothing mounted over the files used. */
-    private static long visibleProcfs(String mountinfo, String own) throws NotEstablishedException {
-        List<String> used = List.of(own, "/proc/self", BOOT_ID);
+    /**
+     * The device of the one procfs mount at {@code /proc}, with nothing mounted over the files used.
+     *
+     * @param observed the directory of the process looked at, which may be another one than {@code own}
+     */
+    static long visibleProcfs(String mountinfo, String own, String observed) throws NotEstablishedException {
+        List<String> used = List.of(own, observed, "/proc/self", BOOT_ID);
         List<Long> found = new ArrayList<>();
         for (String line : mountinfo.split("\n")) {
             // proc_pid_mountinfo(5): id parent major:minor root point options [optional...] - type source super-options
@@ -102,7 +120,8 @@ final class LinuxOwnProcess {
                 String[] device = mount[2].split(":");
                 found.add(device(Long.parseLong(device[0]), Long.parseLong(device[1])));
             } else if (point.startsWith("/proc/")) {
-                require(used.stream().noneMatch(u -> u.equals(point) || u.startsWith(point + "/") || point.startsWith(own + "/")),
+                require(used.stream().noneMatch(u -> u.equals(point) || u.startsWith(point + "/") || point.startsWith(own + "/")
+                        || point.startsWith(observed + "/")),
                         "something is mounted over " + point);
             }
         }
