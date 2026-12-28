@@ -1,5 +1,6 @@
 package org.genealogyarchive.data.ownership;
 
+import org.genealogyarchive.data.FileOperationRepository;
 import org.genealogyarchive.data.OperationLocks;
 import org.genealogyarchive.data.ownership.EffectOwnership.Acquired;
 import org.genealogyarchive.data.ownership.EffectOwnership.Acquisition;
@@ -93,7 +94,7 @@ class C12ReclaimIT extends C12Harness {
                 "interval " + mine.token().interval());
         // The new interval is an ordinary one.
         assertThat(admitted.<Boolean>run("a change", List.of(mine), locked -> {
-            fx.preservation().context().operations().note(id, "by the new owner");
+            new FileOperationRepository(ds).note(id, "by the new owner");
             return true;
         })).isTrue();
         assertThat(admitted.release(mine)).isEqualTo(new Released());

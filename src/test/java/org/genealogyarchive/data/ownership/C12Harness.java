@@ -31,6 +31,8 @@ abstract class C12Harness extends IsolatedPreservationHarness {
     static final String NEW = "gas-pid/1;linux;boot=" + BOOT + ";pid=4242;ticks=987654";
     static final String FORMER = "gas-pid/1;linux;boot=" + BOOT + ";pid=3131;ticks=123456";
 
+    static final String SECOND = FORMER.replace("pid=3131", "pid=3132");
+
     volatile FormerProcess formerProcess = FormerProcess.ABSENT;
     volatile boolean storageSettled = true;
     /** Runs while the former process is observed, that is after its token was read and before it is replaced. */
@@ -72,7 +74,12 @@ abstract class C12Harness extends IsolatedPreservationHarness {
 
     /** The former process does {@code step} and dies at {@code point}: its tokens stay and nothing after the point runs. */
     Peer dies(Point point, java.util.function.Consumer<IsolatedPreservation> step) {
-        Peer former = peer(FORMER);
+        return dies(FORMER, point, step);
+    }
+
+    /** The same for a process of its own, which takes over from the former one. */
+    Peer dies(String process, Point point, java.util.function.Consumer<IsolatedPreservation> step) {
+        Peer former = peer(process);
         fx.faults.arm(point, id -> {
             former.effects().died = true;
             throw new SimulatedCrash(point);

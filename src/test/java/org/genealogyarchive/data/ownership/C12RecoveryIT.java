@@ -178,7 +178,7 @@ class C12RecoveryIT extends C12Harness {
         UUID id = diesProcessing(bytes, Point.DURING_COPY);
         Path part = target(id);
         byte[] left = Files.readAllBytes(part);
-        dies(died, second -> second.processor().process(id, () -> { }));
+        dies(SECOND, died, second -> second.processor().process(id, () -> { }));
         formerProcess = FormerProcess.SAME;
         UUID old = token(id);
         isolated.recovery().runOnce();
