@@ -676,4 +676,59 @@ class C10OrdinaryDurabilityIT {
         assertThat(move(id).state()).isEqualTo(QuarantineRepository.State.INTENDED);
         assertThat(target(id)).exists();
     }
+
+    // ---- finding 86-01: evidence of a settlement --------------------------------------------------------------------------------
+
+    /**
+     * What a settlement rests on is looked at again in its transaction, and a failure says that the object was moved. What
+     * changes here changes at the last flush, after the ends of the move were examined.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"source", "replaced", "gone"})
+    void a87_86_01_aMoveIsNotSettledOverAChangeAfterItWasExamined(String change) throws IOException {
+        UUID id = withPartialCopy();
+        Path source = target(id);
+        fx.faults.crashAt(FaultPoints.Point.AFTER_QUARANTINE_MOVE);
+        assertThatThrownBy(() -> process(id)).isInstanceOf(SimulatedCrash.class);
+        Path moved = inQuarantine(move(id));
+        effects.before = (operation, path) -> {
+            // The directory of the source is flushed for the promotion too, before the move is looked at; quarantine's is not.
+            if (path.equals(moved.getParent())) {
+                switch (change) {
+                    case "source" -> Files.write(source, BYTES);
+                    case "replaced" -> Files.write(moved, BYTES);
+                    default -> Files.deleteIfExists(moved);
+                }
+            }
+        };
+        assertThatThrownBy(() -> process(id)).isInstanceOf(FileOperationFailedException.class);
+        assertThat(move(id).state()).isEqualTo(QuarantineRepository.State.INTENDED);
+        assertThat(op(id).targetCreated()).isTrue();
+        assertThat(op(id).state()).isEqualTo(OperationState.PROMOTING);
+        assertThat(fx.preservation().context().operations().events(id)).anyMatch(e -> e.detail() != null
+                && e.detail().contains("the object was moved from " + op(id).targetPath()));
+    }
+
+    /** The reviewed message said "nothing was moved" about an object that was in quarantine already. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void a87_86_01_aCancellationSaysWhatBecameOfTheObject(boolean destination) throws IOException {
+        UUID id = withPartialCopy();
+        Path source = target(id);
+        failAfterMove(id, source, destination);
+        assertThatThrownBy(() -> process(id)).isInstanceOf(FileOperationFailedException.class);
+        sql.sql("UPDATE gas.file_operation SET state = 'BLOCKED', blocked_reason = 'STATE_UNKNOWN' WHERE operation_id = :id")
+                .param("id", id).update();
+        assertThatThrownBy(() -> product.operations().performCancel(id, "test")).isInstanceOf(IllegalStateException.class);
+        assertThat(source).doesNotExist();
+        assertThat(inQuarantine(move(id))).exists();
+        assertThat(fx.preservation().context().operations().events(id)).anyMatch(e -> e.detail() != null
+                        && e.detail().contains("cancellation by test is waiting")
+                        && e.detail().contains("the object was moved from " + op(id).targetPath()))
+                .noneMatch(e -> e.detail() != null && e.detail().contains("nothing was moved"));
+        healthy();
+        assertThat(product.operations().performCancel(id, "test")).isTrue();
+        assertThat(op(id).state()).isEqualTo(OperationState.CANCELLED);
+        assertThat(move(id).state()).isEqualTo(QuarantineRepository.State.QUARANTINED);
+    }
 }

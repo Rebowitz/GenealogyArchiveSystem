@@ -5,6 +5,7 @@ import org.genealogyarchive.data.LockSequence.Level;
 import org.genealogyarchive.data.QuarantineRepository;
 import org.genealogyarchive.data.UnresolvedObjectRepository;
 import org.genealogyarchive.data.ownership.EffectOwnership.Acquired;
+import org.genealogyarchive.data.ownership.EffectTransactions.EffectOutcomeUnknownException;
 import org.genealogyarchive.platform.SafeFiles;
 import org.genealogyarchive.preservation.ArchivalFile;
 import org.genealogyarchive.preservation.BlockedReason;
@@ -769,6 +770,435 @@ class C11QuarantineAdministrationIT extends IsolatedPreservationHarness {
         isolated.recovery().runOnce();
         assertThat(attempts).hasSize(1);
         assertThat(contentState(f)).isEqualTo(ContentState.ACTIVE);
+    }
+
+    // ---- evidence after a rollback (finding 86-01) --------------------------------------------------------------------------------
+
+    private static final String CLOSING = "the closing of unresolved object";
+    private static final String RETIREMENT = "the retirement of a generation";
+
+    private interface Step {
+        void run() throws IOException;
+    }
+
+    /**
+     * The first transaction named {@code what} finds that {@code late} claims {@code path} too, and rolls back. {@code change}
+     * happens before transaction {@code when}: 1, so that the next attempt can see it when it begins; 2, so that only a look
+     * under the locks of that attempt can. @return the transactions
+     */
+    private List<String> lateMember(String what, UUID late, String path, int when, Step change) {
+        List<String> attempts = new ArrayList<>();
+        effects.beforeTransaction = name -> {
+            if (!name.startsWith(what)) {
+                return;
+            }
+            attempts.add(name);
+            if (attempts.size() == 1) {
+                claim(late, path);
+            }
+            if (attempts.size() == when) {
+                try {
+                    change.run();
+                } catch (IOException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        };
+        return attempts;
+    }
+
+    /** Neither the volume's marker nor anything else shows any more that this is the volume. */
+    private void loseVolume() {
+        fx.faults.vanish(fx.volumeRoot.resolve(org.genealogyarchive.files.VolumeMarker.FILE_NAME));
+    }
+
+    private List<String> details(UUID id) {
+        return fx.preservation().context().operations().events(id).stream().map(e -> e.detail() == null ? "" : e.detail()).toList();
+    }
+
+    /** Every object that is moved into quarantine, or tried to be. */
+    private List<Path> moves() {
+        List<Path> moves = new ArrayList<>();
+        effects.beforeStorage = (operation, subject) -> {
+            if (at("quarantine").equals(subject.getParent())) {
+                moves.add(subject);
+            }
+        };
+        return moves;
+    }
+
+    private static String sha256(byte[] bytes) {
+        try {
+            return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(bytes));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** A. Absence is established again: a record is not closed over an object that is back, or a volume that is not there. */
+    @ParameterizedTest
+    @CsvSource({"reappears,1", "reappears,2", "unreadable,1", "unreadable,2", "volume,1", "volume,2"})
+    void a87_86_01_aRecordIsNotClosedOnAbsenceSeenBeforeARollback(String change, int when) throws IOException {
+        byte[] good = b("parish register");
+        ArchivalFile f = damaged(good);
+        UnresolvedObjectRepository.Entry u = superseded(f, good);
+        UUID late = finished(1).peek();
+        remove(at(u.path()));
+        List<String> attempts = lateMember(CLOSING, late, u.path(), when, () -> {
+            switch (change) {
+                case "reappears" -> Files.write(at(u.path()), b("it is back"));
+                case "unreadable" -> fx.faults.denyAccess(at(u.path()));
+                default -> loseVolume();
+            }
+        });
+        scan("QUICK");
+        assertThat(record(u)).as("open, as it was").isEqualTo(u);
+        assertThat(first(f).state()).isEqualTo(GenerationState.UNRESOLVED);
+        assertThat(op(late).targetCreated()).as("no claim ended").isTrue();
+        assertThat(attempts).hasSize(when);
+        assertThat(count("file_operation WHERE effect_interval_id IS NOT NULL")).isZero();
+
+        effects.beforeTransaction = what -> { };
+        fx.faults.clear();
+        if (change.equals("reappears")) {
+            assertThat(at(u.path())).hasBinaryContent(b("it is back"));
+            scan("QUICK");
+            assertThat(record(u)).isEqualTo(u);
+            Files.delete(at(u.path()));
+        }
+        scan("QUICK");
+        assertThat(record(u).resolution()).isEqualTo(UnresolvedObjectRepository.Resolution.ABSENT);
+        assertThat(first(f).state()).isEqualTo(GenerationState.MISSING);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 3})
+    void a87_86_01_anUnchangedAbsenceIsRecordedWithinThreeAttempts(int conflicts) throws IOException {
+        byte[] good = b("parish register");
+        ArchivalFile f = damaged(good);
+        UnresolvedObjectRepository.Entry u = superseded(f, good);
+        remove(at(u.path()));
+        List<String> attempts = claimBefore(CLOSING, finished(conflicts), u::path);
+        scan("QUICK");
+        assertThat(attempts).hasSize(conflicts == 1 ? 2 : 3);
+        if (conflicts == 1) {
+            assertThat(record(u).resolution()).isEqualTo(UnresolvedObjectRepository.Resolution.ABSENT);
+            assertThat(first(f).state()).isEqualTo(GenerationState.MISSING);
+        } else {
+            assertThat(record(u)).isEqualTo(u);
+            assertThat(first(f).state()).isEqualTo(GenerationState.UNRESOLVED);
+        }
+    }
+
+    /**
+     * B. The move was made and verified, and its settlement rolled back. What is then found at either end decides, not what was
+     * verified before; and the object is not moved a second time.
+     */
+    @ParameterizedTest
+    @CsvSource({"source,1", "source,2", "replaced,1", "replaced,2", "same size and time,1", "gone,1", "gone,2", "unreadable,1",
+            "unreadable,2", "volume,1", "volume,2"})
+    void a87_86_01_aMoveIsNotSettledOnWhatWasSeenBeforeARollback(String change, int when) throws IOException {
+        UUID id = withPartialCopy(false);
+        String source = op(id).targetPath();
+        UUID late = finished(1).peek();
+        List<Path> moves = moves();
+        List<String> attempts = lateMember(SETTLEMENT, late, source, when, () -> {
+            Path moved = at(entry(id).quarantinePath());
+            switch (change) {
+                case "source" -> Files.write(at(source), b("it is back"));
+                case "replaced" -> overwrite(moved, b("another object"));
+                case "same size and time" -> {
+                    var time = Files.getLastModifiedTime(moved);
+                    SafeFiles.clearReadOnly(moved);
+                    Files.write(moved, new byte[(int) Files.size(moved)]);
+                    Files.setLastModifiedTime(moved, time);
+                }
+                case "gone" -> remove(moved);
+                case "unreadable" -> fx.faults.denyAccess(moved);
+                default -> loseVolume();
+            }
+        });
+        ioProblem(id);
+        assertThat(entry(id).state()).isEqualTo(QuarantineRepository.State.INTENDED);
+        assertThat(op(id).state()).isEqualTo(OperationState.PROMOTING);
+        assertThat(op(id).targetPath()).as("not planned anew").isEqualTo(source);
+        assertThat(op(id).targetCreated()).isTrue();
+        assertThat(op(late).targetCreated()).isTrue();
+        assertThat(attempts).hasSize(when);
+        assertThat(moves).containsExactly(at(entry(id).quarantinePath()));
+        assertThat(details(id)).anyMatch(d -> d.contains("the object was moved from " + source) && d.contains("is not settled"))
+                .noneMatch(d -> d.contains("nothing was moved") || d.contains("moved nothing"));
+        assertThat(count("file_operation WHERE effect_interval_id IS NOT NULL")).as("known rollbacks, durable move").isZero();
+
+        effects.beforeTransaction = what -> { };
+        fx.faults.clear();
+        if (change.equals("gone")) {
+            return;
+        }
+        if (change.equals("source")) {
+            isolated.recovery().runOnce();
+            assertThat(entry(id).state()).isEqualTo(QuarantineRepository.State.INTENDED);
+            assertThat(at(source)).hasBinaryContent(b("it is back"));
+            assertThat(op(id).state()).as("both ends are occupied").isEqualTo(OperationState.BLOCKED);
+            assertThat(op(id).message()).contains("This attempt moved nothing");
+            Files.delete(at(source));
+        }
+        isolated.recovery().runOnce();
+        boolean replaced = change.equals("replaced") || change.startsWith("same");
+        assertThat(entry(id).state()).isEqualTo(replaced ? QuarantineRepository.State.INTENDED : QuarantineRepository.State.QUARANTINED);
+        assertThat(op(id).state() == OperationState.COMPLETED).isEqualTo(!replaced && !change.equals("source"));
+        assertThat(moves).as("moved once").hasSize(1);
+    }
+
+    /** B, for an attested object: its unresolved record and generation stay as they are too. */
+    @ParameterizedTest
+    @CsvSource({"none,2", "source,1", "source,2", "replaced,1", "replaced,2", "gone,1", "gone,2"})
+    void a87_86_01_anAttestedMoveResolvesItsRecordOnlyOnCurrentEvidence(String change, int when) throws IOException {
+        byte[] good = b("parish register");
+        ArchivalFile f = damaged(good);
+        UnresolvedObjectRepository.Entry u = superseded(f, good);
+        UnresolvedObjectRepository.Entry attested = isolated.unresolved().attest(fx.admin, u.unresolvedId(), "inspected");
+        UUID late = finished(1).peek();
+        List<Path> moves = moves();
+        List<String> attempts = lateMember(SETTLEMENT, late, u.path(), when, () -> {
+            Path moved = at(entry(u.operationId()).quarantinePath());
+            switch (change) {
+                case "source" -> Files.write(at(u.path()), b("it is back"));
+                case "replaced" -> overwrite(moved, b("another object"));
+                case "gone" -> remove(moved);
+                default -> { }
+            }
+        });
+        if (change.equals("none")) {
+            assertThat(isolated.unresolved().quarantineAttested(u.unresolvedId())).isTrue();
+            assertThat(attempts).hasSize(2);
+            assertThat(record(u).resolution()).isEqualTo(UnresolvedObjectRepository.Resolution.QUARANTINED);
+            assertThat(first(f).state()).isEqualTo(GenerationState.QUARANTINED);
+            assertThat(op(late).targetCreated()).isFalse();
+        } else {
+            assertThatThrownBy(() -> isolated.unresolved().quarantineAttested(u.unresolvedId())).isInstanceOf(IllegalStateException.class);
+            assertThat(attempts).hasSize(when);
+            assertThat(record(u)).isEqualTo(attested);
+            assertThat(first(f).state()).isEqualTo(GenerationState.UNRESOLVED);
+            assertThat(entry(u.operationId()).state()).isEqualTo(QuarantineRepository.State.INTENDED);
+            assertThat(op(late).targetCreated()).isTrue();
+            assertThat(details(u.operationId())).anyMatch(d -> d.contains("is not finished") && d.contains("was moved from " + u.path()))
+                    .noneMatch(d -> d.contains("could not be moved"));
+        }
+        assertThat(moves).hasSize(1);
+        assertThat(count("file_operation WHERE effect_interval_id IS NOT NULL")).isZero();
+    }
+
+    /** B, where nothing was found at either end: that too must still be so. */
+    @ParameterizedTest
+    @CsvSource({"none,2", "source,1", "source,2", "destination,1", "destination,2", "volume,1", "volume,2"})
+    void a87_86_01_absenceAtBothEndsIsEstablishedAgain(String change, int when) throws IOException {
+        UUID id = withPartialCopy(false);
+        String source = op(id).targetPath();
+        crash(Point.AFTER_QUARANTINE_INTENT, () -> fx.process(id));
+        remove(at(source));
+        UUID late = finished(1).peek();
+        List<Path> moves = moves();
+        List<String> attempts = lateMember(SETTLEMENT, late, source, when, () -> {
+            switch (change) {
+                case "source" -> Files.write(at(source), b("it is back"));
+                case "destination" -> Files.write(at(entry(id).quarantinePath()), b("it is here"));
+                case "volume" -> loseVolume();
+                default -> { }
+            }
+        });
+        if (change.equals("none")) {
+            assertThat(process(id)).isTrue();
+            assertThat(attempts).hasSize(2);
+            assertThat(entry(id).state()).isEqualTo(QuarantineRepository.State.SOURCE_ABSENT);
+            assertThat(op(id).state()).isEqualTo(OperationState.COMPLETED);
+        } else {
+            ioProblem(id);
+            assertThat(attempts).hasSize(when);
+            assertThat(entry(id).state()).isEqualTo(QuarantineRepository.State.INTENDED);
+            assertThat(op(id).targetCreated()).isTrue();
+            assertThat(op(late).targetCreated()).isTrue();
+            assertThat(details(id)).anyMatch(d -> d.contains("this attempt moved nothing"))
+                    .noneMatch(d -> d.contains("the object was moved from"));
+        }
+        assertThat(moves).isEmpty();
+        assertThat(count("file_operation WHERE effect_interval_id IS NOT NULL")).isZero();
+    }
+
+    /**
+     * C. A pending generation is retired by what is there now. A change that the next attempt sees decides it; one that it can
+     * only see under its locks leaves the generation pending for the next pass.
+     */
+    @ParameterizedTest
+    @CsvSource({"none,2", "reappears,1", "reappears,2", "gone,1", "gone,2", "replaced,1", "replaced,2", "volume,1", "volume,2"})
+    void a87_86_01_aPendingGenerationIsRetiredByWhatIsThereNow(String change, int when) throws IOException {
+        byte[] good = b("parish register");
+        ArchivalFile f = damaged(good);
+        UUID repair = withPendingGeneration(f, good);
+        Path old = at(first(f).storagePath());
+        if (change.equals("reappears")) {
+            remove(old);
+        }
+        UUID late = finished(1).peek();
+        List<String> attempts = lateMember(RETIREMENT, late, first(f).storagePath(), when, () -> {
+            switch (change) {
+                case "reappears" -> Files.write(old, b("it is back"));
+                case "gone" -> remove(old);
+                case "replaced" -> overwrite(old, b("another object"));
+                case "volume" -> loseVolume();
+                default -> { }
+            }
+        });
+        process(repair);
+        boolean pending = change.equals("volume") || !change.equals("none") && when == 2;
+        assertThat(attempts).hasSize(change.equals("volume") ? when : 2);
+        if (pending) {
+            assertThat(first(f).state()).isEqualTo(GenerationState.QUARANTINE_PENDING);
+            assertThat(op(repair).state()).isEqualTo(OperationState.COMMITTED);
+            assertThat(op(late).targetCreated()).isTrue();
+            assertThat(fx.preservation().context().unresolved().openAt(fx.volumeId, first(f).storagePath())).isEmpty();
+            effects.beforeTransaction = what -> { };
+            fx.faults.clear();
+            process(repair);
+        }
+        assertThat(op(repair).state()).isEqualTo(OperationState.COMPLETED);
+        var open = fx.preservation().context().unresolved().openAt(fx.volumeId, first(f).storagePath());
+        if (change.equals("gone")) {
+            assertThat(first(f).state()).isEqualTo(GenerationState.MISSING);
+            assertThat(open).isEmpty();
+        } else {
+            assertThat(first(f).state()).isEqualTo(GenerationState.UNRESOLVED);
+            assertThat(open.orElseThrow().observedSha256()).as("the object that is there").isEqualTo(sha256(Files.readAllBytes(old)));
+        }
+        assertThat(count("file_operation WHERE effect_interval_id IS NOT NULL")).isZero();
+    }
+
+    @Test
+    void a87_86_01_aRetirementWhosePopulationKeepsChangingStaysPending() throws IOException {
+        byte[] good = b("parish register");
+        ArchivalFile f = damaged(good);
+        UUID repair = withPendingGeneration(f, good);
+        List<String> attempts = claimBefore(RETIREMENT, finished(3), () -> first(f).storagePath());
+        process(repair);
+        assertThat(attempts).hasSize(3);
+        assertThat(first(f).state()).isEqualTo(GenerationState.QUARANTINE_PENDING);
+        assertThat(op(repair).state()).isEqualTo(OperationState.COMMITTED);
+        assertThat(details(repair)).anyMatch(d -> d.contains("could not be retired yet"));
+        assertThat(token(repair)).isNull();
+    }
+
+    /** The next attempt flushes again what it sees again. If that fails, the interval is kept (contract s.5.5 C-1). */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void a87_86_01_aFailedFlushAfterARollbackKeepsTheInterval(boolean destination) throws IOException {
+        UUID id = withPartialCopy(false);
+        String source = op(id).targetPath();
+        UUID late = finished(1).peek();
+        List<Path> moves = moves();
+        List<String> attempts = lateMember(SETTLEMENT, late, source, 1, () -> failAfterMove(destination, source));
+        ioProblem(id);
+        assertThat(attempts).hasSize(1);
+        assertThat(entry(id).state()).isEqualTo(QuarantineRepository.State.INTENDED);
+        assertThat(details(id)).anyMatch(d -> d.contains("the object was moved from " + source));
+        effects.beforeTransaction = what -> { };
+        assertKept(id, token(id));
+        assertThat(entry(id).state()).isEqualTo(QuarantineRepository.State.INTENDED);
+        assertThat(op(id).targetCreated()).isTrue();
+        assertThat(token(late)).isNull();
+        assertThat(moves).hasSize(1);
+    }
+
+    /** An unknown COMMIT is no rollback: there is no other attempt, and nobody gets in. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void a87_86_01_anUnknownSettlementIsNotRepeated(boolean committed) throws IOException {
+        UUID id = withPartialCopy(false);
+        List<Path> moves = moves();
+        List<String> attempts = new ArrayList<>();
+        effects.beforeTransaction = what -> {
+            if (what.startsWith(SETTLEMENT)) {
+                attempts.add(what);
+                loseNextCommitReply(committed);
+            }
+        };
+        assertThatThrownBy(() -> process(id)).isInstanceOf(EffectOutcomeUnknownException.class);
+        assertThat(attempts).hasSize(1);
+        QuarantineRepository.State state = committed ? QuarantineRepository.State.QUARANTINED : QuarantineRepository.State.INTENDED;
+        assertThat(entry(id).state()).isEqualTo(state);
+        effects.beforeTransaction = what -> { };
+        assertKept(id, token(id));
+        assertThat(entry(id).state()).isEqualTo(state);
+        assertThat(moves).hasSize(1);
+    }
+
+    /** A cancellation that finds the object moved, and cannot make that durable, says so. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void a87_86_01_aCancellationAfterAMoveDoesNotSayThatNothingWasMoved(boolean destination) throws IOException {
+        UUID id = waiting();
+        String source = op(id).targetPath();
+        crash(Point.AFTER_QUARANTINE_MOVE, () -> fx.preservation().operations().performCancel(id, "admin1"));
+        assertThat(at(source)).doesNotExist();
+        failAfterMove(destination, source);
+        assertThatThrownBy(() -> isolated.operations().performCancel(id, "admin1")).isInstanceOf(IllegalStateException.class);
+        assertThat(details(id)).anyMatch(d -> d.contains("could not be settled") && d.contains("the object was moved from " + source))
+                .noneMatch(d -> d.contains("nothing was moved") || d.contains("moved nothing") || d.contains("not establish"));
+        assertThat(op(id).state()).isEqualTo(OperationState.WAITING_FOR_VOLUME);
+        assertKept(id, token(id));
+    }
+
+    /** Whether a move that did not return happened is not known, and neither is claimed. */
+    @Test
+    void a87_86_01_aMoveThatDidNotReturnIsReportedAsNotEstablished() throws IOException {
+        UUID id = withPartialCopy(false);
+        String source = op(id).targetPath();
+        effects.beforeStorage = (operation, subject) -> {
+            if (at("quarantine").equals(subject.getParent())) {
+                throw new IOException("synthetic: the move did not return");
+            }
+        };
+        ioProblem(id);
+        assertThat(details(id)).anyMatch(d -> d.contains("whether the object was moved from " + source) && d.contains("is not established"));
+        assertThat(entry(id).state()).isEqualTo(QuarantineRepository.State.INTENDED);
+        effects.beforeStorage = (operation, subject) -> { };
+        assertKept(id, token(id));
+    }
+
+    /** An object swapped in before the rename that cannot be put back is neither "not moved" nor "returned". */
+    @Test
+    void a87_86_01_anObjectThatCouldNotBeReturnedIsReportedAsSuch() throws IOException {
+        UUID id = withPartialCopy(false);
+        String source = op(id).targetPath();
+        fx.faults.arm(Point.BEFORE_QUARANTINE_RENAME, operation -> Files.write(at(source), b("swapped in")));
+        effects.beforeStorage = (operation, subject) -> {
+            if (subject.equals(at(source))) {
+                throw new IOException("synthetic: the return did not return");
+            }
+        };
+        ioProblem(id);
+        assertThat(op(id).state()).isEqualTo(OperationState.PROMOTING);
+        assertThat(details(id)).anyMatch(d -> d.contains("its return is not established"))
+                .noneMatch(d -> d.contains("was not moved") || d.contains("it was returned"));
+        assertThat(at(entry(id).quarantinePath())).hasBinaryContent(b("swapped in"));
+        assertThat(entry(id).state()).isEqualTo(QuarantineRepository.State.INTENDED);
+        effects.beforeStorage = (operation, subject) -> { };
+        assertKept(id, token(id));
+    }
+
+    /** The ordinary product has no such rollback, but shares the code: what is there is looked at again in the transaction. */
+    @Test
+    void a87_86_01_theOrdinaryProductDoesNotCloseARecordOverAnObjectThatIsBack() throws IOException {
+        byte[] good = b("parish register");
+        ArchivalFile f = damaged(good);
+        UnresolvedObjectRepository.Entry u = superseded(f, good);
+        remove(at(u.path()));
+        fx.faults.arm(Point.BEFORE_ABSENCE_RECORDED, id -> Files.write(at(u.path()), b("it is back")));
+        ordinarily(() -> fx.scan(fx.services(), "QUICK"));
+        assertThat(record(u)).isEqualTo(u);
+        assertThat(first(f).state()).isEqualTo(GenerationState.UNRESOLVED);
+        remove(at(u.path()));
+        ordinarily(() -> fx.scan(fx.services(), "QUICK"));
+        assertThat(record(u).resolution()).isEqualTo(UnresolvedObjectRepository.Resolution.ABSENT);
     }
 
     // ---- superseded repairs (GAS-P4-042) ----------------------------------------------------------------------------------------
