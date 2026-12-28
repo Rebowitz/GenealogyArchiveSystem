@@ -621,7 +621,7 @@ class C12DestructionIT extends C12Harness {
         Path stored = fx.storedPath(f);
         UUID destruction = requested(f);
         SafeFiles.clearReadOnly(stored);
-        assertThatThrownBy(() -> isolated.integrity().reverify(f.contentId(), "admin1")).isInstanceOf(RuntimeException.class);
+        assertThat(isolated.integrity().reverify(f.contentId(), "admin1")).isFalse();
         assertThat(SafeFiles.isReadOnly(stored)).as("its protection is the destruction's").isFalse();
         // A recorded absence is not turned into MISSING under the destruction, which reconciles it itself.
         sql.sql("""

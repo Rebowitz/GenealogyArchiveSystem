@@ -122,7 +122,8 @@ public final class DestructionProcessor {
      * @throws OperationEffects.RefusedException if not; nothing was changed
      */
     private boolean record(Work work, FileOperation op, String what, BooleanSupplier change) {
-        return work.apply(what + ", by destruction " + op.operationId(), () -> {
+        // Without others: an operation that appeared after they were taken is a refusal, not a failure of the pass.
+        return work.applyWith(what + ", by destruction " + op.operationId(), Set.of(), () -> {
             if (ctx.effects().owned()) {
                 ContentState state = ctx.contents().lock(op.contentId()).orElseThrow().state();
                 work.requireTakingPart(() -> otherWriters(op));
