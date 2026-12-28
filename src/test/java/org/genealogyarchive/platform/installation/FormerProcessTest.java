@@ -5,8 +5,6 @@ import org.genealogyarchive.platform.installation.FormerProcess.Observation;
 import org.genealogyarchive.platform.installation.FormerProcess.State;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -228,10 +226,21 @@ class FormerProcessTest {
         }
     }
 
-    /** The real procfs, with a process that ends by itself. A development test, not a qualification of the platform (P1, OD-8). */
+    /**
+     * The real host, with a process that ends by itself: seen and then gone on Linux, refused in both cases on Windows. A
+     * development test, not a qualification of the platform (P1, OD-8).
+     */
     @Test
-    @EnabledOnOs(OS.LINUX)
-    void c12_e1_aRealProcessIsSeenAndThenGone() throws Exception {
+    void c12_e1_aRealProcessIsSeenAndThenGoneOnLinuxOnly() throws Exception {
+        if (HostPlatform.current() == HostPlatform.WINDOWS) {
+            Process child = new ProcessBuilder("cmd", "/c", "more").redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
+            String recorded = OwnProcess.capture().identity().replaceAll("pid=[0-9]+", "pid=" + child.pid());
+            assertThat(FormerProcess.observe(recorded, HostIdentifier.read()).state()).isEqualTo(State.REFUSE);
+            child.getOutputStream().close(); // the end of its input ends it
+            assertThat(child.waitFor(30, TimeUnit.SECONDS)).isTrue();
+            assertThat(FormerProcess.observe(recorded, HostIdentifier.read()).state()).isEqualTo(State.REFUSE);
+            return;
+        }
         long me = ProcessHandle.current().pid();
         String own = LinuxOwnProcess.identity(LinuxOwnProcess.HOST, me);
         assertThat(real(own).state()).isEqualTo(State.SAME);

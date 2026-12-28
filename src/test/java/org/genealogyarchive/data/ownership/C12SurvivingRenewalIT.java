@@ -31,7 +31,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assumptions.assumeThat;
 
 /**
  * Gate C increment C12: development schedules after the variants of contract s.12.1, of a lease renewal that outlives its
@@ -314,13 +313,14 @@ class C12SurvivingRenewalIT extends C12Harness {
 
     /**
      * Variant C. Characterisation of the renewal that C1 replaced, never evidence for the corrected one: a statement over
-     * several rows that takes B first deadlocks with the prefix. Where it takes A first, this is reported as not reproduced.
+     * several rows that takes B first deadlocks with the prefix. The barriers show that it does take B first here.
      */
     @Test
     void c12_sur_c_control_theFormerRenewalOfSeveralRowsDeadlocks() throws Exception {
         twoReceivingRepairs();
-        EffectInterval ofA = replacement.submit(() -> ((Acquired) admitted.acquire(a, owner())).interval()).get(60, TimeUnit.SECONDS);
+        // B first: the statement below reads the rows in the order in which their versions were written.
         EffectInterval ofB = replacement.submit(() -> ((Acquired) admitted.acquire(b, owner())).interval()).get(60, TimeUnit.SECONDS);
+        EffectInterval ofA = replacement.submit(() -> ((Acquired) admitted.acquire(a, owner())).interval()).get(60, TimeUnit.SECONDS);
         barrier("BEFORE FOR EACH ROW"); // fires when the row is locked, before the next one is looked for
         close(a);
         close(b);
@@ -339,12 +339,7 @@ class C12SurvivingRenewalIT extends C12Harness {
                 }
             });
             await("the first row of the statement", () -> waitingAt(a).size() + waitingAt(b).size() == 1);
-            boolean bFirst = !waitingAt(b).isEmpty();
-            if (!bFirst) {
-                open(a);
-                open(b);
-            }
-            assumeThat(bFirst).as("not reproduced: the statement locked A first").isTrue();
+            assertThat(waitingAt(b)).as("not reproduced: the statement locked A first").hasSize(1);
             BackendId m = waitingAt(b).getFirst();
             Future<String> prefix = replacementOf(ofA, ofB, "60s");
             int its = blockedOnlyBy(m);
