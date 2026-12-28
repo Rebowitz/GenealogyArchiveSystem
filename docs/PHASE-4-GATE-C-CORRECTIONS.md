@@ -365,3 +365,51 @@ identities are in the Assignment 81 record. The same weakness in the ordinary pr
 
 **Owner disposition (Assignment 83, 2026-12-27).** **CLOSED.** C9 is accepted within its isolated development scope. The
 finding text above is unchanged.
+
+## Assignment 86: consolidated independent C11 preservation-window review
+
+Report: `Gate-C-D4-46-Assignment-86-Consolidated-Independent-C11-Preservation-Window-Review.md` (13,581 bytes, SHA-256
+`0cacee600b8af81b111a05ec513b684e44bf126e2fdb8ba3c88d5be4c5c2cc20`). Verdict: **CORRECTIONS REQUIRED**, at
+`e0e053a36ca668e46e6a6d48f18430a7ab10096c`. Owner disposition (Assignment 87, 2026-12-27): accepted as completed independent
+work, verdict retained; 86-01 is to be corrected in one bounded correction, followed by one focused confirmation. The review's
+other determinations are kept.
+
+### 86-01
+
+**Finding (verbatim, Assignment 86):**
+
+**86-01 · MAJOR · Blocks C11 Group 3 closure**
+
+**A new decision after rollback can use obsolete physical evidence.** OD-2 as adopted at 2052aaba743235b2fc9310707be068b8407d800a requires each attempt to establish applicable authorization and lock membership again. The operation token excludes competing governed work on that operation. It does not certify continued volume availability, absence or object identity. The following is a source-derived schedule, not an executed fault.
+
+1. UnresolvedObjects.closeIfVerifiedAbsent:377–390 establishes absence once, before BoundedAttempts. A late participant can force a complete rollback. On rediscovery the path may be occupied again or the volume may no longer permit verification. The new attempt locks the operation population, content and unresolved row and checks for a pending move. It never probes again. It can resolve ABSENT and retire the generation as MISSING despite the loss of the only physical basis for closure.
+2. QuarantineMoves.settle:328–373 captures the outcome before the retry loop. After rollback, record rechecks database claims and generation restrictions, but never rechecks the two endpoints. For example, after a verified arrival and a late-participant rollback, a missing or substituted destination can still receive QUARANTINED credit. The transaction can release source claims and close the unresolved record. A both-absent decision is similarly reused.
+3. OperationProcessor.quarantineSuperseded:905–935 captures presence and identity outside the legacy retirement loop. The next attempt can still retire from that old observation even though it rereads the pending generation.
+
+The consequence is a durable disposition that can misidentify the location of accountable bytes or extinguish an unresolved obligation. This concerns a fresh decision after known rollback, beyond the accepted unavoidable gap between a final filesystem check and a database write. The late-claim controls deliberately construct changed populations. They do not show that ordinary planning creates those overlaps, or that changed storage is revalidated on retry.
+
+**Minimum closure.** Retain the three-attempt limit and existing operation authority. For each renewed decision, re-establish the specific physical predicate with the current volume, records and participating population, or stop pending for fresh reconciliation. Require verified absence for absence credit, the intended verified arrival with source absent for move credit, and current presence/identity for retirement. Do not repeat a rename, infer success from existence, or retry an unknown outcome. Keep failure messages factual. In particular OperationAdminService:242–244 can say “nothing was moved” after an interrupted move actually renamed the file and a subsequent flush failed.
+
+**Discriminating evidence.** Force one late-member rollback, then separately restore an absent source, replace or remove the destination, make the volume unverifiable and change a pending-generation object. Verify no stale closure, false event, premature claim release or second rename. Pair with unchanged evidence permitting completion, three conflicts staying pending, and failed flush or unknown COMMIT retaining exclusion. Existing tests cover several positive and refusal cases separately.
+
+**Builder response (Assignment 87).** Corrected at `655ac6dde5773545ccf11a0e1665594fc317f86f`. The common cause was that the
+evidence was gathered before the bounded repetition and outlived a rollback. Now it lives no longer than one attempt.
+- Each attempt examines the objects itself. In its transaction, after the locks and the check of the operations taking part, it
+  probes them again: the volume's identity, and verified absence or the same object. If that fails, the transaction rolls back
+  and there is no further attempt; the work stays pending.
+- **Closing on absence:** verified absence in each attempt and again in its transaction.
+- **Quarantine settlement:** in each attempt the source is verifiably absent, the destination holds the recorded object (size
+  and SHA-256; for an attested object also its time) or nothing, and both directories are flushed again. Nothing is moved again.
+- **Pending generations:** each attempt decides from what is there then. A change after that leaves the generation pending.
+- **Messages:** a failure says that this attempt moved nothing, that the object was moved but the move is not settled, or that
+  neither is established. "Nothing was moved" is gone, also where both ends of an interrupted move are occupied.
+- The limit of three attempts, the ownership rules and the treatment of an unknown COMMIT are unchanged.
+
+**Limit.** The bytes are hashed in each attempt, before its transaction. Under the locks the object's attributes are compared
+(size, times, file key, type), as the integrity checks do. A replacement in between that keeps all of these is not detected.
+
+**Evidence.** `C11QuarantineAdministrationIT` and `C10OrdinaryDurabilityIT`, `a87_86_01_...` (57 cases). Against the reviewed code
+(`c4a1d24622dac8c0735299ebf9b12cfbb1995217`, tests only) 49 of them fail on both Linux cells; the other 8 are controls of
+behaviour that was already right. CI identities are in the Assignment 87 record.
+
+**Status.** OPEN pending focused independent confirmation and owner disposition.

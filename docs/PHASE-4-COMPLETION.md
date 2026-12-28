@@ -241,8 +241,9 @@ not a phase completion report, and it does not accept Phase 4, WP1, Gate C or an
 
 | | |
 |---|---|
-| Status | Implemented; awaiting one consolidated independent review (D4-46 Assignment 85) |
-| Executable for review | `e0e053a36ca668e46e6a6d48f18430a7ab10096c` on `phase-4` |
+| Status | Reviewed (Assignment 86): CORRECTIONS REQUIRED. Finding 86-01 is corrected and awaits one focused independent confirmation (D4-46 Assignment 87) |
+| Reviewed executable | `e0e053a36ca668e46e6a6d48f18430a7ab10096c` on `phase-4` |
+| Corrected executable | `655ac6dde5773545ccf11a0e1665594fc317f86f` on `phase-4` |
 
 1. **Implemented.** The remaining Group 3 windows act through `OperationEffects`: quarantine intent, movement, settlement and
    reconciliation; cancellation and retry; release, attestation, quarantine and closing of unresolved objects; integrity
@@ -259,3 +260,9 @@ not a phase completion report, and it does not accept Phase 4, WP1, Gate C or an
    its operation. An unfinished destruction always refuses integrity changes (Group 4). GAS-P4-004, -042 and -044 stay OPEN.
 7. **Unresolved specification questions.** None.
 8. **Deviations.** Integration tests ran only in CI.
+
+**Correction of 86-01 (Assignment 87).** Closing a record on absence, settling a quarantine move and retiring a pending generation
+establish their physical evidence again in every attempt and once more under its locks; failure messages say what is known of the
+object. No schema change. The last re-check also applies in the ordinary product. Local: 698 unit tests pass. CI run
+`52225077460`, attempt 1, at the corrected executable: success on Linux and Windows × PostgreSQL 16 and 18, 1,540 tests per cell
+(698 unit, 842 integration), 0 failures. Details: `PHASE-4-GATE-C-CORRECTIONS.md`, 86-01 (OPEN).
