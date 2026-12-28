@@ -243,6 +243,9 @@ Status: **still OPEN** until the complete mechanism, including settlement, is in
 - **Not done:** the ordinary product still plans and settles as described above. Admission of overlaps that exist already, the
   destruction writers (Group 4) and activation remain.
 
+**[2026-12-28, D4-46 Assignment 89]** C11 is accepted. What remains for this issue: the ordinary product's exposure,
+admission of historical overlaps, unconverted writers and activation.
+
 Status: **still OPEN**.
 
 ## GAS-P4-005: MINOR. An older web process keeps writing against a newer schema (accepted Phase 1–2 code)
@@ -491,7 +494,8 @@ the ordinary product too.
   verified. No completed repair superseded the operation then, so it stays PROMOTED, as before.
 - Tests: `C11QuarantineAdministrationIT` (`c11_042_...`).
 
-Status: **still OPEN**, pending independent review.
+**[Owner disposition, 2026-12-28, D4-46 Assignment 89]** Status: **CLOSED** for the accepted supersession predicate and
+cancellation route, on the Assignment 86 and 88 independent reviews (accepted executable `655ac6d`).
 
 ## GAS-P4-043: MAJOR. A retry after a failed flush goes on without repeating it (accepted code)
 
@@ -550,8 +554,8 @@ recommended for the destruction consequence. The two components are followed sep
 
 | Component | Route | Status |
 |---|---|---|
-| Quarantine (`QuarantineMoves.settle`) | C11 (Group 3) | OPEN; corrected at `e0e053a`, pending independent review |
-| Destruction (`DestructionProcessor.deleteAuthorized`) | Group 4, not released | OPEN |
+| Quarantine (`QuarantineMoves.settle`) | C11 (Group 3) | **CLOSED** (owner, 2026-12-28, D4-46 Assignment 89), at `655ac6d` |
+| Destruction (`DestructionProcessor.deleteAuthorized`) | C12 (Group 4), released by Assignment 89 | MAJOR, OPEN |
 
 **[Gate C increment C11, 2026-12-27, D4-46 Assignment 85]** Quarantine component corrected at
 `e0e053a36ca668e46e6a6d48f18430a7ab10096c`, in the ordinary product too.

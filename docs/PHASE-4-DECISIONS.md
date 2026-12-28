@@ -1577,6 +1577,47 @@ fail-closed routes remain in force.
 
 ---
 
+## Owner acceptance (2026-12-28, D4-46 Assignment 89): Gate C increment C11, and the C12 release
+
+The owner accepted Assignment 88 and its verdict: `Gate-C-D4-46-Assignment-88-Focused-Independent-C11-Physical-Evidence-Revalidation-Confirmation.md` (9,696 bytes, SHA-256
+`98a3583c3dafa0b8a1eb970997bf13649363f0dbd650abf63ad5baae93fa220f`).
+
+- **C11: ACCEPTED** at exactly `655ac6dde5773545ccf11a0e1665594fc317f86f`, within its released scope: the isolated Group 3
+  development and the applicable ordinary-product changes. No further C11 review is required.
+- **86-01: CLOSED. GAS-P4-042: CLOSED** for the accepted supersession predicate and cancellation route.
+- **GAS-P4-044, quarantine component: CLOSED** for the reviewed paths. **Its destruction component stays MAJOR and OPEN.**
+
+**The observation-to-commit limitation is accepted** within the adopted operational trust assumptions. The bytes are hashed
+before the transaction; under its locks presence, type, size, times and any file key are compared. A same-size change that
+keeps every compared attribute, silent corruption, or a change after the last probe can escape detection. Supported writers
+are excluded by the operation interval, the claims and the content lock; deliberate privileged substitution is outside A-8.
+
+**Evidence and its limits (Assignment 88).** CI run `52225077460`: 1,540 tests in each of four cells (698 unit, 842
+integration). The counts rest on verified summaries and the supplied comparison; the reviewer did not recount the raw XML.
+Against the reviewed code, 49 of the 57 new cases fail on both Linux cells; there is no such credit for Windows, whose two
+cells were cancelled. The replies that leave a settlement unknown cover the first attempt only. The schedules are controlled:
+they qualify no real storage, network, process or power behaviour. Windows keeps its directory-flush limitation.
+
+**GAS-P4-004 stays OPEN** for ordinary exposure, admission of historical overlaps, unconverted writers and activation.
+
+**C12 released**, as bounded by the Assignment 89 commission: in the isolated assembly, reclaim (T-6) with exclusion of the
+former writer, recovery of reclaimed operations, destruction and their direct dependencies; in the ordinary product, the
+directly related destruction durability corrections; and one consolidated independent implementation review after completion.
+
+**Still outstanding.** *Preservation:* C12 and its review. *Maintenance:* maintenance entry, control-schema migration, admission of
+historical overlaps, and the migration-corpus obligations of the Assignment 79 entry. *Qualification:* the exact OD-6 grants,
+OD-8 host verification, process, platform and storage qualification. *Activation:* every step of D4-51F.
+
+**Not released:** operational or production reclaim, automatic reclaim on Windows, product control-schema migration, wiring or
+activation of durable ownership, Group 5 maintenance and deployment, prototype transfer from the feasibility branch, formal
+Gate B execution, persistent preparation, operational or empirical qualification, or expenditure.
+
+**Holds after this entry:** C1 to C11 ACCEPTED (exact scopes). C12, WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED
+(D4-50A only). AU-9: NOT AUTHORIZED. WP2: HOLD. GAS-P4-004 and GAS-P4-044 (destruction): OPEN. All D4-50B and D4-50D
+fail-closed routes remain in force.
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 

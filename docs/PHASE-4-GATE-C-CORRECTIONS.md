@@ -412,4 +412,11 @@ evidence was gathered before the bounded repetition and outlived a rollback. Now
 (`c4a1d24622dac8c0735299ebf9b12cfbb1995217`, tests only) 49 of them fail on both Linux cells; the other 8 are controls of
 behaviour that was already right. CI identities are in the Assignment 87 record.
 
-**Status.** OPEN pending focused independent confirmation and owner disposition.
+**Status before Assignment 88 (superseded).** OPEN pending focused independent confirmation and owner disposition.
+
+**Independent confirmation (Assignment 88).** Closed at the implementation gate, at `655ac6dde5773545ccf11a0e1665594fc317f86f`. Report:
+`Gate-C-D4-46-Assignment-88-Focused-Independent-C11-Physical-Evidence-Revalidation-Confirmation.md`
+(9,696 bytes, SHA-256 `98a3583c3dafa0b8a1eb970997bf13649363f0dbd650abf63ad5baae93fa220f`).
+
+**Owner disposition (Assignment 89, 2026-12-28).** **CLOSED.** C11 is accepted within its released scope, and the limit stated
+above is accepted within the adopted operational trust assumptions. The finding text above is unchanged.

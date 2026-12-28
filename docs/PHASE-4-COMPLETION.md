@@ -237,13 +237,14 @@ not a phase completion report, and it does not accept Phase 4, WP1, Gate C or an
 7. **Unresolved specification questions.** None.
 8. **Deviations.** Integration tests ran only in CI.
 
-### Increment C11: quarantine, administration, unresolved objects and integrity (NOT ACCEPTED)
+### Increment C11: quarantine, administration, unresolved objects and integrity (ACCEPTED, released scope)
 
 | | |
 |---|---|
-| Status | Reviewed (Assignment 86): CORRECTIONS REQUIRED. Finding 86-01 is corrected and awaits one focused independent confirmation (D4-46 Assignment 87) |
-| Reviewed executable | `e0e053a36ca668e46e6a6d48f18430a7ab10096c` on `phase-4` |
-| Corrected executable | `655ac6dde5773545ccf11a0e1665594fc317f86f` on `phase-4` |
+| Owner disposition | **ACCEPTED** within its released scope (D4-46 Assignment 89, 2026-12-28; `PHASE-4-DECISIONS.md`). 86-01, GAS-P4-042 and the quarantine component of GAS-P4-044 are closed. |
+| Accepted executable | `655ac6dde5773545ccf11a0e1665594fc317f86f` on `phase-4` |
+| Independent review | Assignment 86 (13,581 bytes, SHA-256 `0cacee600b8af81b111a05ec513b684e44bf126e2fdb8ba3c88d5be4c5c2cc20`) at `e0e053a36ca668e46e6a6d48f18430a7ab10096c`, one finding; Assignment 88 confirmation (9,696 bytes, SHA-256 `98a3583c3dafa0b8a1eb970997bf13649363f0dbd650abf63ad5baae93fa220f`), resolved |
+| Builder records | Assignment 85 (16,049 bytes, SHA-256 `34a56382bca9e970fcf25be4eec039214cacfd43dc5f2c16a697af294bab8ab6`); Assignment 87 (12,468 bytes, SHA-256 `6393bbd090573e585407458a2f4fbd126dc74affdbe39263597e43459c00450e`) |
 
 1. **Implemented.** The remaining Group 3 windows act through `OperationEffects`: quarantine intent, movement, settlement and
    reconciliation; cancellation and retry; release, attestation, quarantine and closing of unresolved objects; integrity
@@ -257,7 +258,8 @@ not a phase completion report, and it does not accept Phase 4, WP1, Gate C or an
    executable: success on Linux and Windows × PostgreSQL 16 and 18, 1,483 tests per cell (698 unit, 785 integration),
    0 failures. The first run, `52181482027` at `15b641e`, failed in six new cases with wrong schedules or expectations.
 6. **Known limitations.** Failures are injected at the call. Windows flushes no directory. Without reclaim, a kept token strands
-   its operation. An unfinished destruction always refuses integrity changes (Group 4). GAS-P4-004, -042 and -044 stay OPEN.
+   its operation. An unfinished destruction always refuses integrity changes (Group 4). GAS-P4-004 and the destruction component of
+   GAS-P4-044 stay OPEN.
 7. **Unresolved specification questions.** None.
 8. **Deviations.** Integration tests ran only in CI.
 
@@ -265,4 +267,4 @@ not a phase completion report, and it does not accept Phase 4, WP1, Gate C or an
 establish their physical evidence again in every attempt and once more under its locks; failure messages say what is known of the
 object. No schema change. The last re-check also applies in the ordinary product. Local: 698 unit tests pass. CI run
 `52225077460`, attempt 1, at the corrected executable: success on Linux and Windows × PostgreSQL 16 and 18, 1,540 tests per cell
-(698 unit, 842 integration), 0 failures. Details: `PHASE-4-GATE-C-CORRECTIONS.md`, 86-01 (OPEN).
+(698 unit, 842 integration), 0 failures. Details: `PHASE-4-GATE-C-CORRECTIONS.md`, 86-01 (CLOSED).
