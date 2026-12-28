@@ -3432,7 +3432,7 @@ class Phase2AuditCorrectionsIT {
         ManagedVolume opened = fx.preservation().context().openVolume(fx.volumeId);
         byte[] marker = substituteMarker();
         assertThat(Presence.probe(fx.preservation().context(), opened, u.path()).state()).isEqualTo(Presence.State.UNKNOWN);
-        assertThat(UnresolvedObjects.closeIfVerifiedAbsent(fx.preservation().context(), opened, u, "substituted", false))
+        assertThat(UnresolvedObjects.closeIfVerifiedAbsent(fx.preservation().context(), opened, u, "substituted"))
                 .isFalse();
         assertThat(record(u.unresolvedId()).open()).isTrue();
         // Missing volume (only an empty mount point): no marker at all.

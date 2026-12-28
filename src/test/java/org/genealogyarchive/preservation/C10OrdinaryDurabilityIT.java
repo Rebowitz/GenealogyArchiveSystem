@@ -31,6 +31,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -81,13 +82,8 @@ class C10OrdinaryDurabilityIT {
         }
 
         @Override
-        public Work cleanupOf(UUID operationId) {
-            return new ObservedWork(operationId, product.cleanupOf(operationId));
-        }
-
-        @Override
-        public void requireUnowned(String path) {
-            product.requireUnowned(path);
+        public Work beginCreating(String what, UUID operationId, Collection<UUID> others, Consumer<Creation> change) {
+            return new ObservedWork(operationId, product.beginCreating(what, operationId, others, change));
         }
 
         @Override
@@ -109,6 +105,16 @@ class C10OrdinaryDurabilityIT {
             @Override
             public UUID operationId() {
                 return work.operationId();
+            }
+
+            @Override
+            public Optional<UUID> alsoTake(Collection<UUID> others) {
+                return work.alsoTake(others);
+            }
+
+            @Override
+            public Work part(UUID operationId) {
+                return new ObservedWork(operationId, work.part(operationId));
             }
 
             @Override
@@ -440,6 +446,11 @@ class C10OrdinaryDurabilityIT {
     void a83_041_aHealthyRemovalIsRecordedAtOnce(Removal how) throws IOException {
         List<Path> seen = healthy();
         UUID id = remove(how);
+        if (how == Removal.DESTRUCTION_STOPS_REPAIR) {
+            // The destruction goes on and flushes what else it relies on, on the volume (GAS-P4-044).
+            assertThat(seen).contains(fx.staging);
+            seen.removeIf(p -> p.startsWith(fx.volumeRoot));
+        }
         assertThat(seen.get(seen.size() - 1)).isEqualTo(fx.staging);
         assertThat(op(id).state()).isEqualTo(endOf(how));
         assertThat(op(id).stagingCleaned()).isTrue();
@@ -675,6 +686,125 @@ class C10OrdinaryDurabilityIT {
         }
         assertThat(move(id).state()).isEqualTo(QuarantineRepository.State.INTENDED);
         assertThat(target(id)).exists();
+    }
+
+    // ---- GAS-P4-044: destruction ------------------------------------------------------------------------------------------------
+
+    private void assertNotReportedDestroyed(ArchivalFile f, UUID destruction) {
+        assertThat(op(destruction).state()).isEqualTo(OperationState.CLEANUP_INCOMPLETE);
+        assertThat(op(destruction).outcome()).isNull();
+        assertThat(contentState(f)).isEqualTo(ContentState.DESTROY_PENDING);
+        assertThat(fx.preservation().context().contents().generation(f.contentId(), 1).orElseThrow().state())
+                .isNotEqualTo(GenerationState.DESTROYED);
+    }
+
+    /**
+     * The original was deleted and the flush of its directory failed. Every later attempt finds nothing there, which does not
+     * stand in for the flush. Negative control: without the flushes that this correction added, the second attempt reports the
+     * bytes as removed.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void a89_044_aDeletionIsReportedOnlyOnceItIsDurable(boolean control) throws IOException {
+        ArchivalFile f = fx.ingest(fx.editor, "a.tif", BYTES);
+        Path stored = fx.storedPath(f);
+        UUID destruction = destroy(f).operationId();
+        neverDurable(stored.getParent());
+        assertThat(product.destruction().process(destruction)).isTrue();
+        assertThat(stored).doesNotExist();
+        assertNotReportedDestroyed(f, destruction);
+        if (control) {
+            effects.asBefore = true;
+            product.destruction().process(destruction);
+            assertThat(op(destruction).state()).as("the defect").isEqualTo(OperationState.COMPLETED);
+            assertThat(contentState(f)).isEqualTo(ContentState.DESTROYED);
+            return;
+        }
+        for (int i = 0; i < 3; i++) {
+            product.destruction().process(destruction);
+            product.recovery().runOnce();
+            assertNotReportedDestroyed(f, destruction);
+        }
+        List<Path> flushed = healthy();
+        product.destruction().process(destruction);
+        assertThat(flushed).contains(stored.getParent());
+        assertThat(op(destruction).state()).isEqualTo(OperationState.COMPLETED);
+        assertThat(op(destruction).outcome()).isEqualTo("BYTES_REMOVED");
+        assertThat(contentState(f)).isEqualTo(ContentState.DESTROYED);
+    }
+
+    /** The process ended between the deletion and its flush; or something else removed the original and nobody ever flushed. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void a89_044_anAbsenceFoundIsMadeDurableBeforeItIsReported(boolean directoryGone) throws IOException {
+        ArchivalFile f = fx.ingest(fx.editor, "a.tif", BYTES);
+        Path stored = fx.storedPath(f);
+        UUID destruction = destroy(f).operationId();
+        SafeFiles.clearReadOnly(stored);
+        Files.delete(stored);
+        Path nearest = stored.getParent();
+        if (directoryGone) {
+            Files.delete(nearest);
+            nearest = nearest.getParent();
+        }
+        neverDurable(nearest);
+        product.destruction().process(destruction);
+        assertNotReportedDestroyed(f, destruction);
+        List<Path> flushed = healthy();
+        product.destruction().process(destruction);
+        assertThat(flushed).contains(nearest);
+        assertThat(op(destruction).state()).isEqualTo(OperationState.COMPLETED);
+    }
+
+    /**
+     * An unresolved object that is gone. Its record is closed only once that is durable, by a scan or by a destruction; and a
+     * destruction whose flush failed there does not go on because the next flush succeeds.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void a89_044_aRecordIsClosedOnlyOverADurableAbsence(boolean destroyed) throws IOException {
+        ArchivalFile f = fx.ingest(fx.editor, "a.tif", BYTES);
+        Path stored = fx.storedPath(f);
+        SafeFiles.clearReadOnly(stored);
+        Files.write(stored, "something else".getBytes(StandardCharsets.UTF_8));
+        fx.scan(fx.services(), "FULL");
+        UUID repair = receiveRepair(f, BYTES).operationId();
+        assertThat(process(repair)).isTrue();
+        PreservationContext c = fx.preservation().context();
+        UUID unresolved = c.unresolved().openForContent(f.contentId()).getFirst().unresolvedId();
+        SafeFiles.clearReadOnly(stored);
+        Files.delete(stored);
+        UUID destruction = destroyed ? destroy(f).operationId() : null;
+        boolean[] failed = {false};
+        effects.before = (id, path) -> {
+            if (path.equals(stored.getParent()) && !failed[0]) {
+                failed[0] = true;
+                throw new IOException("synthetic: not durable, once");
+            }
+        };
+        run(destruction);
+        assertThat(failed[0]).isTrue();
+        assertThat(c.unresolved().find(unresolved).orElseThrow().open()).isTrue();
+        if (destroyed) {
+            assertNotReportedDestroyed(f, destruction);
+        }
+        List<Path> flushed = healthy();
+        run(destruction);
+        assertThat(flushed).contains(stored.getParent());
+        assertThat(c.unresolved().find(unresolved).orElseThrow().resolution())
+                .isEqualTo(org.genealogyarchive.data.UnresolvedObjectRepository.Resolution.ABSENT);
+        if (destroyed) {
+            assertThat(op(destruction).state()).isEqualTo(OperationState.COMPLETED);
+        }
+    }
+
+    /** One pass of a destruction, or a scan. */
+    private void run(UUID destruction) {
+        if (destruction != null) {
+            product.destruction().process(destruction);
+        } else {
+            product.integrity().run(product.integrity().requestScan(fx.admin, "QUICK").scanId());
+        }
     }
 
     // ---- finding 86-01: evidence of a settlement --------------------------------------------------------------------------------

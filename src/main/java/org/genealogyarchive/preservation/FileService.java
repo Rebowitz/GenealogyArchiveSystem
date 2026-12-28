@@ -292,17 +292,47 @@ public final class FileService {
         // transaction - on its own connection, so any number of repairs costs one pooled connection - it first
         // takes each unfinished repair's lock for the transaction (a worker holds the same lock for as long as it
         // works on the operation), waiting only briefly; a repair that is writing makes the request fail visibly.
+        // With durable ownership those repairs take part instead, from before the transaction (contract s.5.4.2).
         List<UUID> cancelled = new java.util.ArrayList<>();
-        FileOperation op = destroyHolding(actor, fileId, expectedVersion, why, replacementFileId, operationId, cancelled);
-        // Staged bytes of the repairs stopped by the intent are no longer needed - except where a repair still owns
-        // a copy: its staged upload is the evidence that identifies that copy (OperationCopies), kept until removal.
-        for (UUID repair : cancelled) {
-            if (ctx.operations().find(repair).map(FileOperation::targetCreated).orElse(false)) {
-                continue;
+        java.util.Set<UUID> takingPart = ctx.effects().owned() ? writingRepairs(actor, fileId) : java.util.Set.of();
+        FileOperation op;
+        try (OperationEffects.Work work = ctx.effects().beginCreating("the destruction of File " + fileId, operationId, takingPart,
+                creation -> destroyHolding(creation, takingPart, actor, fileId, expectedVersion, why, replacementFileId,
+                        operationId, cancelled))) {
+            op = ctx.operations().find(operationId).orElseThrow();
+            // Staged bytes of the repairs stopped by the intent are no longer needed - except where a repair still owns
+            // a copy: its staged upload is the evidence that identifies that copy (OperationCopies), kept until removal.
+            for (UUID repair : cancelled) {
+                if (ctx.operations().find(repair).map(FileOperation::targetCreated).orElse(false)) {
+                    continue;
+                }
+                StagedUploads.removeAfterEnd(ctx, work, repair);
             }
-            StagedUploads.removeAfterEnd(ctx, repair);
+        } catch (OperationEffects.RefusedException e) {
+            throw new RuleViolationException("A repair of this File's bytes may be being written right now (" + e.getMessage()
+                    + "). Try again when it has finished, or cancel it from Operations first.");
+        }
+        // Only now can a worker take the operation. If this is not reached, recovery finds it.
+        if (op.state() == OperationState.CLEANUP_PENDING) {
+            ctx.enqueue(PreservationContext.JOB_DESTROY, operationId);
         }
         return op;
+    }
+
+    /** The unfinished repairs of the File's content, except those still being received, which cannot write a copy. */
+    private java.util.Set<UUID> writingRepairs(Actor actor, UUID fileId) {
+        java.util.Set<UUID> ids = new java.util.HashSet<>();
+        for (FileOperation w : ctx.operations().writersOfContent(visibleContent(actor, fileId))) {
+            if (w.kind() == OperationKind.REPAIR && !w.state().isFinal() && w.state() != OperationState.RECEIVING) {
+                ids.add(w.operationId());
+            }
+        }
+        return ids;
+    }
+
+    private UUID visibleContent(Actor actor, UUID fileId) {
+        return ctx.files().find(fileId).filter(f -> canSee(actor, f)).map(ArchivalFile::contentId)
+                .orElseThrow(() -> new NotFoundException(NOT_FOUND));
     }
 
     private static final java.util.Set<OperationState> STOPPED_BY_DESTRUCTION = java.util.EnumSet.of(OperationState.STAGED,
@@ -339,79 +369,72 @@ public final class FileService {
         return holding;
     }
 
-    private FileOperation destroyHolding(Actor actor, UUID fileId, long expectedVersion, String why, UUID replacementFileId,
-                                         UUID operationId, List<UUID> cancelled) {
-        FileOperation op = ctx.tx().execute(status -> {
-            UUID contentId = ctx.files().find(fileId).filter(f -> canSee(actor, f)).map(ArchivalFile::contentId)
-                    .orElseThrow(() -> new NotFoundException(NOT_FOUND));
-            java.util.Set<UUID> holding = lockRepairsForTransaction(contentId);
-            // Both Files in UUID order, before the content (contract s.4.1; C6): recording the replacement refers to it.
-            Optional<ArchivalFile> locked = Optional.empty();
-            for (UUID id : LockSequence.ordered(replacementFileId == null ? Set.of(fileId)
-                    : List.of(fileId, replacementFileId))) {
-                if (id.equals(fileId)) {
-                    locked = ctx.files().lock(id);
-                } else {
-                    ctx.files().lockReferenced(id);
-                }
+    /** The transaction of the intent. The repairs that take part are locked before anything else. */
+    private void destroyHolding(OperationEffects.Creation creation, java.util.Set<UUID> takingPart, Actor actor, UUID fileId,
+                                long expectedVersion, String why, UUID replacementFileId, UUID operationId, List<UUID> cancelled) {
+        UUID contentId = visibleContent(actor, fileId);
+        java.util.Set<UUID> holding = ctx.effects().owned() ? takingPart : lockRepairsForTransaction(contentId);
+        // Both Files in UUID order, before the content (contract s.4.1; C6): recording the replacement refers to it.
+        Optional<ArchivalFile> locked = Optional.empty();
+        for (UUID id : LockSequence.ordered(replacementFileId == null ? Set.of(fileId)
+                : List.of(fileId, replacementFileId))) {
+            if (id.equals(fileId)) {
+                locked = ctx.files().lock(id);
+            } else {
+                ctx.files().lockReferenced(id);
             }
-            ArchivalFile file = locked.filter(f -> canSee(actor, f))
-                    .orElseThrow(() -> new NotFoundException(NOT_FOUND));
-            if (file.version() != expectedVersion) {
-                throw new ConflictException("The file");
+        }
+        ArchivalFile file = locked.filter(f -> canSee(actor, f))
+                .orElseThrow(() -> new NotFoundException(NOT_FOUND));
+        if (file.version() != expectedVersion) {
+            throw new ConflictException("The file");
+        }
+        if (file.lifecycle() != FileLifecycle.DELETED) {
+            throw new RuleViolationException("Only a File in recoverable deletion can be permanently destroyed.");
+        }
+        if (replacementFileId != null && (replacementFileId.equals(fileId)
+                || ctx.files().find(replacementFileId).filter(f -> f.lifecycle() != FileLifecycle.DESTROYED).isEmpty())) {
+            throw new RuleViolationException("The preferred replacement must be another File that still exists.");
+        }
+        FileContent content = ctx.contents().lock(file.contentId()).orElseThrow();
+        // With the content row locked no repair can create a copy (it needs the row in share mode); any
+        // unfinished repair that is not held here started after the locks were taken and may be writing.
+        for (FileOperation w : ctx.operations().writersOfContent(content.contentId())) {
+            if (w.kind() == OperationKind.REPAIR && !w.state().isFinal() && w.state() != OperationState.RECEIVING
+                    && !holding.contains(w.operationId())) {
+                throw new RuleViolationException("A repair of this File's bytes started just now (operation "
+                        + w.operationId() + "). Try again when it has finished, or cancel it from Operations first.");
             }
-            if (file.lifecycle() != FileLifecycle.DELETED) {
-                throw new RuleViolationException("Only a File in recoverable deletion can be permanently destroyed.");
-            }
-            if (replacementFileId != null && (replacementFileId.equals(fileId)
-                    || ctx.files().find(replacementFileId).filter(f -> f.lifecycle() != FileLifecycle.DESTROYED).isEmpty())) {
-                throw new RuleViolationException("The preferred replacement must be another File that still exists.");
-            }
-            FileContent content = ctx.contents().lock(file.contentId()).orElseThrow();
-            // With the content row locked no repair can create a copy (it needs the row in share mode); any
-            // unfinished repair that is not held here started after the locks were taken and may be writing.
+        }
+        Instant now = ctx.clock().instant();
+        if (!ctx.files().updateLifecycle(fileId, expectedVersion, FileLifecycle.DELETED, FileLifecycle.DESTROYED,
+                file.deletedAt(), null, now, actor.userId(), why, replacementFileId)) {
+            throw new ConflictException("The file");
+        }
+        ctx.recorder().record(actor, ArchivalFileRepository.OBJECT_TYPE, fileId, ChangeKinds.DESTROYED, List.of(
+                FieldChange.of("lifecycle", FieldClass.CORRECTABLE, FileLifecycle.DELETED, FileLifecycle.DESTROYED),
+                FieldChange.set("replacement_file_id", FieldClass.CORRECTABLE, replacementFileId)), why);
+        boolean stillReferenced = ctx.contents().liveFileCount(content.contentId()) > 0;
+        boolean removable = !stillReferenced && content.state() != ContentState.DESTROYED
+                && content.state() != ContentState.DESTROY_PENDING;
+        if (removable) {
+            ctx.contents().setState(content.contentId(), content.state(), ContentState.DESTROY_PENDING);
+            // Unfinished repairs end with the intent, while their locks are held: none can write afterwards.
             for (FileOperation w : ctx.operations().writersOfContent(content.contentId())) {
-                if (w.kind() == OperationKind.REPAIR && !w.state().isFinal() && w.state() != OperationState.RECEIVING
-                        && !holding.contains(w.operationId())) {
-                    throw new RuleViolationException("A repair of this File's bytes started just now (operation "
-                            + w.operationId() + "). Try again when it has finished, or cancel it from Operations first.");
-                }
-            }
-            Instant now = ctx.clock().instant();
-            if (!ctx.files().updateLifecycle(fileId, expectedVersion, FileLifecycle.DELETED, FileLifecycle.DESTROYED,
-                    file.deletedAt(), null, now, actor.userId(), why, replacementFileId)) {
-                throw new ConflictException("The file");
-            }
-            ctx.recorder().record(actor, ArchivalFileRepository.OBJECT_TYPE, fileId, ChangeKinds.DESTROYED, List.of(
-                    FieldChange.of("lifecycle", FieldClass.CORRECTABLE, FileLifecycle.DELETED, FileLifecycle.DESTROYED),
-                    FieldChange.set("replacement_file_id", FieldClass.CORRECTABLE, replacementFileId)), why);
-            boolean stillReferenced = ctx.contents().liveFileCount(content.contentId()) > 0;
-            boolean removable = !stillReferenced && content.state() != ContentState.DESTROYED
-                    && content.state() != ContentState.DESTROY_PENDING;
-            if (removable) {
-                ctx.contents().setState(content.contentId(), content.state(), ContentState.DESTROY_PENDING);
-                // Unfinished repairs end with the intent, while their locks are held: none can write afterwards.
-                for (FileOperation w : ctx.operations().writersOfContent(content.contentId())) {
-                    if (w.kind() == OperationKind.REPAIR && holding.contains(w.operationId()) && STOPPED_BY_DESTRUCTION.contains(w.state())) {
-                        String message = DestructionProcessor.stoppedRepairMessage(operationId, w);
-                        if (ctx.operations().transition(w.operationId(), w.state(), OperationState.CANCELLED, message,
-                                java.util.Map.of("message", message))) {
-                            cancelled.add(w.operationId());
-                        }
+                if (w.kind() == OperationKind.REPAIR && holding.contains(w.operationId()) && STOPPED_BY_DESTRUCTION.contains(w.state())) {
+                    String message = DestructionProcessor.stoppedRepairMessage(operationId, w);
+                    if (ctx.operations().transition(w.operationId(), w.state(), OperationState.CANCELLED, message,
+                            java.util.Map.of("message", message))) {
+                        cancelled.add(w.operationId());
                     }
                 }
             }
-            ctx.operations().insert(new FileOperationRepository.NewOperation(operationId, OperationKind.DESTROY,
-                    removable ? OperationState.CLEANUP_PENDING : OperationState.COMPLETED, actor, content.volumeId(),
-                    null, null, null, fileId, content.contentId(), null, null, null, null, null, null, null),
-                    removable ? "File retired (tombstone committed); removal of its bytes pending"
-                            : "File retired (tombstone committed); its bytes are still used by another File and were kept");
-            return ctx.operations().find(operationId).orElseThrow();
-        });
-        if (op.state() == OperationState.CLEANUP_PENDING) {
-            ctx.enqueue(PreservationContext.JOB_DESTROY, operationId);
         }
-        return op;
+        creation.insert(new FileOperationRepository.NewOperation(operationId, OperationKind.DESTROY,
+                removable ? OperationState.CLEANUP_PENDING : OperationState.COMPLETED, actor, content.volumeId(),
+                null, null, null, fileId, content.contentId(), null, null, null, null, null, null, null),
+                removable ? "File retired (tombstone committed); removal of its bytes pending"
+                        : "File retired (tombstone committed); its bytes are still used by another File and were kept");
     }
 
     /** An open download of a File's preservation original. The caller closes the stream. */
@@ -455,11 +478,13 @@ public final class FileService {
             if (probe.verifiedAbsent()) {
                 // GAS-P2-007: a missing directory above the original is missing content too (repairable).
                 // V0016: the finding and the content state (which vacates the location) are one transaction.
-                ctx.tx().executeWithoutResult(status -> {
+                ContentChanges.apply(ctx, "the absence of content " + content.contentId() + " found by a download", content,
+                        new ContentChanges.Observed(volume, probe), scope -> {
                     ctx.integrity().insertFindingIfNew(null, new org.genealogyarchive.data.IntegrityRepository.NewFinding(
                             FindingKind.MISSING, content.volumeId(), content.contentId(), content.currentGeneration(),
                             content.currentPath().value(), null, null, null, "Stored original not found when a download was requested."));
                     ctx.contents().setState(content.contentId(), ContentState.ACTIVE, ContentState.MISSING);
+                    return true;
                 });
                 throw new RuleViolationException("This File's stored original is missing. The problem has been recorded.");
             }
@@ -477,6 +502,9 @@ public final class FileService {
                         + "The problem has been recorded.");
             }
             return new Download(file, size, Channels.newInputStream(channel));
+        } catch (OperationEffects.RefusedException e) {
+            throw new RuleViolationException("This File's stored original cannot be read right now, and other work on it is in "
+                    + "progress. Nothing was changed; try again later.");
         } catch (IOException e) {
             throw new RuleViolationException("This File could not be read from its volume right now ("
                     + e.getClass().getSimpleName() + ").");

@@ -18,12 +18,11 @@ import org.genealogyarchive.platform.SafeFiles;
 import org.genealogyarchive.preservation.ArchivalFile;
 import org.genealogyarchive.preservation.BlockedReason;
 import org.genealogyarchive.preservation.ContentState;
-import org.genealogyarchive.preservation.DestructionProcessor;
 import org.genealogyarchive.preservation.FaultPoints.Point;
 import org.genealogyarchive.preservation.FileOperation;
 import org.genealogyarchive.preservation.GenerationState;
 import org.genealogyarchive.preservation.IngestionService;
-import org.genealogyarchive.preservation.OperationEffects.UnconvertedPathException;
+import org.genealogyarchive.data.ownership.IsolatedPreservation.UnconvertedPathException;
 import org.genealogyarchive.preservation.OperationProcessor.FileOperationFailedException;
 import org.genealogyarchive.preservation.OperationState;
 import org.genealogyarchive.preservation.RecoveryService;
@@ -130,23 +129,19 @@ class C9IngestRepairIT extends IsolatedPreservationHarness {
         assertThat(originals()).isEmpty();
     }
 
+    /**
+     * What works without ownership refuses here. Until C12 destruction was such a path too, and until C11 the quarantine of a
+     * partial copy: see {@code C12DestructionIT} and {@code C11QuarantineAdministrationIT}.
+     */
     @Test
     void c9_iso_unconvertedPathsRefuseBeforeAnyEffect() throws IOException {
-        // Destruction, reached through recovery.
-        ArchivalFile f = archived(b("to be destroyed"));
-        Path stored = fx.storedPath(f);
-        UUID destroy = ordinarily(() -> {
-            ArchivalFile deleted = fx.preservation().files().delete(fx.admin, f.fileId(), f.version(), "test");
-            return fx.preservation().files().destroy(fx.admin, f.fileId(), deleted.version(), "test", null);
-        }).operationId();
-        RecoveryService.Result r = isolated.recovery().runOnce();
-        assertThat(r.failed()).isEqualTo(1);
-        assertThat(op(destroy).state()).isEqualTo(OperationState.CLEANUP_PENDING);
-        assertThat(stored).exists();
-        assertThatThrownBy(() -> new DestructionProcessor(isolated.context()).process(destroy))
+        ArchivalFile f = archived(b("to be deleted"));
+        assertThatThrownBy(() -> isolated.files().delete(fx.admin, f.fileId(), f.version(), "test"))
+                .hasStackTraceContaining(UnconvertedPathException.class.getName());
+        assertThat(fx.file(f.fileId()).lifecycle()).isEqualTo(f.lifecycle());
+        assertThatThrownBy(() -> isolated.context().locks().tryLock("file-operation", f.fileId()))
                 .isInstanceOf(UnconvertedPathException.class);
-        assertThat(token(destroy)).as("nothing was left unfinished").isNull();
-        // The quarantine of a partial copy also refused here until C11: see C11QuarantineAdministrationIT.
+        assertThat(fx.storedPath(f)).exists();
     }
 
     // ---- receiving ------------------------------------------------------------------------------------------------------------

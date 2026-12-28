@@ -1,10 +1,10 @@
 package org.genealogyarchive.preservation;
 
 import org.genealogyarchive.data.FileContentRepository;
-import org.genealogyarchive.data.OperationLocks;
 import org.genealogyarchive.files.ManagedVolume;
 import org.genealogyarchive.files.PortableRelativePath;
 import org.genealogyarchive.platform.SafeFiles;
+import org.genealogyarchive.preservation.OperationEffects.Work;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -22,11 +22,20 @@ import java.util.LinkedHashSet;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /**
  * Physical removal after a committed destruction (BUILD-SPEC s.37, TX-007). The tombstone and the
  * DESTROY_PENDING content state were committed first; this removes the bytes of every accounted
  * generation. A failure is recorded as CLEANUP_INCOMPLETE and reported - never treated as success.
+ *
+ * <p>Everything is done through the {@link OperationEffects.Work} of the destruction (Gate C increment C12), in which every
+ * operation that could still touch the content's bytes takes part. With durable ownership each transaction and each deletion
+ * first establishes, under the content's lock, that this is still all of them and that the destruction is still pending
+ * (contract s.5.4.2); an operation that appeared since stops the pass, which is then repeated from the beginning.
+ *
+ * <p>A location counts as emptied only after the flush of its directory in this pass, also if it is found empty (GAS-P4-044):
+ * the object may have been deleted by an earlier pass whose flush failed or was not reached.
  */
 public final class DestructionProcessor {
 
@@ -44,24 +53,24 @@ public final class DestructionProcessor {
 
     /** @return true if this call held the operation's lock */
     public boolean process(UUID operationId) {
-        ctx.effects().requireUnowned("destruction"); // Group 4
-        Optional<OperationLocks.Held> held = ctx.locks().tryLock("file-operation", operationId);
-        if (held.isEmpty()) {
+        Optional<Work> begun = ctx.effects().begin(operationId);
+        if (begun.isEmpty()) {
             return false;
         }
-        try (OperationLocks.Held lock = held.get()) {
+        try (Work work = begun.get()) {
             FileOperation op = ctx.operations().find(operationId).orElseThrow();
             if (op.kind() != OperationKind.DESTROY) {
                 return true;
             }
             switch (op.state()) {
-                case CLEANUP_PENDING, CLEANUP_INCOMPLETE -> removeBytes(op);
+                case CLEANUP_PENDING, CLEANUP_INCOMPLETE -> removeBytes(work, op);
                 case WAITING_FOR_VOLUME -> {
                     try {
                         ctx.openVolume(op.volumeId());
-                        ctx.operations().transition(op.operationId(), OperationState.WAITING_FOR_VOLUME,
-                                OperationState.CLEANUP_PENDING, "volume available again; resuming removal");
-                        removeBytes(ctx.operations().find(operationId).orElseThrow());
+                        work.apply("the resumption of destruction " + operationId, () -> ctx.operations().transition(op.operationId(),
+                                OperationState.WAITING_FOR_VOLUME, OperationState.CLEANUP_PENDING,
+                                "volume available again; resuming removal"));
+                        removeBytes(work, ctx.operations().find(operationId).orElseThrow());
                     } catch (ManagedVolume.VolumeUnavailableException e) {
                         // still waiting
                     }
@@ -80,45 +89,78 @@ public final class DestructionProcessor {
      * those locations still holds bytes; otherwise the operation is CLEANUP_INCOMPLETE and says what
      * remains. It also covers copies that unfinished repairs created but never committed (GAS-P2-R01).
      */
-    private void removeBytes(FileOperation op) {
+    private void removeBytes(Work work, FileOperation op) {
         ManagedVolume volume;
         try {
             volume = ctx.openVolume(op.volumeId());
         } catch (ManagedVolume.VolumeUnavailableException e) {
-            ctx.operations().transition(op.operationId(), op.state(), OperationState.WAITING_FOR_VOLUME, e.getMessage(),
-                    Map.of("message", e.getMessage()));
+            work.apply("the waiting of destruction " + op.operationId(), () -> ctx.operations().transition(op.operationId(),
+                    op.state(), OperationState.WAITING_FOR_VOLUME, e.getMessage(), Map.of("message", e.getMessage())));
             return;
         }
         // GAS-P2-R01: no other operation may write, commit or move bytes of this content while it is removed.
-        // All of their locks are held together on one pooled connection, however many there are.
         Set<UUID> others = otherWriters(op);
-        OperationLocks.AllOrBusy writers = ctx.locks().tryLockAll("file-operation", others);
-        if (writers.busy().isPresent()) {
-            incomplete(op, "Removal waits for operation " + writers.busy().get() + ", which is still working on this content's "
+        Optional<UUID> busy = work.alsoTake(others);
+        if (busy.isPresent()) {
+            incomplete(work, op, "Removal waits for operation " + busy.get() + ", which is still working on this content's "
                     + "bytes. The File is retired; removal is retried.");
             return;
         }
-        try (OperationLocks.Held held = writers.held().orElseThrow()) {
-            Set<UUID> locked = new LinkedHashSet<>(others);
-            locked.add(op.operationId());
-            removeBytes(op, volume, locked);
+        Set<UUID> locked = new LinkedHashSet<>(others);
+        locked.add(op.operationId());
+        try {
+            removeBytes(work, op, volume, locked);
+        } catch (OperationEffects.RefusedException e) {
+            incomplete(work, op, "Physical removal is incomplete: " + e.getMessage() + ". The File is retired; removal is retried.");
         }
     }
 
     /**
+     * One transaction of the removal. With durable ownership it first locks the content and establishes that every operation
+     * concerned takes part and that the content is still to be destroyed.
+     *
+     * @throws OperationEffects.RefusedException if not; nothing was changed
+     */
+    private boolean record(Work work, FileOperation op, String what, BooleanSupplier change) {
+        return work.apply(what + ", by destruction " + op.operationId(), () -> {
+            if (ctx.effects().owned()) {
+                ContentState state = ctx.contents().lock(op.contentId()).orElseThrow().state();
+                work.requireTakingPart(() -> otherWriters(op));
+                if (state != ContentState.DESTROY_PENDING) {
+                    throw new OperationEffects.RefusedException("content " + op.contentId() + " is no longer pending destruction");
+                }
+            }
+            return change.getAsBoolean();
+        });
+    }
+
+    private void note(Work work, FileOperation op, String detail) {
+        record(work, op, "a note", () -> {
+            ctx.operations().note(op.operationId(), detail);
+            return true;
+        });
+    }
+
+    /**
      * Every other operation that could still touch this content's bytes: unfinished ingests/repairs of the
-     * content and owners of unsettled quarantine moves of it.
+     * content and owners of unsettled quarantine moves of it. With durable ownership finished ones too: they may have an open
+     * interval, and completing the removal ends the claims they still have (contract s.5.4.2; GAS-P4-004).
      */
     private Set<UUID> otherWriters(FileOperation op) {
         Set<UUID> ids = new LinkedHashSet<>();
         for (FileOperation w : ctx.operations().writersOfContent(op.contentId())) {
-            if (!w.state().isFinal()) {
+            if (ctx.effects().owned() || !w.state().isFinal()) {
                 ids.add(w.operationId());
             }
         }
         for (QuarantineRepository.Entry entry : ctx.quarantine().forContent(op.contentId())) {
-            if (entry.state() == QuarantineRepository.State.INTENDED) {
+            if (ctx.effects().owned() || entry.state() == QuarantineRepository.State.INTENDED) {
                 ids.add(entry.operationId());
+            }
+        }
+        if (ctx.effects().owned()) {
+            for (FileContentRepository.Generation g : ctx.contents().generations(op.contentId())) {
+                ids.addAll(ctx.operations().ownersOf(g.volumeId(), g.storagePath()));
             }
         }
         // An attested quarantine move, and an Administrator's release or attestation decision, run under the lock
@@ -136,22 +178,22 @@ public final class DestructionProcessor {
      * write, commit or move bytes after removal. A copy one of them created (and only such a copy) is
      * removed below with the content's other copies; an object it did not create is left untouched.
      */
-    private void stopUnfinishedRepairs(FileOperation op) {
+    private void stopUnfinishedRepairs(Work work, FileOperation op) {
         for (FileOperation w : ctx.operations().writersOfContent(op.contentId())) {
             if (w.kind() != OperationKind.REPAIR || !STOPPABLE.contains(w.state())) {
                 continue;
             }
             String message = stoppedRepairMessage(op.operationId(), w);
-            if (ctx.operations().transition(w.operationId(), w.state(), OperationState.CANCELLED, message,
-                    Map.of("message", message))) {
-                ctx.operations().note(op.operationId(), "unfinished repair " + w.operationId() + " (" + w.state()
+            if (record(work, op, "the end of repair " + w.operationId(), () -> ctx.operations().transition(w.operationId(),
+                    w.state(), OperationState.CANCELLED, message, Map.of("message", message)))) {
+                note(work, op, "unfinished repair " + w.operationId() + " (" + w.state()
                         + ") stopped");
                 if (w.targetCreated()) {
                     // Its staged upload is the evidence that identifies the copy it created (OperationCopies);
                     // it is removed after that copy is.
                     continue;
                 }
-                StagedUploads.removeAfterEnd(ctx, w.operationId());
+                StagedUploads.removeAfterEnd(ctx, work, w.operationId());
             }
         }
     }
@@ -247,22 +289,21 @@ public final class DestructionProcessor {
      * location verified absent is never a deletion instruction (fourth V0019 audit): whatever appears there later
      * is reconciled as unresolved (or, if released, reported).
      */
-    private void removeBytes(FileOperation op, ManagedVolume volume, Set<UUID> locked) {
+    private void removeBytes(Work work, FileOperation op, ManagedVolume volume, Set<UUID> locked) {
         QuarantineMoves moves = new QuarantineMoves(ctx);
         Inventory inv = new Inventory();
         inv.locked.addAll(locked);
         List<Owned> owned = new ArrayList<>();
         try {
-            stopUnfinishedRepairs(op);
+            stopUnfinishedRepairs(work, op);
             ctx.faults().reach(FaultPoints.Point.BEFORE_PHYSICAL_DELETE, op.operationId());
             // Interrupted moves are settled first, so every location below is current (GAS-P2-IV01).
             for (QuarantineRepository.Entry entry : ctx.quarantine().forContent(op.contentId())) {
                 if (!entry.volumeId().equals(volume.volumeId())) {
                     throw new IOException("a quarantined copy is on another volume: " + entry.quarantinePath());
                 }
-                // This removal holds the lock of the operation the entry names (otherWriters).
-                try (OperationEffects.Work work = ctx.effects().cleanupOf(entry.operationId())) {
-                    moves.settle(work, volume, entry);
+                if (entry.state() == QuarantineRepository.State.INTENDED) {
+                    moves.settle(work.part(entry.operationId()), volume, entry); // it takes part (otherWriters)
                 }
             }
             // An interrupted or legacy missing recording is reconciled before anything is deleted (V0016).
@@ -275,14 +316,21 @@ public final class DestructionProcessor {
             FileContent content = ctx.contents().find(op.contentId()).orElseThrow();
             for (FileContentRepository.Generation g : ctx.contents().generations(op.contentId())) {
                 if (g.state() == GenerationState.CURRENT && !g.vacated() && recordedMissing.contains(g.storagePath())) {
-                    ctx.contents().markVacated(g.contentId(), g.generation());
+                    record(work, op, "the recorded absence of generation " + g.generation(), () -> {
+                        ctx.contents().markVacated(g.contentId(), g.generation());
+                        return true;
+                    });
                 }
             }
             // Unresolved objects that are verifiably gone are closed; the others stay unresolved.
             for (UnresolvedObjectRepository.Entry u : openRecords(op)) {
                 if (!present(volume, u.path())) {
-                    UnresolvedObjects.closeIfVerifiedAbsent(ctx, volume, u, "nothing was at " + u.path() + " when destruction "
-                            + op.operationId() + " checked", inv.locked.contains(u.operationId()));
+                    String how = "nothing was at " + u.path() + " when destruction " + op.operationId() + " checked";
+                    if (inv.locked.contains(u.operationId())) {
+                        UnresolvedObjects.closeWithin(ctx, work.part(u.operationId()), volume, u, how);
+                    } else {
+                        UnresolvedObjects.closeIfVerifiedAbsent(ctx, volume, u, how);
+                    }
                 }
             }
             // Uncommitted copies: deletable only if they are verifiably the operation's copy (V0018 audit).
@@ -303,7 +351,10 @@ public final class DestructionProcessor {
                 }
                 OperationCopies.Check own = OperationCopies.check(ctx, w, volume);
                 switch (own.verdict()) {
-                    case UNVERIFIED -> ctx.tx().executeWithoutResult(status -> OperationCopies.claimBecomesUnresolved(ctx, w, own));
+                    case UNVERIFIED -> record(work, op, "the unresolved copy of operation " + w.operationId(), () -> {
+                        OperationCopies.claimBecomesUnresolved(ctx, w, own);
+                        return true;
+                    });
                     case ABSENT -> {
                         // Nothing to delete. The claim is released at completion; an object appearing here meanwhile is
                         // reconciled as unresolved, never deleted on the strength of this look.
@@ -326,14 +377,14 @@ public final class DestructionProcessor {
             List<QuarantineRepository.Entry> ledger = ctx.quarantine().forContent(op.contentId());
             for (FileContentRepository.Generation g : generations) {
                 switch (g.state()) {
-                    case CURRENT -> classify(volume, op, g.storagePath(), id -> id.sha256().equals(authoritative), Basis.CURRENT_GENERATION, inv,
+                    case CURRENT -> classify(work, volume, op, g.storagePath(), id -> id.sha256().equals(authoritative), Basis.CURRENT_GENERATION, inv,
                             g.vacated() ? UnresolvedObjectRepository.Kind.OBJECT_AT_VACATED_LOCATION
                                     : UnresolvedObjectRepository.Kind.CURRENT_COPY, g.generation());
                     // Written before V0019: the superseded copy's identity was only observed.
-                    case QUARANTINE_PENDING, UNRESOLVED -> classify(volume, op, g.storagePath(), noClaim, null, inv,
+                    case QUARANTINE_PENDING, UNRESOLVED -> classify(work, volume, op, g.storagePath(), noClaim, null, inv,
                             UnresolvedObjectRepository.Kind.DAMAGED_COPY, g.generation());
                     case QUARANTINED -> {
-                        classify(volume, op, g.quarantinePath(), id -> trustedMoveMatches(g.quarantinePath(), ledger, id),
+                        classify(work, volume, op, g.quarantinePath(), id -> trustedMoveMatches(g.quarantinePath(), ledger, id),
                                 Basis.QUARANTINE_MOVE, inv, UnresolvedObjectRepository.Kind.QUARANTINED_COPY, null);
                         inv.former.add(g.storagePath());
                     }
@@ -343,7 +394,7 @@ public final class DestructionProcessor {
             for (QuarantineRepository.Entry entry : ledger) {
                 inv.former.add(entry.sourcePath());
                 if (entry.state() == QuarantineRepository.State.QUARANTINED) {
-                    classify(volume, op, entry.quarantinePath(), id -> trustedMoveMatches(entry.quarantinePath(), ledger, id),
+                    classify(work, volume, op, entry.quarantinePath(), id -> trustedMoveMatches(entry.quarantinePath(), ledger, id),
                             Basis.QUARANTINE_MOVE, inv, UnresolvedObjectRepository.Kind.QUARANTINED_COPY, null);
                 } else if (entry.state() == QuarantineRepository.State.REMOVED) {
                     inv.former.add(entry.quarantinePath());
@@ -352,7 +403,7 @@ public final class DestructionProcessor {
             // Every other open record of this content or its operations (an unverified uncommitted copy, for one).
             for (UnresolvedObjectRepository.Entry u : openRecords(op)) {
                 if (!inv.deletable.containsKey(u.path()) && !inv.unresolved.containsKey(u.path())) {
-                    classify(volume, op, u.path(), noClaim, null, inv, u.kind(), u.generation());
+                    classify(work, volume, op, u.path(), noClaim, null, inv, u.kind(), u.generation());
                 }
             }
             // A location the content's bytes left (or were planned for) is owned by nothing now. Each is re-inspected:
@@ -361,7 +412,7 @@ public final class DestructionProcessor {
             // attests or releases it. An earlier look (a repair's inspection, a settled move) never substitutes.
             for (String location : List.copyOf(inv.former)) {
                 if (!inv.examined(location)) {
-                    classify(volume, op, location, noClaim, null, inv,
+                    classify(work, volume, op, location, noClaim, null, inv,
                             UnresolvedObjectRepository.Kind.OBJECT_AT_VACATED_LOCATION, null);
                 }
             }
@@ -373,12 +424,20 @@ public final class DestructionProcessor {
             // The inventory is complete; nothing below relies on it alone (fourth V0019 audit).
             ctx.faults().reach(FaultPoints.Point.AFTER_INVENTORY, op.operationId());
             for (Map.Entry<String, Authorization> d : inv.deletable.entrySet()) {
-                deleteAuthorized(volume, op, d.getKey(), d.getValue(), inv);
+                deleteAuthorized(work, volume, op, d.getKey(), d.getValue(), inv);
                 ctx.faults().reach(FaultPoints.Point.DURING_PHYSICAL_DELETE, op.operationId());
+            }
+            // What was deleted above was flushed there; whatever else counts as gone must be so durably too.
+            Set<Path> directories = new LinkedHashSet<>();
+            for (String location : inv.absent.keySet()) {
+                directories.add(QuarantineMoves.nearestDirectory(volume, location));
+            }
+            for (Path directory : directories) {
+                work.flushNames(directory);
             }
             ctx.faults().reach(FaultPoints.Point.BEFORE_RECONCILIATION, op.operationId());
         } catch (IOException e) {
-            incomplete(op, "Physical removal is incomplete (" + e.getClass().getSimpleName()
+            incomplete(work, op, "Physical removal is incomplete (" + e.getClass().getSimpleName()
                     + (e.getMessage() == null ? "" : ": " + e.getMessage())
                     + "). The File is retired; its bytes may still be on the volume. Retry from Operations.");
             return;
@@ -393,7 +452,7 @@ public final class DestructionProcessor {
         Set<String> empty = new LinkedHashSet<>();
         for (Map.Entry<String, Absent> c : toCheck.entrySet()) {
             try {
-                if (reconcile(volume, op, c.getKey(), c.getValue(), inv)) {
+                if (reconcile(work, volume, op, c.getKey(), c.getValue(), inv)) {
                     empty.add(c.getKey());
                 }
             } catch (IOException e) {
@@ -405,7 +464,7 @@ public final class DestructionProcessor {
         List<String> unexplained = new ArrayList<>();
         for (Map.Entry<String, Released> r : inv.released.entrySet()) {
             try {
-                if (stillTheReleasedObject(volume, op, r.getKey(), r.getValue(), inv)) {
+                if (stillTheReleasedObject(work, volume, op, r.getKey(), r.getValue(), inv)) {
                     unexplained.add(r.getKey());
                 }
             } catch (IOException e) {
@@ -426,7 +485,7 @@ public final class DestructionProcessor {
             } else {
                 why.append(" Retry from Operations.");
             }
-            incomplete(op, why.toString());
+            incomplete(work, op, why.toString());
             return;
         }
         List<Owned> release = owned;
@@ -436,7 +495,12 @@ public final class DestructionProcessor {
                 + (gone.size() - deletedNow.size()) + " location(s) verified already empty)"
                 + (unexplained.isEmpty() ? "" : "; objects an Administrator released as not this archive's were left "
                 + "untouched at " + String.join(", ", unexplained));
-        Boolean completed = ctx.tx().execute(status -> {
+        boolean completed = record(work, op, "the completion", () -> {
+            for (String location : gone) {
+                if (!Presence.probe(ctx, volume, location).verifiedAbsent()) {
+                    return false; // the transaction may have waited since the reconciliation
+                }
+            }
             Map<String, Object> set = new java.util.HashMap<>();
             set.put("outcome", "BYTES_REMOVED");
             if (!unexplained.isEmpty()) {
@@ -445,7 +509,6 @@ public final class DestructionProcessor {
             // V0019: every open record is at a location this pass emptied or verified empty; otherwise not complete.
             for (UnresolvedObjectRepository.Entry u : openRecords(op)) {
                 if (!gone.contains(u.path())) {
-                    status.setRollbackOnly();
                     return false;
                 }
                 // The record states what physically happened: deleted by this pass (by attestation or its location's
@@ -457,7 +520,6 @@ public final class DestructionProcessor {
                                 + (wasDeleted && u.attested() ? " as attested" : ""), null);
             }
             if (!ctx.operations().transition(op.operationId(), op.state(), OperationState.COMPLETED, detail, set)) {
-                status.setRollbackOnly();
                 return false;
             }
             // The removal is reconciled in one transaction: every record of a current copy is retired with it.
@@ -480,13 +542,13 @@ public final class DestructionProcessor {
             }
             return true;
         });
-        if (!Boolean.TRUE.equals(completed)) {
-            incomplete(op, "Physical removal is incomplete: an unresolved object appeared while it ran. Retry from Operations.");
+        if (!completed) {
+            incomplete(work, op, "Physical removal is incomplete: an unresolved object appeared while it ran. Retry from Operations.");
             return;
         }
         // The staged uploads kept as evidence of the stopped repairs' copies are no longer needed.
         for (Owned o : release) {
-            StagedUploads.removeAfterEnd(ctx, o.operationId());
+            StagedUploads.removeAfterEnd(ctx, work, o.operationId());
         }
     }
 
@@ -508,7 +570,7 @@ public final class DestructionProcessor {
      * one attested -> {@code deletable}; the object of a CONFIRMED release, exactly -> {@code released}; anything else
      * -> recorded as unresolved (once, with the identity observed now) and left.
      */
-    private void classify(ManagedVolume volume, FileOperation op, String location, java.util.function.Predicate<UnresolvedObjectRepository.Identity> identifies, Basis basis,
+    private void classify(Work work, ManagedVolume volume, FileOperation op, String location, java.util.function.Predicate<UnresolvedObjectRepository.Identity> identifies, Basis basis,
                           Inventory inv, UnresolvedObjectRepository.Kind kind, Integer generation) throws IOException {
         // Only verified absence counts as "nothing there"; an inaccessible location stops the pass (retried).
         ObjectIdentity.Observation seen = ObjectIdentity.observe(ctx, volume, location);
@@ -529,7 +591,7 @@ public final class DestructionProcessor {
                 inv.released.put(location, new Released(id, kind, generation));
                 return;
             }
-            UnresolvedObjectRepository.Entry u = open.orElseGet(() -> newRecord(volume, op, location, kind, generation, id));
+            UnresolvedObjectRepository.Entry u = open.orElseGet(() -> newRecord(work, volume, op, location, kind, generation, id));
             inv.unresolved.put(location, unresolvedReason(u, id) + "; an Administrator released the object recorded here "
                     + "earlier, but " + notIt + ", so nothing at this location is removed or accounted for without a new decision");
             return;
@@ -549,7 +611,7 @@ public final class DestructionProcessor {
             }
             return;
         }
-        UnresolvedObjectRepository.Entry u = newRecord(volume, op, location, kind, generation, id);
+        UnresolvedObjectRepository.Entry u = newRecord(work, volume, op, location, kind, generation, id);
         inv.unresolved.put(location, unresolvedReason(u, id));
     }
 
@@ -572,13 +634,13 @@ public final class DestructionProcessor {
      * @return true if the location is verified empty now
      * @throws Presence.InconclusiveException if it cannot be determined
      */
-    private boolean reconcile(ManagedVolume volume, FileOperation op, String location, Absent was, Inventory inv)
+    private boolean reconcile(Work work, ManagedVolume volume, FileOperation op, String location, Absent was, Inventory inv)
             throws IOException {
         ObjectIdentity.Observation seen = ObjectIdentity.observe(ctx, volume, location);
         if (seen.absent()) {
             return true;
         }
-        refuse(volume, op, location, was.kind(), was.generation(), seen.identity(), "an object appeared at " + location
+        refuse(work, volume, op, location, was.kind(), was.generation(), seen.identity(), "an object appeared at " + location
                 + " after destruction found it empty; it is not shown to be this content's copy", inv);
         return false;
     }
@@ -588,12 +650,12 @@ public final class DestructionProcessor {
      * it keeps the removal incomplete. The refusal is an operation event. A refused object never inherits an earlier
      * release (fifth V0019 audit): only classification, on its evidence, identifies a released object.
      */
-    private void refuse(ManagedVolume volume, FileOperation op, String location, UnresolvedObjectRepository.Kind kind,
+    private void refuse(Work work, ManagedVolume volume, FileOperation op, String location, UnresolvedObjectRepository.Kind kind,
                         Integer generation, UnresolvedObjectRepository.Identity id, String why, Inventory inv) {
         Optional<UnresolvedObjectRepository.Entry> open = ctx.unresolved().openAt(volume.volumeId(), location);
-        UnresolvedObjectRepository.Entry u = open.orElseGet(() -> newRecord(volume, op, location, kind, generation, id));
+        UnresolvedObjectRepository.Entry u = open.orElseGet(() -> newRecord(work, volume, op, location, kind, generation, id));
         inv.unresolved.put(location, why + " (unresolved object " + u.unresolvedId() + ")");
-        ctx.operations().note(op.operationId(), "not deleted: " + why + "; recorded as unresolved object " + u.unresolvedId());
+        note(work, op, "not deleted: " + why + "; recorded as unresolved object " + u.unresolvedId());
     }
 
     /**
@@ -640,11 +702,11 @@ public final class DestructionProcessor {
      * @return true if the released object is still there and is reported
      * @throws Presence.InconclusiveException if it cannot be determined
      */
-    private boolean stillTheReleasedObject(ManagedVolume volume, FileOperation op, String location, Released was,
+    private boolean stillTheReleasedObject(Work work, ManagedVolume volume, FileOperation op, String location, Released was,
                                            Inventory inv) throws IOException {
         ObjectIdentity.Observation seen = ObjectIdentity.observe(ctx, volume, location);
         if (seen.absent()) {
-            ctx.operations().note(op.operationId(), "the object an Administrator released at " + location
+            note(work, op, "the object an Administrator released at " + location
                     + " is no longer there (verified absent)");
             return false;
         }
@@ -652,22 +714,27 @@ public final class DestructionProcessor {
         if (change == null) {
             return true;
         }
-        refuse(volume, op, location, was.kind(), was.generation(), seen.identity(), "the object at " + location
+        refuse(work, volume, op, location, was.kind(), was.generation(), seen.identity(), "the object at " + location
                 + " is not the released object identified earlier in this pass (" + change + "); a release does not pass "
                 + "to a replacement", inv);
         return false;
     }
 
-    private UnresolvedObjectRepository.Entry newRecord(ManagedVolume volume, FileOperation op, String location,
+    private UnresolvedObjectRepository.Entry newRecord(Work work, ManagedVolume volume, FileOperation op, String location,
                                                        UnresolvedObjectRepository.Kind kind, Integer generation,
                                                        UnresolvedObjectRepository.Identity observed) {
         FileContent content = ctx.contents().find(op.contentId()).orElseThrow();
-        return ctx.unresolved().recordIfAbsent(new UnresolvedObjectRepository.NewEntry(
+        UnresolvedObjectRepository.Entry[] entry = new UnresolvedObjectRepository.Entry[1];
+        record(work, op, "an unresolved object", () -> {
+            entry[0] = ctx.unresolved().recordIfAbsent(new UnresolvedObjectRepository.NewEntry(
                 volume.volumeId(), location, content.contentId(),
                 // A generation is named only for its own storage location (quarantine paths name none).
                 generation, op.operationId(), kind, observed,
                 "Destruction " + op.operationId() + " found an object at " + location + " that it cannot identify as a copy "
                         + "of content " + content.contentId() + " (" + describe(kind) + "). It was left untouched."));
+            return true;
+        });
+        return entry[0];
     }
 
     private static String describe(UnresolvedObjectRepository.Kind kind) {
@@ -743,8 +810,11 @@ public final class DestructionProcessor {
      * has no portable "delete only if still this object". An object swapped in between them by a local writer
      * could still be deleted. These checks narrow that window; they do not close it.
      */
-    private void deleteAuthorized(ManagedVolume volume, FileOperation op, String location, Authorization auth, Inventory inv)
+    private void deleteAuthorized(Work work, ManagedVolume volume, FileOperation op, String location, Authorization auth, Inventory inv)
             throws IOException {
+        if (ctx.effects().owned()) {
+            record(work, op, "the deletion of an object", () -> true); // nothing is deleted unless this still holds
+        }
         ObjectIdentity.Observation seen = ObjectIdentity.observe(ctx, volume, location);
         if (seen.absent()) {
             // Gone meanwhile: nothing deleted; reconciliation checks it again and it is accounted as absent.
@@ -752,7 +822,7 @@ public final class DestructionProcessor {
             return;
         }
         if (seen.unidentifiable()) {
-            refuse(volume, op, location, auth.kind(), auth.generation(), null, "the object at " + location
+            refuse(work, volume, op, location, auth.kind(), auth.generation(), null, "the object at " + location
                     + " is not a plain file", inv);
             return;
         }
@@ -763,15 +833,21 @@ public final class DestructionProcessor {
             broken = "the object at " + location + " is no longer the one identified for deletion (" + changed + ")";
         }
         if (broken != null) {
-            refuse(volume, op, location, auth.kind(), auth.generation(), seen.identity(), broken, inv);
+            refuse(work, volume, op, location, auth.kind(), auth.generation(), seen.identity(), broken, inv);
             return;
         }
-        SafeFiles.clearReadOnly(p);
-        SafeFiles.withSharingRetry(() -> {
-            Files.delete(p);
+        work.protection(() -> {
+            SafeFiles.clearReadOnly(p);
             return null;
         });
-        SafeFiles.flushDirectory(p.getParent());
+        work.storage(p, () -> {
+            SafeFiles.withSharingRetry(() -> {
+                Files.delete(p);
+                return null;
+            });
+            work.flushNames(p.getParent());
+            return null;
+        });
         inv.deleted.add(location);
     }
 
@@ -809,13 +885,16 @@ public final class DestructionProcessor {
         };
     }
 
-    private void incomplete(FileOperation op, String message) {
+    /** Rests on nothing but the destruction's own row, so it is recorded whatever else has changed. */
+    private void incomplete(Work work, FileOperation op, String message) {
         log.warn("Destruction {}: {}", op.operationId(), message);
-        if (op.state() == OperationState.CLEANUP_PENDING) {
-            ctx.operations().transition(op.operationId(), OperationState.CLEANUP_PENDING, OperationState.CLEANUP_INCOMPLETE,
-                    message, Map.of("message", message));
-        } else {
+        work.apply("the incomplete removal of destruction " + op.operationId(), () -> {
+            if (op.state() == OperationState.CLEANUP_PENDING) {
+                return ctx.operations().transition(op.operationId(), OperationState.CLEANUP_PENDING,
+                        OperationState.CLEANUP_INCOMPLETE, message, Map.of("message", message));
+            }
             ctx.operations().note(op.operationId(), message);
-        }
+            return true;
+        });
     }
 }

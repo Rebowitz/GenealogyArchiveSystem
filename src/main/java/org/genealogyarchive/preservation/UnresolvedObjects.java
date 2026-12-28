@@ -362,17 +362,32 @@ public final class UnresolvedObjects {
      *   <li>in a transaction holding the record's row lock, if it is still open.</li>
      * </ul>
      *
-     * @param operationLockHeld whether the caller already holds the lock of {@code u.operationId()}
+     * <p>The absence is also made durable before it is recorded (GAS-P4-044): the object may have been deleted by a destruction
+     * whose flush failed.
+     *
      * @return true if the record is now closed as ABSENT
      */
     static boolean closeIfVerifiedAbsent(PreservationContext ctx, ManagedVolume volume, UnresolvedObjectRepository.Entry u,
-                                         String how, boolean operationLockHeld) {
-        Optional<Work> begun = operationLockHeld ? Optional.of(ctx.effects().cleanupOf(u.operationId()))
-                : ctx.effects().begin(u.operationId());
+                                         String how) {
+        Optional<Work> begun = ctx.effects().begin(u.operationId());
         if (begun.isEmpty()) {
             return false;
         }
         try (Work work = begun.get()) {
+            return closeWithin(ctx, work, volume, u, how);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /**
+     * The same within work that already includes the record's operation.
+     *
+     * @throws IOException if absence could not be determined or made durable: the caller must not go on as if it had been
+     */
+    static boolean closeWithin(PreservationContext ctx, Work work, ManagedVolume volume, UnresolvedObjectRepository.Entry u,
+                               String how) throws IOException {
+        try {
             if (!ctx.quarantine().intendedFrom(u.volumeId(), u.path()).isEmpty()) {
                 return false;
             }
@@ -381,6 +396,7 @@ public final class UnresolvedObjects {
                 if (!Presence.probe(ctx, volume, u.path()).verifiedAbsent()) {
                     return false;
                 }
+                QuarantineMoves.flushAbsence(work, volume, u.path());
                 ctx.faults().reach(FaultPoints.Point.BEFORE_ABSENCE_RECORDED, u.operationId());
                 return work.applyWith(what, LocationClaims.concerned(ctx, u.volumeId(), u.path()), () -> {
                     lockConcerned(ctx, work, u);
@@ -394,8 +410,6 @@ public final class UnresolvedObjects {
                     return true;
                 });
             });
-        } catch (IOException e) {
-            return false;
         } catch (RefusedException e) {
             log.warn("The record of the object that was at {} stays open: {}", u.path(), e.getMessage());
             return false;

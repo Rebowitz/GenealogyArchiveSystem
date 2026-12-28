@@ -3,10 +3,10 @@ package org.genealogyarchive.data.ownership;
 import org.genealogyarchive.data.OperationLocks;
 import org.genealogyarchive.data.Transactions;
 import org.genealogyarchive.preservation.DestructionProcessor;
+import org.genealogyarchive.preservation.FileService;
 import org.genealogyarchive.preservation.IngestionService;
 import org.genealogyarchive.preservation.IntegrityService;
 import org.genealogyarchive.preservation.OperationAdminService;
-import org.genealogyarchive.preservation.OperationEffects.UnconvertedPathException;
 import org.genealogyarchive.preservation.OperationProcessor;
 import org.genealogyarchive.preservation.PreservationContext;
 import org.genealogyarchive.preservation.RecoveryService;
@@ -17,15 +17,22 @@ import javax.sql.DataSource;
 import java.lang.reflect.Proxy;
 
 /**
- * Test-only assembly of the product's converted preservation services over durable ownership (Gate C increments C9, C11):
- * ingest, repair, quarantine, recovery, administration, unresolved objects and integrity. It has no File service, and
- * destruction (Group 4) refuses. What those need, the advisory lock and the
- * ordinary transaction of {@link PreservationContext}, refuses here, so a converted service cannot fall back on them, and
- * the destruction processor that recovery is given can start nothing.
+ * Test-only assembly of the product's converted preservation services over durable ownership (Gate C increments C9, C11,
+ * C12): ingest, repair, quarantine, recovery, administration, unresolved objects, integrity and destruction. The advisory lock
+ * and the ordinary transaction of {@link PreservationContext} refuse here, so a converted service cannot fall back on them. Of
+ * the File service only {@code destroy} and {@code download} are converted; what else it does needs that transaction.
  */
 record IsolatedPreservation(PreservationContext context, IngestionService ingestion, RepairService repair,
                             OperationProcessor processor, RecoveryService recovery, OperationAdminService operations,
-                            UnresolvedObjects unresolved, IntegrityService integrity) {
+                            UnresolvedObjects unresolved, IntegrityService integrity,
+                            DestructionProcessor destruction, FileService files) {
+
+    /** A converted service used what works without ownership. Nothing was done. */
+    static final class UnconvertedPathException extends IllegalStateException {
+        UnconvertedPathException(String path) {
+            super("Refused: " + path + " is not converted to durable ownership; nothing was done");
+        }
+    }
 
     /** @param product a context on the DataSource the effects use */
     static IsolatedPreservation over(PreservationContext product, OwnedOperationEffects effects) {
@@ -42,8 +49,9 @@ record IsolatedPreservation(PreservationContext context, IngestionService ingest
                 product.jobs(), product.roots(), product.settings(), product.clock(), product.faults(), effects);
         IngestionService ingestion = new IngestionService(ctx);
         OperationProcessor processor = new OperationProcessor(ctx);
+        DestructionProcessor destruction = new DestructionProcessor(ctx);
         return new IsolatedPreservation(ctx, ingestion, new RepairService(ctx, ingestion), processor,
-                new RecoveryService(ctx, processor, new DestructionProcessor(ctx)), new OperationAdminService(ctx),
-                new UnresolvedObjects(ctx), new IntegrityService(ctx));
+                new RecoveryService(ctx, processor, destruction), new OperationAdminService(ctx),
+                new UnresolvedObjects(ctx), new IntegrityService(ctx), destruction, new FileService(ctx));
     }
 }

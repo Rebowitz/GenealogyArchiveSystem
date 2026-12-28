@@ -163,10 +163,10 @@ class ArchitectureTest {
             .should().implement(OperationEffects.class)
             .orShould().implement(OperationEffects.Work.class);
 
-    /** Everything over {@link OperationEffects}. The File service and destruction are not converted. */
+    /** Everything over {@link OperationEffects}. Of the File service only the intent of a destruction is converted (C12). */
     private static final String CONVERTED = "OperationProcessor|OperationCopies|ContentIo|IngestionService|RepairService"
             + "|RecoveryService|StagedUploads|QuarantineMoves|UnresolvedObjects|OperationAdminService|IntegrityService"
-            + "|LocationClaims|ContentChanges|BoundedAttempts";
+            + "|LocationClaims|ContentChanges|BoundedAttempts|DestructionProcessor";
 
     /** Gate C increment C11: converted code has no way around its effects to the advisory lock or an ordinary transaction. */
     @ArchTest

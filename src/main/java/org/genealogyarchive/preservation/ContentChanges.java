@@ -13,8 +13,9 @@ import java.util.function.Predicate;
  * makes them as accepted. With durable ownership (contract s.5.4.2, s.5.8; F5-3) the content row is locked, every unfinished
  * operation on the content takes part, and nothing is changed unless the content and the object are still as observed.
  *
- * <p>An unfinished destruction always refuses: whether its removal tolerates such a change is settled only with the conversion
- * of destruction (Group 4).
+ * <p>Beside an unfinished destruction nothing is changed (Gate C increment C12): its removal rests on the content's records and
+ * on the protection and identity of its objects as it found them, and it reconciles a recorded absence itself. Both sides decide
+ * under the content's lock, so either this change commits first and the destruction sees it, or the destruction is seen here.
  */
 final class ContentChanges {
 
@@ -54,7 +55,7 @@ final class ContentChanges {
         for (FileOperation op : operations) {
             if (op.kind() == OperationKind.DESTROY) {
                 throw new RefusedException("Destruction " + op.operationId() + " of content " + contentId + " is not finished; "
-                        + "changes beside it are not yet shown to be safe (Group 4)");
+                        + "nothing else is changed beside it");
             }
         }
         return operations.stream().map(FileOperation::operationId).toList();

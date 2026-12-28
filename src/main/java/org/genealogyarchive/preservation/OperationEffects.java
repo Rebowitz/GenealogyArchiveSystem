@@ -10,11 +10,12 @@ import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
- * How the preservation services act on a file operation (Architecture C contract s.5; Gate C increments C9, C11): who may
+ * How the preservation services act on a file operation (Architecture C contract s.5; Gate C increments C9, C11, C12): who may
  * act, in which transactions the results are recorded, and when the work has ended.
  *
  * <p>The product has one implementation, {@link AdvisoryEffects}: the accepted advisory lock and ordinary transactions.
@@ -36,19 +37,20 @@ public interface OperationEffects {
     Work beginReceiving(NewOperation operation, String detail);
 
     /**
-     * Work on an operation by a destruction, or the removal of the staged upload of one that a destruction has just ended.
-     * The caller sees to it that nobody else works on the operation, as accepted; nothing is acquired here.
+     * One transaction that creates an operation and also changes others and what belongs to them: the intent of a destruction
+     * (contract s.5.4.2). With durable ownership {@code others} take part, from before the transaction until the end of the
+     * returned work, and the new operation is owned from its insertion.
      *
-     * @throws UnconvertedPathException if work rests on durable ownership; nothing was done
+     * @param change records the operation through the {@link Creation}, exactly once; if it throws, nothing was recorded
+     * @return work on the new operation, with {@code others} taking part ({@link Work#part})
+     * @throws RefusedException if someone else may be working on one of {@code others}; nothing was done
      */
-    Work cleanupOf(UUID operationId);
+    Work beginCreating(String what, UUID operationId, Collection<UUID> others, Consumer<Creation> change);
 
-    /**
-     * Called before the first effect of a path that has not been converted to durable ownership.
-     *
-     * @throws UnconvertedPathException if work rests on durable ownership; nothing was done
-     */
-    void requireUnowned(String path);
+    /** The running transaction of {@link #beginCreating}. */
+    interface Creation extends Scope {
+        void insert(NewOperation operation, String detail);
+    }
 
     /**
      * One transaction about stored content that no operation is the subject of (integrity, recovery; contract s.5.4.2). It
@@ -78,13 +80,6 @@ public interface OperationEffects {
         }
     }
 
-    /** The path would act without the ownership its effects need. */
-    final class UnconvertedPathException extends IllegalStateException {
-        public UnconvertedPathException(String path) {
-            super("Refused: " + path + " is not converted to durable ownership; nothing was done");
-        }
-    }
-
     /** What a running transaction covers. */
     interface Scope {
 
@@ -104,8 +99,23 @@ public interface OperationEffects {
      */
     interface Work extends Scope, AutoCloseable {
 
-        /** The operation this is work on. It gives no authority over any other. */
+        /** The operation this is work on. It gives no authority over any other, except one that takes part. */
         UUID operationId();
+
+        /**
+         * Lets other operations take part until the end of this work: nobody else works on them meanwhile. With durable
+         * ownership every later transaction of this work covers all of them, and if this work cannot be ended properly (see
+         * {@link #close}), none of them is given up.
+         *
+         * @return the first one that someone else may be working on; then none was added
+         */
+        Optional<UUID> alsoTake(Collection<UUID> others);
+
+        /**
+         * This work, acting on an operation that takes part. Its end is the end of this work: closing it does nothing. In the
+         * product that nobody else works on the operation is for the caller to see to, as accepted.
+         */
+        Work part(UUID operationId);
 
         /**
          * One transaction. It commits if {@code change} returns true, and rolls back if it returns false or throws.
@@ -115,8 +125,8 @@ public interface OperationEffects {
         boolean apply(String what, BooleanSupplier change);
 
         /**
-         * As {@link #apply}, for a change that also touches the rows of {@code others}. With durable ownership each of them is
-         * acquired for this transaction, and given up after it. {@code change} determines the operations again under its locks
+         * As {@link #apply}, for a change that also touches the rows of {@code others}. With durable ownership each of them that
+         * does not take part already is acquired for this transaction, and given up after it. {@code change} determines the operations again under its locks
          * and passes them to {@link #requireTakingPart}.
          *
          * @throws ChangedException if one was not among {@code others}

@@ -4,11 +4,16 @@ import org.genealogyarchive.platform.HostPlatform;
 import org.genealogyarchive.platform.SafeFiles;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.AbstractPlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionStatus;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -20,7 +25,25 @@ class AdvisoryEffectsTest {
     @TempDir
     Path temp;
 
-    private final OperationEffects.Work work = new AdvisoryEffects(null, null, null).cleanupOf(UUID.randomUUID());
+    private final OperationEffects.Work work = new AdvisoryEffects(null,
+            new TransactionTemplate(new AbstractPlatformTransactionManager() {
+                @Override
+                protected Object doGetTransaction() {
+                    return this;
+                }
+
+                @Override
+                protected void doBegin(Object transaction, TransactionDefinition definition) {
+                }
+
+                @Override
+                protected void doCommit(DefaultTransactionStatus status) {
+                }
+
+                @Override
+                protected void doRollback(DefaultTransactionStatus status) {
+                }
+            }), null).beginCreating("nothing", UUID.randomUUID(), List.of(), creation -> { });
 
     @Test
     void anExistingCopyIsForcedWithoutBeingChanged() throws IOException {

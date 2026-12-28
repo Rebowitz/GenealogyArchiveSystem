@@ -135,8 +135,7 @@ final class QuarantineMoves {
         if (contentId != null) {
             ContentState state = ctx.contents().lock(contentId).map(FileContent::state).orElse(null);
             if (state == ContentState.DESTROY_PENDING || state == ContentState.DESTROYED) {
-                throw new RefusedException("Content " + contentId + " is being destroyed; its copies are left to the destruction "
-                        + "(Group 4)");
+                throw new RefusedException("Content " + contentId + " is being destroyed; its copies are left to the destruction");
             }
         }
         LocationClaims.requireNoOtherClaim(ctx, volumeId, source, operationId);
@@ -491,12 +490,25 @@ final class QuarantineMoves {
     private static void flushBothEnds(Work work, ManagedVolume volume, QuarantineRepository.Entry entry, Path destination)
             throws IOException {
         work.flushNames(destination.getParent());
+        flushAbsence(work, volume, entry.sourcePath());
+    }
+
+    /**
+     * Makes durable that nothing is at {@code location} any more, whoever removed it (GAS-P4-044): seeing it empty does not show
+     * that a flush which failed or was never reached has happened since. If its directory is gone too, what is flushed is the
+     * nearest one that is still there.
+     */
+    static void flushAbsence(Work work, ManagedVolume volume, String location) throws IOException {
+        work.flushNames(nearestDirectory(volume, location));
+    }
+
+    static Path nearestDirectory(ManagedVolume volume, String location) {
         Path root = volume.root();
-        Path directory = PortableRelativePath.of(entry.sourcePath()).toNative(root).getParent();
+        Path directory = PortableRelativePath.of(location).toNative(root).getParent();
         while (!directory.equals(root) && Files.notExists(directory, LinkOption.NOFOLLOW_LINKS)) {
             directory = directory.getParent();
         }
-        work.flushNames(directory);
+        return directory;
     }
 
     /** Recovery: settles every unconfirmed move whose volume is available. @return entries settled */

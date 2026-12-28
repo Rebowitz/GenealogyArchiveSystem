@@ -26,11 +26,14 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -81,6 +84,8 @@ final class OwnedOperationEffects implements OperationEffects {
     /** From here on this process ends work as if it had died: its tokens stay, and only its database sessions end. */
     volatile boolean died;
     volatile BeforeTransaction beforeTransaction = what -> { };
+    /** Runs in the transaction of {@link #beginCreating}, after its work and before its COMMIT. */
+    volatile Runnable duringCreation = () -> { };
     volatile BeforeStorage beforeStorage = (operation, subject) -> { };
     volatile BeforeDurability beforeDurability = (operation, path) -> { };
     /**
@@ -133,17 +138,41 @@ final class OwnedOperationEffects implements OperationEffects {
     }
 
     @Override
-    public Work cleanupOf(UUID operationId) {
-        throw new UnconvertedPathException("work or cleanup under the exclusion of a destruction");
-    }
+    public Work beginCreating(String what, UUID operationId, Collection<UUID> others, Consumer<Creation> change) {
+        beforeTransaction.at(what);
+        List<EffectInterval> joined = join(others);
+        try {
+            EffectInterval created = effects.<Void>create(what, joined, operationId, owner, (operations, creation) -> {
+                change.accept(new Creation() {
+                    @Override
+                    public void insert(NewOperation operation, String detail) {
+                        creation.insert(operation, detail);
+                    }
 
-    @Override
-    public void requireUnowned(String path) {
-        throw new UnconvertedPathException(path);
+                    @Override
+                    public void requireTakingPart(Supplier<? extends Collection<UUID>> concerned) {
+                        operations.require(concerned.get());
+                    }
+
+                    @Override
+                    public void protection(SafeFiles.IoAction<?> action) {
+                        throw new IllegalStateException("The creation of an operation changes no object");
+                    }
+                });
+                duringCreation.run();
+                return null;
+            }).interval();
+            OwnedWork work = new OwnedWork(created);
+            joined.forEach(i -> work.held.put(i.operationId(), i));
+            return work;
+        } catch (RuntimeException e) {
+            giveUp(joined);
+            throw e instanceof LateOperationException ? new ChangedException(e.getMessage()) : e;
+        }
     }
 
     /**
-     * Acquires or reclaims each operation, in UUID order, for one transaction.
+     * Acquires or reclaims each operation, in UUID order.
      *
      * @throws RefusedException if one of them carries a token or is busy; what was acquired is given up again
      */
@@ -159,13 +188,13 @@ final class OwnedOperationEffects implements OperationEffects {
             }
             return joined;
         } catch (RuntimeException e) {
-            part(joined);
+            giveUp(joined);
             throw e;
         }
     }
 
     /** Nothing but the transaction was done under these intervals, so they end with it, unless its outcome is unknown. */
-    private void part(List<EffectInterval> joined) {
+    private void giveUp(List<EffectInterval> joined) {
         for (EffectInterval interval : joined) {
             try {
                 effects.release(interval);
@@ -225,7 +254,7 @@ final class OwnedOperationEffects implements OperationEffects {
         } catch (LateOperationException e) {
             throw new ChangedException(e.getMessage());
         } finally {
-            part(joined);
+            giveUp(joined);
         }
     }
 
@@ -278,8 +307,10 @@ final class OwnedOperationEffects implements OperationEffects {
         }
     }
 
+    /** Work under one or more intervals: that of its own operation and those of the operations taking part. */
     private final class OwnedWork implements Work {
         private final EffectInterval interval;
+        private final Map<UUID, EffectInterval> held = new LinkedHashMap<>();
         /** Physical effects that did not return; a later one at the same path settles them. */
         private final Set<Path> unsettled = new HashSet<>();
         /** Failed durability and unrecorded effects; nothing settles them within this interval. */
@@ -288,6 +319,7 @@ final class OwnedOperationEffects implements OperationEffects {
 
         private OwnedWork(EffectInterval interval) {
             this.interval = interval;
+            this.held.put(interval.operationId(), interval);
         }
 
         @Override
@@ -296,9 +328,42 @@ final class OwnedOperationEffects implements OperationEffects {
         }
 
         @Override
+        public Optional<UUID> alsoTake(Collection<UUID> others) {
+            requireAuthority();
+            List<EffectInterval> taken = new ArrayList<>();
+            for (UUID id : LockSequence.ordered(others)) {
+                if (held.containsKey(id)) {
+                    continue;
+                }
+                try {
+                    Acquisition a = take(id);
+                    if (a instanceof Refused r && r.reason() != Refusal.INSTALLATION_NOT_READY) {
+                        LOG.info("Operation {} does not take part: {}", id, r.reason());
+                        giveUp(taken);
+                        return Optional.of(id);
+                    }
+                    taken.add(acquired(id, a));
+                } catch (RuntimeException e) {
+                    giveUp(taken);
+                    throw e;
+                }
+            }
+            taken.forEach(i -> held.put(i.operationId(), i));
+            return Optional.empty();
+        }
+
+        @Override
+        public Work part(UUID operationId) {
+            if (!held.containsKey(operationId)) {
+                throw new IllegalStateException("Operation " + operationId + " does not take part in this work");
+            }
+            return new Part(this, operationId);
+        }
+
+        @Override
         public boolean apply(String what, BooleanSupplier change) {
             beforeTransaction.at(what);
-            return with(what, List.of(interval), change);
+            return with(what, List.copyOf(held.values()), change);
         }
 
         private boolean with(String what, List<EffectInterval> intervals, BooleanSupplier change) {
@@ -316,15 +381,15 @@ final class OwnedOperationEffects implements OperationEffects {
         public boolean applyWith(String what, Collection<UUID> others, BooleanSupplier change) {
             beforeTransaction.at(what);
             interval.requireOpen(what);
-            List<EffectInterval> joined = join(others.stream().filter(id -> !id.equals(interval.operationId())).toList());
+            List<EffectInterval> joined = join(others.stream().filter(id -> !held.containsKey(id)).toList());
             try {
                 List<EffectInterval> all = new ArrayList<>(joined);
-                all.add(interval);
+                all.addAll(held.values());
                 return with(what, all, change);
             } catch (LateOperationException e) {
                 throw new ChangedException(e.getMessage()); // rolled back
             } finally {
-                part(joined);
+                giveUp(joined);
             }
         }
 
@@ -335,10 +400,14 @@ final class OwnedOperationEffects implements OperationEffects {
 
         @Override
         public <T> T storage(Path subject, SafeFiles.IoAction<T> action) throws IOException {
+            return storage(interval.operationId(), subject, action);
+        }
+
+        private <T> T storage(UUID operationId, Path subject, SafeFiles.IoAction<T> action) throws IOException {
             requireAuthority();
             boolean before = !unsettled.add(subject);
             try {
-                beforeStorage.at(interval.operationId(), subject);
+                beforeStorage.at(operationId, subject);
                 T result = action.run();
                 unsettled.remove(subject);
                 return result;
@@ -354,10 +423,10 @@ final class OwnedOperationEffects implements OperationEffects {
             }
         }
 
-        private void durable(Path path, SafeFiles.IoAction<?> action) throws IOException {
+        private void durable(UUID operationId, Path path, SafeFiles.IoAction<?> action) throws IOException {
             boolean established = false;
             try {
-                beforeDurability.at(interval.operationId(), path);
+                beforeDurability.at(operationId, path);
                 action.run();
                 established = true;
             } finally {
@@ -369,7 +438,11 @@ final class OwnedOperationEffects implements OperationEffects {
 
         @Override
         public void force(Path file, FileChannel channel) throws IOException {
-            durable(file, () -> {
+            force(interval.operationId(), file, channel);
+        }
+
+        private void force(UUID operationId, Path file, FileChannel channel) throws IOException {
+            durable(operationId, file, () -> {
                 channel.force(true);
                 return null;
             });
@@ -377,7 +450,11 @@ final class OwnedOperationEffects implements OperationEffects {
 
         @Override
         public void flushNames(Path directory) throws IOException {
-            durable(directory, () -> {
+            flushNames(interval.operationId(), directory);
+        }
+
+        private void flushNames(UUID operationId, Path directory) throws IOException {
+            durable(operationId, directory, () -> {
                 SafeFiles.flushDirectory(directory);
                 return null;
             });
@@ -385,7 +462,11 @@ final class OwnedOperationEffects implements OperationEffects {
 
         @Override
         public void settleContent(Path file) throws IOException {
-            durable(file, () -> {
+            settleContent(interval.operationId(), file);
+        }
+
+        private void settleContent(UUID operationId, Path file) throws IOException {
+            durable(operationId, file, () -> {
                 SafeFiles.forceExisting(file);
                 return null;
             });
@@ -398,7 +479,7 @@ final class OwnedOperationEffects implements OperationEffects {
         }
 
         private void requireAuthority() {
-            interval.requireOpen("a change of the filesystem");
+            held.values().forEach(i -> i.requireOpen("a change of the filesystem"));
             if (lifecycle.stopped()) {
                 throw new EffectRefusedException("Refused: the identity of this process is no longer admitted");
             }
@@ -409,21 +490,89 @@ final class OwnedOperationEffects implements OperationEffects {
             kept.add("not recorded: " + subject);
         }
 
+        /** All or none: what is unsettled may concern any of the operations. */
         @Override
         public void close() {
-            if (unsettled.isEmpty() && kept.isEmpty() && !died) {
-                try {
-                    if (!(effects.release(interval) instanceof Released)) {
-                        LOG.warn("The release of operation {} is not established", interval.operationId());
-                    }
-                    return;
-                } catch (RuntimeException e) {
-                    LOG.warn("Operation {} keeps its token for recovery: {}", interval.operationId(), e.getMessage());
-                }
-            } else {
-                LOG.warn("Operation {} keeps its token for recovery; unsettled: {}; {}", interval.operationId(), unsettled, kept);
+            boolean settled = unsettled.isEmpty() && kept.isEmpty() && !died;
+            if (!settled) {
+                LOG.warn("Operations {} keep their tokens for recovery; unsettled: {}; {}", held.keySet(), unsettled, kept);
             }
-            effects.withdraw(interval);
+            for (EffectInterval i : held.values()) {
+                if (settled) {
+                    try {
+                        if (!(effects.release(i) instanceof Released)) {
+                            LOG.warn("The release of operation {} is not established", i.operationId());
+                        }
+                        continue;
+                    } catch (RuntimeException e) {
+                        LOG.warn("Operation {} keeps its token for recovery: {}", i.operationId(), e.getMessage());
+                    }
+                }
+                effects.withdraw(i);
+            }
+        }
+    }
+
+    /** The same work acting on an operation that takes part; it has no authority and no memory of its own. */
+    private record Part(OwnedWork whole, UUID operationId) implements Work {
+        @Override
+        public Optional<UUID> alsoTake(Collection<UUID> others) {
+            return whole.alsoTake(others);
+        }
+
+        @Override
+        public Work part(UUID other) {
+            return whole.part(other);
+        }
+
+        @Override
+        public boolean apply(String what, BooleanSupplier change) {
+            return whole.apply(what, change);
+        }
+
+        @Override
+        public boolean applyWith(String what, Collection<UUID> others, BooleanSupplier change) {
+            return whole.applyWith(what, others, change);
+        }
+
+        @Override
+        public void requireTakingPart(Supplier<? extends Collection<UUID>> operations) {
+            whole.requireTakingPart(operations);
+        }
+
+        @Override
+        public <T> T storage(Path subject, SafeFiles.IoAction<T> action) throws IOException {
+            return whole.storage(operationId, subject, action);
+        }
+
+        @Override
+        public void force(Path file, FileChannel channel) throws IOException {
+            whole.force(operationId, file, channel);
+        }
+
+        @Override
+        public void flushNames(Path directory) throws IOException {
+            whole.flushNames(operationId, directory);
+        }
+
+        @Override
+        public void settleContent(Path file) throws IOException {
+            whole.settleContent(operationId, file);
+        }
+
+        @Override
+        public void protection(SafeFiles.IoAction<?> action) throws IOException {
+            whole.protection(action);
+        }
+
+        @Override
+        public void unrecorded(Path subject) {
+            whole.unrecorded(subject);
+        }
+
+        @Override
+        public void close() {
+            // Ends with the whole.
         }
     }
 }

@@ -19,13 +19,9 @@ final class StagedUploads {
     private StagedUploads() {
     }
 
-    /** Removal by destruction, which has just ended the operation. */
-    static void removeAfterEnd(PreservationContext ctx, UUID operationId) {
-        ctx.staging().ifPresent(staging -> {
-            try (OperationEffects.Work work = ctx.effects().cleanupOf(operationId)) {
-                remove(ctx, work, operationId, staging);
-            }
-        });
+    /** Removal by destruction, which has just ended the operation; the operation takes part in {@code destruction}. */
+    static void removeAfterEnd(PreservationContext ctx, OperationEffects.Work destruction, UUID operationId) {
+        ctx.staging().ifPresent(staging -> remove(ctx, destruction.part(operationId), operationId, staging));
     }
 
     /** @return false if the removal is not established, so nothing was recorded and it is still pending */

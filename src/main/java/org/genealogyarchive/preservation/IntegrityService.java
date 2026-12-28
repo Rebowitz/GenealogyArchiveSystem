@@ -332,7 +332,7 @@ public final class IntegrityService {
             // Closed only on verified absence, under the record's lifecycle (its operation's lock, no move in
             // progress from it); present, undeterminable, or busy, it stays unresolved.
             if (!UnresolvedObjects.closeIfVerifiedAbsent(ctx, volume.get(), u, "nothing was at " + u.path()
-                    + " when integrity scan " + scanId + " checked", false)) {
+                    + " when integrity scan " + scanId + " checked")) {
                 counts[2]++;
             }
         }

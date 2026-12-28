@@ -9,10 +9,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.Collection;
+import java.util.Deque;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -42,18 +46,20 @@ public final class AdvisoryEffects implements OperationEffects {
 
     @Override
     public Optional<Work> begin(UUID operationId) {
-        return locks.tryLock(LOCK, operationId).map(held -> new AdvisoryWork(operationId, held::close));
+        return locks.tryLock(LOCK, operationId).map(held -> new AdvisoryWork(operationId, held));
     }
 
     @Override
     public Work beginReceiving(NewOperation operation, String detail) {
         operations.insert(operation, detail);
-        return new AdvisoryWork(operation.operationId(), () -> { });
+        return new AdvisoryWork(operation.operationId());
     }
 
+    /** The locks of the operations concerned are taken by {@code change} itself, for the transaction only, as accepted. */
     @Override
-    public Work cleanupOf(UUID operationId) {
-        return new AdvisoryWork(operationId, () -> { });
+    public Work beginCreating(String what, UUID operationId, Collection<UUID> others, Consumer<Creation> change) {
+        tx.executeWithoutResult(status -> change.accept(new AdvisoryCreation()));
+        return new AdvisoryWork(operationId);
     }
 
     /** The accepted coordination of integrity and recovery: compare-and-set on the content's state, no lock. */
@@ -72,11 +78,6 @@ public final class AdvisoryEffects implements OperationEffects {
         }));
     }
 
-    @Override
-    public void requireUnowned(String path) {
-        // Every path of the product is unowned.
-    }
-
     private static class AdvisoryScope implements Scope {
         @Override
         public void requireTakingPart(Supplier<? extends Collection<UUID>> others) {
@@ -89,13 +90,33 @@ public final class AdvisoryEffects implements OperationEffects {
         }
     }
 
+    private final class AdvisoryCreation extends AdvisoryScope implements Creation {
+        @Override
+        public void insert(NewOperation operation, String detail) {
+            operations.insert(operation, detail);
+        }
+    }
+
     private final class AdvisoryWork extends AdvisoryScope implements Work {
         private final UUID operationId;
-        private final Runnable end;
+        private final Deque<OperationLocks.Held> locked = new ArrayDeque<>();
 
-        private AdvisoryWork(UUID operationId, Runnable end) {
+        private AdvisoryWork(UUID operationId, OperationLocks.Held... held) {
             this.operationId = operationId;
-            this.end = end;
+            this.locked.addAll(List.of(held));
+        }
+
+        /** All of their locks are held together on one pooled connection, however many there are. */
+        @Override
+        public Optional<UUID> alsoTake(Collection<UUID> others) {
+            OperationLocks.AllOrBusy taken = locks.tryLockAll(LOCK, others);
+            taken.held().ifPresent(locked::push);
+            return taken.busy();
+        }
+
+        @Override
+        public Work part(UUID other) {
+            return new AdvisoryWork(other);
         }
 
         @Override
@@ -140,7 +161,9 @@ public final class AdvisoryEffects implements OperationEffects {
 
         @Override
         public void close() {
-            end.run();
+            while (!locked.isEmpty()) {
+                locked.pop().close();
+            }
         }
     }
 }
