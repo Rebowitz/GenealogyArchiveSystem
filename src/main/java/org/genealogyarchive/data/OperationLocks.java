@@ -8,7 +8,9 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.util.HashSet;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -129,7 +131,7 @@ public final class OperationLocks {
      */
     public Optional<Held> tryLock(String namespace, UUID id) {
         String key = key(namespace, id);
-        Connection c = acquire(key);
+        Connection c = acquire(null, key);
         return c == null ? Optional.empty() : Optional.of(() -> release(c, key));
     }
 
@@ -196,13 +198,100 @@ public final class OperationLocks {
      * @return the held lock, or empty if another process holds it
      */
     public Optional<SessionHeld> tryLockSession(String namespace, UUID id) {
-        String key = key(namespace, id);
-        Connection c = acquire(key);
-        if (c == null) {
-            return Optional.empty();
+        return session().tryLock(namespace, id);
+    }
+
+    /** Starts empty: it takes a connection with its first lock and returns it with its last one. */
+    public LockingSession session() {
+        return new LockingSession();
+    }
+
+    /** A connection as {@link LockingSession} holds it. Once unusable, no call is made on it any more. */
+    private static final class Checkout {
+        private final Connection connection;
+        private final Set<String> keys = new HashSet<>();
+        private boolean usable = true;
+
+        private Checkout(Connection connection) {
+            this.connection = connection;
         }
-        return Optional.of(new SessionHeld() {
-            private boolean contaminated;
+    }
+
+    /**
+     * Any number of {@link SessionHeld} locks held together in one database session, so on <b>one</b> pooled connection
+     * (finding 90-01), and released one by one. For use by one thread at a time.
+     *
+     * <p>If the state of that session is no longer known (a lock request or an unlock without an answer, a contaminated
+     * transaction), the connection is excluded as for a single lock, and with it go all locks held in it: their
+     * {@link SessionHeld#close()} then does nothing. The next lock is taken in a new session. So a holder must not rely on a
+     * lock beyond a transaction in which {@link SessionHeld#requireHeld()} verified it.
+     */
+    public final class LockingSession {
+        /** Null or usable. */
+        private Checkout current;
+
+        private LockingSession() {
+        }
+
+        /** @return the held lock, or empty if another session holds it or it is already held here */
+        public Optional<SessionHeld> tryLock(String namespace, UUID id) {
+            String key = key(namespace, id);
+            Checkout held = current;
+            if (held != null && held.keys.contains(key)) {
+                return Optional.empty(); // PostgreSQL would grant it to its own session a second time
+            }
+            Connection c;
+            try {
+                c = acquire(held == null ? null : held.connection, key);
+            } catch (RuntimeException | Error e) {
+                if (held != null) {
+                    abandon(held);
+                }
+                throw e;
+            }
+            if (c == null) {
+                return Optional.empty();
+            }
+            if (held == null) {
+                held = new Checkout(c);
+                current = held;
+            }
+            held.keys.add(key);
+            return Optional.of(new Lock(held, key));
+        }
+
+        private void abandon(Checkout checkout) {
+            checkout.usable = false;
+            if (current == checkout) {
+                current = null;
+            }
+        }
+
+        private void unlock(Checkout checkout, String key) {
+            if (!checkout.usable || !checkout.keys.remove(key)) {
+                return;
+            }
+            if (checkout.keys.isEmpty()) {
+                abandon(checkout);
+                release(checkout.connection, key);
+                return;
+            }
+            try {
+                unlockOn(checkout.connection, key);
+            } catch (SQLException | RuntimeException e) {
+                abandon(checkout);
+                discard(checkout.connection);
+            }
+        }
+
+        private final class Lock implements SessionHeld {
+            private final Checkout checkout;
+            private final String key;
+
+            private Lock(Checkout checkout, String key) {
+                this.checkout = checkout;
+                this.key = key;
+            }
 
             @Override
             public void inLockSession(Runnable work) {
@@ -212,22 +301,22 @@ public final class OperationLocks {
                     throw new IllegalStateException("Work in the session of operation lock " + key
                             + " must begin outside any transaction; nothing was done");
                 }
-                if (contaminated) {
+                if (!checkout.usable || !checkout.keys.contains(key)) {
                     throw new IllegalStateException("The session of operation lock " + key
-                            + " is in an unknown state and is not used again; nothing was done");
+                            + " was given up or is in an unknown state and is not used again; nothing was done");
                 }
-                LockSession session = new LockSession(c);
+                LockSession session = new LockSession(checkout.connection);
                 TransactionSynchronizationManager.bindResource(dataSource, session);
                 try {
                     work.run();
                 } finally {
                     TransactionSynchronizationManager.unbindResource(dataSource);
                     if (session.contaminated) {
-                        contaminated = true;
-                    } else if (!inAutoCommit(c)) {
+                        abandon(checkout);
+                    } else if (!inAutoCommit(checkout.connection)) {
                         // The transaction manager could not restore what acquire() set: a transaction may still be open.
-                        contaminated = true;
-                        ContaminatedConnections.exclude(dataSource, c);
+                        abandon(checkout);
+                        ContaminatedConnections.exclude(dataSource, checkout.connection);
                     }
                 }
             }
@@ -236,11 +325,11 @@ public final class OperationLocks {
             public void requireHeld() {
                 Object bound = TransactionSynchronizationManager.getResource(dataSource);
                 if (!TransactionSynchronizationManager.isActualTransactionActive()
-                        || !(bound instanceof ConnectionHolder h) || h.getConnection() != c) {
+                        || !(bound instanceof ConnectionHolder h) || h.getConnection() != checkout.connection) {
                     throw new LockNotHeld(key);
                 }
                 boolean held;
-                try (PreparedStatement ps = c.prepareStatement("""
+                try (PreparedStatement ps = checkout.connection.prepareStatement("""
                         WITH k AS (SELECT %s AS v)
                         SELECT EXISTS (SELECT 1 FROM pg_locks l, k
                          WHERE l.locktype = 'advisory' AND l.granted AND l.pid = pg_backend_pid() AND l.objsubid = 1
@@ -262,23 +351,25 @@ public final class OperationLocks {
 
             @Override
             public void close() {
-                if (!contaminated) {
-                    release(c, key);
-                }
+                unlock(checkout, key);
             }
-        });
+        }
     }
 
     /**
-     * The connection holding the lock, or null (and no connection kept) if it is busy. If the answer does not arrive, the
+     * The connection holding the lock, or null (and no connection taken) if it is busy. If the answer does not arrive, the
      * session may hold the lock all the same (GAS-P4-039): that is no authority, and the connection is not used again.
+     *
+     * @param held the connection to take it on, or null for one from the pool
      */
-    private Connection acquire(String key) {
-        Connection c = null;
+    private Connection acquire(Connection held, String key) {
+        Connection c = held;
         boolean granted;
         try {
-            c = dataSource.getConnection();
-            c.setAutoCommit(true);
+            if (c == null) {
+                c = dataSource.getConnection();
+                c.setAutoCommit(true);
+            }
             granted = granted(c, key);
         } catch (SQLException e) {
             discard(c);
@@ -288,7 +379,9 @@ public final class OperationLocks {
             throw e;
         }
         if (!granted) {
-            closeQuietly(c);
+            if (held == null) {
+                closeQuietly(c);
+            }
             return null;
         }
         return c;
@@ -314,12 +407,18 @@ public final class OperationLocks {
     }
 
     private void release(Connection c, String key) {
-        try (PreparedStatement ps = c.prepareStatement("SELECT pg_advisory_unlock(hashtextextended(?, 7340))")) {
-            ps.setString(1, key);
-            ps.execute();
+        try {
+            unlockOn(c, key);
             closeQuietly(c);
         } catch (SQLException e) {
             discard(c);
+        }
+    }
+
+    private static void unlockOn(Connection c, String key) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT pg_advisory_unlock(" + KEY_SQL + ")")) {
+            ps.setString(1, key);
+            ps.execute();
         }
     }
 

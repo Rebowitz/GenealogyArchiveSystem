@@ -1,6 +1,7 @@
 package org.genealogyarchive.data.ownership;
 
 import org.genealogyarchive.data.FileOperationRepository.NewOperation;
+import org.genealogyarchive.data.OperationLocks.LockingSession;
 import org.genealogyarchive.data.ownership.EffectLifecycle.EffectsStoppedException;
 import org.genealogyarchive.data.ownership.EffectLifecycle.Registration;
 import org.genealogyarchive.data.ownership.EffectOwnership.Acquired;
@@ -65,24 +66,40 @@ public final class AdmittedEffects {
      *                                 its history; otherwise nothing was recorded
      */
     public Acquisition acquire(UUID operationId, EffectOwner owner) {
-        return start("starting work on operation " + operationId, owner, () -> ownership.acquire(operationId, owner));
+        return acquire(session(), operationId, owner);
+    }
+
+    /** The same, with the advisory lock in {@code session}, which holds one connection for all its intervals (finding 90-01). */
+    public Acquisition acquire(LockingSession session, UUID operationId, EffectOwner owner) {
+        return start("starting work on operation " + operationId, owner, () -> ownership.acquire(session, operationId, owner));
+    }
+
+    /** {@link EffectOwnership#session}: for the operations that one piece of work covers. */
+    public LockingSession session() {
+        return ownership.session();
     }
 
     /** {@link EffectOwnership#reclaim}, as {@link #acquire}. */
     public Acquisition reclaim(UUID operationId, EffectOwner owner) {
-        return start("taking over operation " + operationId, owner, () -> ownership.reclaim(operationId, owner, exclusion));
+        return reclaim(session(), operationId, owner);
+    }
+
+    /** The same, with the advisory lock in {@code session}. */
+    public Acquisition reclaim(LockingSession session, UUID operationId, EffectOwner owner) {
+        return start("taking over operation " + operationId, owner,
+                () -> ownership.reclaim(session, operationId, owner, exclusion));
     }
 
     /**
      * {@link EffectOwnership#create}, refused or rolled back as {@link #run} is. If a mismatch is found after the COMMIT, the
      * transaction remains in effect, as for {@link #acquireInserting}.
      */
-    public <T> Created<T> create(String what, Collection<EffectInterval> participants, UUID operationId, EffectOwner owner,
-                                 BiFunction<LockedOperations, Creation, T> work) {
+    public <T> Created<T> create(LockingSession session, String what, Collection<EffectInterval> participants,
+                                 UUID operationId, EffectOwner owner, BiFunction<LockedOperations, Creation, T> work) {
         participants.forEach(this::requireOpenHere);
         AtomicReference<Created<T>> created = new AtomicReference<>();
         start(what, owner, () -> {
-            created.set(ownership.create(what, participants, operationId, owner, transactions, (locked, creation) -> {
+            created.set(ownership.create(session, what, participants, operationId, owner, transactions, (locked, creation) -> {
                 lifecycle.requireNotStopped(what);
                 return work.apply(locked, creation);
             }));
@@ -93,8 +110,13 @@ public final class AdmittedEffects {
 
     /** {@link EffectOwnership#acquireInserting}, as {@link #acquire}. */
     public Acquisition acquireInserting(NewOperation operation, String detail, EffectOwner owner) {
+        return acquireInserting(session(), operation, detail, owner);
+    }
+
+    /** The same, with the advisory lock in {@code session}. */
+    public Acquisition acquireInserting(LockingSession session, NewOperation operation, String detail, EffectOwner owner) {
         return start("creating operation " + operation.operationId(), owner,
-                () -> ownership.acquireInserting(operation, detail, owner));
+                () -> ownership.acquireInserting(session, operation, detail, owner));
     }
 
     private Acquisition start(String purpose, EffectOwner owner, Supplier<Acquisition> acquisition) {

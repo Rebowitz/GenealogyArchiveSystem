@@ -2,6 +2,7 @@ package org.genealogyarchive.data.ownership;
 
 import org.genealogyarchive.data.FileOperationRepository.NewOperation;
 import org.genealogyarchive.data.LockSequence;
+import org.genealogyarchive.data.OperationLocks.LockingSession;
 import org.genealogyarchive.data.ownership.EffectOwnership.Acquired;
 import org.genealogyarchive.data.ownership.EffectOwnership.Acquisition;
 import org.genealogyarchive.data.ownership.EffectOwnership.AcquisitionUndecided;
@@ -93,6 +94,11 @@ final class OwnedOperationEffects implements OperationEffects {
      * path was enough; 80-02: the creation of directories was not tracked).
      */
     volatile boolean forgetsFailedDurability;
+    /**
+     * Negative control: takes each operation's advisory lock in a database session of its own, as the code reviewed by
+     * Assignment 90 did (90-01). Otherwise all operations of one piece of work share one.
+     */
+    volatile boolean oneSessionEach;
 
     OwnedOperationEffects(AdmittedEffects effects, EffectLifecycle lifecycle, EffectOwner owner, DataSource dataSource) {
         this.jdbc = JdbcClient.create(dataSource);
@@ -108,24 +114,28 @@ final class OwnedOperationEffects implements OperationEffects {
     }
 
     /** T-1, or T-6 if someone else's token is recorded. */
-    private Acquisition take(UUID operationId) {
-        Acquisition a = effects.acquire(operationId, owner);
-        return a instanceof Refused r && r.reason() == Refusal.ALREADY_OWNED ? effects.reclaim(operationId, owner) : a;
+    private Acquisition take(LockingSession shared, UUID operationId) {
+        LockingSession session = oneSessionEach ? effects.session() : shared;
+        Acquisition a = effects.acquire(session, operationId, owner);
+        return a instanceof Refused r && r.reason() == Refusal.ALREADY_OWNED ? effects.reclaim(session, operationId, owner) : a;
     }
 
     @Override
     public Optional<Work> begin(UUID operationId) {
-        Acquisition a = take(operationId);
+        LockingSession session = effects.session();
+        Acquisition a = take(session, operationId);
         if (a instanceof Refused r && r.reason() != Refusal.INSTALLATION_NOT_READY && r.reason() != Refusal.NO_SUCH_OPERATION) {
             LOG.info("Operation {} is not worked on: {}", operationId, r.reason());
             return Optional.empty();
         }
-        return Optional.of(new OwnedWork(acquired(operationId, a)));
+        return Optional.of(new OwnedWork(session, acquired(operationId, a)));
     }
 
     @Override
     public Work beginReceiving(NewOperation operation, String detail) {
-        return new OwnedWork(acquired(operation.operationId(), effects.acquireInserting(operation, detail, owner)));
+        LockingSession session = effects.session();
+        return new OwnedWork(session, acquired(operation.operationId(),
+                effects.acquireInserting(session, operation, detail, owner)));
     }
 
     private static EffectInterval acquired(UUID operationId, Acquisition a) {
@@ -140,9 +150,10 @@ final class OwnedOperationEffects implements OperationEffects {
     @Override
     public Work beginCreating(String what, UUID operationId, Collection<UUID> others, Consumer<Creation> change) {
         beforeTransaction.at(what);
-        List<EffectInterval> joined = join(others);
+        LockingSession session = effects.session();
+        List<EffectInterval> joined = join(session, others);
         try {
-            EffectInterval created = effects.<Void>create(what, joined, operationId, owner, (operations, creation) -> {
+            EffectInterval created = effects.<Void>create(oneSessionEach ? effects.session() : session, what, joined, operationId, owner, (operations, creation) -> {
                 change.accept(new Creation() {
                     @Override
                     public void insert(NewOperation operation, String detail) {
@@ -162,7 +173,7 @@ final class OwnedOperationEffects implements OperationEffects {
                 duringCreation.run();
                 return null;
             }).interval();
-            OwnedWork work = new OwnedWork(created);
+            OwnedWork work = new OwnedWork(session, created);
             joined.forEach(i -> work.held.put(i.operationId(), i));
             return work;
         } catch (RuntimeException e) {
@@ -172,15 +183,15 @@ final class OwnedOperationEffects implements OperationEffects {
     }
 
     /**
-     * Acquires or reclaims each operation, in UUID order.
+     * Acquires or reclaims each operation, in UUID order, with all their advisory locks in {@code session}.
      *
      * @throws RefusedException if one of them carries a token or is busy; what was acquired is given up again
      */
-    private List<EffectInterval> join(Collection<UUID> operations) {
+    private List<EffectInterval> join(LockingSession session, Collection<UUID> operations) {
         List<EffectInterval> joined = new ArrayList<>();
         try {
             for (UUID id : LockSequence.ordered(operations)) {
-                Acquisition a = take(id);
+                Acquisition a = take(session, id);
                 if (a instanceof Refused r && r.reason() != Refusal.INSTALLATION_NOT_READY) {
                     throw new RefusedException("Operation " + id + " may be in progress elsewhere: " + r.reason());
                 }
@@ -229,7 +240,7 @@ final class OwnedOperationEffects implements OperationEffects {
         beforeTransaction.at(what);
         Set<UUID> unfinished = new HashSet<>(concerned);
         unfinished.addAll(openOn(contentId));
-        List<EffectInterval> joined = join(unfinished);
+        List<EffectInterval> joined = join(effects.session(), unfinished);
         try {
             if (!joined.isEmpty()) {
                 return transaction(what, joined, operations -> {
@@ -309,6 +320,8 @@ final class OwnedOperationEffects implements OperationEffects {
 
     /** Work under one or more intervals: that of its own operation and those of the operations taking part. */
     private final class OwnedWork implements Work {
+        /** Holds the advisory locks of all operations of this work, on one connection. */
+        private final LockingSession session;
         private final EffectInterval interval;
         private final Map<UUID, EffectInterval> held = new LinkedHashMap<>();
         /** Physical effects that did not return; a later one at the same path settles them. */
@@ -317,7 +330,8 @@ final class OwnedOperationEffects implements OperationEffects {
         private final List<String> kept = new ArrayList<>();
         private LockedOperations locked;
 
-        private OwnedWork(EffectInterval interval) {
+        private OwnedWork(LockingSession session, EffectInterval interval) {
+            this.session = session;
             this.interval = interval;
             this.held.put(interval.operationId(), interval);
         }
@@ -336,7 +350,7 @@ final class OwnedOperationEffects implements OperationEffects {
                     continue;
                 }
                 try {
-                    Acquisition a = take(id);
+                    Acquisition a = take(session, id);
                     if (a instanceof Refused r && r.reason() != Refusal.INSTALLATION_NOT_READY) {
                         LOG.info("Operation {} does not take part: {}", id, r.reason());
                         giveUp(taken);
@@ -381,7 +395,7 @@ final class OwnedOperationEffects implements OperationEffects {
         public boolean applyWith(String what, Collection<UUID> others, BooleanSupplier change) {
             beforeTransaction.at(what);
             interval.requireOpen(what);
-            List<EffectInterval> joined = join(others.stream().filter(id -> !held.containsKey(id)).toList());
+            List<EffectInterval> joined = join(session, others.stream().filter(id -> !held.containsKey(id)).toList());
             try {
                 List<EffectInterval> all = new ArrayList<>(joined);
                 all.addAll(held.values());

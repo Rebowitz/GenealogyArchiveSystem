@@ -158,7 +158,22 @@ public final class EffectOwnership {
      * @throws OutermostTransactions.NestedTransactionRefused before any SQL, if a transaction is active
      */
     public Acquisition acquire(UUID operationId, EffectOwner owner) {
-        return scheduled(operationId, owner, () -> { });
+        return acquire(session(), operationId, owner);
+    }
+
+    /**
+     * As {@link #acquire(UUID, EffectOwner)}, with the advisory lock in {@code session}. Intervals acquired in the same session
+     * hold one pooled connection together, however many there are (finding 90-01), until the last of them ends. Each
+     * acquisition verifies its own lock there. If the session is lost, they lose the scheduling by that lock but not their
+     * ownership, which is the token's.
+     */
+    public Acquisition acquire(OperationLocks.LockingSession session, UUID operationId, EffectOwner owner) {
+        return scheduled(session, operationId, owner, () -> { });
+    }
+
+    /** For the advisory locks of operations that one thread works on together. */
+    public OperationLocks.LockingSession session() {
+        return locks.session();
     }
 
     /**
@@ -168,7 +183,13 @@ public final class EffectOwnership {
      * @throws OutermostTransactions.NestedTransactionRefused before any SQL, if a transaction is active
      */
     public Acquisition acquireInserting(NewOperation operation, String detail, EffectOwner owner) {
-        return scheduled(operation.operationId(), owner, () -> operations.insert(operation, detail));
+        return acquireInserting(session(), operation, detail, owner);
+    }
+
+    /** The same, with the advisory lock in {@code session}: see {@link #acquire(OperationLocks.LockingSession, UUID, EffectOwner)}. */
+    public Acquisition acquireInserting(OperationLocks.LockingSession session, NewOperation operation, String detail,
+                                        EffectOwner owner) {
+        return scheduled(session, operation.operationId(), owner, () -> operations.insert(operation, detail));
     }
 
     /** An operation that {@link #create} recorded, with what its transaction returned. */
@@ -189,10 +210,10 @@ public final class EffectOwnership {
      *         stopped, and if the token was recorded, it stays for recovery
      * @throws EffectTransactions.NotCommittedException if it is established that nothing was recorded
      */
-    <T> Created<T> create(String what, Collection<EffectInterval> participants, UUID operationId, EffectOwner owner,
-                          EffectTransactions transactions, BiFunction<EffectTransactions.LockedOperations, Creation, T> work) {
+    <T> Created<T> create(OperationLocks.LockingSession session, String what, Collection<EffectInterval> participants,
+                          UUID operationId, EffectOwner owner, EffectTransactions transactions, BiFunction<EffectTransactions.LockedOperations, Creation, T> work) {
         OutermostTransactions.requireOutermost(what);
-        OperationLocks.SessionHeld advisory = locks.tryLockSession(LOCK, operationId)
+        OperationLocks.SessionHeld advisory = session.tryLock(LOCK, operationId)
                 .orElseThrow(() -> new IllegalStateException("The new operation " + operationId + " is busy"));
         OwnerToken token = owner.newToken();
         boolean kept = false;
@@ -228,9 +249,10 @@ public final class EffectOwnership {
         }
     }
 
-    private Acquisition scheduled(UUID operationId, EffectOwner owner, Runnable insertion) {
+    private Acquisition scheduled(OperationLocks.LockingSession session, UUID operationId, EffectOwner owner,
+                                  Runnable insertion) {
         OutermostTransactions.requireOutermost(acquisitionOf(operationId));
-        Optional<OperationLocks.SessionHeld> advisory = locks.tryLockSession(LOCK, operationId);
+        Optional<OperationLocks.SessionHeld> advisory = session.tryLock(LOCK, operationId);
         if (advisory.isEmpty()) {
             return new Refused(Refusal.OPERATION_BUSY);
         }
@@ -301,9 +323,10 @@ public final class EffectOwnership {
      *
      * @throws OutermostTransactions.NestedTransactionRefused before any SQL, if a transaction is active
      */
-    public Acquisition reclaim(UUID operationId, EffectOwner owner, FormerOwnerExclusion exclusion) {
+    public Acquisition reclaim(OperationLocks.LockingSession session, UUID operationId, EffectOwner owner,
+                               FormerOwnerExclusion exclusion) {
         OutermostTransactions.requireOutermost(reclaimOf(operationId));
-        Optional<OperationLocks.SessionHeld> advisory = locks.tryLockSession(LOCK, operationId);
+        Optional<OperationLocks.SessionHeld> advisory = session.tryLock(LOCK, operationId);
         if (advisory.isEmpty()) {
             return new Refused(Refusal.OPERATION_BUSY);
         }

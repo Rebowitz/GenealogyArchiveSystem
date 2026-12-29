@@ -854,4 +854,77 @@ class ContaminatedConnectionTest {
         assertThat(opened).containsExactly(healthy);
         assertThat(healthy.calls).doesNotContain("abort", "close");
     }
+
+    // ---- D4-46 Assignment 91: several locks in one session (finding 90-01) ----------------------------
+
+    /** Held together on one connection and released one by one; the last one returns it. */
+    @Test
+    void a91_locksShareOneConnectionUntilTheLastIsReleased() throws Exception {
+        Physical healthy = first();
+        OperationLocks.LockingSession session = new OperationLocks(pool).session();
+        UUID other = UUID.randomUUID();
+        OperationLocks.SessionHeld a = session.tryLock("test", ID).orElseThrow();
+        OperationLocks.SessionHeld b = session.tryLock("test", other).orElseThrow();
+        assertThat(healthy.locks).hasSize(2);
+        assertThat(session.tryLock("test", ID)).as("PostgreSQL would grant it again").isEmpty();
+        UUID taken = UUID.randomUUID();
+        busy.add(OperationLocks.key("test", taken));
+        assertThat(session.tryLock("test", taken)).isEmpty();
+        a.close();
+        a.close();
+        assertThat(healthy.locks).containsExactly(OperationLocks.key("test", other));
+        assertThatThrownBy(() -> a.inLockSession(() -> committed.add("work was run"))).isInstanceOf(IllegalStateException.class);
+        assertThat(pool.getHikariPoolMXBean().getActiveConnections()).isEqualTo(1);
+        b.inLockSession(() -> Transactions.template(pool).executeWithoutResult(status -> work(pool)));
+        b.close();
+        assertThat(pool.getHikariPoolMXBean().getActiveConnections()).isZero();
+        assertThat(healthy.locks).isEmpty();
+        session.tryLock("test", ID).orElseThrow().close();
+        borrowLater();
+        assertThat(committed).containsExactly("work");
+        assertThat(opened).containsExactly(healthy);
+    }
+
+    /**
+     * An unanswered lock or unlock, or a contaminated transaction, excludes the connection with all locks in it. No holder
+     * touches it again, and the next lock is taken on another one.
+     */
+    @ParameterizedTest
+    @CsvSource({"lock,false", "lock,true", "unlock,false", "unlock,true", "transaction,true"})
+    void a91_aSharedSessionInAnUnknownStateIsExcludedWithAllItsLocks(String at, boolean abortFails) throws Exception {
+        Physical contaminated = first();
+        OperationLocks.LockingSession session = new OperationLocks(pool).session();
+        OperationLocks.SessionHeld a = session.tryLock("test", UUID.randomUUID()).orElseThrow();
+        OperationLocks.SessionHeld b = session.tryLock("test", UUID.randomUUID()).orElseThrow();
+        contaminated.abortFails = abortFails;
+        switch (at) {
+            case "lock" -> {
+                contaminated.unansweredKey = OperationLocks.key("test", ID);
+                assertThatThrownBy(() -> session.tryLock("test", ID)).hasMessageStartingWith("Could not take");
+            }
+            case "unlock" -> {
+                contaminated.unlockFails = true;
+                b.close();
+            }
+            default -> {
+                contaminated.rollbackFails = true;
+                assertThatThrownBy(() -> b.inLockSession(() -> Transactions.template(pool)
+                        .executeWithoutResult(status -> writeAndFail(pool)))).isInstanceOf(RuntimeException.class);
+            }
+        }
+        int calls = contaminated.calls.size();
+        assertThatThrownBy(() -> a.inLockSession(() -> committed.add("work was run"))).hasMessageContaining("not used again");
+        OperationLocks.SessionHeld next = session.tryLock("test", ID).orElseThrow();
+        a.close();
+        b.close();
+        assertThat(opened).hasSize(2);
+        assertThat(opened.get(1).locks).containsExactly(OperationLocks.key("test", ID));
+        next.close();
+        assertThat(opened.get(1).locks).isEmpty();
+        borrowLater();
+        await("the pool closes the evicted connection", () -> contaminated.closed || contaminated.calls.contains("close"));
+        assertThat(contaminated.calls.subList(calls, contaminated.calls.size())).as("only the pool's own closing").isSubsetOf("close");
+        assertThat(committed).isEmpty();
+        assertThat(opened).hasSize(2);
+    }
 }

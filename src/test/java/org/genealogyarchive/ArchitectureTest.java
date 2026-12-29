@@ -8,6 +8,7 @@ import com.tngtech.archunit.junit.AnalyzeClasses;
 import com.tngtech.archunit.junit.ArchTest;
 import com.tngtech.archunit.lang.ArchRule;
 import org.genealogyarchive.data.FileOperationRepository;
+import org.genealogyarchive.data.OperationLocks;
 import org.genealogyarchive.data.ownership.AdmittedEffects;
 import org.genealogyarchive.data.ownership.EffectOwner;
 import org.genealogyarchive.data.ownership.EffectOwnership;
@@ -259,9 +260,14 @@ class ArchitectureTest {
     static final ArchRule ownershipOnlyBehindTheRuntimeIdentity = noClasses()
             .that().doNotBelongToAnyOf(AdmittedEffects.class)
             .should().callMethod(EffectOwnership.class, "acquire", UUID.class, EffectOwner.class)
+            .orShould().callMethod(EffectOwnership.class, "acquire", OperationLocks.LockingSession.class, UUID.class,
+                    EffectOwner.class)
+            .orShould().callMethod(EffectOwnership.class, "acquireInserting", OperationLocks.LockingSession.class,
+                    FileOperationRepository.NewOperation.class, String.class, EffectOwner.class)
             .orShould().callMethod(EffectOwnership.class, "acquireInserting", FileOperationRepository.NewOperation.class,
                     String.class, EffectOwner.class)
-            .orShould().callMethod(EffectOwnership.class, "reclaim", UUID.class, EffectOwner.class, FormerOwnerExclusion.class)
+            .orShould().callMethod(EffectOwnership.class, "reclaim", OperationLocks.LockingSession.class, UUID.class,
+                    EffectOwner.class, FormerOwnerExclusion.class)
             .orShould().callMethod(EffectTransactions.class, "run", String.class, Collection.class, Function.class);
 
     /** D4-51, Gate C increment C12: the product has nothing that could exclude a former owner, so it can reclaim nothing. */
