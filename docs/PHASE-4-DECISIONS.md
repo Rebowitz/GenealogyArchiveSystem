@@ -1670,6 +1670,64 @@ activation, formal Gate B execution, persistent preparation, empirical qualifica
 
 ---
 
+## Owner decision (2026-12-29, D4-46 Assignment 93): OD-6 exact privilege allocation
+
+**ADOPTED by the owner, for development only.** The adopted text is `OD-6-Proposed-Exact-Grants.md` (3,704 bytes, SHA-256
+`a2f9fae1d5dd6495c5bf7f59473c5ce3a328f38dd5b7b1e84e5e90c168adc9c4`), in the Assignment 93 record folder. Its heading "NOT ADOPTED"
+predates this decision; this entry is the adoption record. The exact SQL is repeated here so that the register is complete.
+
+**Provisioning**, once, by the DBA. The DBA retains initial provisioning authority and the ownership of the database:
+
+```sql
+CREATE ROLE <admin>   LOGIN   NOSUPERUSER CREATEROLE   NOCREATEDB NOREPLICATION NOBYPASSRLS;
+CREATE ROLE <runtime> NOLOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB NOREPLICATION NOBYPASSRLS;
+GRANT <runtime> TO <admin> WITH ADMIN OPTION, INHERIT TRUE, SET FALSE;
+REVOKE ALL ON DATABASE <db> FROM PUBLIC;
+GRANT CONNECT ON DATABASE <db> TO <admin>, <runtime>;
+CREATE SCHEMA gas AUTHORIZATION <admin>;          -- new installation
+```
+
+For an existing installation, with services stopped: the schema `gas` and every object in it are transferred to the administrative
+role, the database to the DBA, and the former single role is retired (NOLOGIN, password removed, no privileges left). The transfer is
+refused if that role still has a session, is a superuser, or owns objects in the database outside `gas`.
+
+**Administrative role:** owner of `gas`; LOGIN/NOLOGIN of the runtime role; termination of the runtime role's sessions. Not granted:
+`pg_signal_backend`, `pg_read_all_stats`, ownership of the database, CREATE on the database. The owner accepts its `CREATEROLE` and its
+administration of the runtime role within the trusted-administration model.
+
+**Runtime role**, granted by the administrative role after the migrations:
+
+```sql
+GRANT USAGE ON SCHEMA gas TO <runtime>;
+GRANT SELECT ON schema_identity, friendly_id_series, flyway_schema_history, installation_state,
+  parentage_qualifier, person_name_type, place_name_type, place_type, relationship_type TO <runtime>;
+GRANT SELECT, INSERT ON capture_session_group, change_history, file_derivation, file_operation_event, file_upload_batch,
+  grouping_run_group, historical_date, integrity_finding_observation TO <runtime>;
+GRANT SELECT, INSERT, UPDATE ON app_user, archival_file, archival_record, background_job, capture_session, citation,
+  file_content, file_content_generation, file_operation, grouping_run, integrity_finding, integrity_scan,
+  quarantine_object, record_classification, record_role_type, repository, source, storage_volume, unresolved_object TO <runtime>;
+GRANT SELECT, INSERT, UPDATE, DELETE ON file_capture_context, record_file, record_role, worker_presence TO <runtime>;
+GRANT SELECT, INSERT, DELETE ON physical_location_owner TO <runtime>;
+GRANT SELECT, UPDATE (archive_name, ingestion_volume_id, row_version) ON archive_instance TO <runtime>;
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA gas TO <runtime>;
+```
+
+No access to `maintenance_receipt`; no DDL, TRUNCATE, temporary tables, `setval` or creation of the archive row.
+
+**Conditions of the adoption:**
+1. The runtime allocation is preserved exactly; no privilege is widened silently.
+2. PostgreSQL roles are cluster-wide: unrelated installations must not be affected.
+3. Administrative termination is limited to the intended runtime sessions.
+4. Effective privileges are verified, including inherited privileges, PUBLIC grants and access through functions or triggers.
+5. The ordinary application's writers are shown to work under the adopted grants.
+6. The ownership transfer of an existing installation is verified in disposable fixtures.
+7. Fail-closed behaviour and structural development isolation are preserved.
+
+**Not granted:** operational qualification, installation, migration, deployment or activation. All holds and expenditure restrictions
+of the entry above stay in effect.
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 
