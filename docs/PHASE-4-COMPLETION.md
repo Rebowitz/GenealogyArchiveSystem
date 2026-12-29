@@ -305,3 +305,57 @@ ordinary product's behaviour is unchanged. Local
 (Windows 10, JDK 21): 737 unit tests pass. CI run `52473496952`, attempt 1, at the corrected executable: success on Linux and
 Windows × PostgreSQL 16 and 18, 1,697 tests per cell (737 unit, 960 integration), 0 failures, 0 skipped. The owner closed the
 destruction component of GAS-P4-044, scoped, independently of this finding. Details: `PHASE-4-GATE-C-CORRECTIONS.md`, 90-01 (CLOSED).
+
+### Increment C13: offline maintenance and candidate deployment (NOT ACCEPTED, isolated development scope)
+
+| | |
+|---|---|
+| Release | D4-46 Assignment 93; privilege allocation OD-6 adopted for development only (`PHASE-4-DECISIONS.md`, 2026-12-29) |
+| Status | Builder complete; independent review recommended. No operational use of any kind is released |
+| Executable | `834ee192746879029bd6397a6a669217af68c579` on `phase-4` |
+
+1. **Implemented,** in `data.ownership`, which the rest of the product may not use:
+   - *Entry and exit* (contract s.6): freeze, closing of the runtime role, exclusion and fence, drain, OFFLINE, validation, READY,
+     reopening. Every run repeats entry in full and continues from the state it finds. Only sessions of the installation's own runtime
+     role, or recorded by the tool itself, are ended, by PID and start time; any other session refuses maintenance.
+   - *Bootstrap, one-time transition, maintenance, rebinding* (s.7.5, s.7.6), each with its receipts. An Archive ID is created only in
+     the attempt whose seed found no archive, and is otherwise only compared.
+   - *Uncertain COMMIT* (s.7.4): the session is first shown to have ended; then the evidence that is atomic with that transaction
+     decides. Contradictory evidence, or a session that cannot be shown to have ended, stops.
+   - *Migration corpus* (`MigrationCorpus`): approved names and SHA-256, one source per file, permitted statements only,
+     hexadecimal substitutions; the bytes that were checked are the bytes that run. No callback or script configuration is seen.
+   - *Historical admission* (s.8): one producer classification for every operation, generation, owner, quarantine entry and unresolved
+     object, then the conflict checks. One finding keeps the whole archive OFFLINE. Nothing is repaired.
+   - *Privileges* (`AdoptedGrants`): exactly the adopted ones; the effective authority is verified, including PUBLIC, columns,
+     memberships, defaults, owner-rights functions, and use of the roles elsewhere in the cluster.
+   - *Tokens of former owners* are released only on this attempt's REBIND receipt or an explicit storage exclusion, by exact value.
+   - *Candidate deployment* (test resources under `src/test/resources/deployment`): provisioning of a new installation, transfer of an
+     existing one, and host scripts for the fence, freeze and unfreeze on Linux and Windows.
+2. **Schema/migration changes.** None in the product (V0001 to V0025). `V0026` stays a test resource.
+3. **File/storage behavior.** None. Ordinary product: unchanged. Its migrator can now name the connections whose transaction could
+   not be ended; `DataSources` has a variant that opens no connection in advance.
+4. **Acceptance tests.** `C13MaintenanceIT`, `C13MaintenanceProcessIT`, `C13ExistingArchiveIT`, `C13PrivilegesIT`,
+   `C13WriterCompatibilityIT`, seven `*RuntimeRoleIT` suites (accepted writers under the adopted privileges), `MigrationCorpusTest`,
+   `AdoptedGrantsTest`; additions to `ArchitectureTest` and to both CI service tests.
+5. **Results.** CI run `52534260149`, attempt 1, at the executable: success on Linux and Windows × PostgreSQL 16 and 18, 1,863 tests per
+   cell (790 unit, 1,073 integration), 0 failures, 0 skipped. Against the accepted C12 run: none missing, 166 added, the same in every
+   cell. Both service tests exercised the fence, freeze and unfreeze with the installed services. Local (Windows 10, JDK 21): all 790
+   unit tests at `34d84f7`; C13 suites on PostgreSQL 16.16 or 18.1; 371 tests of the accepted writer suites with the services as the
+   runtime role, two of them after a temporary change of the test, which watched or configured the fixture's own connection pool.
+   Earlier runs: `52509046942` at `34d84f7` failed in all four cells only because one test was skipped (its server allowed no prepared
+   transactions; CI servers now do); `52520682190` at `074b62e` succeeded.
+6. **Known limitations.**
+   - The product has no `MaintenanceHost`: what a host reports (freeze, former processes and hosts, storage exclusion) is scripted in
+     the tests. The host scripts are exercised separately, on CI machines, and are not connected to maintenance.
+   - The statement check of the corpus is a conservative scan, not a PostgreSQL parser. What is done inside a `DO` or function body is not examined;
+     the approved digest is what vouches for it.
+   - Running the installer again while the application is frozen puts it back in place. The runtime role and the fence still hold.
+   - The transfer refuses an installation whose single role is a superuser or is used for anything else; the DBA has to separate it first.
+   - Whether a row with a writer's shape really came from that writer cannot be told from the records (accepted assumption R39-T).
+   - Admission also refuses states that accepted writers can leave, where AU-4 requires it: an interrupted ingest whose staged upload was
+     lost, with an open unresolved record at its target, keeps the archive OFFLINE. Resolving it needs the ordinary product beforehand.
+   - The slowest CI cell (Windows, PostgreSQL 16) took 58 minutes of the 75 allowed. It took 68 and 70 before a needless
+     cleanup in the test support was removed.
+   - GAS-P4-004 stays OPEN: overlaps are refused in isolation only.
+7. **Unresolved specification questions.** None.
+8. **Deviations.** None from the contract. The accepted writers needed no privilege beyond the adopted ones.
