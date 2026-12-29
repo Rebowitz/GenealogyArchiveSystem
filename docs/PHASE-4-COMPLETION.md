@@ -273,8 +273,9 @@ object. No schema change. The last re-check also applies in the ordinary product
 
 | | |
 |---|---|
-| Status | Built; awaits one consolidated independent implementation review (D4-46 Assignment 89) |
-| Executable | `b979ce9377556e15cb0cdb528ffdaba538db2e33` on `phase-4` |
+| Status | Reviewed (Assignment 90, 14,026 bytes, SHA-256 `e5129f66a26e65d09a13b163ed7a3ed9dd449fe63aecbf56dd1b52361caa5d14`): corrections required, one finding. 90-01 is corrected and awaits focused independent confirmation (D4-46 Assignment 91) |
+| Reviewed executable | `b979ce9377556e15cb0cdb528ffdaba538db2e33` |
+| Corrected executable | `0a20d254f3b1311fe469939f44353b06d19f088a` on `phase-4` |
 
 1. **Implemented.** Reclaim of an operation from a former owner (T-6), with the exclusion of its process and of its storage
    requests (E-1) apart from the exact-token transaction (E-2); a Linux observation of a recorded former process; recovery under
@@ -296,3 +297,10 @@ object. No schema change. The last re-check also applies in the ordinary product
 7. **Unresolved specification questions.** None.
 8. **Deviations.** Integration tests ran only in CI. The destruction code was drafted before the reclaim controls had run on
    PostgreSQL; it was committed only after they had passed on both Linux cells.
+
+**Correction of 90-01 (Assignment 91).** All operations that one piece of work covers hold their advisory locks in one database
+session, so an owned destruction needs two pooled connections however many operations its content has had. No schema change; the
+ordinary product's behaviour is unchanged. Local
+(Windows 10, JDK 21): 737 unit tests pass. CI run `52473496952`, attempt 1, at the corrected executable: success on Linux and
+Windows × PostgreSQL 16 and 18, 1,697 tests per cell (737 unit, 960 integration), 0 failures, 0 skipped. The owner closed the
+destruction component of GAS-P4-044, scoped, independently of this finding. Details: `PHASE-4-GATE-C-CORRECTIONS.md`, 90-01 (OPEN).

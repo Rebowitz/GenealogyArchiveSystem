@@ -1616,6 +1616,28 @@ Gate B execution, persistent preparation, operational or empirical qualification
 (D4-50A only). AU-9: NOT AUTHORIZED. WP2: HOLD. GAS-P4-004 and GAS-P4-044 (destruction): OPEN. All D4-50B and D4-50D
 fail-closed routes remain in force.
 
+## Owner disposition (2026-12-29, D4-46 Assignment 91): Assignment 90 review, and the correction of 90-01
+
+The owner accepted Assignment 90 as completed independent review work and kept its verdict, **CORRECTIONS REQUIRED**:
+`Gate-C-D4-46-Assignment-90-Consolidated-Independent-C12-Reclaim-Recovery-and-Destruction-Review.md` (14,026 bytes, SHA-256
+`e5129f66a26e65d09a13b163ed7a3ed9dd449fe63aecbf56dd1b52361caa5d14`), at the executable `b979ce9377556e15cb0cdb528ffdaba538db2e33`.
+
+- **C12: acceptance withheld** pending resolution of finding 90-01. The C12 determinations that the review supports independently
+  are accepted.
+- **90-01: OPEN.** One bounded correction of the shared connection-resource deficiency and its direct dependencies is authorized,
+  then one focused independent confirmation. No comprehensive C12 review is repeated.
+- **GAS-P4-044, destruction component: CLOSED** within the independently established durability correction, independently of 90-01.
+  Excluded: destructions completed earlier, the accepted Windows directory-flush limitation, and real storage qualification. The
+  quarantine component was closed by Assignment 89, so GAS-P4-044 is closed in both components.
+- **GAS-P4-004 stays OPEN.** C1 to C11 stay accepted.
+
+**Not released:** relaxation of a governing requirement, Group 5, product control-schema migration, operational activation or
+automatic reclaim, historical admission, persistent preparation, formal Gate B execution, empirical qualification, expenditure, or
+a further change of the CI workflow (its 75-minute limit stays).
+
+**Holds after this entry:** C1 to C11 ACCEPTED (exact scopes). C12, WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED
+(D4-50A only). AU-9: NOT AUTHORIZED. WP2: HOLD. All D4-50B and D4-50D fail-closed routes remain in force.
+
 ---
 
 ## Decision trail (preserved; superseded where the approved record differs)

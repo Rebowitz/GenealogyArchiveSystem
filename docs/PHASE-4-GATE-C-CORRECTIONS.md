@@ -420,3 +420,49 @@ behaviour that was already right. CI identities are in the Assignment 87 record.
 
 **Owner disposition (Assignment 89, 2026-12-28).** **CLOSED.** C11 is accepted within its released scope, and the limit stated
 above is accepted within the adopted operational trust assumptions. The finding text above is unchanged.
+
+## Assignment 90: consolidated independent C12 reclaim, recovery and destruction review
+
+Report: `Gate-C-D4-46-Assignment-90-Consolidated-Independent-C12-Reclaim-Recovery-and-Destruction-Review.md` (14,026 bytes, SHA-256
+`e5129f66a26e65d09a13b163ed7a3ed9dd449fe63aecbf56dd1b52361caa5d14`). Verdict: **CORRECTIONS REQUIRED**, at
+`b979ce9377556e15cb0cdb528ffdaba538db2e33`. Owner disposition (Assignment 91, 2026-12-29): accepted as completed independent work,
+verdict retained; 90-01 is to be corrected in one bounded correction, followed by one focused confirmation. The review's other
+determinations are kept, and the destruction component of GAS-P4-044 is closed independently of 90-01.
+
+### 90-01
+
+**Finding (verbatim, Assignment 90):**
+
+**90-01 | Major | Owned destruction can exhaust its own pool**
+
+**A valid history alone can prevent removal indefinitely.** FileOperationRepository.writersOfContent selects every non-DESTROY operation for the content without a state filter. DestructionProcessor:102–113,150–171 includes finished writers in owned mode. For example, one ingest and eight terminal repairs retaining that content ID, plus DESTROY, require ten sessions. No concurrent writer, failed storage or uncertain token is needed.
+
+- IsolatedPreservationHarness:90 uses a ten-connection pool. OwnedOperationEffects:330–352 takes each additional operation separately. EffectOwnership:195,233,287,306 and OperationLocks.tryLockSession reserve a connection per successful interval until it ends. The last acquisition can commit on its own session. All ten are then occupied.
+- The next independent transaction (including record at DestructionProcessor:124–136) cannot borrow a connection. With another writer even acquisition cannot finish. The pool's ten-second borrow timeout cannot make this thread return its own sessions while it waits. The exception can bypass the ordinary busy refusal. Intent has the same scaling exposure through FileService:297–325 and OwnedOperationEffects.join with many unfinished writing repairs.
+- Release itself borrows before interval.end (EffectOwnership:460). At saturation cleanup can time out and withdraw while leaving a durable token (OwnedOperationEffects:197–205). Same-process reclaim correctly refuses. Even successful later exclusion cannot reduce the historical population. This is a source-derived progress failure, with no demonstrated unauthorized deletion. No reproduction was executed.
+
+PHASE-2-AUDIT-CORRECTIONS.md:103 and RepairLockPoolIT already distinguish visible refusal from pool exhaustion. Ordinary grouped advisory locking avoids this pattern. Its passing control does not exercise the isolated implementation. Including terminal history makes this more than transient contention.
+
+**Minimum closure.** Bound simultaneous session use independently of participant count, leaving capacity for work, settlement and cleanup. Preserve complete participation, advisory authority through acquisition/reclaim, ordered token checks, independent commit handling and retention on uncertainty. Simply increasing the pool, skipping finished claimants or clearing unresolved tokens cannot establish closure. Demonstrate isolated intent and removal with six idle repairs in a small pool and terminal history at and above ten total participants in the present pool. Require healthy completion and capacity for other work, safe live/busy/late refusal and retry, no self-timeouts, leaks or avoidable stranded tokens, and continued retention on failed flush and unknown commit. Focus reverification on this shared boundary and affected regressions.
+
+**Builder response (Assignment 91).** Corrected at `0a20d254f3b1311fe469939f44353b06d19f088a`. The common cause: each participant took its
+advisory lock on a pooled connection of its own and kept it for the whole work, beside the connection the work itself needs.
+- **One session for each piece of work.** `OperationLocks.LockingSession` holds any number of operation locks in one database
+  session, like the existing grouped lock, but each is taken, verified and released separately. Intent, removal, `applyWith`,
+  `applyToContent` and all acquisitions and reclaims of one piece of work share it.
+- **Bound: two connections for each piece of work,** whatever the number of participants: one for the locks, one for the current
+  transaction, read, release or settlement. Fixed exceptions: a nested piece of work on another operation adds one session, and an
+  abandoned T-2 observer can keep one connection until its deadline.
+- **Authority is unchanged.** Every acquisition and reclaim still commits in the session that holds that operation's lock, verified
+  there. Afterwards the token alone carries ownership (contract s.5.4.1). No participant, history or unresolved token is left out.
+- **Same operation twice.** PostgreSQL grants a lock again to its own session, so the shared session refuses that itself.
+- **A session in an unknown state** is excluded with all its locks, as before for one lock. The tokens keep the exclusion; what is
+  taken next uses a new session.
+
+**Limit.** The bound is for one piece of work. Several workers at once can still fill a small pool, as before; that does not depend
+on history.
+
+**Evidence.** `C12ConnectionBoundIT` and `ContaminatedConnectionTest`, `a91_...`. Results and identities are in the Assignment 91
+record.
+
+**Status.** OPEN pending focused independent confirmation and owner disposition.

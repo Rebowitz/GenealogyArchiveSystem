@@ -541,7 +541,7 @@ the Assignment 84 independent review of `4daf3d5`.
 |---|---|
 | Found | 2026-12-27, D4-46 Assignment 83 (builder, from the population of GAS-P4-043) |
 | Phase | Pre-existing, Phase 2 (`QuarantineMoves.settle`, `DestructionProcessor.deleteAuthorized`) |
-| Status | **OPEN**, not changed: quarantine and destruction are outside the C10 scope (Group 3 and Group 4) |
+| Status | **CLOSED** in both components, within their scopes (owner, D4-46 Assignments 89 and 91; see below). As found: not changed, because quarantine and destruction were outside the C10 scope (Group 3 and Group 4) |
 
 **Failure condition.** On Linux, an object was moved to quarantine or deleted, and flushing the directory then fails. The
 next attempt finds the object already moved, or already gone, and records that without flushing again. Then the host loses
@@ -559,7 +559,7 @@ recommended for the destruction consequence. The two components are followed sep
 | Component | Route | Status |
 |---|---|---|
 | Quarantine (`QuarantineMoves.settle`) | C11 (Group 3) | **CLOSED** (owner, 2026-12-28, D4-46 Assignment 89), at `655ac6d` |
-| Destruction (`DestructionProcessor.deleteAuthorized`) | C12 (Group 4), released by Assignment 89 | MAJOR, OPEN |
+| Destruction (`DestructionProcessor.deleteAuthorized`) | C12 (Group 4), released by Assignment 89 | **CLOSED** (owner, 2026-12-29, D4-46 Assignment 91), scoped, at `b979ce9` |
 
 **[Gate C increment C11, 2026-12-27, D4-46 Assignment 85]** Quarantine component corrected at
 `e0e053a36ca668e46e6a6d48f18430a7ab10096c`, in the ordinary product too.
@@ -586,4 +586,8 @@ The destruction component is unchanged and OPEN (Group 4).
 - Tests: `C10OrdinaryDurabilityIT` (`a89_044_...`, with a control that reproduces the defect), `C12DestructionIT`
   (`c12_044_...`). Failures are raised at the call.
 
-Status of the destruction component: **MAJOR, OPEN**, pending independent review and owner disposition.
+Status of the destruction component before Assignment 91 (superseded): MAJOR, OPEN, pending independent review and owner disposition.
+
+**[Owner disposition, 2026-12-29, D4-46 Assignment 91]** Destruction component **CLOSED** within the durability correction that
+Assignment 90 established independently, and independently of finding 90-01. Excluded: destructions completed earlier, the accepted
+Windows directory-flush limitation, and real storage qualification. Both components are now closed.
