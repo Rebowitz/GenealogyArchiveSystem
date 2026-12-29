@@ -48,6 +48,8 @@ public final class TestDatabase implements AutoCloseable {
     /** The server's administrator; {@link #user} may be another role ({@link #createOwnedByOneRole}). */
     private final String dba;
     private final String dbaPassword;
+    /** Whether roles of this database's own may exist. */
+    private volatile boolean hasRoles;
 
     /** The two roles of the candidate deployment (Gate C increment C13), for this database only and dropped with it. */
     public record Roles(String adminRole, String runtimeRole, DatabaseSettings admin, DatabaseSettings runtime) {
@@ -60,6 +62,7 @@ public final class TestDatabase implements AutoCloseable {
     private TestDatabase(String adminUrl, String dba, String dbaPassword, String user, String password, String name) {
         this.dba = dba;
         this.dbaPassword = dbaPassword;
+        this.hasRoles = !user.equals(dba);
         this.adminUrl = adminUrl;
         this.user = user;
         this.password = password;
@@ -98,6 +101,7 @@ public final class TestDatabase implements AutoCloseable {
     }
 
     private Roles provision(String script) {
+        hasRoles = true;
         String admin = name + "_admin";
         String runtime = name + "_runtime";
         try (var in = TestDatabase.class.getResourceAsStream("/deployment/" + script); Connection c = connectAsDba();
@@ -217,8 +221,9 @@ public final class TestDatabase implements AutoCloseable {
     public void close() {
         requireTestDatabaseName(name);
         adminExecute("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)");
-        for (String role : new String[] {"_runtime", "_admin", "_former"}) {
-            adminExecute("DROP ROLE IF EXISTS " + name + role);
+        if (hasRoles) {
+            // Only then: each of these would cost every other test a connection.
+            adminExecute("DROP ROLE IF EXISTS " + name + "_runtime, " + name + "_admin, " + name + "_former");
         }
     }
 
