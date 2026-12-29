@@ -45,8 +45,21 @@ public final class TestDatabase implements AutoCloseable {
     private final String password;
     private final String name;
     private final String url;
+    /** The server's administrator; {@link #user} may be another role ({@link #createOwnedByOneRole}). */
+    private final String dba;
+    private final String dbaPassword;
+
+    /** The two roles of the candidate deployment (Gate C increment C13), for this database only and dropped with it. */
+    public record Roles(String adminRole, String runtimeRole, DatabaseSettings admin, DatabaseSettings runtime) {
+    }
 
     private TestDatabase(String adminUrl, String user, String password, String name) {
+        this(adminUrl, user, password, user, password, name);
+    }
+
+    private TestDatabase(String adminUrl, String dba, String dbaPassword, String user, String password, String name) {
+        this.dba = dba;
+        this.dbaPassword = dbaPassword;
         this.adminUrl = adminUrl;
         this.user = user;
         this.password = password;
@@ -65,6 +78,48 @@ public final class TestDatabase implements AutoCloseable {
         return db;
     }
 
+    /** As an installation set up so far: one ordinary role owns the database, migrates it and runs the services. */
+    public static TestDatabase createOwnedByOneRole() {
+        TestDatabase plain = createFresh();
+        String role = plain.name + "_former";
+        plain.adminExecute("CREATE ROLE " + role + " LOGIN PASSWORD '" + plain.password + "'");
+        plain.adminExecute("ALTER DATABASE " + plain.name + " OWNER TO " + role);
+        return new TestDatabase(plain.adminUrl, plain.dba, plain.dbaPassword, role, plain.password, plain.name);
+    }
+
+    /** Runs the candidate provisioning of a new installation as the DBA. */
+    public Roles provisionNew() {
+        return provision("provision-new.sql");
+    }
+
+    /** Runs the candidate transfer of this database, created by {@link #createOwnedByOneRole}, as the DBA. */
+    public Roles provisionExisting() {
+        return provision("provision-existing.sql");
+    }
+
+    private Roles provision(String script) {
+        String admin = name + "_admin";
+        String runtime = name + "_runtime";
+        try (var in = TestDatabase.class.getResourceAsStream("/deployment/" + script); Connection c = connectAsDba();
+             Statement s = c.createStatement()) {
+            c.setAutoCommit(false);
+            s.execute("SET LOCAL gas_provision.admin = '" + admin + "'; SET LOCAL gas_provision.runtime = '" + runtime
+                    + "'; SET LOCAL gas_provision.former = '" + user + "'");
+            s.execute(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            s.execute("ALTER ROLE " + admin + " PASSWORD '" + password + "'; ALTER ROLE " + runtime + " PASSWORD '" + password + "'");
+            c.commit();
+        } catch (java.io.IOException | SQLException e) {
+            throw new IllegalStateException(e.getMessage(), e);
+        }
+        return new Roles(admin, runtime, new DatabaseSettings(url, admin, Secret.of(password), 12),
+                new DatabaseSettings(url, runtime, Secret.of(password), 4));
+    }
+
+    /** To this database, as the server's administrator. */
+    public Connection connectAsDba() throws SQLException {
+        return DriverManager.getConnection(url, dba, dbaPassword);
+    }
+
     static String databaseUrl(String adminUrl, String databaseName) {
         Matcher m = JDBC_URL.matcher(adminUrl);
         if (!m.matches()) {
@@ -79,7 +134,7 @@ public final class TestDatabase implements AutoCloseable {
      */
     public TestDatabase copy() {
         String name = NAME_PREFIX + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toLowerCase(Locale.ROOT);
-        TestDatabase copy = new TestDatabase(adminUrl, user, password, name);
+        TestDatabase copy = new TestDatabase(adminUrl, dba, dbaPassword, user, password, name);
         copy.adminExecute("CREATE DATABASE " + name + " TEMPLATE " + this.name);
         return copy;
     }
@@ -155,10 +210,13 @@ public final class TestDatabase implements AutoCloseable {
     public void close() {
         requireTestDatabaseName(name);
         adminExecute("DROP DATABASE IF EXISTS " + name + " WITH (FORCE)");
+        for (String role : new String[] {"_runtime", "_admin", "_former"}) {
+            adminExecute("DROP ROLE IF EXISTS " + name + role);
+        }
     }
 
     private void adminExecute(String sql) {
-        try (Connection c = DriverManager.getConnection(adminUrl, user, password);
+        try (Connection c = DriverManager.getConnection(adminUrl, dba, dbaPassword);
              Statement s = c.createStatement()) {
             s.execute(sql);
         } catch (SQLException e) {

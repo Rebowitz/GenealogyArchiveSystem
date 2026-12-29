@@ -9,6 +9,7 @@ import org.flywaydb.core.api.output.ValidateResult;
 import org.genealogyarchive.data.DataSources;
 
 import javax.sql.DataSource;
+import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -41,6 +42,9 @@ public final class SchemaMigrator {
     private final DataSource dataSource;
     private final String targetVersion;
     private final String[] locations;
+    /** Not null: only these authenticated files are used, with these values. */
+    private final MigrationCorpus corpus;
+    private final Map<String, String> values;
     /** For inspection only; every migration run has its own. */
     private final Flyway flyway;
     private boolean unresolved;
@@ -51,7 +55,7 @@ public final class SchemaMigrator {
 
     /** Additional locations are used by tests only (for example deliberately failing migrations). */
     public SchemaMigrator(DataSource dataSource, String... locations) {
-        this(null, dataSource, locations);
+        this(null, dataSource, null, Map.of(), locations);
     }
 
     /**
@@ -59,13 +63,27 @@ public final class SchemaMigrator {
      * earlier accepted schema state (for example Phase 0 = version 0001) when testing upgrades.
      */
     public static SchemaMigrator upTo(DataSource dataSource, String targetVersion) {
-        return new SchemaMigrator(targetVersion, dataSource, DEFAULT_LOCATION);
+        return new SchemaMigrator(targetVersion, dataSource, null, Map.of(), DEFAULT_LOCATION);
     }
 
-    private SchemaMigrator(String targetVersion, DataSource dataSource, String... locations) {
+    /**
+     * A migrator for the offline maintenance boundary (contract s.7.1): it reads no location, only the admitted corpus.
+     *
+     * @param values exactly the values the corpus names, as hexadecimal text; needed by {@link #migrate} only while the
+     *               migration that uses them is pending
+     */
+    public static SchemaMigrator admitted(DataSource dataSource, MigrationCorpus corpus, Map<String, String> values) {
+        corpus.requireValues(values);
+        return new SchemaMigrator(null, dataSource, corpus, Map.copyOf(values), DEFAULT_LOCATION);
+    }
+
+    private SchemaMigrator(String targetVersion, DataSource dataSource, MigrationCorpus corpus, Map<String, String> values,
+                           String... locations) {
         this.dataSource = dataSource;
         this.targetVersion = targetVersion;
         this.locations = locations;
+        this.corpus = corpus;
+        this.values = values;
         this.flyway = configure(dataSource);
     }
 
@@ -73,6 +91,10 @@ public final class SchemaMigrator {
         var configuration = Flyway.configure();
         if (targetVersion != null) {
             configuration = configuration.target(targetVersion);
+        }
+        if (corpus != null) {
+            configuration = configuration.resourceProvider(corpus.resources()).javaMigrationClassProvider(List::of)
+                    .skipDefaultCallbacks(true).placeholders(values);
         }
         return configuration
                 .dataSource(connections)
@@ -101,7 +123,7 @@ public final class SchemaMigrator {
      */
     public MigrationReport migrate() {
         if (unresolved) {
-            throw new MigrationUnresolvedException(null);
+            throw new MigrationUnresolvedException(null, List.of());
         }
         SchemaStatus before = status();
         if (before.state() == SchemaStatus.State.AHEAD
@@ -129,7 +151,7 @@ public final class SchemaMigrator {
             Throwable end = connections.unresolved().orElse(null);
             if (end != null) {
                 unresolved = true;
-                MigrationUnresolvedException stopped = new MigrationUnresolvedException(end);
+                MigrationUnresolvedException stopped = new MigrationUnresolvedException(end, connections.undecided());
                 if (failure != null) {
                     stopped.addSuppressed(failure);
                 }
@@ -219,9 +241,17 @@ public final class SchemaMigrator {
 
     /** A migration transaction could not be ended with certainty. Nothing further was attempted. */
     public static final class MigrationUnresolvedException extends RuntimeException {
-        private MigrationUnresolvedException(Throwable cause) {
+        private final transient List<Connection> connections;
+
+        /** Those whose sessions must be shown to have ended before the history says what was committed; closed, only for identification. */
+        public List<Connection> connections() {
+            return connections;
+        }
+
+        private MigrationUnresolvedException(Throwable cause, List<Connection> connections) {
             super("It is not established whether the last migration transaction took effect. The migration has stopped and "
                     + "was not repeated.", cause);
+            this.connections = connections;
         }
     }
 }

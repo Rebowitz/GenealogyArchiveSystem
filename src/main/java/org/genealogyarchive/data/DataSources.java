@@ -24,12 +24,21 @@ public final class DataSources {
     }
 
     public static HikariDataSource create(DatabaseSettings settings, String purpose, int poolSize) {
+        return create(settings, purpose, poolSize, Math.min(1, poolSize));
+    }
+
+    /** Opens a connection only when one is asked for, never in advance: for work that must know all of its own sessions. */
+    public static HikariDataSource createOnDemand(DatabaseSettings settings, String purpose) {
+        return create(settings, purpose, settings.maxPoolSize(), 0);
+    }
+
+    private static HikariDataSource create(DatabaseSettings settings, String purpose, int poolSize, int idle) {
         HikariConfig hc = new HikariConfig();
         hc.setJdbcUrl(settings.jdbcUrl());
         hc.setUsername(settings.username());
         hc.setPassword(settings.password().reveal());
         hc.setMaximumPoolSize(poolSize);
-        hc.setMinimumIdle(Math.min(1, poolSize));
+        hc.setMinimumIdle(idle);
         hc.setPoolName("gas-" + purpose);
         hc.setSchema(APPLICATION_SCHEMA);
         hc.setConnectionTimeout(10_000);

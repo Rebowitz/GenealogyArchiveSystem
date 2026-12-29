@@ -37,6 +37,20 @@ public final class PreservationFixture implements AutoCloseable {
 
     public final TestDatabase db;
     public final HikariDataSource ds;
+    /** What the services use: {@link #ds}, unless {@link #deployBy} says otherwise. */
+    private final HikariDataSource serviceDs;
+    private static volatile Deployment deployment;
+
+    /**
+     * Runs the accepted writers with other privileges (Gate C increment C13).
+     *
+     * @param database a migrated database without an archive
+     * @param services the services' connections to it
+     * @param atEnd    looks at the database as the test left it
+     */
+    public record Deployment(java.util.function.Supplier<TestDatabase> database, java.util.function.Function<TestDatabase, HikariDataSource> services,
+                             java.util.function.Consumer<javax.sql.DataSource> atEnd) {
+    }
     public final Path dir;
     public final Path volumeRoot;
     public final Path staging;
@@ -50,16 +64,41 @@ public final class PreservationFixture implements AutoCloseable {
     private CoreServices services;
     private FileSettings settings;
 
+    /** For the fixtures created from now on; null for the ordinary ones. */
+    public static void deployBy(Deployment how) {
+        deployment = how;
+    }
+
+    /** The services' connections, which may have fewer privileges than {@link #ds}. */
+    public HikariDataSource serviceDataSource() {
+        return serviceDs;
+    }
+
+    /** A ready archive in {@code db}, which is empty and is closed with the fixture. */
+    public static PreservationFixture in(TestDatabase db, Path tempDir) throws IOException {
+        return new PreservationFixture(db, tempDir, 0);
+    }
+
     private PreservationFixture(Path dir, int poolSize) throws IOException {
+        this(deployment == null ? TestDatabase.createFresh() : deployment.database().get(), dir, poolSize);
+    }
+
+    private PreservationFixture(TestDatabase db, Path dir, int poolSize) throws IOException {
         this.dir = dir;
-        db = TestDatabase.createFresh();
+        this.db = db;
         HikariDataSource opened = null;
+        HikariDataSource openedForServices = null;
         try {
             opened = poolSize > 0 ? DataSources.create(db.settings(), "test", poolSize) : DataSources.create(db.settings(), "test");
             ds = opened;
-            new SchemaMigrator(ds).migrate();
-            CoreServices bootstrap = ArchiveFixtures.services(ds);
-            bootstrap.archives().initialize(Actor.commandLine(), "Test Archive");
+            if (deployment == null) {
+                new SchemaMigrator(ds).migrate();
+                serviceDs = ds;
+            } else {
+                serviceDs = openedForServices = deployment.services().apply(db);
+            }
+            ArchiveFixtures.services(ds).archives().initialize(Actor.commandLine(), "Test Archive");
+            CoreServices bootstrap = ArchiveFixtures.services(serviceDs);
             admin = actor(bootstrap, "admin1", Role.ADMINISTRATOR);
             editor = actor(bootstrap, "editor1", Role.EDITOR);
             viewer = actor(bootstrap, "viewer1", Role.VIEWER);
@@ -75,6 +114,9 @@ public final class PreservationFixture implements AutoCloseable {
             preservation().volumes().setIngestionVolume(admin, version, volumeId, null);
         } catch (IOException | RuntimeException e) {
             // Never leak connections when set-up fails: one leaked pool per test exhausts the server.
+            if (openedForServices != null) {
+                openedForServices.close();
+            }
             if (opened != null) {
                 opened.close();
             }
@@ -99,7 +141,7 @@ public final class PreservationFixture implements AutoCloseable {
 
     /** Re-assembles services (for example after changing settings or the volume roots). */
     public CoreServices rebuild() {
-        services = CoreServices.create(ds, new VolumeRoots(Map.of(volumeId, volumeRoot)), Clock.systemUTC(),
+        services = CoreServices.create(serviceDs, new VolumeRoots(Map.of(volumeId, volumeRoot)), Clock.systemUTC(),
                 new PasswordHasher(4), settings, faults);
         return services;
     }
@@ -111,13 +153,13 @@ public final class PreservationFixture implements AutoCloseable {
 
     /** Services whose volume root is configured elsewhere (simulates a disconnected or wrong mount). */
     public CoreServices servicesWithRoot(Path root) {
-        return CoreServices.create(ds, new VolumeRoots(Map.of(volumeId, root)), Clock.systemUTC(),
+        return CoreServices.create(serviceDs, new VolumeRoots(Map.of(volumeId, root)), Clock.systemUTC(),
                 new PasswordHasher(4), settings, faults);
     }
 
     /** Services with several configured volume roots (the fixture volume plus others). */
     public CoreServices servicesWithRoots(Map<UUID, Path> roots) {
-        return CoreServices.create(ds, new VolumeRoots(roots), Clock.systemUTC(), new PasswordHasher(4), settings, faults);
+        return CoreServices.create(serviceDs, new VolumeRoots(roots), Clock.systemUTC(), new PasswordHasher(4), settings, faults);
     }
 
     /** Runs a scan of the given kind with these services and returns what it observed. */
@@ -190,6 +232,10 @@ public final class PreservationFixture implements AutoCloseable {
 
     @Override
     public void close() {
+        if (deployment != null && !ds.isClosed()) {
+            deployment.atEnd().accept(ds);
+        }
+        serviceDs.close();
         ds.close();
         db.close();
     }

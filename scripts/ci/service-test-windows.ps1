@@ -185,6 +185,75 @@ if (-not $stored.IsReadOnly) { Fail "stored original is not read-only" }
 Write-Output "ok: browser upload archived by the worker service, protected and downloaded byte for byte"
 Stop-Service GenealogyArchiveWeb, GenealogyArchiveWorker
 
+# ---- Gate C increment C13: candidate host actions of offline maintenance (development only) -----
+# A test resource, used here only because this machine is disposable. No maintenance runs, and nothing is installed by it.
+$HostScript = 'src\test\resources\deployment\maintenance-host.ps1'
+$FenceDir = Join-Path $env:ProgramData 'GenealogyArchiveFence'
+$Fence = Join-Path $FenceDir 'installation.fence'
+$App = "$AppDir\genealogy-archive.jar"
+function Start-Probe([string]$Mode) {
+    # Takes the fence under the product's own protection rule, and lets go by ending.
+    $i = [Diagnostics.ProcessStartInfo]::new($Java)
+    foreach ($a in '-cp', 'target\classes;target\test-classes', 'org.genealogyarchive.platform.installation.FenceProbe', $Fence, $Mode) { $i.ArgumentList.Add($a) }
+    $i.WorkingDirectory = (Get-Location).Path
+    $i.RedirectStandardInput = $true
+    $i.RedirectStandardOutput = $true
+    $i.UseShellExecute = $false
+    $process = [Diagnostics.Process]::Start($i)
+    return @{ Process = $process; Answer = $process.StandardOutput.ReadLine() }
+}
+function Stop-Probe($Probe) { $Probe.Process.StandardInput.Close(); $Probe.Process.WaitForExit() }
+function Assert-Probe([string]$Mode, [string]$Expected) {
+    $probe = Start-Probe $Mode
+    Stop-Probe $probe
+    if (-not "$($probe.Answer)".StartsWith($Expected)) { Fail "fence probe $Mode answered '$($probe.Answer)', expected $Expected" }
+}
+function Assert-Refused([scriptblock]$Action, [string]$What) {
+    try { & $Action | Out-Null } catch { return }
+    Fail "$What was not refused"
+}
+Set-Service GenealogyArchiveWorker -StartupType Manual
+& $HostScript -Action ProvisionFence -AppDir $AppDir
+$id = & fsutil file queryfileid $Fence
+& $HostScript -Action ProvisionFence -AppDir $AppDir
+if ("$(& fsutil file queryfileid $Fence)" -ne "$id") { Fail 'the fence was replaced' }
+Assert-Probe EXCLUSIVE 'HELD without a problem'
+Assert-Probe SHARED 'HELD without a problem'
+$producer = Start-Probe SHARED
+if (-not "$($producer.Answer)".StartsWith('HELD')) { Fail "a producer could not hold the fence: $($producer.Answer)" }
+Assert-Probe EXCLUSIVE 'REFUSED'
+Stop-Probe $producer
+& icacls $Fence /grant '*S-1-5-32-545:(M)' | Out-Null
+Assert-Probe EXCLUSIVE 'REFUSED'
+& icacls $Fence /remove:g '*S-1-5-32-545' | Out-Null
+Assert-Probe EXCLUSIVE 'HELD without a problem'
+Write-Output "ok: the provisioned fence is protected, and a producer's hold excludes maintenance"
+
+Start-Service GenealogyArchiveWorker, GenealogyArchiveWeb
+& $HostScript -Action Freeze -AppDir $AppDir
+& $HostScript -Action Freeze -AppDir $AppDir
+foreach ($name in 'GenealogyArchiveWeb', 'GenealogyArchiveWorker') {
+    Assert-Refused { Start-Service $name -ErrorAction Stop } "starting $name while frozen"
+    if ((Get-Service $name).Status -ne 'Stopped') { Fail "$name runs while frozen" }
+}
+& $Java -jar $App check-config "--config=$DataDir\installation.yml" 2>$null | Out-Null
+if ($LASTEXITCODE -eq 0) { Fail 'the application runs while frozen' }
+& $HostScript -Action Unfreeze -AppDir $AppDir
+if ((& $HostScript -Action Unfreeze -AppDir $AppDir) -ne 'not frozen') { Fail 'repeated unfreeze' }
+if ((Get-CimInstance Win32_Service -Filter "Name='GenealogyArchiveWeb'").StartMode -ne 'Auto') { Fail 'web is not started automatically as before' }
+if ((Get-CimInstance Win32_Service -Filter "Name='GenealogyArchiveWorker'").StartMode -ne 'Manual') { Fail 'worker does not have its former start mode' }
+Start-Service GenealogyArchiveWorker
+Start-Sleep -Seconds 5
+if ((Get-Service GenealogyArchiveWorker).Status -ne 'Running') { Fail 'worker does not start after unfreeze' }
+Stop-Service GenealogyArchiveWorker
+# A command that still runs from the application keeps the freeze from succeeding.
+$busy = [IO.File]::Open($App, 'Open', 'Read', 'Read')
+Assert-Refused { & $HostScript -Action Freeze -AppDir $AppDir } 'freezing an application that is in use'
+$busy.Close()
+& $HostScript -Action Unfreeze -AppDir $AppDir
+Remove-Item -Recurse -Force $FenceDir
+Write-Output 'ok: freeze keeps services and commands from starting until unfreeze restores them'
+
 & .\deploy\windows\uninstall-services.ps1 -AppDir $AppDir
 Write-Output "WINDOWS SERVICE TEST PASSED"
 exit 0

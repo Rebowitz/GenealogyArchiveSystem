@@ -15,10 +15,14 @@ import org.genealogyarchive.data.ownership.EffectOwnership;
 import org.genealogyarchive.data.ownership.EffectTransactions;
 import org.genealogyarchive.data.ownership.FormerOwnerExclusion;
 import org.genealogyarchive.data.ownership.InstallationBinding;
+import org.genealogyarchive.data.ownership.Maintenance;
+import org.genealogyarchive.data.ownership.MaintenanceHost;
 import org.genealogyarchive.data.ownership.ProcessIdentity;
 import org.genealogyarchive.files.ManagedVolume;
 import org.genealogyarchive.files.PortableRelativePath;
 import org.genealogyarchive.files.StagingArea;
+import org.genealogyarchive.migration.MigrationCorpus;
+import org.genealogyarchive.migration.SchemaMigrator;
 import org.genealogyarchive.platform.SafeFiles;
 import org.genealogyarchive.preservation.AdvisoryEffects;
 import org.genealogyarchive.preservation.OperationEffects;
@@ -30,9 +34,13 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Collection;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.Function;
 
+import static com.tngtech.archunit.core.domain.JavaCall.Predicates.target;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.equivalentTo;
+import static com.tngtech.archunit.core.domain.properties.HasOwner.Predicates.With.owner;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 
 /**
@@ -153,6 +161,28 @@ class ArchitectureTest {
     static final ArchRule effectOwnershipIsNotWired = noClasses()
             .that().resideOutsideOfPackage(BASE + ".data.ownership..")
             .should().dependOnClassesThat().resideInAnyPackage(BASE + ".data.ownership..");
+
+    /**
+     * D4-51D, Gate C increment C13: offline maintenance cannot run in the product. What it needs from the host has no
+     * implementation there, so no setting, default or credential can supply it, and nothing constructs the maintenance itself.
+     */
+    @ArchTest
+    static final ArchRule maintenanceHasNoHost = noClasses().should().implement(MaintenanceHost.class);
+
+    @ArchTest
+    static final ArchRule maintenanceIsNotStarted = noClasses().should().callConstructorWhere(
+            target(owner(equivalentTo(Maintenance.class))));
+
+    /** Gate C increment C13: only maintenance may open the migrator on an admitted corpus, whose approval the product lacks. */
+    @ArchTest
+    static final ArchRule admittedCorpusIsForMaintenanceOnly = noClasses()
+            .that().resideOutsideOfPackage(BASE + ".data.ownership..").and().doNotHaveFullyQualifiedName(MigrationCorpus.class.getName())
+            .and().haveNameNotMatching(".*MigrationCorpus\\$.*").and().doNotHaveFullyQualifiedName(SchemaMigrator.class.getName())
+            .should().dependOnClassesThat().belongToAnyOf(MigrationCorpus.class);
+
+    @ArchTest
+    static final ArchRule noProductCorpusIsApproved = noClasses().should().callMethod(MigrationCorpus.class, "read",
+            Map.class, ClassLoader.class, String[].class);
 
     /**
      * D4-51D, Gate C increment C9: the product acts on file operations only as accepted in Phase 2. The implementation with

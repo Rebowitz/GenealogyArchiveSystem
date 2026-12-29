@@ -88,13 +88,15 @@ abstract class IsolatedPreservationHarness {
     @BeforeEach
     void setUp() throws IOException {
         fx = PreservationFixture.withPoolSize(temp, 10);
-        ds = controlled(fx.ds, DataSource.class);
+        ds = controlled(fx.serviceDataSource(), DataSource.class);
         sql = JdbcClient.create(fx.ds);
         CandidateControlMigration.migrate(fx.ds, INSTALLATION, HOST);
         sql.sql("UPDATE gas.installation_state SET mode = 'READY', ready_report_digest = sha256('synthetic report')").update();
         admit(lifecycle, process());
         isolated = assemble(ds, fx, lifecycle);
         sql.sql("CREATE TABLE gas.c9_unowned (operation_id uuid, change text)").update();
+        // Its trigger writes there with the rights of whoever writes the operation.
+        sql.sql("GRANT INSERT ON gas.c9_unowned TO PUBLIC").update();
         sql.sql("""
                 CREATE FUNCTION gas.c9_watch() RETURNS trigger LANGUAGE plpgsql AS $$
                 DECLARE
@@ -135,7 +137,7 @@ abstract class IsolatedPreservationHarness {
         lifecycle.apply(new RuntimeAdmission(
                 new Expected(INSTALLATION, sql.sql("SELECT archive_id FROM gas.archive_instance").query(UUID.class).single()),
                 new SyntheticHost(process), () -> new SchemaStatus(SchemaStatus.State.CURRENT, "0026", List.of(), List.of()),
-                new ControlStateReader(fx.ds)::read).check());
+                new ControlStateReader(fx.serviceDataSource())::read).check());
     }
 
     record SyntheticHost(String process) implements HostFacts {

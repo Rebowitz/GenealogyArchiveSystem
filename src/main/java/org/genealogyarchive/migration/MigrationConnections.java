@@ -35,6 +35,7 @@ final class MigrationConnections extends DelegatingDataSource implements AutoClo
 
     private final List<Guarded> opened = new ArrayList<>();
     private Throwable unresolved;
+    private final List<Connection> undecided = new ArrayList<>();
 
     MigrationConnections(DataSource dataSource) {
         super(dataSource);
@@ -43,6 +44,11 @@ final class MigrationConnections extends DelegatingDataSource implements AutoClo
     /** The first failure to end a transaction, if there was one. */
     Optional<Throwable> unresolved() {
         return Optional.ofNullable(unresolved);
+    }
+
+    /** The connections, as the DataSource gave them out and closed since, on which a transaction could not be ended. */
+    List<Connection> undecided() {
+        return List.copyOf(undecided);
     }
 
     @Override
@@ -143,6 +149,7 @@ final class MigrationConnections extends DelegatingDataSource implements AutoClo
             if (unresolved == null) {
                 unresolved = e;
             }
+            undecided.add(real);
             discard();
         }
 

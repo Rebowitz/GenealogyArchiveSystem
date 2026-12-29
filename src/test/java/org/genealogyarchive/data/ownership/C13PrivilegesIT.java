@@ -1,0 +1,144 @@
+package org.genealogyarchive.data.ownership;
+
+import org.genealogyarchive.data.ownership.Maintenance.Maintain;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/** Gate C increment C13: the adopted allocation (OD-6) as it takes effect in a disposable database, and what departs from it. */
+class C13PrivilegesIT {
+
+    private C13Harness h;
+
+    @BeforeEach
+    void setUp() {
+        h = C13Harness.ready();
+    }
+
+    @AfterAll
+    static void closeShared() {
+        C13Harness.closeShared();
+    }
+
+    private void dba(String statement) {
+        h.sql.sql(statement).update();
+    }
+
+    private List<String> problems() throws SQLException {
+        try (Connection c = h.connectAsAdmin()) {
+            return new AdoptedGrants(JdbcClient.create(new SingleConnectionDataSource(c, true)), h.roles.adminRole(), h.roles.runtimeRole()).privilegeProblems();
+        }
+    }
+
+    @Test
+    void c13_20_theRuntimeRoleCannotDoWhatWasNotAdopted() throws Exception {
+        try (Connection c = h.connectAsRuntime(); var s = c.createStatement()) {
+            s.execute("SELECT * FROM gas.installation_state");
+            s.execute("UPDATE gas.archive_instance SET archive_name = archive_name");
+            for (String forbidden : List.of("SELECT * FROM gas.maintenance_receipt", "INSERT INTO gas.maintenance_receipt DEFAULT VALUES",
+                    "UPDATE gas.installation_state SET mode = 'OFFLINE'", "UPDATE gas.archive_instance SET archive_id = gen_random_uuid()",
+                    "INSERT INTO gas.archive_instance DEFAULT VALUES", "DELETE FROM gas.archive_instance",
+                    "DELETE FROM gas.file_content", "DELETE FROM gas.file_operation", "DELETE FROM gas.app_user", "UPDATE gas.change_history SET actor_kind = 'x'",
+                    "DELETE FROM gas.change_history", "UPDATE gas.file_operation_event SET detail = 'x'", "DELETE FROM gas.quarantine_object",
+                    "UPDATE gas.flyway_schema_history SET success = true", "TRUNCATE gas.file_operation", "TRUNCATE gas.worker_presence",
+                    "ALTER TABLE gas.file_content DISABLE TRIGGER ALL", "DROP TABLE gas.worker_presence", "CREATE TABLE gas.x (a int)",
+                    "CREATE TABLE public.x (a int)", "CREATE TEMPORARY TABLE x (a int)", "CREATE SCHEMA x", "CREATE FUNCTION gas.f() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+                    "SELECT setval(oid::regclass, 1) FROM pg_class WHERE relkind = 'S' AND relnamespace = 'gas'::regnamespace",
+                    "CREATE ROLE x", "ALTER ROLE " + h.roles.adminRole() + " NOLOGIN", "SET ROLE " + h.roles.adminRole(), "SET session_replication_role = 'replica'", "COPY gas.app_user TO PROGRAM 'x'")) {
+                assertThat(org.assertj.core.api.Assertions.catchThrowable(() -> s.execute(forbidden))).as(forbidden).isInstanceOf(SQLException.class)
+                        .satisfies(e -> assertThat(((SQLException) e).getSQLState()).as(forbidden + ": " + e.getMessage()).isEqualTo("42501"));
+            }
+        }
+        // This only warns that nothing was granted.
+        try (Connection c = h.connectAsRuntime(); var s = c.createStatement()) {
+            s.execute("GRANT SELECT ON gas.app_user TO PUBLIC");
+        }
+        assertThat(problems()).isEmpty();
+        // Each statement is refused for lack of privilege, not because it is wrong: the DBA's would get further.
+        try (Connection c = h.db.connectAsDba(); var s = c.createStatement()) {
+            c.setAutoCommit(false);
+            s.execute("CREATE TEMPORARY TABLE x (a int)");
+            s.execute("CREATE TABLE gas.x (a int)");
+            c.rollback();
+        }
+    }
+
+    /** Every way in which the effective authority can depart from the adopted one is found, whatever grants it. */
+    @Test
+    void c13_21_anyDepartureInEffectiveAuthorityIsFound() throws Exception {
+        String r = h.roles.runtimeRole();
+        String a = h.roles.adminRole();
+        String db = h.db.name();
+        String other = db + "_former";
+        Map<String, String> departures = new LinkedHashMap<>();
+        departures.put("GRANT DELETE ON gas.file_content TO " + r, "REVOKE DELETE ON gas.file_content FROM " + r);
+        departures.put("REVOKE INSERT ON gas.citation FROM " + r, "GRANT INSERT ON gas.citation TO " + r);
+        departures.put("GRANT SELECT ON gas.maintenance_receipt TO PUBLIC", "REVOKE SELECT ON gas.maintenance_receipt FROM PUBLIC");
+        departures.put("GRANT UPDATE (archive_id) ON gas.archive_instance TO " + r, "REVOKE UPDATE (archive_id) ON gas.archive_instance FROM " + r);
+        departures.put("GRANT UPDATE (actor_kind) ON gas.change_history TO PUBLIC", "REVOKE UPDATE (actor_kind) ON gas.change_history FROM PUBLIC");
+        departures.put("GRANT TRUNCATE ON gas.worker_presence TO " + r, "REVOKE TRUNCATE ON gas.worker_presence FROM " + r);
+        departures.put("GRANT SELECT ON gas.citation TO " + r + " WITH GRANT OPTION", "REVOKE GRANT OPTION FOR SELECT ON gas.citation FROM " + r + " CASCADE");
+        departures.put("GRANT UPDATE ON ALL SEQUENCES IN SCHEMA gas TO " + r, "REVOKE UPDATE ON ALL SEQUENCES IN SCHEMA gas FROM " + r);
+        departures.put("GRANT CREATE ON SCHEMA gas TO " + r, "REVOKE CREATE ON SCHEMA gas FROM " + r);
+        departures.put("GRANT CREATE ON SCHEMA public TO PUBLIC", "REVOKE CREATE ON SCHEMA public FROM PUBLIC");
+        departures.put("GRANT TEMPORARY ON DATABASE " + db + " TO PUBLIC", "REVOKE TEMPORARY ON DATABASE " + db + " FROM PUBLIC");
+        departures.put("GRANT pg_read_all_data TO " + r, "REVOKE pg_read_all_data FROM " + r);
+        departures.put("ALTER ROLE " + r + " CREATEDB", "ALTER ROLE " + r + " NOCREATEDB");
+        departures.put("ALTER ROLE " + a + " SUPERUSER", "ALTER ROLE " + a + " NOSUPERUSER");
+        departures.put("GRANT " + r + " TO " + a + " WITH SET TRUE", "GRANT " + r + " TO " + a + " WITH SET FALSE");
+        departures.put("ALTER TABLE gas.worker_presence OWNER TO " + r, "ALTER TABLE gas.worker_presence OWNER TO " + a);
+        departures.put("ALTER FUNCTION gas.reject_removal() SECURITY DEFINER", "ALTER FUNCTION gas.reject_removal() SECURITY INVOKER");
+        departures.put("ALTER DEFAULT PRIVILEGES IN SCHEMA gas GRANT SELECT ON TABLES TO " + r, "ALTER DEFAULT PRIVILEGES IN SCHEMA gas REVOKE SELECT ON TABLES FROM " + r);
+        departures.put("ALTER DATABASE " + db + " OWNER TO " + a, "ALTER DATABASE " + db + " OWNER TO CURRENT_USER");
+        departures.put("GRANT SET ON PARAMETER session_replication_role TO " + r, "REVOKE SET ON PARAMETER session_replication_role FROM " + r);
+        departures.put("GRANT CONNECT ON DATABASE postgres TO " + r, "REVOKE CONNECT ON DATABASE postgres FROM " + r);
+        assertThat(problems()).isEmpty();
+        dba("CREATE ROLE " + other);
+        departures.put("GRANT SELECT ON gas.app_user TO " + other, "REVOKE SELECT ON gas.app_user FROM " + other);
+        departures.put("GRANT " + r + " TO " + other, "REVOKE " + r + " FROM " + other);
+        for (var d : departures.entrySet()) {
+            dba(d.getKey());
+            assertThat(problems()).as(d.getKey()).isNotEmpty();
+            dba(d.getValue());
+            if (d.getKey().contains("OWNER TO " + r)) {
+                // Taking the table back does not restore what its owner's grants were.
+                dba("GRANT SELECT, INSERT, UPDATE, DELETE ON gas.worker_presence TO " + r);
+            } else if (d.getKey().contains("OWNER TO " + a)) {
+                dba("GRANT CONNECT ON DATABASE " + db + " TO " + a);
+            }
+            assertThat(problems()).as("undone by " + d.getValue()).isEmpty();
+        }
+    }
+
+    @Test
+    void c13_22_maintenanceRestoresTheAdoptedPrivilegesAndRefusesOtherRoles() {
+        String r = h.roles.runtimeRole();
+        dba("GRANT DELETE ON gas.file_content TO " + r);
+        dba("REVOKE SELECT ON gas.app_user FROM " + r);
+        h.run(new Maintain());
+        assertThat(h.sql.sql("SELECT has_table_privilege(:r, 'gas.file_content', 'DELETE') OR NOT has_table_privilege(:r, 'gas.app_user', 'SELECT')")
+                .param("r", r).query(Boolean.class).single()).isFalse();
+        // What it does not grant itself, it does not take away either: it refuses, before any effect or at validation.
+        int calls = h.host.calls.size();
+        dba("GRANT pg_read_all_data TO " + r);
+        assertThatThrownBy(() -> h.run(new Maintain())).isInstanceOf(MaintenanceRefused.class).hasMessageContaining("memberships");
+        assertThat(h.host.calls).hasSize(calls);
+        dba("REVOKE pg_read_all_data FROM " + r);
+        dba("GRANT SELECT ON gas.maintenance_receipt TO PUBLIC");
+        assertThatThrownBy(() -> h.run(new Maintain())).isInstanceOf(MaintenanceRefused.class);
+        assertThat(h.mode()).isEqualTo("OFFLINE");
+        assertThat(h.runtimeOpen()).isFalse();
+        dba("REVOKE SELECT ON gas.maintenance_receipt FROM PUBLIC");
+    }
+}

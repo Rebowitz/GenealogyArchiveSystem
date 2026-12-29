@@ -147,5 +147,69 @@ echo "ok: browser upload archived by the worker service, protected and downloade
 systemctl stop genealogy-archive-web genealogy-archive-worker
 rm -f /tmp/gas-svc-scan.bin /tmp/gas-svc-down.bin "$JAR_COOKIES"
 
+# ---- Gate C increment C13: candidate host actions of offline maintenance (development only) -----
+# A test resource, used here only because this machine is disposable. No maintenance runs, and nothing is installed by it.
+HOST=src/test/resources/deployment/maintenance-host.sh
+FENCE=$ETC/fence/installation.fence
+APP=/opt/genealogy-archive/genealogy-archive.jar
+PROBE=/opt/gas-ci-probe
+install -d -m 0755 "$PROBE"
+cp -r target/classes target/test-classes "$PROBE/"
+chmod -R a+rX "$PROBE"
+probe() { # user mode: takes the fence under the product's own protection rule, and lets go by ending
+  sudo -u "$1" "$JAVA" -cp "$PROBE/classes:$PROBE/test-classes" org.genealogyarchive.platform.installation.FenceProbe "$FENCE" "$2" </dev/null
+}
+expect() { # text command...
+  local want="$1" got; shift
+  got="$("$@" 2>&1 || true)"
+  case "$got" in "$want"*) ;; *) fail "expected '$want' from '$*', got: $got" ;; esac
+}
+bash "$HOST" provision-fence || fail "fence provisioning"
+before="$(stat -c %i "$FENCE")"
+bash "$HOST" provision-fence || fail "repeated fence provisioning"
+[ "$(stat -c %i "$FENCE")" = "$before" ] || fail "the fence was replaced"
+expect "HELD without a problem" probe root EXCLUSIVE
+expect "HELD without a problem" probe genealogy-archive SHARED
+expect "REFUSED" probe genealogy-archive EXCLUSIVE
+mkfifo /tmp/gas-fence-hold
+sudo -u genealogy-archive "$JAVA" -cp "$PROBE/classes:$PROBE/test-classes" org.genealogyarchive.platform.installation.FenceProbe \
+  "$FENCE" SHARED < /tmp/gas-fence-hold > /tmp/gas-fence-held &
+exec 9> /tmp/gas-fence-hold
+for _ in $(seq 1 60); do grep -q . /tmp/gas-fence-held && break; sleep 0.5; done
+grep -q '^HELD' /tmp/gas-fence-held || fail "the service account could not hold the fence"
+expect "REFUSED" probe root EXCLUSIVE
+exec 9>&-
+wait
+chmod g+w "$FENCE"
+expect "REFUSED" probe root EXCLUSIVE
+chmod g-w "$FENCE"
+echo "ok: the provisioned fence is protected, and a producer's hold excludes maintenance"
+
+systemctl enable genealogy-archive-web 2>/dev/null
+systemctl start genealogy-archive-web genealogy-archive-worker
+sudo -u genealogy-archive sleep 300 &
+sleep 1
+expect "Refused: processes of genealogy-archive are running" bash "$HOST" freeze
+pkill -u genealogy-archive sleep || fail "the stray process was ended by the freeze"
+wait || true
+bash "$HOST" freeze || fail "freeze"
+bash "$HOST" freeze || fail "repeated freeze"
+for unit in web worker; do
+  if systemctl start "genealogy-archive-$unit" 2>/dev/null; then fail "$unit could be started while frozen"; fi
+  [ "$(systemctl show -p MainPID --value "genealogy-archive-$unit")" = 0 ] || fail "$unit runs while frozen"
+done
+if sudo -u genealogy-archive "$JAVA" -jar "$APP" check-config --config="$ETC/installation.yml" >/dev/null 2>&1; then fail "the application runs while frozen"; fi
+bash "$HOST" unfreeze || fail "unfreeze"
+expect "not frozen" bash "$HOST" unfreeze
+[ "$(systemctl is-enabled genealogy-archive-web || true)" = enabled ] || fail "web is not enabled as before"
+[ "$(systemctl is-enabled genealogy-archive-worker || true)" = disabled ] || fail "worker is enabled, which it was not"
+systemctl start genealogy-archive-worker
+sleep 5
+systemctl is-active --quiet genealogy-archive-worker || fail "worker does not start after unfreeze"
+systemctl stop genealogy-archive-worker
+systemctl disable genealogy-archive-web 2>/dev/null
+rm -rf "$PROBE" "$ETC/fence" /tmp/gas-fence-hold /tmp/gas-fence-held
+echo "ok: freeze keeps services and commands from starting until unfreeze restores them"
+
 bash deploy/linux/uninstall.sh
 echo "SYSTEMD SERVICE TEST PASSED"
