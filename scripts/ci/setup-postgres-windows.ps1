@@ -20,6 +20,16 @@ if (-not (Test-Path "$Bin\psql.exe")) { throw "psql.exe not found in $Bin" }
 $env:PGPASSWORD = $Password
 & "$Bin\psql.exe" -h localhost -p $Port -U postgres -d postgres -v ON_ERROR_STOP=1 -tAc "SELECT version()"
 if ($LASTEXITCODE -ne 0) { throw "Cannot connect to PostgreSQL $Version on port $Port" }
+# Off by default; the refusal of maintenance over a prepared transaction needs one (C13). It takes effect at a start.
+& "$Bin\psql.exe" -h localhost -p $Port -U postgres -d postgres -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET max_prepared_transactions = 5"
+if ($LASTEXITCODE -ne 0) { throw "Could not configure PostgreSQL $Version" }
+Restart-Service "postgresql-x64-$Version"
+foreach ($i in 1..30) {
+    $Prepared = & "$Bin\psql.exe" -h localhost -p $Port -U postgres -d postgres -tAc "SHOW max_prepared_transactions" 2>$null
+    if ($Prepared -eq '5') { break }
+    Start-Sleep -Seconds 1
+}
+if ($Prepared -ne '5') { throw "PostgreSQL $Version does not allow prepared transactions after its restart" }
 & "$Bin\psql.exe" -h localhost -p $Port -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE gas_smoke ENCODING 'UTF8' TEMPLATE template0"
 if ($LASTEXITCODE -ne 0) { throw "Could not create smoke-test database" }
 

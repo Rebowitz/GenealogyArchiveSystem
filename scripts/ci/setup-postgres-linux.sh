@@ -23,7 +23,7 @@ chmod 600 "$WORK/pwfile"
 
 "$BIN/initdb" -D "$WORK/data" -U gas_ci --auth=scram-sha-256 --pwfile="$WORK/pwfile" -E UTF8 --locale=C.UTF-8 >/dev/null
 rm -f "$WORK/pwfile"
-"$BIN/pg_ctl" -D "$WORK/data" -o "-p ${PORT} -k ${WORK} -c listen_addresses=localhost" -l "$WORK/postgres.log" -w start
+"$BIN/pg_ctl" -D "$WORK/data" -o "-p ${PORT} -k ${WORK} -c listen_addresses=localhost -c max_prepared_transactions=5" -l "$WORK/postgres.log" -w start
 
 export PGPASSWORD="$PASSWORD"
 "$BIN/psql" -h localhost -p "$PORT" -U gas_ci -d postgres -v ON_ERROR_STOP=1 -tAc "SELECT version()"

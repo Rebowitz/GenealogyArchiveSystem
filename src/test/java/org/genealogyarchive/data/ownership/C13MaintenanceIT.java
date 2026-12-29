@@ -430,6 +430,49 @@ class C13MaintenanceIT {
         h.run(new Maintain());
     }
 
+    /** s.6.6, s.7.6: what a restored database says about an attempt counts, not what happened after the checkpoint. */
+    @Test
+    void c13_12_aRestoredDatabaseIsTakenUpFromItsOwnStateAndNeverReopenedAsItIs() {
+        fresh();
+        UUID archive = h.run(BOOTSTRAP).archiveId();
+        h.host.before = name -> {
+            if (name.equals("commit READY")) {
+                throw new Killed(name);
+            }
+        };
+        assertThatThrownBy(() -> h.run(new Maintain())).isInstanceOf(Killed.class);
+        h.host.before = name -> { };
+        UUID attempt = h.sql.sql("SELECT maintenance_attempt_id FROM gas.installation_state").query(UUID.class).single();
+
+        h.db.replaceByRestoredCopy();
+        assertThatThrownBy(() -> h.run(new Maintain())).as("the DBA has not restored the privileges on the database")
+                .isInstanceOf(MaintenanceRefused.class).hasMessageContaining("privileges on the database");
+        restoreDatabasePrivileges();
+        assertThatThrownBy(() -> h.reopen()).isInstanceOf(MaintenanceRefused.class);
+        assertThat(h.run(new Maintain()).attemptId()).as("the open attempt is continued").isEqualTo(attempt);
+
+        // A READY checkpoint restored for another host is READY for the former one only.
+        String formerHost = h.host.hostId;
+        h.db.replaceByRestoredCopy();
+        restoreDatabasePrivileges();
+        h.host.hostId = "synthetic-new-host";
+        assertThatThrownBy(() -> h.reopen()).isInstanceOf(MaintenanceRefused.class);
+        assertThatThrownBy(() -> h.run(new Maintain())).isInstanceOf(MaintenanceRefused.class).hasMessageContaining("bound to");
+        h.host.markers = Map.of(UUID.randomUUID(), UUID.randomUUID());
+        Rebind rebind = new Rebind(h.host.installationId, formerHost, "former host is off", "restored together");
+        assertThatThrownBy(() -> h.run(rebind)).as("storage of another archive").isInstanceOf(MaintenanceRefused.class).hasMessageContaining("marker");
+        assertThat(h.mode()).isEqualTo("OFFLINE");
+        assertThat(h.runtimeOpen()).isFalse();
+        h.host.markers = Map.of();
+        assertThat(h.run(rebind).archiveId()).isEqualTo(archive);
+        assertThat(h.receipts()).filteredOn("REBIND"::equals).hasSize(1);
+    }
+
+    private void restoreDatabasePrivileges() {
+        h.sql.sql("REVOKE ALL ON DATABASE " + h.db.name() + " FROM PUBLIC").update();
+        h.sql.sql("GRANT CONNECT ON DATABASE " + h.db.name() + " TO " + h.roles.adminRole() + ", " + h.roles.runtimeRole()).update();
+    }
+
     @Test
     void c13_11_anInstallationThatStartsWithLaterMigrationsRecordsThemOnce() {
         fresh();
@@ -441,7 +484,7 @@ class C13MaintenanceIT {
     }
 
     @Test
-    void c13_11_aaSchemaThatIsNotThePrefixOfTheCorpusRefusesBeforeAnyEffect() {
+    void c13_11_aSchemaThatIsNotThePrefixOfTheCorpusRefusesBeforeAnyEffect() {
         h = C13Harness.ready();
         for (Map.Entry<String, String> damage : Map.of(
                 "UPDATE gas.flyway_schema_history SET checksum = checksum + 1 WHERE version = '0007'",

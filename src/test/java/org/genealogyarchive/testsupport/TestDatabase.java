@@ -139,6 +139,13 @@ public final class TestDatabase implements AutoCloseable {
         return copy;
     }
 
+    /** Takes a checkpoint of this database and restores it: a new database of the same name, without the privileges on the old one. */
+    public void replaceByRestoredCopy() {
+        TestDatabase copy = copy();
+        adminExecute("DROP DATABASE " + name);
+        adminExecute("ALTER DATABASE " + copy.name + " RENAME TO " + name);
+    }
+
     /** Guard: only harness-created databases may ever be dropped. */
     static void requireTestDatabaseName(String databaseName) {
         if (!databaseName.startsWith(NAME_PREFIX) || !databaseName.matches("[a-z0-9_]+")) {

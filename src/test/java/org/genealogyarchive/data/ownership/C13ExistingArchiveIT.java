@@ -10,6 +10,8 @@ import org.genealogyarchive.data.ownership.Maintenance.Rebind;
 import org.genealogyarchive.data.ownership.Maintenance.Transition;
 import org.genealogyarchive.files.VolumeMarker;
 import org.genealogyarchive.files.VolumeRoots;
+import org.genealogyarchive.migration.SchemaMigrator;
+import org.genealogyarchive.migration.SchemaStatus;
 import org.genealogyarchive.preservation.ArchivalFile;
 import org.genealogyarchive.preservation.FaultPoints.Point;
 import org.genealogyarchive.preservation.FileOperation;
@@ -146,6 +148,9 @@ class C13ExistingArchiveIT {
         assertThat(contents()).isEqualTo(before);
 
         try (HikariDataSource runtime = DataSources.create(h.roles.runtime(), "runtime", 4)) {
+            // The product as it is refuses the schema, and its command could not migrate with this account anyway (s.7.7 b).
+            assertThat(new SchemaMigrator(runtime).status().state()).isEqualTo(SchemaStatus.State.AHEAD);
+            assertThatThrownBy(() -> new SchemaMigrator(runtime).migrate()).isInstanceOf(SchemaMigrator.MigrationRefusedException.class);
             CoreServices services = CoreServices.create(runtime, new VolumeRoots(Map.of(fx.volumeId, fx.volumeRoot)), Clock.systemUTC(),
                     new PasswordHasher(4), fx.settings(), fx.faults);
             services.preservation().recovery().runOnce();
@@ -175,6 +180,11 @@ class C13ExistingArchiveIT {
                 new Damage(Kind.UNPROVED, "UPDATE gas.file_operation SET quarantine_path = 'quarantine/x' WHERE kind = 'INGEST'"),
                 new Damage(Kind.UNPROVED, "UPDATE gas.quarantine_object SET quarantine_path = 'quarantine/other'"),
                 new Damage(Kind.UNPROVED, "UPDATE gas.quarantine_object SET reason = 'ATTESTED_OBJECT'"),
+                // GAS-P4-004: two unfinished operations that plan the same generation.
+                new Damage(Kind.UNSAFE_ACTIVE, """
+                        INSERT INTO gas.file_operation SELECT (jsonb_populate_record(NULL::gas.file_operation,
+                            to_jsonb(o) || '{"operation_id": "%s", "batch_id": null, "item_key": null}')).*
+                          FROM gas.file_operation o WHERE o.operation_id = '%s'""".formatted(other, unfinished)),
                 new Damage(Kind.UNSAFE_ACTIVE, """
                         INSERT INTO gas.unresolved_object (unresolved_id, volume_id, path, operation_id, content_id, kind, detail)
                         SELECT '%s', o.volume_id, o.target_path, d.operation_id, d.content_id, 'CURRENT_COPY', 'x'
@@ -234,8 +244,10 @@ class C13ExistingArchiveIT {
         h.run(new Maintain());
         assertThat(owner()).as("the runtime decides about its own host's processes").isEqualTo(formerHost);
         h.host.storage = "local disk; the host was restarted";
+        faultAtTheRelease(CommitFaults.Fault.REQUEST_LOST);
         h.run(new Maintain());
         assertThat(owner()).isEqualTo("none");
+        assertThat(releases()).as("the lost COMMIT was repeated").isEqualTo(1);
         h.host.storage = null;
 
         own("a third host", process);
@@ -246,12 +258,27 @@ class C13ExistingArchiveIT {
 
         own(formerHost, process);
         h.host.hostId = "synthetic-new-host";
+        faultAtTheRelease(CommitFaults.Fault.ACKNOWLEDGMENT_LOST);
         h.run(new Rebind(h.host.installationId, formerHost, "former host is off", "restored together"));
         assertThat(owner()).isEqualTo("none");
+        assertThat(releases()).as("the COMMIT without an answer was not repeated").isEqualTo(2);
         assertThat(h.sql.sql("SELECT detail FROM gas.file_operation_event WHERE operation_id = :o ORDER BY seq DESC LIMIT 1").param("o", unfinished)
                 .query(String.class).single()).startsWith("EFFECT_OWNER_RELEASED_OFFLINE").contains("former host is off");
         assertThat(h.sql.sql("SELECT target_created FROM gas.file_operation WHERE operation_id = :o").param("o", unfinished).query(Boolean.class).single())
                 .as("nothing else is decided for it").isTrue();
+    }
+
+    private final java.util.concurrent.atomic.AtomicBoolean faulted = new java.util.concurrent.atomic.AtomicBoolean();
+
+    private void faultAtTheRelease(CommitFaults.Fault fault) {
+        faulted.set(false);
+        h.faults = c -> h.host.transition.startsWith("the release") && !faulted.getAndSet(true) ? fault : CommitFaults.Fault.NONE;
+    }
+
+    private long releases() {
+        assertThat(faulted).as("the fault was injected").isTrue();
+        return h.sql.sql("SELECT count(*) FROM gas.file_operation_event WHERE operation_id = :o AND detail LIKE 'EFFECT_OWNER_RELEASED_OFFLINE%'")
+                .param("o", unfinished).query(Long.class).single();
     }
 
     /** The transfer affects this installation only, and refuses, changing nothing, where it might affect more. */
