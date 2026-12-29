@@ -1640,6 +1640,36 @@ a further change of the CI workflow (its 75-minute limit stays).
 
 ---
 
+## Owner acceptance (2026-12-29, D4-46 Assignment 93): Gate C increment C12, and the bounded C13 release
+
+The owner accepted Assignment 92 and its verdict: `Gate-C-D4-46-Assignment-92-Focused-Independent-C12-Connection-Resource-Confirmation.md` (8,534 bytes, SHA-256
+`d3714aed10f45a98fd3774fc715af710eafb7da2d18ba29bbabe5038638a78f6`).
+
+- **C12: ACCEPTED** at exactly `0a20d254f3b1311fe469939f44353b06d19f088a`, within its released development scope. No further C12
+  review is required.
+- **90-01: CLOSED.** The scoped closure of GAS-P4-044 (Assignments 89 and 91) is preserved.
+- **GAS-P4-004 stays OPEN** for ordinary exposure, admission of historical overlaps, and activation.
+
+**Evidence and its limits (Assignment 92).** CI run `52473496952`: 1,697 tests in each of four cells (737 unit, 960 integration).
+The hosted totals and the continuity of the population rest on the supplied comparison and the reviewed counting script; the
+reviewer did not recount the hosted XML and ran nothing. The connection bound concerns the number of participants. It is no global
+concurrency limit, no constant number of locks and no guarantee of progress during infrastructure failure. A shared reclaim still
+uncertain at its deadline was not exercised.
+
+**C13 released**, as bounded by the Assignment 93 commission: the Group 5 maintenance and deployment facilities, structurally
+isolated from operational use and tested only on disposable databases, storage and installation fixtures.
+- **OD-6 checkpoint.** Privilege-dependent behaviour is implemented only after the owner has explicitly adopted the exact grants.
+- One consolidated independent C13 implementation review is recommended after completion; no correction cycle is presumed.
+
+**Not released:** relaxation of a governing requirement, an active product control-schema migration, maintenance of a real archive,
+changes of operational database roles, operational backend termination, actual historical admission or rebind, operational
+activation, formal Gate B execution, persistent preparation, empirical qualification, or expenditure.
+
+**Holds after this entry:** C1 to C12 ACCEPTED (exact scopes). C13, WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED
+(D4-50A only). AU-9: NOT AUTHORIZED. WP2: HOLD. GAS-P4-004: OPEN. All D4-50B and D4-50D fail-closed routes remain in force.
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 

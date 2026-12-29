@@ -250,6 +250,9 @@ admission of historical overlaps, unconverted writers and activation.
 `b979ce9377556e15cb0cdb528ffdaba538db2e33`: an operation whose claim a removal ends takes part in it, finished or not. The ordinary
 product's exposure, historical overlaps and activation remain.
 
+**[2026-12-29, D4-46 Assignment 93]** C12 is accepted. What remains for this issue: the ordinary product's exposure, admission of
+historical overlaps, and activation. C13 may develop the refusal of historical overlaps in isolation; that does not close it.
+
 Status: **still OPEN**.
 
 ## GAS-P4-005: MINOR. An older web process keeps writing against a newer schema (accepted Phase 1–2 code)

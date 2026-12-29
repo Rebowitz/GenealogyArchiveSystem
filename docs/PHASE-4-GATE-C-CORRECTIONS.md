@@ -465,4 +465,7 @@ on history.
 **Evidence.** `C12ConnectionBoundIT` and `ContaminatedConnectionTest`, `a91_...`. Results and identities are in the Assignment 91
 record.
 
-**Status.** OPEN pending focused independent confirmation and owner disposition.
+**Status.** *Earlier:* OPEN pending focused independent confirmation and owner disposition. **CLOSED** by the owner (D4-46
+Assignment 93, 2026-12-29) after the focused independent confirmation, Assignment 92: `Gate-C-D4-46-Assignment-92-Focused-Independent-C12-Connection-Resource-Confirmation.md` (8,534 bytes, SHA-256
+`d3714aed10f45a98fd3774fc715af710eafb7da2d18ba29bbabe5038638a78f6`), at
+`0a20d254f3b1311fe469939f44353b06d19f088a`.

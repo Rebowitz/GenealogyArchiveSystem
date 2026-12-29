@@ -269,13 +269,14 @@ object. No schema change. The last re-check also applies in the ordinary product
 `52225077460`, attempt 1, at the corrected executable: success on Linux and Windows × PostgreSQL 16 and 18, 1,540 tests per cell
 (698 unit, 842 integration), 0 failures. Details: `PHASE-4-GATE-C-CORRECTIONS.md`, 86-01 (CLOSED).
 
-### Increment C12: reclaim, recovery and destruction (NOT ACCEPTED)
+### Increment C12: reclaim, recovery and destruction (ACCEPTED, exact scope)
 
 | | |
 |---|---|
-| Status | Reviewed (Assignment 90, 14,026 bytes, SHA-256 `e5129f66a26e65d09a13b163ed7a3ed9dd449fe63aecbf56dd1b52361caa5d14`): corrections required, one finding. 90-01 is corrected and awaits focused independent confirmation (D4-46 Assignment 91) |
+| Owner disposition | **ACCEPTED** within its released development scope (D4-46 Assignment 93, 2026-12-29; `PHASE-4-DECISIONS.md`) |
+| Independent reviews | Assignment 90 (14,026 bytes, SHA-256 `e5129f66a26e65d09a13b163ed7a3ed9dd449fe63aecbf56dd1b52361caa5d14`): corrections required, 90-01. Assignment 92 (8,534 bytes, SHA-256 `d3714aed10f45a98fd3774fc715af710eafb7da2d18ba29bbabe5038638a78f6`): accepted, 90-01 confirmed corrected |
 | Reviewed executable | `b979ce9377556e15cb0cdb528ffdaba538db2e33` |
-| Corrected executable | `0a20d254f3b1311fe469939f44353b06d19f088a` on `phase-4` |
+| Accepted executable | `0a20d254f3b1311fe469939f44353b06d19f088a` on `phase-4` |
 
 1. **Implemented.** Reclaim of an operation from a former owner (T-6), with the exclusion of its process and of its storage
    requests (E-1) apart from the exact-token transaction (E-2); a Linux observation of a recorded former process; recovery under
@@ -303,4 +304,4 @@ session, so an owned destruction needs two pooled connections however many opera
 ordinary product's behaviour is unchanged. Local
 (Windows 10, JDK 21): 737 unit tests pass. CI run `52473496952`, attempt 1, at the corrected executable: success on Linux and
 Windows × PostgreSQL 16 and 18, 1,697 tests per cell (737 unit, 960 integration), 0 failures, 0 skipped. The owner closed the
-destruction component of GAS-P4-044, scoped, independently of this finding. Details: `PHASE-4-GATE-C-CORRECTIONS.md`, 90-01 (OPEN).
+destruction component of GAS-P4-044, scoped, independently of this finding. Details: `PHASE-4-GATE-C-CORRECTIONS.md`, 90-01 (CLOSED).
