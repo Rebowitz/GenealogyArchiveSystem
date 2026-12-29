@@ -268,3 +268,31 @@ establish their physical evidence again in every attempt and once more under its
 object. No schema change. The last re-check also applies in the ordinary product. Local: 698 unit tests pass. CI run
 `52225077460`, attempt 1, at the corrected executable: success on Linux and Windows × PostgreSQL 16 and 18, 1,540 tests per cell
 (698 unit, 842 integration), 0 failures. Details: `PHASE-4-GATE-C-CORRECTIONS.md`, 86-01 (CLOSED).
+
+### Increment C12: reclaim, recovery and destruction (NOT ACCEPTED)
+
+| | |
+|---|---|
+| Status | Built; awaits one consolidated independent implementation review (D4-46 Assignment 89) |
+| Executable | `b979ce9377556e15cb0cdb528ffdaba538db2e33` on `phase-4` |
+
+1. **Implemented.** Reclaim of an operation from a former owner (T-6), with the exclusion of its process and of its storage
+   requests (E-1) apart from the exact-token transaction (E-2); a Linux observation of a recorded former process; recovery under
+   reclaimed intervals; destruction (intent, removal, completion) through `OperationEffects`. Durable ownership stays a test source.
+   **The product reclaims nothing:** its only exclusion refuses, and a Windows process is never reclaimed automatically.
+2. **Schema/migration changes.** None.
+3. **File/storage behavior.** Ordinary product: a destruction, and the closing of an unresolved record, rely on an absence only
+   after it was flushed (GAS-P4-044, destruction); a removal looks at its locations once more in its completing transaction.
+4. **Acceptance tests.** `C12ReclaimIT`, `C12RecoveryIT`, `C12DestructionIT`, `C12SurvivingRenewalIT`, `FormerProcessTest`; additions
+   to `C10OrdinaryDurabilityIT` and `ArchitectureTest`.
+5. **Results.** Local (Windows 10, JDK 21): 731 unit tests pass; no local PostgreSQL. CI run `52443788913`, attempt 1, at
+   `51c708913d0fdda932eb73d76428b0b9e58b1973`, which differs from the executable only in the CI job limit (45 to 75 minutes, owner):
+   success on Linux and Windows × PostgreSQL 16 and 18, 1,671 tests per cell (731 unit, 940 integration), 0 failures, 0 skipped.
+   Before that, run `52251251727` at the executable was cancelled twice by the 45-minute limit on Windows with PostgreSQL 16
+   (1,504 and 1,539 of 1,671 reported, 0 failures); its other three cells succeeded.
+6. **Known limitations.** What is known of a former process and its storage requests is scripted in the tests; only the Linux
+   observation runs against a real host, as a development test. Failures are injected at the call. Windows flushes no directory.
+   GAS-P4-004 and the destruction component of GAS-P4-044 stay OPEN.
+7. **Unresolved specification questions.** None.
+8. **Deviations.** Integration tests ran only in CI. The destruction code was drafted before the reclaim controls had run on
+   PostgreSQL; it was committed only after they had passed on both Linux cells.

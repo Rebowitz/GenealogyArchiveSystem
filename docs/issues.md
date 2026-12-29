@@ -246,6 +246,10 @@ Status: **still OPEN** until the complete mechanism, including settlement, is in
 **[2026-12-28, D4-46 Assignment 89]** C11 is accepted. What remains for this issue: the ordinary product's exposure,
 admission of historical overlaps, unconverted writers and activation.
 
+**[Gate C increment C12, 2026-12-28, D4-46 Assignment 89]** The destruction writers are converted in the isolated assembly, at
+`b979ce9377556e15cb0cdb528ffdaba538db2e33`: an operation whose claim a removal ends takes part in it, finished or not. The ordinary
+product's exposure, historical overlaps and activation remain.
+
 Status: **still OPEN**.
 
 ## GAS-P4-005: MINOR. An older web process keeps writing against a newer schema (accepted Phase 1–2 code)
@@ -568,3 +572,18 @@ recommended for the destruction consequence. The two components are followed sep
   (`c11_dur_...`). Failures are raised at the call.
 
 The destruction component is unchanged and OPEN (Group 4).
+
+**[Gate C increment C12, 2026-12-28, D4-46 Assignment 89]** Destruction component corrected at
+`b979ce9377556e15cb0cdb528ffdaba538db2e33`, in the ordinary product too.
+- A deletion is followed by a flush of its directory, as before. New: every other location that a destruction counts as empty is
+  flushed too (its directory, or the nearest one still there) before the removal is recorded. A retry that finds the object gone
+  therefore repeats the flush. If a flush fails, the destruction stays CLEANUP_INCOMPLETE and nothing is recorded as removed.
+- An unresolved record is closed as ABSENT only after the same flush, also by an integrity scan. If that flush fails within a
+  destruction, the pass ends there; a later flush in the same pass cannot make up for it.
+- The locations are looked at once more in the transaction that records the removal.
+- With durable ownership (isolated assembly) a failed flush also keeps the interval of every operation taking part.
+- **Not covered:** destructions already recorded as complete, and Windows, where directories are not flushed.
+- Tests: `C10OrdinaryDurabilityIT` (`a89_044_...`, with a control that reproduces the defect), `C12DestructionIT`
+  (`c12_044_...`). Failures are raised at the call.
+
+Status of the destruction component: **MAJOR, OPEN**, pending independent review and owner disposition.
