@@ -158,7 +158,7 @@ public final class EffectOwnership {
      * @throws OutermostTransactions.NestedTransactionRefused before any SQL, if a transaction is active
      */
     public Acquisition acquire(UUID operationId, EffectOwner owner) {
-        return acquire(session(), operationId, owner);
+        return scheduled(session(), operationId, owner, () -> { });
     }
 
     /**
@@ -183,7 +183,7 @@ public final class EffectOwnership {
      * @throws OutermostTransactions.NestedTransactionRefused before any SQL, if a transaction is active
      */
     public Acquisition acquireInserting(NewOperation operation, String detail, EffectOwner owner) {
-        return acquireInserting(session(), operation, detail, owner);
+        return scheduled(session(), operation.operationId(), owner, () -> operations.insert(operation, detail));
     }
 
     /** The same, with the advisory lock in {@code session}: see {@link #acquire(OperationLocks.LockingSession, UUID, EffectOwner)}. */
