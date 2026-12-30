@@ -47,9 +47,25 @@ public final class PreservationFixture implements AutoCloseable {
      * @param database a migrated database without an archive
      * @param services the services' connections to it
      * @param atEnd    looks at the database as the test left it
+     * @param assembly how the services are assembled; null for the product's own assembly
      */
     public record Deployment(java.util.function.Supplier<TestDatabase> database, java.util.function.Function<TestDatabase, HikariDataSource> services,
-                             java.util.function.Consumer<javax.sql.DataSource> atEnd) {
+                             java.util.function.Consumer<javax.sql.DataSource> atEnd, Assembly assembly) {
+        public Deployment(java.util.function.Supplier<TestDatabase> database, java.util.function.Function<TestDatabase, HikariDataSource> services,
+                          java.util.function.Consumer<javax.sql.DataSource> atEnd) {
+            this(database, services, atEnd, null);
+        }
+    }
+
+    /** Services of the fixture's archive, with these roots and settings, over connections of their own (Gate C increment C14). */
+    @FunctionalInterface
+    public interface Assembly {
+        CoreServices assemble(PreservationFixture fixture, Map<UUID, Path> roots, FileSettings settings);
+    }
+
+    private CoreServices assemble(Map<UUID, Path> roots) {
+        return deployment != null && deployment.assembly() != null ? deployment.assembly().assemble(this, roots, settings)
+                : CoreServices.create(serviceDs, new VolumeRoots(roots), Clock.systemUTC(), new PasswordHasher(4), settings, faults);
     }
     public final Path dir;
     public final Path volumeRoot;
@@ -141,8 +157,7 @@ public final class PreservationFixture implements AutoCloseable {
 
     /** Re-assembles services (for example after changing settings or the volume roots). */
     public CoreServices rebuild() {
-        services = CoreServices.create(serviceDs, new VolumeRoots(Map.of(volumeId, volumeRoot)), Clock.systemUTC(),
-                new PasswordHasher(4), settings, faults);
+        services = assemble(Map.of(volumeId, volumeRoot));
         return services;
     }
 
@@ -153,13 +168,12 @@ public final class PreservationFixture implements AutoCloseable {
 
     /** Services whose volume root is configured elsewhere (simulates a disconnected or wrong mount). */
     public CoreServices servicesWithRoot(Path root) {
-        return CoreServices.create(serviceDs, new VolumeRoots(Map.of(volumeId, root)), Clock.systemUTC(),
-                new PasswordHasher(4), settings, faults);
+        return assemble(Map.of(volumeId, root));
     }
 
     /** Services with several configured volume roots (the fixture volume plus others). */
     public CoreServices servicesWithRoots(Map<UUID, Path> roots) {
-        return CoreServices.create(serviceDs, new VolumeRoots(roots), Clock.systemUTC(), new PasswordHasher(4), settings, faults);
+        return assemble(roots);
     }
 
     /** Runs a scan of the given kind with these services and returns what it observed. */

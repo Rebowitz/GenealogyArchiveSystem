@@ -43,7 +43,7 @@ import java.util.function.Supplier;
  * source because the product may not depend on effect ownership ({@code ArchitectureTest}). There is no fallback: without
  * admission, the control schema, or a token that is free or can be reclaimed, nothing starts.
  */
-final class OwnedOperationEffects implements OperationEffects {
+public final class OwnedOperationEffects implements OperationEffects {
 
     /** Runs before each change of the filesystem; it may throw instead of letting the change happen. */
     @FunctionalInterface
@@ -100,7 +100,7 @@ final class OwnedOperationEffects implements OperationEffects {
      */
     volatile boolean oneSessionEach;
 
-    OwnedOperationEffects(AdmittedEffects effects, EffectLifecycle lifecycle, EffectOwner owner, DataSource dataSource) {
+    public OwnedOperationEffects(AdmittedEffects effects, EffectLifecycle lifecycle, EffectOwner owner, DataSource dataSource) {
         this.jdbc = JdbcClient.create(dataSource);
         this.contentTransactions = new OwnTransactions(dataSource, lifecycle::requireNotStopped);
         this.effects = effects;

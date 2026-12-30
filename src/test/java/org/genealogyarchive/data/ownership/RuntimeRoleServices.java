@@ -27,16 +27,21 @@ public final class RuntimeRoleServices implements BeforeAllCallback, AfterAllCal
 
     @Override
     public void beforeAll(ExtensionContext context) {
-        install();
+        install(null);
     }
 
     @Override
     public void afterAll(ExtensionContext context) {
+        uninstall();
+    }
+
+    public static void uninstall() {
         PreservationFixture.deployBy(null);
         template.close();
     }
 
-    static void install() {
+    /** @param assembly see {@link PreservationFixture.Deployment} */
+    public static void install(PreservationFixture.Assembly assembly) {
         template = TestDatabase.createFresh();
         roles = template.provisionNew();
         try (HikariDataSource admin = DataSources.create(roles.admin(), "admin", 2)) {
@@ -51,7 +56,7 @@ public final class RuntimeRoleServices implements BeforeAllCallback, AfterAllCal
             }
         }
         PreservationFixture.deployBy(new PreservationFixture.Deployment(RuntimeRoleServices::database, RuntimeRoleServices::connect,
-                RuntimeRoleServices::examine));
+                RuntimeRoleServices::examine, assembly));
     }
 
     /** A copy does not carry the privileges on the database itself. */

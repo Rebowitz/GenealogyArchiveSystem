@@ -64,7 +64,11 @@ class FileWebIT {
         InstallationConfig config = new InstallationConfig(base.sourceFile(), base.database(), base.server(), base.logging(),
                 Map.of(fx.volumeId, fx.volumeRoot),
                 new FileSettings(Optional.of(fx.staging), Optional.of(fx.cache), maxUploadBytes, Duration.ofMinutes(15)));
-        app = ProcessLauncher.startWeb(config, properties);
+        app = launch(config, properties);
+    }
+
+    ConfigurableApplicationContext launch(InstallationConfig config, Map<String, Object> properties) {
+        return ProcessLauncher.startWeb(config, properties);
     }
 
     private WebSession signedIn(String user) {

@@ -69,8 +69,12 @@ class PreservationWorkerIT {
         InstallationConfig base = TestDatabase.installationConfig(fx.db.settings());
         InstallationConfig config = new InstallationConfig(base.sourceFile(), base.database(), base.server(), base.logging(),
                 Map.of(fx.volumeId, fx.volumeRoot), fx.settings());
-        return ProcessLauncher.startWorker(config, Map.of("gas.worker.heartbeat", "PT1S", "gas.worker.poll-interval", "PT0.2S",
+        return launch(config, Map.of("gas.worker.heartbeat", "PT1S", "gas.worker.poll-interval", "PT0.2S",
                 "gas.worker.recovery-interval", "PT1S"), Faults.class);
+    }
+
+    ConfigurableApplicationContext launch(InstallationConfig config, Map<String, Object> properties, Class<?> faults) {
+        return ProcessLauncher.startWorker(config, properties, faults);
     }
 
     private static void await(Supplier<Boolean> condition, String what) throws InterruptedException {

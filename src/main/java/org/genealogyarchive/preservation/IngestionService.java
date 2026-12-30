@@ -54,8 +54,9 @@ public final class IngestionService {
     }
 
     /**
-     * Renewal interval of the receiver lease: a quarter of the receiving timeout, between 200 ms and
-     * 5 s, so several renewals fall within the timeout.
+     * Pause between two renewal passes: a quarter of the receiving timeout, between 200 ms and 5 s. It begins when a pass has ended,
+     * so the time from one renewal of an upload to the next is this pause plus the length of a pass. No number of renewals within the
+     * timeout is guaranteed.
      */
     long leaseIntervalMillis() {
         long quarter = ctx.settings().receivingTimeout().toMillis() / 4;
@@ -65,9 +66,10 @@ public final class IngestionService {
     /**
      * Bound on one renewal's wait for its operation row (transaction-local {@code lock_timeout}): a quarter of the
      * renewal interval, so 50 ms to 1.25 s. A row held by another transaction then delays the renewal of the other
-     * uploads in the same pass by at most this bound, and up to four such rows still fit within one interval. With
-     * the configurable minimum receiving timeout (PT1M) the interval is 5 s, giving at least twelve passes per
-     * timeout; the lease meaning and interval are unchanged.
+     * uploads in the same pass by at most this bound, and the bounds of several such rows add up, because one thread
+     * renews all uploads one after the other. With the configurable minimum receiving timeout (PT1M) four rows held
+     * throughout make the renewals of the others about 10 s apart, and about 44 make them a minute apart (finding
+     * 53-01). Waiting for a connection and the statements themselves come on top; a held row is itself not renewed.
      */
     long renewalLockWaitMillis() {
         return leaseIntervalMillis() / 4;

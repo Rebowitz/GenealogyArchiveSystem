@@ -25,12 +25,17 @@ public final class WebSession {
 
     private static final Pattern CSRF = Pattern.compile("name=\"_csrf\"\\s+value=\"([^\"]+)\"|value=\"([^\"]+)\"\\s+name=\"_csrf\"");
 
-    private final ConfigurableApplicationContext app;
+    private final int port;
     private final HttpClient client;
     private final CookieManager cookies = new CookieManager();
 
     public WebSession(ConfigurableApplicationContext app) {
-        this.app = app;
+        this(Http.port(app));
+    }
+
+    /** For a web process of its own. */
+    public WebSession(int port) {
+        this.port = port;
         this.client = HttpClient.newBuilder()
                 .proxy(HttpClient.Builder.NO_PROXY)
                 .cookieHandler(cookies)
@@ -41,7 +46,7 @@ public final class WebSession {
 
     /** The port the web process listens on. */
     public int port() {
-        return Http.port(app);
+        return port;
     }
 
     /** The session's cookies as a Cookie request header value (for raw-socket requests). */
@@ -56,7 +61,7 @@ public final class WebSession {
     }
 
     private URI uri(String path) {
-        return URI.create("http://127.0.0.1:" + Http.port(app) + path);
+        return URI.create("http://127.0.0.1:" + port + path);
     }
 
     public HttpResponse<String> get(String path) {

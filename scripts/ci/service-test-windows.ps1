@@ -18,9 +18,9 @@ $Java = Join-Path $env:JAVA_HOME 'bin\java.exe'
 $WinSW = Join-Path $env:RUNNER_TEMP 'WinSW-x64.exe'
 
 function Fail([string]$Message) {
-    Write-Output "::error::Windows service test: $Message"
+    Write-Host "::error::Windows service test: $Message"
     Get-ChildItem "$DataDir\logs" -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {
-        Write-Output "----- $($_.FullName)"; Get-Content $_.FullName -Tail 40
+        Write-Host "----- $($_.FullName)"; Get-Content $_.FullName -Tail 40
     }
     exit 1
 }
@@ -29,7 +29,8 @@ Invoke-WebRequest -Uri 'https://github.com/winsw/winsw/releases/download/v2.12.0
 
 $env:PGPASSWORD = $env:GAS_TEST_DB_PASSWORD
 & "$env:GAS_PG_BIN\psql.exe" -h localhost -p $env:GAS_PG_PORT -U $env:GAS_TEST_DB_USER -d postgres -v ON_ERROR_STOP=1 `
-    -c "CREATE DATABASE gas_service ENCODING 'UTF8' TEMPLATE template0"
+    -c "CREATE ROLE gas_test_service_former LOGIN PASSWORD '$($env:GAS_TEST_DB_PASSWORD)'" `
+    -c "CREATE DATABASE gas_test_service OWNER gas_test_service_former ENCODING 'UTF8' TEMPLATE template0"
 if ($LASTEXITCODE -ne 0) { Fail "could not create service test database" }
 
 & .\deploy\windows\install-services.ps1 -JarPath target\genealogy-archive.jar -WinSWPath $WinSW `
@@ -40,8 +41,8 @@ New-Item -ItemType Directory -Force -Path $Volume | Out-Null
 Set-Content -Path "$DataDir\secrets\db-password" -Value $env:GAS_TEST_DB_PASSWORD -NoNewline -Encoding utf8
 @"
 database:
-  url: 'jdbc:postgresql://localhost:$($env:GAS_PG_PORT)/gas_service'
-  username: '$($env:GAS_TEST_DB_USER)'
+  url: 'jdbc:postgresql://localhost:$($env:GAS_PG_PORT)/gas_test_service'
+  username: 'gas_test_service_former'
   passwordFile: '$DataDir\secrets\db-password'
 server:
   bindAddress: 127.0.0.1
@@ -135,12 +136,16 @@ for ($i = 0; $i -lt 120; $i++) {
     Start-Sleep -Seconds 1
 }
 if (-not $ready) { Fail "web service not ready for Phase 2 checks" }
-$base = "http://127.0.0.1:$Port"
-$login = Invoke-WebRequest -Uri "$base/login" -UseBasicParsing -SessionVariable browser
+function Connect-Browser {
+$login = Invoke-WebRequest -Uri "$base/login" -UseBasicParsing -SessionVariable session
 $t = [regex]::Match($login.Content, 'name="_csrf" value="([^"]+)"').Groups[1].Value
-$signIn = Invoke-WebRequest -Uri "$base/login" -Method Post -WebSession $browser -UseBasicParsing `
+$signIn = Invoke-WebRequest -Uri "$base/login" -Method Post -WebSession $session -UseBasicParsing `
     -Body @{ _csrf = $t; username = 'service-admin'; password = $SvcAdminPw } -MaximumRedirection 0 -SkipHttpErrorCheck -ErrorAction SilentlyContinue
 if (-not $signIn.Headers.Location -or [string]$signIn.Headers.Location -match 'error') { Fail "sign-in failed" }
+    $script:browser = $session
+}
+$base = "http://127.0.0.1:$Port"
+Connect-Browser
 $ops = (Invoke-WebRequest -Uri "$base/operations" -WebSession $browser -UseBasicParsing).Content
 if ($ops -notmatch 'Web service write access to archival originals: denied') {
     [regex]::Matches($ops, '<li>[^<]*</li>') | Select-Object -First 5 | ForEach-Object { Write-Output $_.Value }
@@ -156,12 +161,13 @@ if ($page.Content -notmatch 'Uploads are stored on volume') {
     & icacls (Split-Path $Volume -Parent)
     Fail "uploads are not ready under the service accounts: $why"
 }
+function Submit-NewFile {
+    # Uploads a new file and downloads what the worker archived.
 $t = [regex]::Match($page.Content, 'name="_csrf" value="([^"]+)"').Groups[1].Value
 $b = Invoke-WebRequest -Uri "$base/files/batches" -Method Post -WebSession $browser -UseBasicParsing -Body @{ _csrf = $t } `
     -MaximumRedirection 0 -SkipHttpErrorCheck -ErrorAction SilentlyContinue
 $batch = [regex]::Match([string]$b.Headers.Location, '/files/batches/([0-9a-f-]{36})').Groups[1].Value
 if (-not $batch) { Fail "no upload batch (HTTP $($b.StatusCode), redirect: $($b.Headers.Location))" }
-$scan = Join-Path $env:RUNNER_TEMP 'gas-svc-scan.bin'
 $bytes = New-Object byte[] 2097155
 [Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
 [IO.File]::WriteAllBytes($scan, $bytes)
@@ -177,9 +183,16 @@ for ($i = 0; $i -lt 60; $i++) {
     Start-Sleep -Seconds 1
 }
 if (-not $fileId) { Fail "upload not archived by the worker service (last status: $st)" }
-$down = Join-Path $env:RUNNER_TEMP 'gas-svc-down.bin'
 Invoke-WebRequest -Uri "$base/files/$fileId/download" -WebSession $browser -UseBasicParsing -OutFile $down
 if ((Get-FileHash $scan).Hash -ne (Get-FileHash $down).Hash) { Fail "downloaded original differs" }
+    $script:fileId = $fileId
+}
+$scan = Join-Path $env:RUNNER_TEMP 'gas-svc-scan.bin'
+$down = Join-Path $env:RUNNER_TEMP 'gas-svc-down.bin'
+Submit-NewFile
+$FirstFileId = $fileId
+$first = Join-Path $env:RUNNER_TEMP 'gas-svc-first.bin'
+Copy-Item $scan $first
 $stored = Get-ChildItem "$Volume\originals" -Recurse -File | Select-Object -First 1
 if (-not $stored.IsReadOnly) { Fail "stored original is not read-only" }
 Write-Output "ok: browser upload archived by the worker service, protected and downloaded byte for byte"
@@ -253,6 +266,130 @@ $busy.Close()
 & $HostScript -Action Unfreeze -AppDir $AppDir
 Remove-Item -Recurse -Force $FenceDir
 Write-Output 'ok: freeze keeps services and commands from starting until unfreeze restores them'
+
+# ---- Gate C increment C14: the integrated candidate on this disposable machine (development only) -----
+# The archive that the ordinary services above made and filled is taken over by the candidate's offline maintenance and then used
+# by services of the same definitions. They are installed anew below Program Files and ProgramData, because the runner's temporary
+# directory is not protected against other accounts, which the candidate rightly refuses.
+& .\deploy\windows\uninstall-services.ps1 -AppDir $AppDir
+$AppDir = Join-Path $env:ProgramFiles 'Genealogy & Family Candidate'
+$OldData = $DataDir
+$DataDir = Join-Path $env:ProgramData 'Genealogy & Family Candidate'
+$Admin = Join-Path $env:ProgramData 'GasCandidateMaintenance'
+$App = "$AppDir\genealogy-archive.jar"
+$Config = "$DataDir\installation.yml"
+$Services = 'GenealogyArchiveWeb', 'GenealogyArchiveWorker'
+& .\deploy\windows\install-services.ps1 -JarPath target\genealogy-archive.jar -WinSWPath $WinSW -AppDir $AppDir -DataDir $DataDir -JavaExe $Java
+# Only the archive's data goes along; staging and cache have been emptied by the completed work.
+(Get-Content "$OldData\installation.yml" -Raw).Replace($OldData, $DataDir) | Set-Content -Path $Config -Encoding utf8
+Set-Content -Path "$DataDir\secrets\db-password" -Value $env:GAS_TEST_DB_PASSWORD -NoNewline -Encoding utf8
+
+function Invoke-Checked([string]$Exe) {
+    & $Exe @args | Out-Null
+    if ($LASTEXITCODE -ne 0) { Fail "$Exe failed ($LASTEXITCODE)" }
+}
+function Invoke-Sql {
+    $answer = & "$env:GAS_PG_BIN\psql.exe" -h localhost -p $env:GAS_PG_PORT -U $env:GAS_TEST_DB_USER -d gas_test_service -v ON_ERROR_STOP=1 -qtA @args
+    if ($LASTEXITCODE -ne 0) { Fail 'psql failed' }
+    return "$answer"
+}
+$Sids = $Services | ForEach-Object { ([Security.Principal.NTAccount]"NT SERVICE\$_").Translate([Security.Principal.SecurityIdentifier]).Value }
+# What the ordinary installer leaves open to the installing account is closed: an activation requirement of its own.
+New-Item -ItemType Directory -Force -Path $Admin | Out-Null
+Invoke-Checked icacls $Admin /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
+Invoke-Checked icacls $AppDir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' "*$($Sids[0]):(OI)(CI)RX" "*$($Sids[1]):(OI)(CI)RX"
+Invoke-Checked icacls "$AppDir\*" /reset /T
+Invoke-Checked icacls $DataDir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' "*$($Sids[0]):RX" "*$($Sids[1]):RX"
+$candidate = "$Admin\candidate.jar"
+& $Java -cp 'target\classes;target\test-classes' org.genealogyarchive.candidate.CandidatePackage target\genealogy-archive.jar target\test-classes $candidate
+if ($LASTEXITCODE -ne 0) { Fail 'candidate package' }
+$token = "gas-disposable-fixture:$([guid]::NewGuid())"
+Invoke-Sql -c "COMMENT ON DATABASE gas_test_service IS '$token'" | Out-Null
+$archive = Invoke-Sql -c 'SELECT archive_id FROM gas.archive_instance'
+Invoke-Sql -1 -c "SET gas_provision.admin = 'gas_test_service_admin'; SET gas_provision.runtime = 'gas_test_service_runtime'; SET gas_provision.former = 'gas_test_service_former'" `
+    -f 'src\test\resources\deployment\provision-existing.sql' | Out-Null
+foreach ($role in 'admin', 'runtime') {
+    $secret = -join ((1..48) | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })
+    Write-Output "::add-mask::$secret"
+    Set-Content -Path "$Admin\$role-password" -Value $secret -NoNewline -Encoding ascii
+    Invoke-Sql -c "ALTER ROLE gas_test_service_$role PASSWORD '$secret'" | Out-Null
+}
+& "$env:GAS_PG_BIN\pg_dump.exe" -h localhost -p $env:GAS_PG_PORT -U $env:GAS_TEST_DB_USER -Fc -f "$Admin\backup" gas_test_service
+if ($LASTEXITCODE -ne 0) { Fail 'pg_dump' }
+& $HostScript -Action ProvisionFence -AppDir $AppDir
+[IO.File]::WriteAllText("$DataDir\candidate.properties", "installation.id=ci-disposable-windows`nfence=$Fence`n")
+[IO.File]::WriteAllText("$Admin\maintenance.properties", @"
+admin.role=gas_test_service_admin
+admin.passwordFile=$Admin\admin-password
+runtime.role=gas_test_service_runtime
+runtime.passwordFile=$Admin\runtime-password
+service.passwordFile=$DataDir\secrets\db-password
+application=$App
+target=$candidate
+checkpoint=$Admin\backup
+exclusion.statement=CI machine: nothing else was ever connected to this database or storage
+"@)
+Invoke-Checked icacls "$DataDir\candidate.properties" /grant "*$($Sids[0]):R" "*$($Sids[1]):R"
+foreach ($d in $Admin, $AppDir) { Invoke-Checked icacls $d /setowner '*S-1-5-32-544' /T }
+foreach ($f in $DataDir, $Config, "$DataDir\candidate.properties", "$DataDir\secrets", "$DataDir\secrets\db-password") { Invoke-Checked icacls $f /setowner '*S-1-5-32-544' }
+
+function Invoke-Maintenance {
+    $said = & $Java -jar $candidate maintain "--config=$Config" "--admin=$Admin" "--host-script=$((Resolve-Path $HostScript).Path)" @args 2>&1
+    return @{ Code = $LASTEXITCODE; Said = ($said | Out-String) }
+}
+function Assert-Maintained { $m = Invoke-Maintenance @args; if ($m.Code -ne 0) { Fail "maintenance $args`: $($m.Said)" } }
+function Assert-MaintenanceRefused([string]$Expected) {
+    $m = Invoke-Maintenance @args
+    if ($m.Code -eq 0 -or -not $m.Said.Contains($Expected)) { Fail "expected the refusal '$Expected' of $args, got ($($m.Code)): $($m.Said)" }
+}
+Assert-MaintenanceRefused 'is not disposable test storage' '--request=transition' "--archive=$archive"
+if (-not (Test-Path -LiteralPath $App)) { Fail 'a refused installation was touched' }
+[IO.File]::WriteAllText("$Volume.gas-disposable-fixture", $token)
+Invoke-Checked icacls "$Volume.gas-disposable-fixture" /grant "*$($Sids[0]):R" "*$($Sids[1]):R"
+# A process that still uses the application keeps maintenance out, and the installation closed.
+$busy = [IO.File]::Open($App, 'Open', 'Read', 'Read')
+Assert-MaintenanceRefused 'the application is still in use' '--request=transition' "--archive=$archive"
+$busy.Close()
+if (Invoke-Sql -c "SELECT to_regclass('gas.installation_state')") { Fail 'migrated although the application was in use' }
+Assert-Refused { Start-Service GenealogyArchiveWeb -ErrorAction Stop } 'starting web during interrupted maintenance'
+Assert-Maintained '--request=transition' "--archive=$archive"
+if ((Get-FileHash -LiteralPath $App).Hash -ne (Get-FileHash -LiteralPath $candidate).Hash) { Fail 'the candidate is not the installed application' }
+Assert-MaintenanceRefused 'REFUSED' '--request=transition' "--archive=$archive"
+Assert-Maintained '--request=maintain'
+Write-Output "ok: candidate maintenance took the installation over with the installed host's real fence, services and files"
+
+function Wait-Ready {
+    for ($i = 0; $i -lt 120; $i++) {
+        try { if ((Invoke-WebRequest -Uri "$base/actuator/health/readiness" -UseBasicParsing -TimeoutSec 5).StatusCode -eq 200) { return } } catch { }
+        Start-Sleep -Seconds 1
+    }
+    Fail 'candidate web service not admitted'
+}
+Start-Service GenealogyArchiveWorker, GenealogyArchiveWeb
+Wait-Ready
+$roles = Invoke-Sql -c "SELECT DISTINCT usename FROM pg_stat_activity WHERE datname = 'gas_test_service' AND pid <> pg_backend_pid()"
+if ($roles -ne 'gas_test_service_runtime') { Fail "the candidate services connect as '$roles'" }
+Connect-Browser
+$page = Invoke-WebRequest -Uri "$base/files/upload" -WebSession $browser -UseBasicParsing
+Submit-NewFile
+Invoke-WebRequest -Uri "$base/files/$FirstFileId/download" -WebSession $browser -UseBasicParsing -OutFile $down
+if ((Get-FileHash $first).Hash -ne (Get-FileHash $down).Hash) { Fail 'the original of before the transition differs' }
+if ((Invoke-Sql -c 'SELECT count(*) FROM gas.file_operation WHERE effect_interval_id IS NOT NULL') -ne '0') { Fail 'ownership was left behind' }
+Write-Output "ok: the candidate's installed services are admitted, archive under ownership and serve what was there before"
+
+# Running services are stopped by the freeze; they come back only when somebody starts them.
+Assert-Maintained '--request=maintain'
+if ((Get-Service GenealogyArchiveWeb).Status -ne 'Stopped') { Fail 'web runs after maintenance without being started' }
+Invoke-Sql -c "UPDATE gas.installation_state SET host_id = 'another-host'" | Out-Null
+try { Start-Service GenealogyArchiveWorker -ErrorAction Stop } catch { }
+Start-Sleep -Seconds 15
+if (-not (Get-ChildItem "$DataDir\logs" -Recurse -File | Select-String -SimpleMatch 'INSTALLATION_BINDING' -Quiet)) { Fail 'the binding refusal is not in the service log' }
+if (Invoke-Sql -c "SELECT pid FROM pg_stat_activity WHERE datname = 'gas_test_service' AND application_name LIKE 'genealogy-archive-worker%' AND pid <> pg_backend_pid() AND state_change < now() - interval '14 seconds'") {
+    Fail "a worker of another host's installation keeps running"
+}
+Write-Output "ok: the candidate's installed worker refuses an installation bound to another host"
+Stop-Service $Services
+Remove-Item -Recurse -Force $Admin, $FenceDir, "$Volume.gas-disposable-fixture"
 
 & .\deploy\windows\uninstall-services.ps1 -AppDir $AppDir
 Write-Output "WINDOWS SERVICE TEST PASSED"

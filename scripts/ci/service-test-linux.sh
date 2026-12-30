@@ -18,7 +18,8 @@ bash deploy/linux/install.sh target/genealogy-archive.jar "$JAVA"
 sudo -u genealogy-archive "$JAVA" -version >/dev/null 2>&1 || fail "service account cannot execute $JAVA"
 
 PGPASSWORD="$GAS_TEST_DB_PASSWORD" "$GAS_PG_BIN/psql" -h localhost -p "$GAS_PG_PORT" -U "$GAS_TEST_DB_USER" -d postgres \
-  -v ON_ERROR_STOP=1 -c "CREATE DATABASE gas_service ENCODING 'UTF8' TEMPLATE template0"
+  -v ON_ERROR_STOP=1 -c "CREATE ROLE gas_test_service_former LOGIN PASSWORD '$GAS_TEST_DB_PASSWORD'" \
+  -c "CREATE DATABASE gas_test_service OWNER gas_test_service_former ENCODING 'UTF8' TEMPLATE template0"
 
 printf '%s\n' "$GAS_TEST_DB_PASSWORD" > "$ETC/db-password"
 chown root:genealogy-archive "$ETC/db-password"
@@ -27,8 +28,8 @@ VOLUME=/srv/genealogy-archive-ci/primary
 install -d -m 0750 -o genealogy-archive -g genealogy-archive "$VOLUME"
 cat > "$ETC/installation.yml" <<EOF
 database:
-  url: 'jdbc:postgresql://localhost:${GAS_PG_PORT}/gas_service'
-  username: '${GAS_TEST_DB_USER}'
+  url: 'jdbc:postgresql://localhost:${GAS_PG_PORT}/gas_test_service'
+  username: 'gas_test_service_former'
   passwordFile: '${ETC}/db-password'
 server:
   bindAddress: 127.0.0.1
@@ -110,16 +111,20 @@ for _ in $(seq 1 90); do
 done
 [ "$code" = 200 ] || fail "web service not ready for Phase 2 checks (HTTP $code)"
 JAR_COOKIES="$(mktemp)"
+sign_in() {
 base="http://127.0.0.1:${PORT}"
 tok() { sed -n 's/.*name="_csrf" value="\([^"]*\)".*/\1/p' | head -1; }
 t="$(curl -fsS -c "$JAR_COOKIES" -b "$JAR_COOKIES" "$base/login" | tok)"
 loc="$(curl -s -o /dev/null -w '%{redirect_url}' -c "$JAR_COOKIES" -b "$JAR_COOKIES" --data-urlencode "_csrf=$t" \
   --data-urlencode "username=service-admin" --data-urlencode "password=$SVC_ADMIN_PW" "$base/login")"
 case "$loc" in *error*|"") fail "sign-in failed";; esac
+}
+sign_in
 ops="$(curl -fsS -b "$JAR_COOKIES" "$base/operations")"
 printf '%s' "$ops" | grep -q 'Web service write access to archival originals: denied' \
   || { printf '%s' "$ops" | grep -o '<li>[^<]*</li>' | head -5; fail "web service could write (or could not confirm) archival originals"; }
 echo "ok: sandboxed web service is denied write access to the archival volume (requirement 5)"
+archive_one() { # uploads a new file and downloads what the worker archived
 page="$(curl -fsS -b "$JAR_COOKIES" -c "$JAR_COOKIES" "$base/files/upload")"
 t="$(printf '%s' "$page" | tok)"
 loc="$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR_COOKIES" -c "$JAR_COOKIES" --data-urlencode "_csrf=$t" "$base/files/batches")"
@@ -141,11 +146,14 @@ done
 [ -n "$FILE_ID" ] || fail "upload not archived by the worker service (last status: $st)"
 curl -fsS -b "$JAR_COOKIES" -o /tmp/gas-svc-down.bin "$base/files/$FILE_ID/download"
 cmp -s /tmp/gas-svc-scan.bin /tmp/gas-svc-down.bin || fail "downloaded original differs"
+}
+archive_one
+FIRST_FILE_ID="$FILE_ID"
+cp /tmp/gas-svc-scan.bin /tmp/gas-svc-first.bin
 stored="$(find "$VOLUME/originals" -type f | head -1)"
 [ "$(stat -c '%U %a' "$stored")" = "genealogy-archive 440" ] || fail "stored original is not owner-read-only ($(stat -c '%U %a' "$stored"))"
 echo "ok: browser upload archived by the worker service, protected and downloaded byte for byte"
 systemctl stop genealogy-archive-web genealogy-archive-worker
-rm -f /tmp/gas-svc-scan.bin /tmp/gas-svc-down.bin "$JAR_COOKIES"
 
 # ---- Gate C increment C13: candidate host actions of offline maintenance (development only) -----
 # A test resource, used here only because this machine is disposable. No maintenance runs, and nothing is installed by it.
@@ -208,8 +216,100 @@ sleep 5
 systemctl is-active --quiet genealogy-archive-worker || fail "worker does not start after unfreeze"
 systemctl stop genealogy-archive-worker
 systemctl disable genealogy-archive-web 2>/dev/null
-rm -rf "$PROBE" "$ETC/fence" /tmp/gas-fence-hold /tmp/gas-fence-held
+rm -rf "$PROBE" /tmp/gas-fence-hold /tmp/gas-fence-held
 echo "ok: freeze keeps services and commands from starting until unfreeze restores them"
+
+# ---- Gate C increment C14: the integrated candidate on this disposable installation (development only) -----
+# The archive that the ordinary services above made and filled is taken over by the candidate's offline maintenance and then
+# used by the same units. Only marked test databases and storage are accepted by it, and its package is made here from test classes.
+DBNAME=gas_test_service
+sql() { PGPASSWORD="$GAS_TEST_DB_PASSWORD" "$GAS_PG_BIN/psql" -h localhost -p "$GAS_PG_PORT" -U "$GAS_TEST_DB_USER" -d "$DBNAME" -v ON_ERROR_STOP=1 -qtA "$@"; }
+ADMIN=/etc/gas-candidate-maintenance
+CANDIDATE=$ADMIN/candidate.jar
+install -d -m 0700 -o root -g root "$ADMIN"
+"$JAVA" -cp target/classes:target/test-classes org.genealogyarchive.candidate.CandidatePackage target/genealogy-archive.jar target/test-classes "$CANDIDATE"
+TOKEN="gas-disposable-fixture:$(cat /proc/sys/kernel/random/uuid)"
+sql -c "COMMENT ON DATABASE $DBNAME IS '$TOKEN'"
+ARCHIVE="$(sql -c "SELECT archive_id FROM gas.archive_instance")"
+sql -1 -c "SET gas_provision.admin = 'gas_test_service_admin'; SET gas_provision.runtime = 'gas_test_service_runtime'; SET gas_provision.former = 'gas_test_service_former'" \
+  -f src/test/resources/deployment/provision-existing.sql
+for role in admin runtime; do
+  (umask 077; openssl rand -hex 24 > "$ADMIN/$role-password")
+  echo "::add-mask::$(cat "$ADMIN/$role-password")"
+  sql -c "ALTER ROLE gas_test_service_$role PASSWORD '$(cat "$ADMIN/$role-password")'"
+done
+PGPASSWORD="$GAS_TEST_DB_PASSWORD" "$GAS_PG_BIN/pg_dump" -h localhost -p "$GAS_PG_PORT" -U "$GAS_TEST_DB_USER" -Fc -f "$ADMIN/backup" "$DBNAME"
+printf 'installation.id=ci-disposable-linux\nfence=%s\n' "$FENCE" > "$ETC/candidate.properties"
+chown root:genealogy-archive "$ETC/candidate.properties"
+chmod 0640 "$ETC/candidate.properties"
+cat > "$ADMIN/maintenance.properties" <<EOF
+admin.role=gas_test_service_admin
+admin.passwordFile=$ADMIN/admin-password
+runtime.role=gas_test_service_runtime
+runtime.passwordFile=$ADMIN/runtime-password
+service.passwordFile=$ETC/db-password
+application=$APP
+target=$CANDIDATE
+checkpoint=$ADMIN/backup
+exclusion.statement=CI machine: nothing else was ever connected to this database or storage
+EOF
+chmod 0600 "$ADMIN"/*
+maintain() { "$JAVA" -jar "$CANDIDATE" maintain --config="$ETC/installation.yml" --admin="$ADMIN" --host-script="$PWD/$HOST" "$@"; }
+says() { # text command...: the command has to fail and say so
+  local want="$1" got; shift
+  if got="$("$@" 2>&1)"; then fail "not refused: $*: $got"; fi
+  case "$got" in *"$want"*) ;; *) fail "expected '$want' from '$*', got: $got" ;; esac
+}
+says "is not disposable test storage" maintain --request=transition --archive="$ARCHIVE"
+[ -f "$APP" ] || fail "a refused installation was touched"
+printf '%s\n' "$TOKEN" > "$VOLUME.gas-disposable-fixture"
+chmod 0644 "$VOLUME.gas-disposable-fixture"
+
+sudo -u genealogy-archive sleep 300 &
+sleep 1
+says "processes of genealogy-archive are running" maintain --request=transition --archive="$ARCHIVE"
+[ -z "$(sql -c "SELECT to_regclass('gas.installation_state')")" ] || fail "migrated although a process was left"
+systemctl start genealogy-archive-web 2>/dev/null && fail "web could be started during interrupted maintenance"
+pkill -u genealogy-archive sleep || true
+wait || true
+maintain --request=transition --archive="$ARCHIVE" || fail "transition by the candidate"
+cmp -s "$APP" "$CANDIDATE" || fail "the candidate is not the installed application"
+says "REFUSED" maintain --request=transition --archive="$ARCHIVE"
+maintain --request=maintain || fail "maintenance after the refused transition"
+echo "ok: candidate maintenance took the installation over with the installed host's real fence, units and files"
+
+for f in "$ADMIN/admin-password" "$ADMIN/attempts"; do
+  if sudo -u genealogy-archive cat "$f" >/dev/null 2>&1; then fail "the service account can read $f"; fi
+done
+systemctl start genealogy-archive-worker genealogy-archive-web
+code=000
+for _ in $(seq 1 90); do
+  code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${PORT}/actuator/health/readiness" || true)"
+  [ "$code" = 200 ] && break
+  sleep 1
+done
+[ "$code" = 200 ] || fail "candidate web service not admitted (HTTP $code)"
+[ "$(sql -c "SELECT DISTINCT usename FROM pg_stat_activity WHERE datname = '$DBNAME' AND pid <> pg_backend_pid()")" = gas_test_service_runtime ] \
+  || fail "the candidate services do not connect as the runtime role only"
+sign_in
+archive_one
+curl -fsS -b "$JAR_COOKIES" -o /tmp/gas-svc-down.bin "$base/files/$FIRST_FILE_ID/download"
+cmp -s /tmp/gas-svc-first.bin /tmp/gas-svc-down.bin || fail "the original of before the transition differs"
+[ "$(sql -c "SELECT count(*) FROM gas.file_operation WHERE effect_interval_id IS NOT NULL")" = 0 ] || fail "ownership was left behind"
+echo "ok: the candidate's installed services are admitted, archive under ownership and serve what was there before"
+
+# Running services are stopped by the freeze; they come back only when somebody starts them.
+maintain --request=maintain || fail "maintenance of the running installation"
+systemctl is-active --quiet genealogy-archive-web && fail "web runs after maintenance without being started"
+sql -c "UPDATE gas.installation_state SET host_id = 'another-host'"
+systemctl start genealogy-archive-worker || true
+sleep 15
+[ "$(systemctl show -p MainPID --value genealogy-archive-worker)" = 0 ] || fail "a worker of another host's installation keeps running"
+systemctl stop genealogy-archive-worker
+grep -q 'INSTALLATION_BINDING' <(journalctl -u genealogy-archive-worker --no-pager -n 40) || fail "the binding refusal is not in the journal"
+echo "ok: the candidate's installed worker refuses an installation bound to another host"
+rm -rf "$ADMIN" "$ETC/fence" "$ETC/candidate.properties" "$VOLUME.gas-disposable-fixture"
+rm -f /tmp/gas-svc-scan.bin /tmp/gas-svc-down.bin /tmp/gas-svc-first.bin "$JAR_COOKIES"
 
 bash deploy/linux/uninstall.sh
 echo "SYSTEMD SERVICE TEST PASSED"

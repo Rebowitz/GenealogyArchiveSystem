@@ -6,6 +6,7 @@
 #
 #   maintenance-host.sh provision-fence   creates the installation fence, if there is none
 #   maintenance-host.sh freeze            no service or command of the application can start, also after a restart (M-2)
+#   maintenance-host.sh observe-frozen    changes nothing; refuses unless the freeze is in force and no process is left
 #   maintenance-host.sh unfreeze          restores exactly what freeze found (X-3 d)
 #
 # Every action can be repeated after an interruption, and reports success only for what it then observes. It neither touches the
@@ -64,7 +65,14 @@ freeze() {
   systemctl disable $UNITS 2>/dev/null
   # shellcheck disable=SC2086
   systemctl stop $UNITS
+  observe_frozen
+}
+
+observe_frozen() {
+  local unit
+  [ -e "$FOUND" ] || refuse "nothing is recorded as frozen"
   for unit in $UNITS; do
+    [ -f "/etc/systemd/system/$unit.service.d/maintenance.conf" ] || refuse "$unit can be started"
     [ "$(systemctl show -p MainPID --value "$unit")" = 0 ] || refuse "$unit still has a process"
     [ "$(systemctl is-enabled "$unit" || true)" = disabled ] || refuse "$unit is still enabled"
   done
@@ -99,6 +107,7 @@ unfreeze() {
 case "${1:-}" in
   provision-fence) provision_fence ;;
   freeze) freeze ;;
+  observe-frozen) observe_frozen ;;
   unfreeze) unfreeze ;;
-  *) refuse "usage: maintenance-host.sh provision-fence | freeze | unfreeze" ;;
+  *) refuse "usage: maintenance-host.sh provision-fence | freeze | observe-frozen | unfreeze" ;;
 esac

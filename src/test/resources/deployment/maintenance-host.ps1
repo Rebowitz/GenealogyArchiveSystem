@@ -9,6 +9,7 @@
 
     ProvisionFence   creates the installation fence, if there is none
     Freeze           no service or command of the application can start, also after a restart (M-2)
+    ObserveFrozen    changes nothing; refuses unless the freeze is in force and the application is not in use
     Unfreeze         restores exactly what Freeze found (X-3 d)
 
   Every action can be repeated after an interruption, and reports success only for what it then observes. It neither touches the
@@ -16,7 +17,7 @@
   Administrators can rename or delete each directory above it.
 #>
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('ProvisionFence', 'Freeze', 'Unfreeze')][string]$Action,
+    [Parameter(Mandatory = $true)][ValidateSet('ProvisionFence', 'Freeze', 'ObserveFrozen', 'Unfreeze')][string]$Action,
     [string]$AppDir = "$env:ProgramFiles\GenealogyArchive",
     [string]$FenceDir = "$env:ProgramData\GenealogyArchiveFence"
 )
@@ -62,6 +63,11 @@ function New-Fence {
     Write-Output "fence $fence"
 }
 
+function Test-Service([string]$Id) {
+    $s = Get-StartMode $Id
+    if ($s.State -ne 'Stopped' -or $s.StartMode -ne 'Disabled' -or $s.ProcessId -ne 0) { throw "Refused: $Id is $($s.State), $($s.StartMode)" }
+}
+
 function Stop-Application {
     if (-not (Test-Path -LiteralPath $Found)) {
         if (-not (Test-Path -LiteralPath $FenceDir)) { throw 'Refused: provision the fence first' }
@@ -74,8 +80,7 @@ function Stop-Application {
         Set-Service -Name $id -StartupType Disabled
         Stop-Service -Name $id
         (Get-Service -Name $id).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(60))
-        $s = Get-StartMode $id
-        if ($s.State -ne 'Stopped' -or $s.StartMode -ne 'Disabled' -or $s.ProcessId -ne 0) { throw "Refused: $id is $($s.State), $($s.StartMode)" }
+        Test-Service $id
     }
     if (Test-Path -LiteralPath $Jar) {
         if (Test-Path -LiteralPath "$Jar.frozen") { throw "Refused: both $Jar and $Jar.frozen exist" }
@@ -85,7 +90,21 @@ function Stop-Application {
             catch { if ($i -ge 20) { throw "Refused: the application is still in use: $_" }; Start-Sleep -Milliseconds 500 }
         }
     }
+    Show-Frozen
+}
+
+function Show-Frozen {
+    if (-not (Test-Path -LiteralPath $Found)) { throw 'Refused: nothing is recorded as frozen' }
+    foreach ($id in $Services) { Test-Service $id }
     if ((Test-Path -LiteralPath $Jar) -or -not (Test-Path -LiteralPath "$Jar.frozen")) { throw 'Refused: the application is still in place' }
+    # No process has it open: one that runs from it does.
+    # A scanner may hold it briefly, so it is tried for ten seconds.
+    for ($i = 1; ; $i++) {
+        try { [IO.File]::Open("$Jar.frozen", 'Open', 'Read', 'None').Close(); break } catch {
+            if ($i -ge 20) { throw "Refused: the application is in use: $_" }
+            Start-Sleep -Milliseconds 500
+        }
+    }
     Write-Output 'frozen: services stopped and disabled, application moved aside and not in use'
 }
 
@@ -116,5 +135,6 @@ function Restore-Application {
 switch ($Action) {
     'ProvisionFence' { New-Fence }
     'Freeze' { Stop-Application }
+    'ObserveFrozen' { Show-Frozen }
     'Unfreeze' { Restore-Application }
 }

@@ -163,7 +163,7 @@ class DestructionIT {
      * Makes deletion fail the way it does in the field: on Windows an open handle without delete
      * sharing (FileInputStream); on POSIX a read-only parent directory.
      */
-    private static AutoCloseable obstruct(Path file) throws IOException {
+    static AutoCloseable obstruct(Path file) throws IOException {
         if (SafeFiles.host() == HostPlatform.WINDOWS) {
             FileInputStream open = new FileInputStream(file.toFile());
             return open;
