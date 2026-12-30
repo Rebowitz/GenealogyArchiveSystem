@@ -469,3 +469,126 @@ record.
 Assignment 93, 2026-12-29) after the focused independent confirmation, Assignment 92: `Gate-C-D4-46-Assignment-92-Focused-Independent-C12-Connection-Resource-Confirmation.md` (8,534 bytes, SHA-256
 `d3714aed10f45a98fd3774fc715af710eafb7da2d18ba29bbabe5038638a78f6`), at
 `0a20d254f3b1311fe469939f44353b06d19f088a`.
+
+## Assignment 94: consolidated independent C13 maintenance and deployment review
+
+Report: `Gate-C-D4-46-Assignment-94-Consolidated-Independent-C13-Maintenance-and-Deployment-Review.md` (15,053 bytes, SHA-256
+`64945d84f64232d7b4c139b47d5112565f7336d22086012a5afa82430b881259`). Verdict: **CORRECTIONS REQUIRED**, at
+`834ee192746879029bd6397a6a669217af68c579`. Owner disposition (Assignment 95, 2026-12-29): accepted as completed independent work, verdict
+retained; 94-01 to 94-04 are to be corrected together in one bounded correction, with one focused confirmation recommended. The review's other
+determinations are kept.
+
+### 94-01
+
+**Finding (verbatim, Assignment 94):**
+
+**94-01 | Reopening cannot distinguish interrupted entry from interrupted exit**
+
+Maintenance.run, enter and reopen (133–162, 223–252, 629–663). Start from completed READY/A. Freeze and close runtime login for the next maintenance. If producer exclusion fails or the tool stops before ENTER_OFFLINE, A and its matching digest remain. A fresh reopen accepts those facts, installs artifacts, configures credentials, can restore LOGIN and unfreeze without finishing exclusion, drain or validation. Contract §6.6 instead requires M-4 through M-6 with a new attempt. The same check cannot distinguish a restored READY copy on the same host with matching IDs and privileges. It never compares the receipt's database or archive identity or the target schema. c13_12 covers OFFLINE and changed-host restoration. c13_09 covers a missing receipt. Neither distinguishes this valid but inapplicable receipt.
+
+**Minimum:** require affirmative evidence that X-3 is pending for this exact validated exit and target. Serialize competing entry/reopen decisions through the external actions. If provenance is ambiguous, require full entry and validation. Preserve genuine X-2/X-3 recovery without replaying READY. Contrast interrupted entry, completed prior exit, same-host restore, wrong target build and each authentic partial exit. Demonstrate no inappropriate LOGIN or unfreeze.
+
+**Builder response (Assignment 95).** Corrected at `9a7b7809bd8950696cdff9838f5216fc76180365`. The common cause: the database says that an installation was validated, never that
+its reopening is still due.
+- **An exit is noted on the host.** Before the READY COMMIT, the protected attempt record receives the complete transition and its
+  target: database (server identity and OID), schema version, digest of the migration corpus, and executable. That note is the
+  pending exit. Reopening requires it and, in the database, exactly that receipt and state, the configured archive, installation and
+  host, the same target, a validated current schema and the adopted privileges. Otherwise complete maintenance is needed.
+- **Entry ends it first.** Before the freeze, an entry closes any pending exit durably. An entry that stops at any later point leaves
+  nothing to complete, whatever receipts exist.
+- **One at a time.** Entry and reopening both take the attempt record for their process, until it ends, before anything else. So no
+  action of the one, on the host or in the database, can fall between a decision and an action of the other. The advisory lock and the
+  row lock at the opening of the role stay.
+- **Recovery** repeats nothing that is noted as done, and writes no READY again. If the exit had opened the role and it is closed now,
+  somebody closed it: refused.
+- The record belongs to the host, not to a checkpoint of database and storage. No controller state was added to the database.
+
+**Limit.** A restore of the whole server's files keeps the OID. If such a checkpoint was taken after READY committed and is restored
+while that same exit is still pending, it is indistinguishable here. A restore is followed by maintenance, not by completing an exit.
+
+**Evidence.** `C13CorrectionsIT`, `C13ExitEvidenceIT`, `C13MaintenanceProcessIT`, `a95_01_...`.
+
+**Status.** OPEN pending focused independent confirmation and owner disposition.
+
+### 94-02
+
+**Finding (verbatim, Assignment 94):**
+
+**94-02 | Incomplete transition and migration evidence**
+
+Maintenance.attempted records a backend and descriptive name (351–362). It does not supply the host with the pre-generated receipt ID and complete expected transition under §§7.4 and 9.2. decided (327–340) checks ID, attempt, kind and current singleton but omits the receipt's actual old/new fields. For instance, a READY receipt with a different digest and the expected singleton can be classified committed after lost acknowledgement. The later reopen guard can stop login but cannot make that classification true. Bootstrap settlement compares archive and receipt IDs without establishing the required change-history entry. A reused OFFLINE attempt is not generally checked against its originating SEED or ENTER_OFFLINE evidence.
+
+Maintenance.recordMigrated (427–449) uses the highest SEED/MIGRATED final version across attempts. A receipt ahead of actual history takes the same return as equality. Its unknown-result lookup checks attempt and final version alone. Thus contradictory evidence can suppress reconciliation and pass through to READY. Separately, bind accepts BEHIND before SchemaMigrator.status reaches validateWithResult. An older schema with a bad applied checksum and pending migrations can reach freeze, drain and OFFLINE before Flyway's later validate-on-migrate protection. c13_11's checksum control starts current. No independent exact applied-prefix/order check was found. This is not a claim that Flyway commits a bad checksum.
+
+**Minimum:** preserve the exact attempted tuple in the existing protected attempt record. Match kind-specific atomic evidence on recovery, including SEED, initialization history, rebind pairs and READY digest. Reject contradictory attempt origins and checkpoints. Validate the supported applied prefix before consequential entry and again under exclusion, reconciling only genuine gaps from validated history. Exercise conflicting same-ID payloads, wrong or missing origin, ahead and absent aggregate receipts, behind-but-invalid history and lost acknowledgements. Preserve native history as migration authority.
+
+**Builder response (Assignment 95).** Corrected at `9a7b7809bd8950696cdff9838f5216fc76180365`.
+- **What is attempted** is noted completely before its COMMIT: receipt ID, attempt, kind, state before and after, every column of the
+  receipt, and the target. SEED is noted before the control migration runs.
+- **What is found** (`MaintenanceEvidence`) must be exactly that, value by value, with the expected state; an initialization also needs its archive row and
+  its one change-history entry. "Not committed" needs the state as before and no other receipt for the same step. Anything
+  else is a contradiction and stops. The release of a former owner's token is decided by the token and its event together.
+- **Every bind,** before any effect and again under exclusion, checks that each attempt has exactly one beginning (SEED or
+  ENTER_OFFLINE), that an OFFLINE attempt has not reached READY, that binding, archive and initialization agree, that receipts
+  are those this host noted, and that SEED and the MIGRATED receipts follow one another through versions in the
+  native history. A receipt ahead of the history is refused; only missing ones at the end are reconciled.
+- **The applied prefix** is validated at the same two points and around each migration run (`SchemaMigrator.validatedStatus`): the
+  versions in their order, and Flyway's own validation with only pending migrations left out. `status()`, D-2 and C8 are unchanged.
+
+**Limit.** On a host that did not make the attempts (after a rebinding) there are no notes to compare; the receipts must then agree
+with one another, the state and the history.
+
+**Evidence.** `C13CorrectionsIT`, `C13ExitEvidenceIT`, `a95_02_...`; `c13_04` and `c13_32` for the lost acknowledgements.
+
+**Status.** OPEN pending focused independent confirmation and owner disposition.
+
+### 94-03
+
+**Finding (verbatim, Assignment 94):**
+
+**94-03 | Historical own-copy classification lacks a positive target witness**
+
+HistoricalAdmission.roles (416–432), unresolvedObject and reference. W1 under §§8.3–8.6 requires an operation's own copy. The predicate accepts a writer, matching volume, OPERATION_COPY, null generation field and a canonical path naming the same content. It never relates the path's generation to that operation's target. Consider a repair committed at generation 2 and a U naming that repair and content at an otherwise unreferenced generation 99 on the same volume. The W1 branch succeeds. There need be no owner, competing plan or alias there. The synthetic reference keyed by operation and U path does not require a corresponding target. V0019/V0020 do not establish this relational witness. A missing witness can therefore yield no finding and permit READY.
+
+**Minimum:** establish the accepted W1 target relation or refuse as UNPROVED. Do not infer an old target from a content UUID or absence of a conflict. Retain separately witnessed historical relationships and the distinct W_Q rule. Contrast valid W1, unrelated same-content paths, unsupported private targets and settled rows through classification and the full READY gate. Retain legitimate repeated repairs and W2/W3. No historical rewriting or operational resolution.
+
+**Builder response (Assignment 95).** Corrected at `9a7b7809bd8950696cdff9838f5216fc76180365`. An OPERATION_COPY record is an operation's own copy only at a location that a record names as
+that operation's target: its present target, or the source of one of its own-copy quarantine entries, which is the target at that time
+(W_Q) and is itself examined. The form of the path, the content, the volume and the absence of others count for nothing. Everything
+else is UNPROVED, open or settled, and a record without the relation is no longer joined to its operation in the alias check. W2, W3 and
+W_Q are unchanged. No record is rewritten.
+
+**Consequence.** An operation that left an unresolved copy, was retried and got another target has no such record of the first one
+(contract s.8.6: the old target snapshot of a W1 record cannot be known). The accepted product can produce that history, and the
+archive is then refused even if the object was resolved since. The retained derivation (proposal s.5.10.6, fixture AA-11q) would have
+admitted it on the writer's form alone; finding 94-03 and s.8.3, s.8.5 and s.8.6 of the contract exclude that.
+
+**Evidence.** `C13ExistingArchiveIT`, `a95_03_...`.
+
+**Status.** OPEN pending focused independent confirmation and owner disposition.
+
+### 94-04
+
+**Finding (verbatim, Assignment 94):**
+
+**94-04 | Exact privilege validation misses delegation and indirect authority**
+
+AdoptedGrants.roleProblems and privilegeProblems (94–196) compare ordinary effective privileges, but the grantability query inspects relation ACLs only. Database CONNECT, schema USAGE and authorized column UPDATE with grant option can have the same compared names and operations. The database comparison discards grantability and the column and schema checks do not test it. These additional delegation rights can survive reopening. The owner-rights function check is limited to routines defined in gas. It does not establish the rights of reachable routines elsewhere, including trigger targets on gas objects. The test changing a gas function's security mode covers only the local case.
+
+**Minimum:** verify nondelegability across every adopted ACL level, and constrain reachable privileged functions and trigger targets to the approved execution boundary. Refuse unresolved effective authority before READY and reopening. Distinguish otherwise identical grantable privileges and external privileged dependencies in disposable controls. Keep the adopted administrative powers unchanged. No general privilege expansion or unrestricted cluster audit is needed.
+
+**Builder response (Assignment 95).** Corrected at `9a7b7809bd8950696cdff9838f5216fc76180365`. The allocation and the administrative powers are unchanged; only the verification is stricter.
+- **Nothing may be passed on:** grant options are found on the database, schemas, relations, columns, sequences and routines.
+- **Nothing outside the schema:** any direct privilege of the runtime role on another object of the database, access to a relation
+  elsewhere through PUBLIC, an executable owner-rights routine elsewhere, or a server routine that is reserved for administrators.
+- **What runs without being called:** every trigger of the schema must run a function of the schema, owned by the administrative role;
+  rules are refused. A foreign trigger function is refused whether or not it runs with its owner's rights.
+
+Maintenance puts right what it grants itself (schema, relations, columns, sequences). Everything else refuses READY and reopening.
+
+**Limit.** This is not an audit of the cluster. What a function body of the schema does is vouched for by the approved migration.
+
+**Evidence.** `C13PrivilegesIT`, `a95_04_...`; `c13_20` to `c13_23` and the `*RuntimeRoleIT` suites for the unchanged allocation. The
+fixture of `c13_09_aReceiptOfAnotherStateIsAContradictionAndStops` now has its interfering function in the schema: elsewhere, it is refused earlier.
+
+**Status.** OPEN pending focused independent confirmation and owner disposition.

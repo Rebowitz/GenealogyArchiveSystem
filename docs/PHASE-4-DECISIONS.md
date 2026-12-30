@@ -1728,6 +1728,25 @@ of the entry above stay in effect.
 
 ---
 
+## Owner disposition (2026-12-29, D4-46 Assignment 95): Assignment 94 review, and the correction of 94-01 to 94-04
+
+The owner accepted Assignment 94 as completed independent review work and kept its verdict, **CORRECTIONS REQUIRED**:
+`Gate-C-D4-46-Assignment-94-Consolidated-Independent-C13-Maintenance-and-Deployment-Review.md` (15,053 bytes, SHA-256
+`64945d84f64232d7b4c139b47d5112565f7336d22086012a5afa82430b881259`), at the executable `834ee192746879029bd6397a6a669217af68c579`.
+
+- **94-01 to 94-04: OPEN.** One bounded correction of all four together is authorized; one focused independent confirmation is then
+  to be recommended. No comprehensive C13 review and no automatic further correction cycle is authorized.
+- The C13 determinations that the review supports independently, the acceptance of C1 to C12 and all earlier closures are kept.
+- The maintenance architecture, the exact OD-6 privilege allocation and the direction for a much simpler, more directly supervised
+  verification process are kept. **GAS-P4-004 stays OPEN.**
+
+**Not released:** relaxation of a governing requirement, expansion of the OD-6 privileges, activation of a maintenance host, product control-schema
+migration, maintenance, admission or rebinding of a real archive, operational deployment, Group 7, formal Gate B execution, persistent
+preparation, empirical qualification, or expenditure.
+
+**Holds after this entry:** C1 to C12 ACCEPTED (exact scopes). C13, WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED. AU-9:
+NOT AUTHORIZED. WP2: HOLD. All D4-50B and D4-50D fail-closed routes remain in force.
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 

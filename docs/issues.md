@@ -258,6 +258,9 @@ historical overlaps, and activation. C13 may develop the refusal of historical o
 archive OFFLINE (`c13_31_...`). No archive is examined by the product. The ordinary product's exposure, admission of a real
 archive and activation remain.
 
+**[Correction of 94-03, 2026-12-29, D4-46 Assignment 95]** An unresolved copy is attributed to an operation only at a location that a
+record names as that operation's target; otherwise the archive stays OFFLINE (`a95_03_...`). Isolated development only; nothing else changes here.
+
 Status: **still OPEN**.
 
 ## GAS-P4-005: MINOR. An older web process keeps writing against a newer schema (accepted Phase 1–2 code)

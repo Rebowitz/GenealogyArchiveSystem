@@ -359,3 +359,12 @@ destruction component of GAS-P4-044, scoped, independently of this finding. Deta
    - GAS-P4-004 stays OPEN: overlaps are refused in isolation only.
 7. **Unresolved specification questions.** None.
 8. **Deviations.** None from the contract. The accepted writers needed no privilege beyond the adopted ones.
+
+**Correction of 94-01 to 94-04 (Assignment 95).** Executable `9a7b7809bd8950696cdff9838f5216fc76180365`. Reopening needs the pending exit
+that the host noted for exactly that READY and target; a transition is noted completely before its COMMIT and decided value by
+value; the applied migrations are validated before any effect and again under exclusion; an unresolved copy needs a record that
+names its location as the operation's target; no privilege may be passed on and nothing reachable may lie outside the adopted
+boundary. No schema change, no wider privilege, no operational use; the ordinary product's behaviour is unchanged. Local (Windows 10,
+JDK 21): 791 unit tests pass. CI run `52667870098`, attempt 1: success on Linux and Windows × PostgreSQL 16 and 18, 1,898 tests per
+cell (791 unit, 1,107 integration), 0 failures, 0 skipped; none of the 1,863 before is missing, 35 added. The slowest cell took 59 of 75 minutes.
+Limits and details: `PHASE-4-GATE-C-CORRECTIONS.md`, 94-01 to 94-04 (OPEN). C13 stays NOT ACCEPTED; GAS-P4-004 stays OPEN.
