@@ -306,13 +306,15 @@ ordinary product's behaviour is unchanged. Local
 Windows × PostgreSQL 16 and 18, 1,697 tests per cell (737 unit, 960 integration), 0 failures, 0 skipped. The owner closed the
 destruction component of GAS-P4-044, scoped, independently of this finding. Details: `PHASE-4-GATE-C-CORRECTIONS.md`, 90-01 (CLOSED).
 
-### Increment C13: offline maintenance and candidate deployment (NOT ACCEPTED, isolated development scope)
+### Increment C13: offline maintenance and candidate deployment (ACCEPTED, isolated development scope)
 
 | | |
 |---|---|
 | Release | D4-46 Assignment 93; privilege allocation OD-6 adopted for development only (`PHASE-4-DECISIONS.md`, 2026-12-29) |
-| Status | Builder complete; independent review recommended. No operational use of any kind is released |
-| Executable | `834ee192746879029bd6397a6a669217af68c579` on `phase-4` |
+| Owner disposition | **ACCEPTED** within its released development scope (D4-46 Assignment 99, 2026-12-30; `PHASE-4-DECISIONS.md`). No operational use of any kind is released |
+| Accepted executable | `f7909e8c7c1b8ac9c5e5944500847971fa175daf` on `phase-4` |
+| Independent reviews | Assignments 94, 96 and 98 (identities in `PHASE-4-GATE-C-CORRECTIONS.md`). 94-01 to 94-04 are CLOSED |
+| First reviewed executable | `834ee192746879029bd6397a6a669217af68c579` on `phase-4` |
 
 1. **Implemented,** in `data.ownership`, which the rest of the product may not use:
    - *Entry and exit* (contract s.6): freeze, closing of the runtime role, exclusion and fence, drain, OFFLINE, validation, READY,
@@ -375,3 +377,5 @@ installation state; the privilege comparison covers sequences and every relation
 wider privilege, no operational use. Local (Windows 10, JDK 21): 791 unit tests pass.
 CI run `52686619269`, attempt 1: success on Linux and Windows × PostgreSQL 16 and 18, 1,916 tests per cell (791 unit, 1,125 integration), 0 failures, 0 skipped; none of the 1,898 before is missing, 18 added. The slowest cell took 53 of 75 minutes.
 Limits and details: `PHASE-4-GATE-C-CORRECTIONS.md`, Assignment 96 (94-01, 94-02, 94-04 OPEN; 94-03 CLOSED). C13 stays NOT ACCEPTED; GAS-P4-004 stays OPEN.
+
+**Acceptance (Assignment 99, 2026-12-30).** The two correction paragraphs above give the state before it. GAS-P4-004 stays OPEN.

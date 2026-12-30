@@ -261,6 +261,9 @@ archive and activation remain.
 **[Correction of 94-03, 2026-12-29, D4-46 Assignment 95]** An unresolved copy is attributed to an operation only at a location that a
 record names as that operation's target; otherwise the archive stays OFFLINE (`a95_03_...`). Isolated development only; nothing else changes here.
 
+**[2026-12-30, D4-46 Assignment 99]** C13 is accepted. What remains for this issue: the ordinary product's exposure, admission of historical
+overlaps in a real archive, and activation. C14 may demonstrate the prevention in an integrated candidate; that does not close it.
+
 Status: **still OPEN**.
 
 ## GAS-P4-005: MINOR. An older web process keeps writing against a newer schema (accepted Phase 1–2 code)

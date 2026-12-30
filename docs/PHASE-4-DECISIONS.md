@@ -1768,6 +1768,36 @@ persistent preparation, empirical qualification, or expenditure.
 **Holds after this entry:** C1 to C12 ACCEPTED (exact scopes). C13, WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED. AU-9:
 NOT AUTHORIZED. WP2: HOLD. All D4-50B and D4-50D fail-closed routes remain in force.
 
+## Owner acceptance (2026-12-30, D4-46 Assignment 99): Gate C increment C13, and the C14 release
+
+The owner accepted Assignment 98 and its verdict: `Gate-C-D4-46-Assignment-98-Focused-Independent-C13-Residual-Confirmation.md` (8,079 bytes, SHA-256
+`61177cce84f09d03281d6ee687ef74d100451a024dfd78654fdfc845bdf7f1bb`).
+
+- **C13: ACCEPTED** at exactly `f7909e8c7c1b8ac9c5e5944500847971fa175daf`, within its released development scope.
+- **94-01, 94-02 and 94-04: CLOSED.** The closure of 94-03 and all earlier acceptances are preserved.
+- **GAS-P4-004 stays OPEN:** the ordinary product's exposure, admission of historical overlaps, and activation.
+- The restoration requirement of Assignment 97 stays in effect.
+
+**Evidence and its limits (Assignment 98).** CI run `52686619269`, attempt 1: 1,916 tests in each of four cells (791 unit, 1,125 integration). The hosted
+totals and the continuity of the baseline rest on the comparison records; the reviewer did not recount the hosted XML and ran nothing.
+Observations of the host are simulated. The results on the reviewed code for 94-02 are of the decision predicate, not 18 complete runs. The old
+privilege test stops at its first assertion. The interrupted local maintenance log has six passes, not the five that Assignment 97 reported, and gets no
+credit as a complete suite.
+
+**C14 released**, as bounded by the Assignment 99 commission: one integrated product candidate from the accepted components C1 to C13, in a development-only
+assembly that is structurally isolated from the ordinary product and runs only against disposable databases, storage and installation
+fixtures. The control migration stays outside the product's migration corpus. One consolidated independent C14 review is to be recommended; no correction
+cycle is presumed.
+
+**Not released:** relaxation of a governing requirement, privilege expansion, an active product control-schema migration, maintenance or conversion of a real
+archive, operational historical admission or reclaim, operational deployment or activation, formal Gate B execution, persistent preparation,
+empirical qualification, or expenditure.
+
+**Holds after this entry:** C1 to C13 ACCEPTED (exact scopes). C14, WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED. AU-9: NOT
+AUTHORIZED. WP2: HOLD. All D4-50B and D4-50D fail-closed routes remain in force.
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 

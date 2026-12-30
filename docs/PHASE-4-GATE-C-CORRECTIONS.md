@@ -508,7 +508,8 @@ while that same exit is still pending, it is indistinguishable here. A restore i
 
 **Evidence.** `C13CorrectionsIT`, `C13ExitEvidenceIT`, `C13MaintenanceProcessIT`, `a95_01_...`.
 
-**Status.** OPEN pending focused independent confirmation and owner disposition.
+**Status.** *Earlier:* OPEN pending focused independent confirmation and owner disposition. **CLOSED** by the owner (D4-46 Assignment 99,
+2026-12-30) after Assignment 98 (identified below).
 
 ### 94-02
 
@@ -540,7 +541,8 @@ with one another, the state and the history.
 
 **Evidence.** `C13CorrectionsIT`, `C13ExitEvidenceIT`, `a95_02_...`; `c13_04` and `c13_32` for the lost acknowledgements.
 
-**Status.** OPEN pending focused independent confirmation and owner disposition.
+**Status.** *Earlier:* OPEN pending focused independent confirmation and owner disposition. **CLOSED** by the owner (D4-46 Assignment 99,
+2026-12-30) after Assignment 98 (identified below).
 
 ### 94-03
 
@@ -591,7 +593,8 @@ Maintenance puts right what it grants itself (schema, relations, columns, sequen
 **Evidence.** `C13PrivilegesIT`, `a95_04_...`; `c13_20` to `c13_23` and the `*RuntimeRoleIT` suites for the unchanged allocation. The
 fixture of `c13_09_aReceiptOfAnotherStateIsAContradictionAndStops` now has its interfering function in the schema: elsewhere, it is refused earlier.
 
-**Status.** OPEN pending focused independent confirmation and owner disposition.
+**Status.** *Earlier:* OPEN pending focused independent confirmation and owner disposition. **CLOSED** by the owner (D4-46 Assignment 99,
+2026-12-30) after Assignment 98 (identified below).
 
 ## Assignment 96: focused independent confirmation of 94-01 to 94-04
 
@@ -625,7 +628,8 @@ The original stale READY path is corrected. Maintenance.run holds the protected 
 
 **Evidence.** `C13CorrectionsIT`, `a97_01_...`; unchanged `a95_01_...`.
 
-**Status.** OPEN pending focused independent confirmation and owner disposition.
+**Status.** *Earlier:* OPEN pending focused independent confirmation and owner disposition. **CLOSED** by the owner (D4-46 Assignment 99,
+2026-12-30) after Assignment 98 (identified below).
 
 **Whole-server restoration.** The owner's requirement is recorded in `PHASE-4-DECISIONS.md` (Assignment 97). It is a procedure, not a detection.
 
@@ -650,7 +654,8 @@ Attempted carries receipt ID, kind, attempt, before/after values, payload and ta
 
 **Evidence.** `C13CorrectionsIT`, `a97_02_...`; unchanged `a95_02_...`.
 
-**Status.** OPEN pending focused independent confirmation and owner disposition.
+**Status.** *Earlier:* OPEN pending focused independent confirmation and owner disposition. **CLOSED** by the owner (D4-46 Assignment 99,
+2026-12-30) after Assignment 98 (identified below).
 
 ### 94-04, residual
 
@@ -671,4 +676,13 @@ Database, schema, relation, column, sequence and routine delegation checks now c
 
 **Evidence.** `C13PrivilegesIT`, `a97_04_...`; unchanged `a95_04_...`, `c13_20` to `c13_23` and the `*RuntimeRoleIT` suites.
 
-**Status.** OPEN pending focused independent confirmation and owner disposition.
+**Status.** *Earlier:* OPEN pending focused independent confirmation and owner disposition. **CLOSED** by the owner (D4-46 Assignment 99,
+2026-12-30) after Assignment 98 (identified below).
+
+## Assignment 98: focused independent confirmation of the residuals of 94-01, 94-02 and 94-04
+
+Report: `Gate-C-D4-46-Assignment-98-Focused-Independent-C13-Residual-Confirmation.md` (8,079 bytes, SHA-256
+`61177cce84f09d03281d6ee687ef74d100451a024dfd78654fdfc845bdf7f1bb`), at
+`f7909e8c7c1b8ac9c5e5944500847971fa175daf`. Verdict: **ACCEPT — READY FOR OWNER C13 ACCEPTANCE CONSIDERATION**; all three residuals resolved, no new finding. Owner
+disposition (Assignment 99, 2026-12-30): accepted; **94-01, 94-02 and 94-04 CLOSED**; 94-03 stays CLOSED; C13 accepted at that commit. The
+limits of the evidence are recorded in `PHASE-4-DECISIONS.md`.
