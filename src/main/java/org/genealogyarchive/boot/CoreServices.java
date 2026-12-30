@@ -78,6 +78,15 @@ public record CoreServices(
     /** Full assembly; tests pass file settings and fault points (production uses {@link FaultPoints#NONE}). */
     public static CoreServices create(DataSource dataSource, VolumeRoots roots, Clock clock, PasswordHasher hasher,
                                       InstallationConfig.FileSettings fileSettings, FaultPoints faults) {
+        return create(dataSource, dataSource, roots, clock, hasher, fileSettings, faults);
+    }
+
+    /**
+     * @param renewals the connection for renewing the receivers of uploads, apart from all others (finding 53-01). Commands, which receive
+     *                 none, have no such connection.
+     */
+    public static CoreServices create(DataSource dataSource, DataSource renewals, VolumeRoots roots, Clock clock, PasswordHasher hasher,
+                                      InstallationConfig.FileSettings fileSettings, FaultPoints faults) {
         TransactionTemplate tx = Transactions.template(dataSource);
         ChangeHistoryRepository historyRepository = new ChangeHistoryRepository(dataSource);
         ChangeRecorder recorder = new ChangeRecorder(historyRepository, clock);
@@ -97,7 +106,7 @@ public record CoreServices(
                 new SchemaMigrator(dataSource), clock, new SchemaIdentityRepository(dataSource), archiveRepository);
         StorageVolumeService volumes = new StorageVolumeService(volumeRepository, recorder, tx, clock, roots);
         JobQueue jobs = new JobQueue(jobRepository, clock);
-        FileOperationRepository operations = new FileOperationRepository(dataSource);
+        FileOperationRepository operations = new FileOperationRepository(dataSource, renewals);
         OperationLocks operationLocks = new OperationLocks(dataSource);
         PreservationContext preservationContext = new PreservationContext(operations,
                 new FileContentRepository(dataSource), archivalFiles,

@@ -26,7 +26,7 @@ import java.time.OffsetDateTime;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.Function;
+import java.util.function.BiFunction;
 
 /**
  * Test-only (Gate C increment C14): every way into the development candidate. It takes the product's commands, so that the installed service
@@ -50,11 +50,11 @@ public final class Candidate {
     private final Map<String, String> environment;
     private final PrintStream out;
     private final CandidateMechanisms mechanisms;
-    /** By the application's path. */
-    private final Function<Path, HostActions> actions;
+    /** By the application's and the installation file's path. */
+    private final BiFunction<Path, Path, HostActions> actions;
     private final Class<?>[] additional;
 
-    Candidate(Map<String, String> environment, PrintStream out, CandidateMechanisms mechanisms, Function<Path, HostActions> actions,
+    Candidate(Map<String, String> environment, PrintStream out, CandidateMechanisms mechanisms, BiFunction<Path, Path, HostActions> actions,
               Class<?>... additional) {
         this.environment = environment;
         this.out = out;
@@ -178,19 +178,21 @@ public final class Candidate {
     }
 
     private Integer maintain(Map<String, String> options) {
-        InstalledMaintenanceHost host = new InstalledMaintenanceHost(configFile(options), Path.of(option(options, "admin")), mechanisms,
-                application -> actions != null ? actions.apply(application)
-                        : new HostActions.Scripted(Path.of(option(options, "host-script")).toAbsolutePath(), application));
-        CandidateInstallation installation = host.installation();
-        // Alone from here on. The session that looks at the fixture is noted like every other one of this tool's.
-        host.holdRecord();
+        InstalledMaintenanceHost host = new InstalledMaintenanceHost(configFile(options), Path.of(option(options, "admin")), mechanisms, RunningExecutable.capture(),
+                (application, config) -> actions != null ? actions.apply(application, config)
+                        : new HostActions.Scripted(Path.of(option(options, "host-script")).toAbsolutePath(), application, config,
+                                CandidateInstallation.load(config, Map.of()).fence().toAbsolutePath().getParent()));
+        // Nothing is changed before this, not even the attempt record (finding 100-02).
+        DisposableFixture.Database database;
         try (HikariDataSource admin = DataSources.createOnDemand(host.administrative(), "maintenance")) {
-            DisposableFixture.require(admin, installation.config().storageRoots().values());
+            database = host.admit(admin);
+            // Alone from here on. The session that looked is noted like every other one of this tool's.
+            host.holdRecord();
             host.recordAttempt(JdbcClient.create(admin).sql("SELECT pid, backend_start FROM pg_stat_activity WHERE pid = pg_backend_pid()")
                     .query((rs, n) -> new BackendId(rs.getInt(1), rs.getObject(2, OffsetDateTime.class).toInstant())).single(), "the look at the fixture");
         }
         try (HikariDataSource admin = DataSources.createOnDemand(host.administrative(), "maintenance")) {
-            Maintenance tool = new Maintenance(host, admin, CandidateCorpus.read(), host.adminRole(), host.runtimeRole(), Duration.ofSeconds(30),
+            Maintenance tool = new Maintenance(host, DisposableFixture.only(admin, database), CandidateCorpus.read(), host.adminRole(), host.runtimeRole(), Duration.ofSeconds(30),
                     Duration.ofSeconds(1));
             Maintenance.Request request = switch (option(options, "request")) {
                 case "bootstrap" -> new Maintenance.Bootstrap(option(options, "name"));

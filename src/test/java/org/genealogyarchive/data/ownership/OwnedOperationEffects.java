@@ -12,6 +12,7 @@ import org.genealogyarchive.data.ownership.EffectOwnership.Released;
 import org.genealogyarchive.data.ownership.EffectTransactions.EffectOutcomeUnknownException;
 import org.genealogyarchive.data.ownership.EffectTransactions.LateOperationException;
 import org.genealogyarchive.data.ownership.EffectTransactions.LockedOperations;
+import org.genealogyarchive.platform.HostPlatform;
 import org.genealogyarchive.platform.SafeFiles;
 import org.genealogyarchive.preservation.OperationEffects;
 import org.slf4j.Logger;
@@ -21,9 +22,15 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import javax.sql.DataSource;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -420,6 +427,7 @@ public final class OwnedOperationEffects implements OperationEffects {
         private <T> T storage(UUID operationId, Path subject, SafeFiles.IoAction<T> action) throws IOException {
             requireAuthority();
             boolean before = !unsettled.add(subject);
+            String present = present(subject);
             try {
                 beforeStorage.at(operationId, subject);
                 T result = action.run();
@@ -430,10 +438,39 @@ public final class OwnedOperationEffects implements OperationEffects {
                     unsettled.remove(subject);
                 }
                 throw e;
+            } catch (IOException e) {
+                if (!before && refused(e) && present != null && present.equals(present(subject))) {
+                    LOG.info("Nothing was changed at {}: the host refused it ({})", subject, e.toString());
+                    unsettled.remove(subject);
+                }
+                throw e;
             } finally {
                 if (forgetsFailedDurability && Files.isDirectory(subject)) {
                     unsettled.remove(subject);
                 }
+            }
+        }
+
+        /**
+         * GAS-P4-045: the host answered, and the answer was no. A device error, an interrupted or partial transfer and a full volume are
+         * no such answer. This alone settles nothing: what is there must be unchanged too.
+         */
+        private static boolean refused(IOException e) {
+            return e instanceof AccessDeniedException || e instanceof NoSuchFileException || e instanceof DirectoryNotEmptyException
+                    // ERROR_SHARING_VIOLATION has no type of its own. In a Windows of another language it is not recognised, and ownership stays.
+                    || e.getClass() == FileSystemException.class && SafeFiles.host() == HostPlatform.WINDOWS
+                    && String.valueOf(((FileSystemException) e).getReason()).contains("being used by another process");
+        }
+
+        /** What is at the path, without following a link; null if that cannot be told. */
+        private static String present(Path subject) {
+            try {
+                BasicFileAttributes a = Files.readAttributes(subject, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+                return a.fileKey() + " " + a.creationTime() + " " + a.lastModifiedTime() + " " + a.size() + " " + a.isRegularFile() + a.isDirectory();
+            } catch (NoSuchFileException e) {
+                return "nothing";
+            } catch (IOException e) {
+                return null;
             }
         }
 

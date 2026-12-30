@@ -49,22 +49,22 @@ class UncertainCommitCandidateIT {
                     CREATE CONSTRAINT TRIGGER test_commit AFTER UPDATE ON gas.file_operation DEFERRABLE INITIALLY DEFERRED
                         FOR EACH ROW WHEN (%s) EXECUTE FUNCTION gas.test_end_session();
                     """.formatted(when)).update();
-            boolean undecided = commit.equals("archived");
-            if (undecided) {
-                // The accepted rule (contract s.5.1 (c)): an effect whose COMMIT is unconfirmed is not decided by the runtime. It stops there.
-                assertThatThrownBy(() -> fx.process(operation)).isInstanceOf(EffectTransactions.EffectOutcomeUnknownException.class);
+            if (commit.equals("archived")) {
+                // GAS-P4-045: the server itself says that this transaction was aborted (contract s.5.1 (c)), so the attempt has failed, safely.
+                assertThatThrownBy(() -> fx.process(operation)).isInstanceOf(EffectTransactions.NotCommittedException.class);
+                assertThat(tokens(dba)).as("given up").isZero();
+                assertThat(fx.operation(operation).state()).isEqualTo(OperationState.PROMOTED);
             } else {
                 fx.process(operation);
             }
             assertThat(dba.sql("SELECT is_called FROM gas.test_commits").query(Boolean.class).single()).as("the session was ended").isTrue();
             fx.process(operation);
-            // Undecided, it stays owned and nobody goes on with it (GAS-P4-045, open); otherwise the next attempt finishes it.
-            assertThat(fx.operation(operation).state()).isEqualTo(undecided ? OperationState.PROMOTED : OperationState.COMPLETED);
-            assertThat(tokens(dba)).isEqualTo(undecided ? 1 : 0);
-            assertThat(dba.sql("SELECT count(*) FROM gas.archival_file").query(Long.class).single()).isEqualTo(undecided ? 0 : 1);
+            assertThat(fx.operation(operation).state()).isEqualTo(OperationState.COMPLETED);
+            assertThat(tokens(dba)).isZero();
+            assertThat(dba.sql("SELECT count(*) FROM gas.archival_file").query(Long.class).single()).isEqualTo(1);
             // The runtime itself goes on, with sound connections.
             fx.ingest(fx.editor, "next.txt", "the next one".getBytes(StandardCharsets.UTF_8));
-            assertThat(tokens(dba)).isEqualTo(undecided ? 1 : 0);
+            assertThat(tokens(dba)).isZero();
         }
     }
 

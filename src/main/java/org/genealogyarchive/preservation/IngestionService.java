@@ -69,7 +69,9 @@ public final class IngestionService {
      * uploads in the same pass by at most this bound, and the bounds of several such rows add up, because one thread
      * renews all uploads one after the other. With the configurable minimum receiving timeout (PT1M) four rows held
      * throughout make the renewals of the others about 10 s apart, and about 44 make them a minute apart (finding
-     * 53-01). Waiting for a connection and the statements themselves come on top; a held row is itself not renewed.
+     * 53-01). The statements themselves come on top; a held row is itself not renewed. Renewals have a connection of their
+     * own ({@code DataSources.createForRenewals}), so they do not wait for the process's ordinary connections. While the
+     * database cannot be reached, nothing is renewed.
      */
     long renewalLockWaitMillis() {
         return leaseIntervalMillis() / 4;

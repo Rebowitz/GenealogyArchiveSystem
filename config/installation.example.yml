@@ -17,6 +17,7 @@ database:
   #   (b) a protected one-line file readable only by the service account:
   # passwordFile: '/etc/genealogy-archive/db-password'                      # Linux
   # passwordFile: 'C:\ProgramData\GenealogyArchive\secrets\db-password'     # Windows
+  # For each process. One that receives uploads opens one more, only to renew them.
   maxPoolSize: 10
 
 server:

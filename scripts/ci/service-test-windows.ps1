@@ -312,6 +312,7 @@ foreach ($role in 'admin', 'runtime') {
     $secret = -join ((1..48) | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })
     Set-Content -Path "$Admin\$role-password" -Value $secret -NoNewline -Encoding ascii
     Invoke-Sql -c "ALTER ROLE gas_test_service_$role PASSWORD '$secret'" | Out-Null
+    Invoke-Sql -c "COMMENT ON ROLE gas_test_service_$role IS '$token'" | Out-Null
 }
 & "$env:GAS_PG_BIN\pg_dump.exe" -h localhost -p $env:GAS_PG_PORT -U $env:GAS_TEST_DB_USER -Fc -f "$Admin\backup" gas_test_service
 if ($LASTEXITCODE -ne 0) { Fail 'pg_dump' }
@@ -341,10 +342,46 @@ function Assert-MaintenanceRefused([string]$Expected) {
     $m = Invoke-Maintenance @args
     if ($m.Code -eq 0 -or -not $m.Said.Contains($Expected)) { Fail "expected the refusal '$Expected' of $args, got ($($m.Code)): $($m.Said)" }
 }
+function Set-Mark([string]$Directory) {
+    [IO.File]::WriteAllText("$Directory.gas-disposable-fixture", $token)
+    Invoke-Checked icacls "$Directory.gas-disposable-fixture" /grant "*$($Sids[0]):R" "*$($Sids[1]):R"
+}
+function Assert-Untouched([string]$What) { # nothing was frozen, noted or closed by the refused attempt
+    $open = Invoke-Sql -c "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'gas_test_service_runtime'"
+    if (-not (Test-Path -LiteralPath $App) -or (Test-Path "$Admin\attempts") -or (Test-Path "$DataDir\maintenance-exit") `
+            -or (Test-Path "$FenceDir\maintenance-services") -or $open -ne 't') { Fail "touched although refused: $What" }
+}
+$marked = $Admin, $DataDir, $FenceDir, $AppDir, "$DataDir\secrets", "$DataDir\staging", "$DataDir\cache"
+foreach ($d in $marked) { Set-Mark $d }
 Assert-MaintenanceRefused 'is not disposable test storage' '--request=transition' "--archive=$archive"
-if (-not (Test-Path -LiteralPath $App)) { Fail 'a refused installation was touched' }
-[IO.File]::WriteAllText("$Volume.gas-disposable-fixture", $token)
-Invoke-Checked icacls "$Volume.gas-disposable-fixture" /grant "*$($Sids[0]):R" "*$($Sids[1]):R"
+Assert-Untouched 'storage'
+Set-Mark $Volume
+# 100-02: each other target of a disposable installation that belongs to something else.
+foreach ($d in $marked) {
+    Remove-Item -LiteralPath "$d.gas-disposable-fixture"
+    Assert-MaintenanceRefused 'is not disposable test storage' '--request=transition' "--archive=$archive"
+    Assert-Untouched $d
+    Set-Mark $d
+}
+Invoke-Sql -c 'COMMENT ON ROLE gas_test_service_runtime IS NULL' | Out-Null
+Assert-MaintenanceRefused 'is not a disposable test role' '--request=transition' "--archive=$archive"
+Assert-Untouched 'the runtime role'
+Invoke-Sql -c "COMMENT ON ROLE gas_test_service_runtime IS '$token'" | Out-Null
+$wrapper = "$AppDir\GenealogyArchive-Worker.xml"
+$xml = [IO.File]::ReadAllText($wrapper)
+[IO.File]::WriteAllText($wrapper, $xml.Replace("$DataDir\installation.yml", 'C:\Another\installation.yml'))
+Assert-MaintenanceRefused 'GenealogyArchiveWorker does not run' '--request=transition' "--archive=$archive"
+Assert-Untouched 'a service of another installation'
+[IO.File]::WriteAllText($wrapper, $xml)
+# 100-03: the tool that runs is not the package that is to be installed.
+$settings = [IO.File]::ReadAllText("$Admin\maintenance.properties")
+[IO.File]::WriteAllBytes("$Admin\other.jar", [byte[]]([IO.File]::ReadAllBytes($candidate) + [byte]120))
+Invoke-Checked icacls "$Admin\other.jar" /setowner '*S-1-5-32-544'
+[IO.File]::WriteAllText("$Admin\maintenance.properties", $settings.Replace("target=$candidate", "target=$Admin\other.jar"))
+Assert-MaintenanceRefused 'maintained only by the package it is maintained to' '--request=transition' "--archive=$archive"
+Assert-Untouched 'another target'
+[IO.File]::WriteAllText("$Admin\maintenance.properties", $settings)
+Write-Output "ok: targets that are not this disposable installation's are refused before anything is changed"
 # A process that still uses the application keeps maintenance out, and the installation closed.
 $busy = [IO.File]::Open($App, 'Open', 'Read', 'Read')
 Assert-MaintenanceRefused 'the application is still in use' '--request=transition' "--archive=$archive"
@@ -398,6 +435,7 @@ if (Invoke-Sql -c "SELECT pid FROM pg_stat_activity WHERE datname = 'gas_test_se
 Write-Output "ok: the candidate's installed worker refuses an installation bound to another host"
 Stop-Service $Services
 Remove-Item -Recurse -Force $Admin, $FenceDir, "$Volume.gas-disposable-fixture"
+foreach ($d in $Admin, $DataDir, $FenceDir, $AppDir) { Remove-Item -Force "$d.gas-disposable-fixture" }
 
 & .\deploy\windows\uninstall-services.ps1 -AppDir $AppDir
 Write-Output "WINDOWS SERVICE TEST PASSED"

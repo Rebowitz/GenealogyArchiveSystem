@@ -29,8 +29,8 @@ public final class CandidatePackage {
     /** With their nested classes. Fixtures, faults and synthetic identities are not among them. */
     static final List<String> TYPES = List.of("candidate/AttemptRecord", "candidate/Candidate", "candidate/CandidateCorpus",
             "candidate/CandidateInstallation", "candidate/CandidateMain", "candidate/CandidateRefused", "candidate/CandidateRuntime",
-            "candidate/DisposableFixture", "candidate/EffectsInProgress", "candidate/HostActions", "candidate/InstalledMaintenanceHost",
-            "candidate/ProtectedFiles", "candidate/Proxies", "boot/CandidateProcesses", "data/ownership/OwnedOperationEffects",
+            "candidate/DisposableFixture", "candidate/EffectsInProgress", "candidate/ExitWitness", "candidate/HostActions", "candidate/InstalledMaintenanceHost",
+            "candidate/ProtectedFiles", "candidate/Proxies", "candidate/RunningExecutable", "boot/CandidateProcesses", "data/ownership/OwnedOperationEffects",
             "platform/installation/CandidateMechanisms");
     static final List<String> RESOURCES = List.of("candidate/corpus.sha256", "db/architecture-c/V0026__architecture_c_control_schema.sql");
 

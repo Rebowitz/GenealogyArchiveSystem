@@ -24,13 +24,25 @@ final class EffectsInProgress implements OperationEffects {
 
     private final OperationEffects effects;
     private final ThreadLocal<Integer> open;
-    private final Semaphore receivers;
+    private final Receivers receivers;
 
-    /** @param connections the size of the pool that all of them use */
-    EffectsInProgress(OperationEffects effects, ThreadLocal<Integer> open, int connections) {
+    /** @param receivers of the pool that these effects use */
+    EffectsInProgress(OperationEffects effects, ThreadLocal<Integer> open, Receivers receivers) {
         this.effects = effects;
         this.open = open;
-        this.receivers = new Semaphore(Math.max(1, connections - RESERVED));
+        this.receivers = receivers;
+    }
+
+    /**
+     * How many uploads the process may receive at once over one pool: one object for each pool, however often services are made over it, and
+     * for uploads and repairs together. If the reserve would not be left, there are none (finding 100-04). The reserve is headroom in this
+     * pool, no guarantee for any one use of it, and says nothing about other processes.
+     */
+    record Receivers(int capacity, Semaphore free) {
+        static Receivers of(int connections) {
+            int capacity = Math.max(0, connections - RESERVED);
+            return new Receivers(capacity, new Semaphore(capacity));
+        }
     }
 
     private Work counted(Work work, Runnable afterwards) {
@@ -61,15 +73,19 @@ final class EffectsInProgress implements OperationEffects {
 
     @Override
     public Work beginReceiving(NewOperation operation, String detail) {
-        if (!receivers.tryAcquire()) {
+        if (receivers.capacity == 0) {
+            throw new RuleViolationException("This installation has too few database connections to receive uploads (database.maxPoolSize has to be at least "
+                    + (RESERVED + 1) + "). Nothing was archived.");
+        }
+        if (!receivers.free.tryAcquire()) {
             throw new RuleViolationException("Too many uploads are being received at the moment. Nothing was archived; try again when one has finished.");
         }
         Work work = null;
         try {
-            return work = counted(effects.beginReceiving(operation, detail), receivers::release);
+            return work = counted(effects.beginReceiving(operation, detail), receivers.free::release);
         } finally {
             if (work == null) {
-                receivers.release();
+                receivers.free.release();
             }
         }
     }

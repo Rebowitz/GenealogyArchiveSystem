@@ -32,6 +32,15 @@ public final class DataSources {
         return create(settings, purpose, settings.maxPoolSize(), 0);
     }
 
+    /**
+     * The one further connection of a process that receives uploads, for the renewal of their receivers and nothing else (finding 53-01).
+     * However busy the process's ordinary connections are, a renewal does not wait for one of them. It is opened when an upload is first
+     * renewed. It does not help while the server is unreachable or accepts no further connection.
+     */
+    public static HikariDataSource createForRenewals(DatabaseSettings settings, String purpose) {
+        return create(settings, purpose + "-renewal", 1, 0);
+    }
+
     private static HikariDataSource create(DatabaseSettings settings, String purpose, int poolSize, int idle) {
         HikariConfig hc = new HikariConfig();
         hc.setJdbcUrl(settings.jdbcUrl());

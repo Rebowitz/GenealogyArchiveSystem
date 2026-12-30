@@ -41,6 +41,19 @@ public class CoreConfiguration {
         return DataSources.create(config.database(), process);
     }
 
+    /** A type of its own, so that nothing can be given this connection by mistake where a DataSource is asked for. */
+    record RenewalConnection(HikariDataSource dataSource) implements AutoCloseable {
+        @Override
+        public void close() {
+            dataSource.close();
+        }
+    }
+
+    @Bean(destroyMethod = "close")
+    RenewalConnection renewalConnection(InstallationConfig config, @Value("${gas.process}") String process) {
+        return new RenewalConnection(DataSources.createForRenewals(config.database(), process));
+    }
+
     @Bean
     Clock clock() {
         return Clock.systemUTC();
@@ -61,9 +74,9 @@ public class CoreConfiguration {
      * {@link FaultPoints} bean to a launched process (for example to stop a real worker mid-copy).
      */
     @Bean
-    CoreServices coreServices(DataSource dataSource, VolumeRoots roots, Clock clock, PasswordHasher hasher,
+    CoreServices coreServices(DataSource dataSource, RenewalConnection renewals, VolumeRoots roots, Clock clock, PasswordHasher hasher,
                               InstallationConfig config, ObjectProvider<FaultPoints> faults) {
-        return CoreServices.create(dataSource, roots, clock, hasher, config.files(), faults.getIfAvailable(() -> FaultPoints.NONE));
+        return CoreServices.create(dataSource, renewals.dataSource(), roots, clock, hasher, config.files(), faults.getIfAvailable(() -> FaultPoints.NONE));
     }
 
     @Bean

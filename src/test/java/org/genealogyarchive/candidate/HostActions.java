@@ -12,6 +12,14 @@ import java.util.concurrent.TimeUnit;
 /** What only the operating system's service manager can do or tell. Each returns what it observed, or refuses. */
 public interface HostActions {
 
+    /**
+     * Looks only: that the services of this host, as they would really be started, are those of the installation that is maintained. The
+     * other actions concern them, whatever the settings say (finding 100-02).
+     *
+     * @throws MaintenanceRefused if one of them runs another application or has another configuration
+     */
+    String observeTargets();
+
     /** M-2, and whether the services' processes have ended. */
     String freeze();
 
@@ -26,8 +34,15 @@ public interface HostActions {
      * made by the product's installers.
      *
      * @param application the installed application file
+     * @param config      the installation file
+     * @param fence       the directory of the fence, in which the Windows script also notes what it froze
      */
-    record Scripted(Path script, Path application) implements HostActions {
+    record Scripted(Path script, Path application, Path config, Path fence) implements HostActions {
+
+        @Override
+        public String observeTargets() {
+            return run("observe-targets", "ObserveTargets");
+        }
 
         @Override
         public String freeze() {
@@ -48,8 +63,9 @@ public interface HostActions {
             boolean onWindows = HostPlatform.current() == HostPlatform.WINDOWS;
             ProcessBuilder b = new ProcessBuilder(onWindows
                     ? List.of(System.getenv("SystemRoot") + "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile", "-NonInteractive",
-                            "-ExecutionPolicy", "Bypass", "-File", script.toString(), "-Action", windows, "-AppDir", application.getParent().toString())
-                    : List.of("/bin/bash", script.toString(), linux)).redirectErrorStream(true);
+                            "-ExecutionPolicy", "Bypass", "-File", script.toString(), "-Action", windows, "-AppDir", application.getParent().toString(),
+                            "-Config", config.toString(), "-FenceDir", fence.toString())
+                    : List.of("/bin/bash", script.toString(), linux, application.toString(), config.toString())).redirectErrorStream(true);
             // Set by a newer PowerShell above this process, it would keep this one from finding its own modules.
             b.environment().remove("PSModulePath");
             try {

@@ -13,6 +13,7 @@ import org.genealogyarchive.platform.installation.CandidateMechanisms;
 import org.genealogyarchive.platform.installation.InstallationFence;
 import org.genealogyarchive.platform.installation.NotEstablishedException;
 
+import javax.sql.DataSource;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -23,11 +24,13 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -55,10 +58,20 @@ public final class InstalledMaintenanceHost implements MaintenanceHost {
     private final CandidateMechanisms mechanisms;
     private final HostActions actions;
     private final Properties settings;
+    private final RunningExecutable running;
+    private final Path application;
+    /** What was established to belong to the disposable installation; null until {@link #admit}. */
+    private Admitted admitted;
     private AttemptRecord record;
     private Supplier<Optional<String>> fence = () -> Optional.of("it was not taken");
 
-    InstalledMaintenanceHost(Path configFile, Path directory, CandidateMechanisms mechanisms, java.util.function.Function<Path, HostActions> actions) {
+    /** @param config as it was read; everything in it that decides what is changed has to stay so */
+    private record Admitted(DisposableFixture.Database database, String url, Map<String, Path> directories) {
+    }
+
+    InstalledMaintenanceHost(Path configFile, Path directory, CandidateMechanisms mechanisms, RunningExecutable running,
+                             BiFunction<Path, Path, HostActions> actions) {
+        this.running = running;
         this.configFile = configFile.toAbsolutePath();
         this.directory = directory;
         this.mechanisms = mechanisms;
@@ -66,13 +79,72 @@ public final class InstalledMaintenanceHost implements MaintenanceHost {
         Path file = directory.resolve(FILE_NAME);
         requirePrivate(file);
         this.settings = CandidateInstallation.properties(file, KEYS);
+        this.application = path("application").toAbsolutePath();
         // Looked at before anything is touched: an application that others could replace is not installed at the end either.
         try {
-            mechanisms.requireProtected(path("application").getParent());
+            mechanisms.requireProtected(application.getParent());
         } catch (NotEstablishedException e) {
             throw new MaintenanceRefused(e.getMessage(), e);
         }
-        this.actions = actions.apply(path("application"));
+        this.actions = actions.apply(application, this.configFile);
+    }
+
+    /**
+     * Finding 100-02: establishes, by looking only, that everything this maintenance would change belongs to one disposable installation. Until
+     * then nothing is changed, not even the attempt record.
+     *
+     * @param admin the administrative role's connections to where the configuration leads now
+     * @return the database that was examined; no other may be used
+     * @throws CandidateRefused if any target is not established as disposable
+     * @throws MaintenanceRefused if this process, the target and the services do not belong together
+     */
+    DisposableFixture.Database admit(DataSource admin) {
+        CandidateInstallation i = CandidateInstallation.load(configFile, Map.of());
+        DisposableFixture.Database database = DisposableFixture.database(admin);
+        DisposableFixture.requireRoles(admin, database, Set.of(adminRole(), runtimeRole()));
+        admitted = new Admitted(database, i.config().database().jdbcUrl(), DisposableFixture.requireMarked(database, directories(i)));
+        boolean established = false;
+        try {
+            requireTargets(i);
+            actions.observeTargets();
+            executable();
+            established = true;
+        } finally {
+            if (!established) {
+                admitted = null;
+            }
+        }
+        return database;
+    }
+
+    /** Every directory in which maintenance, or a service it lets start again, changes something. */
+    private Map<String, Path> directories(CandidateInstallation i) {
+        Map<String, Path> all = new HashMap<>(DisposableFixture.directories(i.config()));
+        all.put("directory of the installation's settings", configFile.getParent());
+        all.put("directory of the fence", i.fence().toAbsolutePath().getParent());
+        all.put("directory of the attempt record", directory.toAbsolutePath());
+        all.put("directory of the application", application.getParent());
+        all.put("directory of the services' password", path("service.passwordFile").toAbsolutePath().getParent());
+        return all;
+    }
+
+    private void requireTargets(CandidateInstallation i) {
+        if (admitted == null) {
+            throw new MaintenanceRefused("What is to be maintained was not established to be disposable");
+        }
+        if (!i.config().database().jdbcUrl().equals(admitted.url)
+                || !DisposableFixture.requireMarked(admitted.database, directories(i)).equals(admitted.directories)) {
+            throw new MaintenanceRefused("The installation is no longer configured for what was established to be disposable");
+        }
+        for (Path file : List.of(configFile, i.file(), i.fence(), application, frozenApplication(), path("service.passwordFile"),
+                directory.resolve(AttemptRecord.FILE_NAME))) {
+            DisposableFixture.requireNoLink(file);
+        }
+    }
+
+    /** Before each change on the host. */
+    private void requireTargets() {
+        installation();
     }
 
     private void requirePrivate(Path object) {
@@ -101,7 +173,8 @@ public final class InstalledMaintenanceHost implements MaintenanceHost {
 
     /** The installation's database, as the administrative role. */
     DatabaseSettings administrative() {
-        return new DatabaseSettings(installation().config().database().jdbcUrl(), adminRole(), secret("admin.passwordFile"), 4);
+        String url = admitted != null ? admitted.url : CandidateInstallation.load(configFile, Map.of()).config().database().jdbcUrl();
+        return new DatabaseSettings(url, adminRole(), secret("admin.passwordFile"), 4);
     }
 
     private Secret secret(String key) {
@@ -116,7 +189,9 @@ public final class InstalledMaintenanceHost implements MaintenanceHost {
 
     /** Without the environment, so that a password can only come from the file that the services read. */
     CandidateInstallation installation() {
-        return CandidateInstallation.load(configFile, Map.of());
+        CandidateInstallation i = CandidateInstallation.load(configFile, Map.of());
+        requireTargets(i);
+        return i;
     }
 
     // ---- the record ------------------------------------------------------------------------------------------------------------
@@ -124,7 +199,8 @@ public final class InstalledMaintenanceHost implements MaintenanceHost {
     @Override
     public void holdRecord() {
         if (record == null) {
-            record = AttemptRecord.hold(directory);
+            requireTargets();
+            record = AttemptRecord.hold(directory, new ExitWitness(configFile.getParent()));
         }
     }
 
@@ -194,7 +270,26 @@ public final class InstalledMaintenanceHost implements MaintenanceHost {
 
     @Override
     public String executable() {
-        return "sha256:" + digest(path("target"));
+        return "sha256:" + target();
+    }
+
+    /**
+     * Finding 100-03: what this process runs, found from itself. The authorized target has to be the same package; that it is named in the
+     * settings says nothing about which tool this is.
+     */
+    private String target() {
+        try {
+            mechanisms.requireProtected(running.file());
+        } catch (NotEstablishedException e) {
+            throw new MaintenanceRefused("The executable of this process is not identified: " + e.getMessage(), e);
+        }
+        String own = running.sha256();
+        String target = digest(path("target"));
+        if (!target.equals(own)) {
+            throw new MaintenanceRefused("This tool is sha256:" + own + " (" + running.file() + "), the target " + path("target") + " is sha256:" + target
+                    + "; an installation is maintained only by the package it is maintained to");
+        }
+        return own;
     }
 
     private static String digest(Path file) {
@@ -243,6 +338,7 @@ public final class InstalledMaintenanceHost implements MaintenanceHost {
 
     @Override
     public String freeze() {
+        requireTargets();
         return actions.freeze();
     }
 
@@ -294,6 +390,7 @@ public final class InstalledMaintenanceHost implements MaintenanceHost {
 
     @Override
     public void keepReport(String text, String sha256) {
+        requireTargets();
         Path file = directory.resolve("report-" + sha256 + ".txt");
         try {
             if (Files.exists(file, LinkOption.NOFOLLOW_LINKS) && digest(file).equals(sha256)) {
@@ -328,10 +425,13 @@ public final class InstalledMaintenanceHost implements MaintenanceHost {
 
     // ---- exit --------------------------------------------------------------------------------------------------------------------
 
+    private Path frozenApplication() {
+        return application.resolveSibling(application.getFileName() + ".frozen");
+    }
+
     /** While frozen, the application is kept aside under another name; ending the freeze puts it in place. */
     private Path installedApplication() {
-        Path application = path("application");
-        Path frozen = application.resolveSibling(application.getFileName() + ".frozen");
+        Path frozen = frozenApplication();
         boolean inPlace = Files.exists(application, LinkOption.NOFOLLOW_LINKS);
         if (inPlace == Files.exists(frozen, LinkOption.NOFOLLOW_LINKS)) {
             throw new MaintenanceRefused(inPlace ? "both " + application + " and " + frozen + " exist" : application + " is missing");
@@ -341,10 +441,12 @@ public final class InstalledMaintenanceHost implements MaintenanceHost {
 
     @Override
     public void installLaunchArtifacts() {
+        requireTargets();
+        String expected = target();
         Path installed = installedApplication();
         if (launchArtifactsProblem().isPresent()) {
             try (InputStream target = Files.newInputStream(path("target"))) {
-                ProtectedFiles.replace(installed, target);
+                ProtectedFiles.replace(installed, target, expected);
             } catch (IOException e) {
                 throw new MaintenanceRefused("The application could not be installed", e);
             }
@@ -370,6 +472,7 @@ public final class InstalledMaintenanceHost implements MaintenanceHost {
 
     @Override
     public void configureRuntimeCredential() {
+        requireTargets();
         if (runtimeCredentialProblem().isPresent()) {
             write(path("service.passwordFile"), secret("runtime.passwordFile").reveal() + "\n");
             String text = read(configFile);
@@ -408,6 +511,7 @@ public final class InstalledMaintenanceHost implements MaintenanceHost {
 
     @Override
     public void unfreeze() {
+        requireTargets();
         actions.unfreeze();
     }
 }

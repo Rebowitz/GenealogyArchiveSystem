@@ -38,8 +38,8 @@ import java.util.UUID;
  *
  * <p>An end that is not a complete entry can only be the note a former process was writing when it ended. Nothing it was about to
  * do had begun, so it is cut off. Any other entry that does not have its digest means that the record cannot be relied on: refused.
- * It holds no secret. That whole entries are missing at the end cannot be seen from the file itself; then the database is ahead of it, and
- * maintenance does not claim an outcome it finds no record of.
+ * It holds no secret. That whole entries are missing at the end, or that the file is new because the former one is gone, cannot be seen from the
+ * file itself. So an exit found in it gives authority only if the {@link ExitWitness}, a separate file elsewhere, names the same one.
  */
 final class AttemptRecord {
 
@@ -58,15 +58,19 @@ final class AttemptRecord {
     private final Set<BackendId> sessions = new HashSet<>();
     private final Map<UUID, Attempted> transitions = new HashMap<>();
     private Exit exit;
+    /** What the witness said when {@link #exit} began. */
+    private String exitValue;
+    private final ExitWitness witness;
 
-    private AttemptRecord(Path file, FileChannel channel, FileLock lock) {
+    private AttemptRecord(Path file, FileChannel channel, FileLock lock, ExitWitness witness) {
+        this.witness = witness;
         this.file = file;
         this.channel = channel;
         this.lock = lock;
     }
 
     /** @throws MaintenanceRefused if another process has it, or it is damaged */
-    static AttemptRecord hold(Path directory) {
+    static AttemptRecord hold(Path directory, ExitWitness witness) {
         Path file = directory.resolve(FILE_NAME);
         try {
             SafeFiles.requirePlainDirectory(directory);
@@ -79,7 +83,7 @@ final class AttemptRecord {
             } catch (OverlappingFileLockException e) {
                 lock = null; // this process has it already, through another channel, which has to stay open; so does this one
             }
-            AttemptRecord record = new AttemptRecord(file, channel, lock);
+            AttemptRecord record = new AttemptRecord(file, channel, lock, witness);
             HELD.add(record);
             if (lock == null) {
                 throw new MaintenanceRefused("The attempt record is in use by another maintenance run");
@@ -145,6 +149,7 @@ final class AttemptRecord {
                     transitions.put(t.receiptId(), t);
                     if (t.kind().equals("READY")) {
                         exit = new Exit(t, Set.of());
+                        exitValue = f[8];
                     }
                 }
                 case "REOPENED" -> {
@@ -166,17 +171,19 @@ final class AttemptRecord {
 
     void transition(Attempted t) {
         append("TRANSITION", t.receiptId().toString(), t.attemptId().toString(), t.kind(), text(t.before()), text(t.after()), text(t.receipt()),
-                text(t.target()));
+                text(t.target()), t.kind().equals("READY") ? witness.renew() : "-");
     }
 
     void reopened(Reopening action) {
-        if (exit == null) {
+        if (exit().isEmpty()) {
             throw new MaintenanceRefused("No exit is pending");
         }
         append("REOPENED", action.name());
     }
 
+    /** First at the witness, and there also if this record knows of no exit: one that it lost ends as well. */
     void closeExit() {
+        witness.renew();
         if (exit != null) {
             append("CLOSED", "-");
         }
@@ -190,8 +197,9 @@ final class AttemptRecord {
         return Optional.ofNullable(transitions.get(receiptId));
     }
 
+    /** The exit begun last, if it is established to be the present one. */
     Optional<Exit> exit() {
-        return Optional.ofNullable(exit);
+        return Optional.ofNullable(exit).filter(e -> witness.names(exitValue));
     }
 
     /** {@code key:value,...}, both in Base64; "-" if empty. */

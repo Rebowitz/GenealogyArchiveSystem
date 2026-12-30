@@ -64,6 +64,9 @@ public final class CandidateRuntime implements AutoCloseable {
     private final HikariDataSource pool;
     /** The same database, and every transaction read only. */
     private final HikariDataSource diagnostic;
+    /** The receivers' renewals have it to themselves (finding 53-01). */
+    private final HikariDataSource renewal;
+    private final EffectsInProgress.Receivers receivers;
     private final GatedConnections connections;
     private final RuntimeAdmission admission;
     private final EffectOwner owner;
@@ -114,10 +117,12 @@ public final class CandidateRuntime implements AutoCloseable {
         }
         this.pool = DataSources.create(config.database(), purpose);
         this.diagnostic = readOnly(config.database(), purpose + "-diagnostic");
-        this.connections = new GatedConnections();
+        this.renewal = DataSources.createForRenewals(config.database(), purpose);
+        this.receivers = EffectsInProgress.Receivers.of(pool.getMaximumPoolSize());
+        this.connections = new GatedConnections(pool);
         SchemaMigrator schema = CandidateCorpus.inspector(diagnostic);
         this.admission = new RuntimeAdmission(new RuntimeAdmission.Expected(installation.installationId(), archive), host, () -> {
-            DisposableFixture.require(diagnostic, config.storageRoots().values());
+            DisposableFixture.require(diagnostic, DisposableFixture.directories(config));
             return schema.status();
         }, new ControlStateReader(diagnostic)::read);
     }
@@ -202,20 +207,20 @@ public final class CandidateRuntime implements AutoCloseable {
      * process.
      */
     public CoreServices services(VolumeRoots roots, Clock clock, PasswordHasher hasher, FaultPoints faults) {
-        CoreServices p = CoreServices.create(connections, roots, clock, hasher, config().files(), faults);
+        CoreServices p = CoreServices.create(connections, new GatedConnections(renewal), roots, clock, hasher, config().files(), faults);
         PreservationContext c = p.preservation().context();
-        OwnedOperationEffects owned = new OwnedOperationEffects(new AdmittedEffects(lifecycle, connections, BACKEND_ABSENCE), lifecycle, owner,
+        OwnedOperationEffects owned = new OwnedOperationEffects(AdmittedEffects.establishingOutcomes(lifecycle, connections, BACKEND_ABSENCE), lifecycle, owner,
                 connections);
         PreservationContext ctx = new PreservationContext(c.operations(), c.contents(), c.files(), c.integrity(), c.quarantine(), c.unresolved(),
                 c.archives(), c.volumes(), c.friendlyIds(), new OperationLocks(new Unavailable()), c.tx(), c.recorder(), c.jobs(), c.roots(),
-                c.settings(), c.clock(), c.faults(), new EffectsInProgress(owned, connections.inWork,
-                pool.getMaximumPoolSize()));
+                c.settings(), c.clock(), c.faults(), new EffectsInProgress(owned, connections.inWork, receivers));
         return new CoreServices(new AdmittedStatus(clock), p.operationalStatus(), p.archives(), p.users(), p.volumes(), p.history(), p.jobs(),
                 p.jobRepository(), p.workerPresence(), p.friendlyIds(), p.passwordHasher(), p.clock(), PreservationServices.create(ctx), p.records());
     }
 
     @Override
     public void close() {
+        renewal.close();
         pool.close();
         diagnostic.close();
     }
@@ -246,6 +251,11 @@ public final class CandidateRuntime implements AutoCloseable {
      */
     private final class GatedConnections extends AbstractDataSource {
         private final ThreadLocal<Integer> inWork = ThreadLocal.withInitial(() -> 0);
+        private final DataSource pool;
+
+        private GatedConnections(DataSource pool) {
+            this.pool = pool;
+        }
 
         @Override
         public Connection getConnection() throws SQLException {

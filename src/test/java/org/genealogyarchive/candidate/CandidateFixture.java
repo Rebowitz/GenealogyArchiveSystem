@@ -33,6 +33,7 @@ final class CandidateFixture implements AutoCloseable {
     static final String INSTALLATION = "candidate-test-installation";
     /** This process's own, with its class directories as one file: a process starts several times faster from that. */
     private static final String CLASS_PATH = classPath();
+    static final Path PACKAGE = Path.of(CLASS_PATH.substring(0, CLASS_PATH.indexOf(java.io.File.pathSeparator)));
 
     final TestDatabase db;
     final TestDatabase.Roles roles;
@@ -61,8 +62,9 @@ final class CandidateFixture implements AutoCloseable {
         storage = Files.createDirectories(dir.resolve("storage"));
         staging = storage.resolve("staging"); // made by the product itself, closed to other accounts
         config = etc.resolve("installation.yml");
-        application = Files.writeString(dir.resolve("application.jar"), "the application as it was before");
-        target = Files.writeString(admin.resolve("target.jar"), "the application to install");
+        application = Files.writeString(Files.createDirectories(dir.resolve("app")).resolve("application.jar"), "the application as it was before");
+        // The package that the processes really run from.
+        target = Files.copy(PACKAGE, admin.resolve("target.jar"));
         fence = Files.createFile(etc.resolve("installation.fence"));
         Files.createLink(etc.resolve("installation.fence.anchor"), fence);
         sql = JdbcClient.create(new DriverManagerDataSource() {
@@ -74,6 +76,13 @@ final class CandidateFixture implements AutoCloseable {
             }
         });
         sql.sql("COMMENT ON DATABASE " + db.name() + " IS '" + token + "'").update();
+        for (String role : List.of(roles.adminRole(), roles.runtimeRole())) {
+            sql.sql("COMMENT ON ROLE " + role + " IS '" + token + "'").update();
+        }
+        Files.writeString(etc.resolve(FixtureActions.UNITS), application + "\n" + config + "\n");
+        for (Path marked : List.of(etc, admin, application.getParent())) {
+            mark(marked);
+        }
         Files.writeString(etc.resolve(CandidateInstallation.FILE_NAME), "installation.id=" + INSTALLATION + "\nfence=" + fence + "\n");
         Files.writeString(etc.resolve("db-password"), "the former password\n");
         Files.writeString(admin.resolve("admin-password"), db.password());
@@ -157,9 +166,15 @@ final class CandidateFixture implements AutoCloseable {
                   cacheDirectory: '%s'
                 """.formatted(db.url(), user, etc.resolve("db-password"), staging,
                 Files.createDirectories(storage.resolve("cache"))) + (root == null ? "" : "storageRoots:\n  '" + volume + "': '" + root + "'\n"));
+        mark(staging);
+        mark(storage.resolve("cache"));
         if (root != null) {
-            Files.writeString(DisposableFixture.witness(root), token);
+            mark(root);
         }
+    }
+
+    void mark(Path directory) throws IOException {
+        Files.writeString(DisposableFixture.witness(directory), token);
     }
 
     Path newRoot() throws IOException {

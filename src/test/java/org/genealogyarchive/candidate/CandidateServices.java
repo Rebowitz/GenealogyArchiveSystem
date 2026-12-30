@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Stream;
 
 /**
  * Test-only (Gate C increment C14): the services of {@link PreservationFixture} are those of the integrated candidate, connected as the
@@ -40,6 +41,9 @@ public final class CandidateServices implements BeforeAllCallback, AfterEachCall
     private static final String INSTALLATION = "synthetic-test-installation";
     private static final String HOST = "synthetic-test-host";
     private static final List<CandidateRuntime> OPEN = new CopyOnWriteArrayList<>();
+    /** Of the services made from now on. */
+    static final int DEFAULT_POOL = 12;
+    public static volatile int POOL = DEFAULT_POOL;
     private static OwnProcess self;
 
     @Override
@@ -53,11 +57,17 @@ public final class CandidateServices implements BeforeAllCallback, AfterEachCall
     public void afterEach(ExtensionContext context) {
         OPEN.forEach(CandidateRuntime::close);
         OPEN.clear();
+        POOL = DEFAULT_POOL;
     }
 
     @Override
     public void afterAll(ExtensionContext context) {
         RuntimeRoleServices.uninstall();
+    }
+
+    /** The connections of the services made last. */
+    public static javax.sql.DataSource connections() {
+        return OPEN.get(OPEN.size() - 1).dataSource();
     }
 
     /** An admitted runtime for the fixture's archive. It is closed after the test. */
@@ -67,16 +77,17 @@ public final class CandidateServices implements BeforeAllCallback, AfterEachCall
         dba.sql("COMMENT ON DATABASE " + fx.db.name() + " IS '" + token + "'").update();
         dba.sql("UPDATE gas.installation_state SET mode = 'READY', ready_report_digest = sha256('synthetic report') WHERE mode = 'OFFLINE'").update();
         try {
-            for (Path root : roots.values()) {
-                Files.createDirectories(root.getParent());
-                Files.writeString(DisposableFixture.witness(root), token);
+            Stream<Path> files = Stream.of(settings.stagingDirectory(), settings.cacheDirectory()).flatMap(Optional::stream);
+            for (Path directory : Stream.concat(roots.values().stream(), files).toList()) {
+                Files.createDirectories(directory.getParent());
+                Files.writeString(DisposableFixture.witness(directory), token);
             }
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
         HikariDataSource services = fx.serviceDataSource();
         InstallationConfig base = TestDatabase.installationConfig(new DatabaseSettings(services.getJdbcUrl(), services.getUsername(),
-                Secret.of(services.getPassword()), 12));
+                Secret.of(services.getPassword()), POOL));
         InstallationConfig config = new InstallationConfig(base.sourceFile(), base.database(), base.server(), base.logging(), roots, settings);
         UUID archive = dba.sql("SELECT archive_id FROM gas.archive_instance").query(UUID.class).single();
         CandidateRuntime runtime = new CandidateRuntime(new CandidateInstallation(config, fx.dir, INSTALLATION, Optional.of(archive), fx.dir), "candidate",

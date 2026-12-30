@@ -2,9 +2,13 @@ package org.genealogyarchive.data.ownership;
 
 import org.genealogyarchive.data.LockSequence;
 import org.genealogyarchive.data.OutermostTransactions;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import javax.sql.DataSource;
+import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
 import java.util.Set;
@@ -22,6 +26,8 @@ import java.util.stream.Collectors;
  * <p>Development only, with the same isolation as {@link EffectOwnership}.
  */
 public final class EffectTransactions {
+
+    private static final Logger LOG = LoggerFactory.getLogger(EffectTransactions.class);
 
     /**
      * An operation of the set no longer carries its interval's token. The transaction took no later lock, changed nothing
@@ -120,6 +126,7 @@ public final class EffectTransactions {
 
     private final JdbcClient jdbc;
     private final OwnTransactions transactions;
+    private final Duration settlementWait;
 
     public EffectTransactions(DataSource dataSource) {
         this(dataSource, CommitPermit.ALWAYS);
@@ -127,8 +134,17 @@ public final class EffectTransactions {
 
     /** @param permit see {@link CommitPermit}: a transaction it refuses does not start its work, or does not commit */
     EffectTransactions(DataSource dataSource, CommitPermit permit) {
+        this(dataSource, permit, Duration.ZERO);
+    }
+
+    /**
+     * @param settlementWait how long to ask the server what became of a transaction whose COMMIT was not confirmed (GAS-P4-045). Zero:
+     *                       it is not asked, and the outcome stays unknown.
+     */
+    EffectTransactions(DataSource dataSource, CommitPermit permit, Duration settlementWait) {
+        this.settlementWait = settlementWait;
         this.jdbc = JdbcClient.create(dataSource);
-        this.transactions = new OwnTransactions(dataSource, permit);
+        this.transactions = new OwnTransactions(dataSource, permit, !settlementWait.isZero());
     }
 
     /**
@@ -143,12 +159,54 @@ public final class EffectTransactions {
         if (intervals.isEmpty()) {
             throw new IllegalArgumentException("An effect transaction needs the interval of an operation");
         }
-        return run(operation, intervals, work, backend -> Established.UNKNOWN);
+        return run(operation, intervals, work, null);
+    }
+
+    /**
+     * What the server itself says about the transaction by its number: the authoritative record of its outcome, which cannot change once it
+     * is committed or aborted (contract s.5.1 (c)). That it committed counts only if every operation row it had locked also carries its
+     * number, because after a crash of the server an unrecorded number can be given out again. Everything else, and every failure to
+     * ask, leaves the outcome unknown.
+     */
+    private Established askServer(OwnTransactions.CommitUnknown unknown, Set<UUID> locked) {
+        if (unknown.transaction().isEmpty()) {
+            return Established.UNKNOWN;
+        }
+        String number = unknown.transaction().get();
+        long deadline = System.nanoTime() + settlementWait.toNanos();
+        while (true) {
+            try {
+                String status = jdbc.sql("SELECT coalesce(pg_xact_status(CAST(:x AS xid8)), 'forgotten')").param("x", number).query(String.class).single();
+                if (status.equals("aborted")) {
+                    return Established.NOT_COMMITTED;
+                }
+                if (status.equals("committed")) {
+                    long marked = jdbc.sql("SELECT count(*) FROM gas.file_operation WHERE operation_id IN (:ids)"
+                                    + " AND (xmin = xid(CAST(:x AS xid8)) OR xmax = xid(CAST(:x AS xid8)))")
+                            .param("ids", locked).param("x", number).query(Long.class).single();
+                    return marked == locked.size() ? Established.COMMITTED : Established.UNKNOWN;
+                }
+                if (!status.equals("in progress")) {
+                    return Established.UNKNOWN;
+                }
+            } catch (DataAccessException e) {
+                LOG.warn("The server could not be asked about transaction {} yet: {}", number, e.getMessage());
+            }
+            if (System.nanoTime() > deadline) {
+                return Established.UNKNOWN;
+            }
+            try {
+                Thread.sleep(50);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return Established.UNKNOWN;
+            }
+        }
     }
 
     /**
      * @param intervals  may be empty: the work then changes only operations that it creates
-     * @param settlement what is established about a COMMIT that was not confirmed, given its backend
+     * @param settlement what is established about a COMMIT that was not confirmed, given its backend; null: what the server says, if it is asked
      */
     <T> T run(String operation, Collection<EffectInterval> intervals, Function<LockedOperations, T> work,
               Function<BackendId, Established> settlement) {
@@ -173,7 +231,7 @@ public final class EffectTransactions {
                 return result;
             });
         } catch (OwnTransactions.CommitUnknown unknown) {
-            switch (settlement.apply(unknown.backend())) {
+            switch (settlement == null ? askServer(unknown, ids) : settlement.apply(unknown.backend())) {
                 case COMMITTED -> {
                     return done.get();
                 }

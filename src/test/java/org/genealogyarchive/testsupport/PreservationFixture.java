@@ -39,6 +39,8 @@ public final class PreservationFixture implements AutoCloseable {
     public final HikariDataSource ds;
     /** What the services use: {@link #ds}, unless {@link #deployBy} says otherwise. */
     private final HikariDataSource serviceDs;
+    /** As in the product's processes. */
+    private final HikariDataSource renewals;
     private static volatile Deployment deployment;
 
     /**
@@ -65,7 +67,7 @@ public final class PreservationFixture implements AutoCloseable {
 
     private CoreServices assemble(Map<UUID, Path> roots) {
         return deployment != null && deployment.assembly() != null ? deployment.assembly().assemble(this, roots, settings)
-                : CoreServices.create(serviceDs, new VolumeRoots(roots), Clock.systemUTC(), new PasswordHasher(4), settings, faults);
+                : CoreServices.create(serviceDs, renewals, new VolumeRoots(roots), Clock.systemUTC(), new PasswordHasher(4), settings, faults);
     }
     public final Path dir;
     public final Path volumeRoot;
@@ -113,6 +115,9 @@ public final class PreservationFixture implements AutoCloseable {
             } else {
                 serviceDs = openedForServices = deployment.services().apply(db);
             }
+            // A connection is opened only when an upload is renewed.
+            renewals = DataSources.createForRenewals(new org.genealogyarchive.config.InstallationConfig.DatabaseSettings(serviceDs.getJdbcUrl(),
+                    serviceDs.getUsername(), org.genealogyarchive.config.Secret.of(serviceDs.getPassword()), 1), "test");
             ArchiveFixtures.services(ds).archives().initialize(Actor.commandLine(), "Test Archive");
             CoreServices bootstrap = ArchiveFixtures.services(serviceDs);
             admin = actor(bootstrap, "admin1", Role.ADMINISTRATOR);
@@ -249,6 +254,7 @@ public final class PreservationFixture implements AutoCloseable {
         if (deployment != null && !ds.isClosed()) {
             deployment.atEnd().accept(ds);
         }
+        renewals.close();
         serviceDs.close();
         ds.close();
         db.close();

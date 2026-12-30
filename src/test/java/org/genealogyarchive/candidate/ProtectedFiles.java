@@ -25,8 +25,16 @@ final class ProtectedFiles {
     private ProtectedFiles() {
     }
 
-    /** The file has the new content completely, or is as it was. */
     static void replace(Path file, InputStream content) throws IOException {
+        replace(file, content, null);
+    }
+
+    /**
+     * The file has the new content completely, or is as it was.
+     *
+     * @param sha256 what the content has to be, or the file stays as it was; null if that is not known in advance
+     */
+    static void replace(Path file, InputStream content, String sha256) throws IOException {
         SafeFiles.requirePlainFile(file);
         Path next = file.resolveSibling(file.getFileName() + ".new");
         Files.deleteIfExists(next); // left by an interrupted run, never in use
@@ -49,9 +57,14 @@ final class ProtectedFiles {
                     to.setOwner(from.getOwner());
                 }
             }
+            MessageDigest written = digest();
             byte[] chunk = new byte[65536];
             for (int n = content.read(chunk); n >= 0; n = content.read(chunk)) {
+                written.update(chunk, 0, n);
                 write(out, ByteBuffer.wrap(chunk, 0, n));
+            }
+            if (sha256 != null && !HexFormat.of().formatHex(written.digest()).equals(sha256)) {
+                throw new IOException("the content is not the expected one; " + file + " was not changed");
             }
             out.force(true);
         }
@@ -71,9 +84,15 @@ final class ProtectedFiles {
 
     static String sha256(Path file) throws IOException {
         SafeFiles.requirePlainFile(file);
-        try (DigestInputStream in = new DigestInputStream(Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS), MessageDigest.getInstance("SHA-256"))) {
+        try (DigestInputStream in = new DigestInputStream(Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS), digest())) {
             in.transferTo(java.io.OutputStream.nullOutputStream());
             return HexFormat.of().formatHex(in.getMessageDigest().digest());
+        }
+    }
+
+    private static MessageDigest digest() {
+        try {
+            return MessageDigest.getInstance("SHA-256");
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }

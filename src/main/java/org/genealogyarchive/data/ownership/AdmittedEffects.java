@@ -47,14 +47,27 @@ public final class AdmittedEffects {
         this(lifecycle, dataSource, backendAbsenceWait, FormerOwnerExclusion.NONE);
     }
 
+    /**
+     * With established outcomes (GAS-P4-045): if the COMMIT of an effect transaction is not confirmed, the server is asked for up to
+     * {@code backendAbsenceWait} what became of it. Only what it does not answer stays unknown.
+     */
+    public static AdmittedEffects establishingOutcomes(EffectLifecycle lifecycle, DataSource dataSource, Duration backendAbsenceWait) {
+        return new AdmittedEffects(lifecycle, dataSource, backendAbsenceWait, FormerOwnerExclusion.NONE, backendAbsenceWait);
+    }
+
     /** @param exclusion what a reclaim may rely on; see {@link EffectOwnership#reclaim} */
     AdmittedEffects(EffectLifecycle lifecycle, DataSource dataSource, Duration backendAbsenceWait,
                     FormerOwnerExclusion exclusion) {
+        this(lifecycle, dataSource, backendAbsenceWait, exclusion, Duration.ZERO);
+    }
+
+    private AdmittedEffects(EffectLifecycle lifecycle, DataSource dataSource, Duration backendAbsenceWait,
+                            FormerOwnerExclusion exclusion, Duration settlementWait) {
         this.exclusion = exclusion;
         this.lifecycle = lifecycle;
         CommitPermit permit = lifecycle::requireNotStopped;
         this.ownership = new EffectOwnership(dataSource, backendAbsenceWait, permit);
-        this.transactions = new EffectTransactions(dataSource, permit);
+        this.transactions = new EffectTransactions(dataSource, permit, settlementWait);
     }
 
     /**

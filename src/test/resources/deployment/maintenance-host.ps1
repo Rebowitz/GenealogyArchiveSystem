@@ -11,15 +11,18 @@
     Freeze           no service or command of the application can start, also after a restart (M-2)
     ObserveFrozen    changes nothing; refuses unless the freeze is in force and the application is not in use
     Unfreeze         restores exactly what Freeze found (X-3 d)
+    ObserveTargets   changes nothing; refuses unless the services, as Windows would start them now, run the application in AppDir
+                     with the configuration Config. Given Config, every other action checks it first
 
   Every action can be repeated after an interruption, and reports success only for what it then observes. It neither touches the
   database nor shows that processes elsewhere have ended. FenceDir must be on a local disk where only SYSTEM and
   Administrators can rename or delete each directory above it.
 #>
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('ProvisionFence', 'Freeze', 'ObserveFrozen', 'Unfreeze')][string]$Action,
+    [Parameter(Mandatory = $true)][ValidateSet('ProvisionFence', 'Freeze', 'ObserveFrozen', 'Unfreeze', 'ObserveTargets')][string]$Action,
     [string]$AppDir = "$env:ProgramFiles\GenealogyArchive",
-    [string]$FenceDir = "$env:ProgramData\GenealogyArchiveFence"
+    [string]$FenceDir = "$env:ProgramData\GenealogyArchiveFence",
+    [string]$Config = ''
 )
 $ErrorActionPreference = 'Stop'
 $Jar = Join-Path $AppDir 'genealogy-archive.jar'
@@ -33,6 +36,23 @@ function Get-StartMode([string]$Id) {
     $s = Get-CimInstance Win32_Service -Filter "Name='$Id'"
     if (-not $s) { throw "Refused: service $Id is not installed" }
     return $s
+}
+
+# The actions below concern fixed services. That they are those of the maintained installation is asked of Windows and their wrapper.
+function Show-Targets {
+    if (-not $Config) { throw 'Refused: ObserveTargets needs Config' }
+    foreach ($id in $Services) {
+        $command = (Get-StartMode $id).PathName.Trim('"')
+        $wrapper = [IO.Path]::GetFullPath($command)
+        if ([IO.Path]::GetDirectoryName($wrapper) -ne [IO.Path]::GetFullPath($AppDir).TrimEnd('\')) { throw "Refused: $id runs $command, not from $AppDir" }
+        [xml]$xml = Get-Content -LiteralPath ([IO.Path]::ChangeExtension($wrapper, '.xml')) -Raw
+        $arguments = "$($xml.service.arguments) "
+        $kind = $id.Substring('GenealogyArchive'.Length).ToLowerInvariant()
+        if ($xml.service.id -ne $id -or -not $arguments.EndsWith(" -jar `"$Jar`" $kind --config=`"$Config`" ", [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Refused: $id does not run $Jar with $Config`: $arguments"
+        }
+    }
+    Write-Output "the services run $Jar with $Config"
 }
 
 function Invoke-Tool([string]$Exe) {
@@ -132,7 +152,9 @@ function Restore-Application {
     Write-Output 'unfrozen: start modes as before'
 }
 
+if ($Config) { Show-Targets | Out-Null }
 switch ($Action) {
+    'ObserveTargets' { Show-Targets }
     'ProvisionFence' { New-Fence }
     'Freeze' { Stop-Application }
     'ObserveFrozen' { Show-Frozen }

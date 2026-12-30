@@ -230,12 +230,15 @@ install -d -m 0700 -o root -g root "$ADMIN"
 "$JAVA" -cp target/classes:target/test-classes org.genealogyarchive.candidate.CandidatePackage target/genealogy-archive.jar target/test-classes "$CANDIDATE"
 TOKEN="gas-disposable-fixture:$(cat /proc/sys/kernel/random/uuid)"
 sql -c "COMMENT ON DATABASE $DBNAME IS '$TOKEN'"
+mark() { local d; for d in "$@"; do printf '%s\n' "$TOKEN" > "$d.gas-disposable-fixture"; chmod 0644 "$d.gas-disposable-fixture"; done; }
+mark "$ADMIN" "$ETC" "$ETC/fence" /opt/genealogy-archive /var/lib/genealogy-archive/staging /var/lib/genealogy-archive/cache
 ARCHIVE="$(sql -c "SELECT archive_id FROM gas.archive_instance")"
 sql -1 -c "SET gas_provision.admin = 'gas_test_service_admin'; SET gas_provision.runtime = 'gas_test_service_runtime'; SET gas_provision.former = 'gas_test_service_former'" \
   -f src/test/resources/deployment/provision-existing.sql
 for role in admin runtime; do
   (umask 077; openssl rand -hex 24 > "$ADMIN/$role-password")
   sql -c "ALTER ROLE gas_test_service_$role PASSWORD '$(cat "$ADMIN/$role-password")'"
+  sql -c "COMMENT ON ROLE gas_test_service_$role IS '$TOKEN'"
 done
 PGPASSWORD="$GAS_TEST_DB_PASSWORD" "$GAS_PG_BIN/pg_dump" -h localhost -p "$GAS_PG_PORT" -U "$GAS_TEST_DB_USER" -Fc -f "$ADMIN/backup" "$DBNAME"
 printf 'installation.id=ci-disposable-linux\nfence=%s\n' "$FENCE" > "$ETC/candidate.properties"
@@ -266,9 +269,38 @@ says "/opt can be changed by accounts other than root" maintain --request=transi
 [ -f "$APP" ] || fail "an unprotected installation was touched"
 chmod go-w /opt
 says "is not disposable test storage" maintain --request=transition --archive="$ARCHIVE"
-[ -f "$APP" ] || fail "a refused installation was touched"
-printf '%s\n' "$TOKEN" > "$VOLUME.gas-disposable-fixture"
-chmod 0644 "$VOLUME.gas-disposable-fixture"
+untouched() { # what: nothing was frozen, noted or closed by the refused attempt
+  [ -f "$APP" ] && [ ! -e "$ADMIN/attempts" ] && [ ! -e "$ETC/maintenance-exit" ] && [ ! -e "$ETC/maintenance-units" ] \
+    && [ "$(sql -c "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'gas_test_service_runtime'")" = t ] || fail "touched although refused: $1"
+}
+untouched "storage"
+mark "$VOLUME"
+# 100-02: each other target of a disposable installation that belongs to something else.
+for d in "$ADMIN" "$ETC" "$ETC/fence" /opt/genealogy-archive; do
+  rm "$d.gas-disposable-fixture"
+  says "is not disposable test storage" maintain --request=transition --archive="$ARCHIVE"
+  untouched "$d"
+  mark "$d"
+done
+sql -c "COMMENT ON ROLE gas_test_service_runtime IS NULL"
+says "is not a disposable test role" maintain --request=transition --archive="$ARCHIVE"
+untouched "the runtime role"
+sql -c "COMMENT ON ROLE gas_test_service_runtime IS '$TOKEN'"
+install -d /etc/systemd/system/genealogy-archive-worker.service.d
+printf '[Service]\nEnvironment=GAS_CONFIG=/etc/another/installation.yml\n' > /etc/systemd/system/genealogy-archive-worker.service.d/other.conf
+systemctl daemon-reload
+says "has another configuration" maintain --request=transition --archive="$ARCHIVE"
+untouched "a unit of another installation"
+rm -r /etc/systemd/system/genealogy-archive-worker.service.d
+systemctl daemon-reload
+# 100-03: the tool that runs is not the package that is to be installed.
+cp "$CANDIDATE" "$ADMIN/other.jar"
+printf 'x' >> "$ADMIN/other.jar"
+sed -i "s|^target=.*|target=$ADMIN/other.jar|" "$ADMIN/maintenance.properties"
+says "maintained only by the package it is maintained to" maintain --request=transition --archive="$ARCHIVE"
+untouched "another target"
+sed -i "s|^target=.*|target=$CANDIDATE|" "$ADMIN/maintenance.properties"
+echo "ok: targets that are not this disposable installation's are refused before anything is changed"
 
 sudo -u genealogy-archive sleep 300 &
 sleep 1
@@ -314,7 +346,10 @@ systemctl stop genealogy-archive-worker
 grep -q 'REFUSED: Not admitted: .*HOST_BINDING' <(journalctl -u genealogy-archive-worker --no-pager -n 40) || fail "the binding refusal is not in the journal"
 echo "ok: the candidate's installed worker refuses an installation bound to another host"
 chmod "$OPT_MODE" /opt
-rm -rf "$ADMIN" "$ETC/fence" "$ETC/candidate.properties" "$VOLUME.gas-disposable-fixture"
+rm -rf "$ADMIN" "$ETC/fence" "$ETC/candidate.properties" "$ETC/maintenance-exit"
+for d in "$VOLUME" "$ADMIN" "$ETC" "$ETC/fence" /opt/genealogy-archive /var/lib/genealogy-archive/staging /var/lib/genealogy-archive/cache; do
+  rm -f "$d.gas-disposable-fixture"
+done
 rm -f /tmp/gas-svc-scan.bin /tmp/gas-svc-down.bin /tmp/gas-svc-first.bin "$JAR_COOKIES"
 
 bash deploy/linux/uninstall.sh

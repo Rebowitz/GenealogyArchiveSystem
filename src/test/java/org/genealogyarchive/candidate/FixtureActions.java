@@ -13,7 +13,7 @@ import java.nio.file.Path;
  *
  * <p>With {@code gas.test.stop-at=<action>:<n>}, the nth call of that action says STOPPED and never returns.
  */
-record FixtureActions(Path application) implements HostActions {
+record FixtureActions(Path application, Path config) implements HostActions {
 
     private static final java.util.Map<String, Integer> CALLS = new java.util.HashMap<>();
 
@@ -29,6 +29,22 @@ record FixtureActions(Path application) implements HostActions {
         }
     }
 
+    /** What the units of an installed host say: the application and the configuration that its services start with. */
+    static final String UNITS = "units";
+
+    @Override
+    public String observeTargets() {
+        try {
+            String units = Files.readString(config.resolveSibling(UNITS));
+            if (!units.equals(application + "\n" + config + "\n")) {
+                throw new MaintenanceRefused("the services start " + units.replace("\n", " "));
+            }
+            return "fixture: the services are this installation's";
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     private Path aside() {
         return application.resolveSibling(application.getFileName() + ".frozen");
     }
@@ -40,6 +56,7 @@ record FixtureActions(Path application) implements HostActions {
             if (!Files.exists(aside())) {
                 Files.move(application, aside());
             }
+            at("frozen");
             return observe();
         } catch (IOException e) {
             throw new UncheckedIOException(e);

@@ -8,6 +8,9 @@
 #   maintenance-host.sh freeze            no service or command of the application can start, also after a restart (M-2)
 #   maintenance-host.sh observe-frozen    changes nothing; refuses unless the freeze is in force and no process is left
 #   maintenance-host.sh unfreeze          restores exactly what freeze found (X-3 d)
+#   maintenance-host.sh observe-targets APPLICATION CONFIG
+#                                         changes nothing; refuses unless the units, as systemd would start them now, run this
+#                                         application with this configuration. Given these two, every other action checks it first
 #
 # Every action can be repeated after an interruption, and reports success only for what it then observes. It neither touches the
 # database nor shows that processes elsewhere have ended.
@@ -23,6 +26,23 @@ refuse() { echo "Refused: $*" >&2; exit 1; }
 
 [ "$(id -u)" = 0 ] || refuse "run as root"
 id -u "$APP_USER" >/dev/null 2>&1 && [ -d "$ETC" ] || refuse "there is no installation"
+
+# The actions below concern fixed units and paths. That they are those of the maintained installation is asked of systemd.
+observe_targets() {
+  local unit start
+  [ "$(realpath -m "$1")" = "$(realpath -m "$JAR")" ] || refuse "the application $1 is not the one of this host's units, $JAR"
+  [ "$(realpath -m "$2")" = "$(realpath -m "$ETC/installation.yml")" ] || refuse "the configuration $2 is not the one of this host's units"
+  for unit in $UNITS; do
+    [ "$(systemctl show -p LoadState --value "$unit")" = loaded ] || refuse "$unit is not installed"
+    start="$(systemctl show -p ExecStart --value "$unit")"
+    [ "$(grep -o 'argv\[\]=' <<<"$start" | wc -l)" = 1 ] || refuse "$unit does not start exactly one command"
+    case "$start" in *" -jar $JAR ${unit##*-} ;"*) ;; *) refuse "$unit does not run $JAR: $start" ;; esac
+    case " $(systemctl show -p Environment --value "$unit") " in
+      *" GAS_CONFIG=$ETC/installation.yml "*) ;; *) refuse "$unit has another configuration" ;; esac
+    [ "$(systemctl show -p User --value "$unit")" = "$APP_USER" ] || refuse "$unit runs as another account"
+  done
+  echo "the units run $JAR with $ETC/installation.yml"
+}
 
 provision_fence() {
   install -d -m 0750 -o root -g "$APP_USER" "$ETC/fence"
@@ -104,10 +124,15 @@ unfreeze() {
   echo "unfrozen: enabled as before:${enabled:- none}"
 }
 
+if [ $# -gt 1 ]; then
+  [ $# = 3 ] || refuse "an application and a configuration belong together"
+  observe_targets "$2" "$3" >/dev/null
+fi
 case "${1:-}" in
+  observe-targets) [ $# = 3 ] || refuse "observe-targets needs an application and a configuration"; observe_targets "$2" "$3" ;;
   provision-fence) provision_fence ;;
   freeze) freeze ;;
   observe-frozen) observe_frozen ;;
   unfreeze) unfreeze ;;
-  *) refuse "usage: maintenance-host.sh provision-fence | freeze | observe-frozen | unfreeze" ;;
+  *) refuse "usage: maintenance-host.sh provision-fence | freeze | observe-frozen | unfreeze | observe-targets" ;;
 esac

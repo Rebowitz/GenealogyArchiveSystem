@@ -37,13 +37,15 @@ class AttemptRecordTest {
     @TempDir
     Path temp;
     private Path first;
+    private Path elsewhere;
     private AttemptRecord record;
     private int copies;
 
     @BeforeEach
     void setUp() throws IOException {
         first = Files.createDirectory(temp.resolve("first"));
-        record = AttemptRecord.hold(first);
+        elsewhere = Files.createDirectory(temp.resolve("elsewhere"));
+        record = AttemptRecord.hold(first, new ExitWitness(elsewhere));
         record.session(SESSION);
         record.transition(OFFLINE);
         record.transition(READY);
@@ -57,7 +59,7 @@ class AttemptRecordTest {
     private AttemptRecord later(String text) throws IOException {
         Path other = Files.createDirectory(temp.resolve("later" + copies++));
         Files.writeString(other.resolve(AttemptRecord.FILE_NAME), text, StandardCharsets.US_ASCII);
-        return AttemptRecord.hold(other);
+        return AttemptRecord.hold(other, new ExitWitness(elsewhere));
     }
 
     @Test
@@ -73,7 +75,7 @@ class AttemptRecordTest {
 
     @Test
     void onlyOneHasIt() {
-        assertThatThrownBy(() -> AttemptRecord.hold(first)).isInstanceOf(MaintenanceRefused.class).hasMessageContaining("in use");
+        assertThatThrownBy(() -> AttemptRecord.hold(first, new ExitWitness(elsewhere))).isInstanceOf(MaintenanceRefused.class).hasMessageContaining("in use");
         record.closeExit();
     }
 
@@ -88,6 +90,37 @@ class AttemptRecordTest {
             later.reopened(Reopening.values()[0]);
             assertThat(Files.readString(temp.resolve("later" + (copies - 1)).resolve(AttemptRecord.FILE_NAME))).isEqualTo(text);
         }
+    }
+
+    /** Finding 100-01: every line of these records is intact, and yet the exit in them has ended. */
+    @Test
+    void anExitThatEndedIsNotFoundAgainInAnEarlierRecord() throws IOException {
+        String pending = text();
+        assertThat(later(pending).exit()).as("a genuine interruption").isPresent();
+        record.closeExit();
+        String closed = text();
+        assertThat(later(pending).exit()).as("the last entries are lost").isEmpty();
+        assertThat(later(closed.substring(0, closed.length() - 3)).exit()).as("the closing entry is torn").isEmpty();
+        assertThat(later("").exit()).isEmpty();
+        assertThatThrownBy(() -> later(pending).reopened(Reopening.values()[0])).isInstanceOf(MaintenanceRefused.class);
+    }
+
+    /** A record that lost the exit still ends it: complete maintenance has begun, whatever is found later. */
+    @Test
+    void maintenanceThatFindsNoExitEndsItAllTheSame() throws IOException {
+        String pending = text();
+        AttemptRecord replacement = later("");
+        assertThat(replacement.exit()).isEmpty();
+        replacement.closeExit();
+        assertThat(later(pending).exit()).isEmpty();
+    }
+
+    @Test
+    void withoutItsWitnessAnExitGivesNoAuthority() throws IOException {
+        Files.delete(elsewhere.resolve(ExitWitness.FILE_NAME));
+        assertThat(later(text()).exit()).isEmpty();
+        Files.writeString(elsewhere.resolve(ExitWitness.FILE_NAME), "another");
+        assertThat(later(text()).exit()).isEmpty();
     }
 
     @Test

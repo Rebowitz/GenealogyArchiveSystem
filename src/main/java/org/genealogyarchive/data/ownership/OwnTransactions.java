@@ -19,6 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.time.OffsetDateTime;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 
@@ -47,10 +48,18 @@ final class OwnTransactions {
     /** COMMIT was requested and its outcome was not received. */
     static final class CommitUnknown extends RuntimeException {
         private final transient BackendId backend;
+        /** Null unless it was asked for. */
+        private final String transaction;
 
-        private CommitUnknown(String operation, BackendId backend, Throwable cause) {
+        private CommitUnknown(String operation, BackendId backend, String transaction, Throwable cause) {
             super("The COMMIT outcome of " + operation + " is unknown (" + backend + ")", cause);
             this.backend = backend;
+            this.transaction = transaction;
+        }
+
+        /** The server's 64-bit number of the transaction, if it was noted before COMMIT was requested. */
+        Optional<String> transaction() {
+            return Optional.ofNullable(transaction);
         }
 
         BackendId backend() {
@@ -62,11 +71,18 @@ final class OwnTransactions {
 
     private final DataSource dataSource;
     private final CommitPermit permit;
+    private final boolean numbered;
     private final JdbcClient jdbc;
     private final TransactionTemplate readCommitted;
     private final OutermostTransactions outermost;
 
     OwnTransactions(DataSource dataSource, CommitPermit permit) {
+        this(dataSource, permit, false);
+    }
+
+    /** @param numbered whether each transaction notes its number at the server, by which its outcome can be asked for later */
+    OwnTransactions(DataSource dataSource, CommitPermit permit, boolean numbered) {
+        this.numbered = numbered;
         this.dataSource = dataSource;
         this.permit = permit;
         this.jdbc = JdbcClient.create(dataSource);
@@ -118,6 +134,9 @@ final class OwnTransactions {
                 LOG.info("{} runs in database backend {}", operation, attempt.backend);
                 permit.requirePermitted(operation);
                 T result = action.doInTransaction(status);
+                if (numbered && !status.isRollbackOnly()) {
+                    attempt.transaction = jdbc.sql("SELECT pg_current_xact_id()::text").query(String.class).single();
+                }
                 attempt.commitRequested = !status.isRollbackOnly();
                 return result;
             });
@@ -128,7 +147,7 @@ final class OwnTransactions {
             }
             if (attempt.commitRequested) {
                 LOG.warn("The COMMIT outcome of {} is unknown; backend {}", operation, attempt.backend, e);
-                throw new CommitUnknown(operation, attempt.backend, e);
+                throw new CommitUnknown(operation, attempt.backend, attempt.transaction, e);
             }
             throw e;
         }
@@ -178,6 +197,7 @@ final class OwnTransactions {
         private final String operation;
         private BackendId backend;
         private Connection connection;
+        private String transaction;
         private boolean commitRequested;
         private boolean rejected;
 

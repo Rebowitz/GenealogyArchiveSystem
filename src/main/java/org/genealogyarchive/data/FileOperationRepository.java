@@ -88,8 +88,17 @@ public final class FileOperationRepository {
     private final JdbcClient jdbc;
     private final TransactionTemplate tx;
     private final OutermostTransactions outermost;
+    private final JdbcClient renewalJdbc;
+    private final OutermostTransactions renewals;
 
     public FileOperationRepository(DataSource dataSource) {
+        this(dataSource, dataSource);
+    }
+
+    /** @param renewals the connections of {@link #renewReceiver}, and of nothing else ({@link DataSources#createForRenewals}) */
+    public FileOperationRepository(DataSource dataSource, DataSource renewals) {
+        this.renewalJdbc = JdbcClient.create(renewals);
+        this.renewals = new OutermostTransactions(renewals);
         this.jdbc = JdbcClient.create(dataSource);
         this.tx = Transactions.template(dataSource);
         this.outermost = new OutermostTransactions(dataSource);
@@ -326,10 +335,10 @@ public final class FileOperationRepository {
      */
     public boolean renewReceiver(UUID operationId, Duration lockWait) {
         long waitMillis = Math.max(1, lockWait.toMillis());
-        Boolean renewed = outermost.execute("the receiver lease renewal of operation " + operationId, s -> {
-            jdbc.sql("SELECT set_config('lock_timeout', :wait, true)").param("wait", waitMillis + "ms")
+        Boolean renewed = renewals.execute("the receiver lease renewal of operation " + operationId, s -> {
+            renewalJdbc.sql("SELECT set_config('lock_timeout', :wait, true)").param("wait", waitMillis + "ms")
                     .query(String.class).single();
-            return jdbc.sql("""
+            return renewalJdbc.sql("""
                     UPDATE gas.file_operation SET receiver_alive_at = clock_timestamp()
                      WHERE operation_id = :id AND state = 'RECEIVING'
                     """).param("id", operationId).update() == 1;
