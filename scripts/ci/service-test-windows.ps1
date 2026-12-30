@@ -346,10 +346,13 @@ function Set-Mark([string]$Directory) {
     [IO.File]::WriteAllText("$Directory.gas-disposable-fixture", $token)
     Invoke-Checked icacls "$Directory.gas-disposable-fixture" /grant "*$($Sids[0]):R" "*$($Sids[1]):R"
 }
+# Provisioning leaves the runtime role closed, so that it stays closed shows nothing. Every ALTER ROLE writes its row again.
+function Get-RuntimeRole { Invoke-Sql -c "SELECT rolcanlogin, xmin FROM pg_authid WHERE rolname = 'gas_test_service_runtime'" }
+$roleBefore = Get-RuntimeRole
+if (-not $roleBefore) { Fail 'the runtime role is not there' }
 function Assert-Untouched([string]$What) { # nothing was frozen, noted or closed by the refused attempt
-    $open = Invoke-Sql -c "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'gas_test_service_runtime'"
     if (-not (Test-Path -LiteralPath $App) -or (Test-Path "$Admin\attempts") -or (Test-Path "$DataDir\maintenance-exit") `
-            -or (Test-Path "$FenceDir\maintenance-services") -or $open -ne 't') { Fail "touched although refused: $What" }
+            -or (Test-Path "$FenceDir\maintenance-services") -or (Get-RuntimeRole) -ne $roleBefore) { Fail "touched although refused: $What" }
 }
 $marked = $Admin, $DataDir, $FenceDir, $AppDir, "$DataDir\secrets", "$DataDir\staging", "$DataDir\cache"
 foreach ($d in $marked) { Set-Mark $d }
@@ -369,7 +372,8 @@ Assert-Untouched 'the runtime role'
 Invoke-Sql -c "COMMENT ON ROLE gas_test_service_runtime IS '$token'" | Out-Null
 $wrapper = "$AppDir\GenealogyArchive-Worker.xml"
 $xml = [IO.File]::ReadAllText($wrapper)
-[IO.File]::WriteAllText($wrapper, $xml.Replace("$DataDir\installation.yml", 'C:\Another\installation.yml'))
+[IO.File]::WriteAllText($wrapper, $xml.Replace('\installation.yml"', '\another.yml"'))
+if ([IO.File]::ReadAllText($wrapper) -eq $xml) { Fail 'the wrapper does not name the configuration as expected' }
 Assert-MaintenanceRefused 'GenealogyArchiveWorker does not run' '--request=transition' "--archive=$archive"
 Assert-Untouched 'a service of another installation'
 [IO.File]::WriteAllText($wrapper, $xml)

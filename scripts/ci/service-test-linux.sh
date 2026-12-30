@@ -262,6 +262,10 @@ says() { # text command...: the command has to fail and say so
   if got="$("$@" 2>&1)"; then fail "not refused: $*: $got"; fi
   case "$got" in *"$want"*) ;; *) fail "expected '$want' from '$*', got: $got" ;; esac
 }
+# Provisioning leaves the runtime role closed, so that it stays closed shows nothing. Every ALTER ROLE writes its row again.
+runtime_role() { sql -c "SELECT rolcanlogin, xmin FROM pg_authid WHERE rolname = 'gas_test_service_runtime'"; }
+ROLE_BEFORE="$(runtime_role)"
+[ -n "$ROLE_BEFORE" ] || fail "the runtime role is not there"
 # Whoever can write the directory above the application could replace it. Some CI images leave /opt open to everybody.
 OPT_MODE="$(stat -c %a /opt)"
 chmod o+w /opt
@@ -271,7 +275,7 @@ chmod go-w /opt
 says "is not disposable test storage" maintain --request=transition --archive="$ARCHIVE"
 untouched() { # what: nothing was frozen, noted or closed by the refused attempt
   [ -f "$APP" ] && [ ! -e "$ADMIN/attempts" ] && [ ! -e "$ETC/maintenance-exit" ] && [ ! -e "$ETC/maintenance-units" ] \
-    && [ "$(sql -c "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'gas_test_service_runtime'")" = t ] || fail "touched although refused: $1"
+    && [ "$(runtime_role)" = "$ROLE_BEFORE" ] || fail "touched although refused: $1"
 }
 untouched "storage"
 mark "$VOLUME"
@@ -296,6 +300,7 @@ systemctl daemon-reload
 # 100-03: the tool that runs is not the package that is to be installed.
 cp "$CANDIDATE" "$ADMIN/other.jar"
 printf 'x' >> "$ADMIN/other.jar"
+chmod 0600 "$ADMIN/other.jar"
 sed -i "s|^target=.*|target=$ADMIN/other.jar|" "$ADMIN/maintenance.properties"
 says "maintained only by the package it is maintained to" maintain --request=transition --archive="$ARCHIVE"
 untouched "another target"
