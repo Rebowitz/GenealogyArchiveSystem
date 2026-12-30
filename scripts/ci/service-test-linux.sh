@@ -311,7 +311,7 @@ systemctl start genealogy-archive-worker || true
 sleep 15
 [ "$(systemctl show -p MainPID --value genealogy-archive-worker)" = 0 ] || fail "a worker of another host's installation keeps running"
 systemctl stop genealogy-archive-worker
-grep -q 'INSTALLATION_BINDING' <(journalctl -u genealogy-archive-worker --no-pager -n 40) || fail "the binding refusal is not in the journal"
+grep -q 'REFUSED: Not admitted: .*HOST_BINDING' <(journalctl -u genealogy-archive-worker --no-pager -n 40) || fail "the binding refusal is not in the journal"
 echo "ok: the candidate's installed worker refuses an installation bound to another host"
 chmod "$OPT_MODE" /opt
 rm -rf "$ADMIN" "$ETC/fence" "$ETC/candidate.properties" "$VOLUME.gas-disposable-fixture"

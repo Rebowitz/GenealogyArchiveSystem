@@ -381,8 +381,17 @@ Assert-Maintained '--request=maintain'
 if ((Get-Service GenealogyArchiveWeb).Status -ne 'Stopped') { Fail 'web runs after maintenance without being started' }
 Invoke-Sql -c "UPDATE gas.installation_state SET host_id = 'another-host'" | Out-Null
 try { Start-Service GenealogyArchiveWorker -ErrorAction Stop } catch { }
-Start-Sleep -Seconds 15
-if (-not (Get-ChildItem "$DataDir\logs" -Recurse -File | Select-String -SimpleMatch 'INSTALLATION_BINDING' -Quiet)) { Fail 'the binding refusal is not in the service log' }
+# Counted: with several files, a quiet search answers once for each of them, and any two answers count as true.
+$refusals = @()
+for ($i = 0; $i -lt 60 -and $refusals.Count -eq 0; $i++) {
+    Start-Sleep -Seconds 1
+    $refusals = @(Get-ChildItem "$DataDir\logs" -Recurse -File | Select-String -Pattern 'REFUSED: Not admitted: .*HOST_BINDING')
+}
+if ($refusals.Count -eq 0) { Fail 'the binding refusal is not in the service log' }
+Start-Sleep -Seconds 10 # the service is started again only 30 seconds after it failed
+if (Get-CimInstance Win32_Process -Filter "Name = 'java.exe'" | Where-Object { $_.CommandLine -match 'genealogy-archive\.jar"? worker' }) {
+    Fail "a worker of another host's installation keeps running"
+}
 if (Invoke-Sql -c "SELECT pid FROM pg_stat_activity WHERE datname = 'gas_test_service' AND application_name LIKE 'genealogy-archive-worker%' AND pid <> pg_backend_pid() AND state_change < now() - interval '14 seconds'") {
     Fail "a worker of another host's installation keeps running"
 }
