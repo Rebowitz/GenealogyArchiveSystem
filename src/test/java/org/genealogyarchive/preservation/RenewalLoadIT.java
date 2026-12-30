@@ -113,7 +113,7 @@ class RenewalLoadIT {
             double gap = measure(fx, new Load("no ordinary connection", 0, receivers, 4, Duration.ofSeconds(30), 0, 0, Duration.ZERO), pool, GRACE.plusSeconds(12), () -> {
                 // Copied from an upload that is being received; no process of the product knows it.
                 dba.sql("""
-                        INSERT INTO gas.file_operation SELECT (jsonb_populate_record(o, jsonb_build_object('operation_id', CAST(:id AS text), 'batch_id', NULL, 'item_key', NULL, 'staging_name', CAST(:id AS text) || '.part',
+                        INSERT INTO gas.file_operation SELECT (jsonb_populate_record(o, jsonb_build_object('operation_id', CAST(:id AS text), 'batch_id', NULL, 'item_key', NULL, 'staging_name', CAST(:id AS text) || '.part', 'receiver_alive_at', clock_timestamp(),
                             'effect_owner_instance', NULL, 'effect_owner_host', NULL, 'effect_owner_pid', NULL, 'effect_owner_started_at', NULL,
                             'effect_owner_process_id', NULL, 'effect_interval_id', NULL))).*
                           FROM gas.file_operation o WHERE state = 'RECEIVING' LIMIT 1""").param("id", control.toString()).update();
