@@ -21,11 +21,56 @@ public interface MaintenanceHost {
     record Configuration(String installationId, Optional<UUID> expectedArchiveId) {
     }
 
+    /**
+     * One transition exactly as it is attempted (s.7.4 step 1, s.9.2). All values are text, bytes as hexadecimal text; a value that is
+     * not set is absent.
+     *
+     * @param receiptId generated before the transaction
+     * @param before    the installation state expected before; empty if there is none
+     * @param after     the installation state expected afterwards
+     * @param receipt   every column of the receipt, but for its time, which is the database's
+     * @param target    what the installation is maintained to: database, schema, migrations and executable
+     */
+    record Attempted(UUID receiptId, UUID attemptId, String kind, Map<String, String> before, Map<String, String> after,
+                      Map<String, String> receipt, Map<String, String> target) {
+        public Attempted {
+            before = Map.copyOf(before);
+            after = Map.copyOf(after);
+            receipt = Map.copyOf(receipt);
+            target = Map.copyOf(target);
+        }
+    }
+
+    /** The actions of X-3, in order. The last one, ending the freeze, also ends the exit. */
+    enum Reopening { ARTIFACTS, CREDENTIAL, LOGIN }
+
+    /**
+     * An exit that was begun and is not known to have been finished.
+     *
+     * @param ready the READY transition it follows; that this committed must still be established
+     * @param done  the actions noted as done
+     */
+    record Exit(Attempted ready, Set<Reopening> done) {
+        public Exit {
+            done = Set.copyOf(done);
+        }
+    }
+
+    /**
+     * Takes the protected attempt record for this process alone, from now on until the process ends; refuses if another process
+     * has it. Whatever enters maintenance or reopens does this first, so that no two of them act at the same time, on the host
+     * or in the database.
+     */
+    void holdRecord();
+
     /** The configuration as it is now. */
     Configuration configuration();
 
     /** The operating system's machine identifier (OD-8). */
     String hostId();
+
+    /** Identifies this executable, whose launch artifacts {@link #installLaunchArtifacts} installs, by its content. */
+    String executable();
 
     /** Who runs the maintenance. */
     String operator();
@@ -65,6 +110,27 @@ public interface MaintenanceHost {
 
     /** Every session noted so far, also by earlier runs. */
     Set<BackendId> recordedAttempts();
+
+    /**
+     * Notes durably a transition about to be committed. A READY transition also begins an exit, with nothing done, in place of
+     * any other.
+     */
+    void recordTransition(Attempted transition);
+
+    /** The transition noted with this receipt, if this host has noted it. */
+    Optional<Attempted> recordedTransition(UUID receiptId);
+
+    /**
+     * The exit begun last, unless it was closed. This record belongs to the host and is not part of a checkpoint of database and
+     * storage, so a restored database does not bring an exit back.
+     */
+    Optional<Exit> pendingExit();
+
+    /** Notes durably that this action of the pending exit is done. */
+    void reopened(Reopening action);
+
+    /** Durably ends the pending exit, if there is one: it is finished, or maintenance is entered again. */
+    void closeExit();
 
     /** X-3 (a). */
     void installLaunchArtifacts();

@@ -33,6 +33,13 @@ class SyntheticMaintenanceHost implements MaintenanceHost {
     Map<UUID, UUID> markers = Map.of();
     final Map<String, String> reports = new HashMap<>();
     final Map<BackendId, String> attempts = new HashMap<>();
+    String executable = "synthetic executable 1";
+    /** Not null: another process has the attempt record. */
+    String recordHeldBy;
+    final Map<UUID, Attempted> transitions = new HashMap<>();
+    Exit exit;
+    /** Runs before each change of the exit's record, which is not among the {@link #calls}. */
+    java.util.function.Consumer<String> beforeNote = name -> { };
     /** Actions, in order; reads are not listed. */
     final List<String> calls = new ArrayList<>();
     /** The last transition whose COMMIT is about to be requested. */
@@ -48,12 +55,59 @@ class SyntheticMaintenanceHost implements MaintenanceHost {
         storage = null;
         transition = "";
         before = name -> { };
+        beforeNote = name -> { };
+        executable = "synthetic executable 1";
+        recordHeldBy = null;
         calls.clear();
     }
 
     private void act(String name) {
         before.accept(name);
         calls.add(name);
+    }
+
+    @Override
+    public void holdRecord() {
+        if (recordHeldBy != null) {
+            throw new MaintenanceRefused("The attempt record is held by " + recordHeldBy);
+        }
+    }
+
+    @Override
+    public String executable() {
+        return executable;
+    }
+
+    @Override
+    public void recordTransition(Attempted transition) {
+        transitions.put(transition.receiptId(), transition);
+        if (transition.kind().equals("READY")) {
+            exit = new Exit(transition, Set.of());
+        }
+    }
+
+    @Override
+    public Optional<Attempted> recordedTransition(UUID receiptId) {
+        return Optional.ofNullable(transitions.get(receiptId));
+    }
+
+    @Override
+    public Optional<Exit> pendingExit() {
+        return Optional.ofNullable(exit);
+    }
+
+    @Override
+    public void reopened(Reopening action) {
+        beforeNote.accept("reopened " + action);
+        Set<Reopening> done = new HashSet<>(exit.done());
+        done.add(action);
+        exit = new Exit(exit.ready(), done);
+    }
+
+    @Override
+    public void closeExit() {
+        beforeNote.accept("closeExit");
+        exit = null;
     }
 
     @Override

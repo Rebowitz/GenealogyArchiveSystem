@@ -387,10 +387,12 @@ class C13MaintenanceIT {
         // Someone changes the state between the lost answer and the look at the evidence.
         h.host.before = name -> { };
         h.sql.sql("""
-                CREATE FUNCTION public.interfere() RETURNS trigger LANGUAGE plpgsql AS $$
+                CREATE FUNCTION gas.interfere() RETURNS trigger LANGUAGE plpgsql AS $$
                 BEGIN NEW.host_id := 'someone else'; RETURN NEW; END $$
                 """).update();
-        h.sql.sql("CREATE TRIGGER interfere BEFORE UPDATE ON gas.installation_state FOR EACH ROW WHEN (NEW.mode = 'READY') EXECUTE FUNCTION public.interfere()").update();
+        // As one of the schema's own: a function of anyone else is refused before READY is attempted (94-04).
+        h.sql.sql("ALTER FUNCTION gas.interfere() OWNER TO " + h.roles.adminRole()).update();
+        h.sql.sql("CREATE TRIGGER interfere BEFORE UPDATE ON gas.installation_state FOR EACH ROW WHEN (NEW.mode = 'READY') EXECUTE FUNCTION gas.interfere()").update();
         assertThatThrownBy(() -> h.run(new Maintain())).isInstanceOf(MaintenanceRefused.class).hasMessageContaining("Contradictory evidence");
         assertThat(h.runtimeOpen()).isFalse();
     }

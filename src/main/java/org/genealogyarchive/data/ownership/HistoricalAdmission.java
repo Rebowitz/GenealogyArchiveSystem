@@ -422,8 +422,8 @@ final class HistoricalAdmission {
         boolean sameVolume = u.volume.equals(o.volume);
         if (o.writer() && sameVolume && u.kind.equals("OPERATION_COPY") && u.generation == null && at != null) {
             Content named = contents.get(at.content);
-            if (u.content != null ? at.content.equals(u.content) && u.content.equals(o.content)
-                    : o.kind.equals("INGEST") && (named == null || named.creator.equals(o.id))) {
+            if (targeted(o, u) && (u.content != null ? at.content.equals(u.content) && u.content.equals(o.content)
+                    : o.kind.equals("INGEST") && (named == null || named.creator.equals(o.id)))) {
                 roles.add("own copy");
             }
         }
@@ -449,6 +449,16 @@ final class HistoricalAdmission {
             }
         }
         return roles;
+    }
+
+    /**
+     * W1: the location was a target of the operation, by a record that says so: the operation itself, or its own-copy quarantine
+     * entry, whose source is the target at that time (W_Q) and which is examined by itself. A path that merely has the form of one,
+     * or that nothing else claims, says nothing; what an earlier target was is then not known, and that is refused (s.8.6).
+     */
+    private boolean targeted(Operation o, Unresolved u) {
+        return u.path.equals(o.path) || moved.stream().anyMatch(q -> q.ownCopy() && q.operation.equals(o.id) && q.volume.equals(u.volume)
+                && q.source.equals(u.path));
     }
 
     private boolean writersTargets(Unresolved u) {
@@ -503,9 +513,10 @@ final class HistoricalAdmission {
         for (Unresolved u : unresolved) {
             enter(u.subject(), u.volume, u.path);
             Operation o = operations.get(u.operation);
-            if (o.writer() && u.kind.equals("OPERATION_COPY")) {
+            List<String> roles = roles(u);
+            if (roles.contains("own copy")) {
                 join(u.subject(), "copy of " + o.id + " at " + u.path);
-            } else if (u.content != null && !roles(u).isEmpty()) {
+            } else if (u.content != null && !roles.isEmpty()) {
                 // Rule 4: what a supersession or destruction found is whatever the content's own records place there.
                 join(u.subject(), "content " + u.content + " at " + u.path);
                 join(u.subject(), "content " + u.content + " quarantined at " + u.path);

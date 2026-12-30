@@ -55,6 +55,8 @@ class C13ExistingArchiveIT {
     private C13Harness h;
     private ArchivalFile kept;
     private UUID unfinished;
+    private UUID recovered;
+    private UUID cancelled;
     private UUID archive;
 
     @BeforeEach
@@ -67,10 +69,19 @@ class C13ExistingArchiveIT {
         ArchivalFile deleted = fx.preservation().files().delete(fx.admin, destroyed.fileId(), destroyed.version(), "test");
         fx.process(fx.preservation().files().destroy(fx.admin, destroyed.fileId(), deleted.version(), "test", null).operationId());
         // The partial copy of the first is quarantined by recovery; the second still claims its own.
-        UUID recovered = interrupted("first.tif", new byte[3_000_000]);
+        recovered = interrupted("first.tif", new byte[3_000_000]);
         fx.preservation().recovery().runOnce();
         fx.process(recovered);
         assertThat(fx.operation(recovered).state()).isEqualTo(OperationState.COMPLETED);
+        // Its copy is not the one it wrote, so it blocks, leaves that where it is as an unresolved object (W1), and is cancelled.
+        cancelled = interrupted("cancelled.tif", new byte[3_000_002]);
+        Files.write(fx.volumeRoot.resolve(fx.operation(cancelled).targetPath()), bytes("something else"));
+        fx.preservation().recovery().runOnce();
+        fx.process(cancelled);
+        assertThat(fx.operation(cancelled).state()).isEqualTo(OperationState.BLOCKED);
+        fx.preservation().operations().cancel(fx.admin, cancelled);
+        fx.preservation().operations().performCancel(cancelled, "test");
+        assertThat(fx.operation(cancelled).state()).isEqualTo(OperationState.CANCELLED);
         unfinished = interrupted("large.tif", new byte[3_000_001]);
         archive = JdbcClient.create(fx.ds).sql("SELECT archive_id FROM gas.archive_instance").query(UUID.class).single();
     }
@@ -93,14 +104,16 @@ class C13ExistingArchiveIT {
 
     private void damagedAndRepaired() throws IOException {
         ArchivalFile f = fx.ingest(fx.editor, "r.tif", bytes("to be repaired"));
-        Path stored = fx.storedPath(f);
-        assertThat(stored.toFile().setWritable(true)).isTrue();
-        Files.write(stored, bytes("damaged"));
-        fx.scan(fx.services(), "FULL");
-        FileOperation r = fx.preservation().repair().receive(fx.admin, f.contentId(), "good.tif", bytes("to be repaired").length,
-                new ByteArrayInputStream(bytes("to be repaired")));
-        fx.process(r.operationId());
-        assertThat(fx.operation(r.operationId()).state()).isEqualTo(OperationState.COMPLETED);
+        for (int i = 0; i < 2; i++) {
+            Path stored = fx.storedPath(f);
+            assertThat(stored.toFile().setWritable(true)).isTrue();
+            Files.write(stored, bytes("damaged"));
+            fx.scan(fx.services(), "FULL");
+            FileOperation r = fx.preservation().repair().receive(fx.admin, f.contentId(), "good.tif", bytes("to be repaired").length,
+                    new ByteArrayInputStream(bytes("to be repaired")));
+            fx.process(r.operationId());
+            assertThat(fx.operation(r.operationId()).state()).isEqualTo(OperationState.COMPLETED);
+        }
     }
 
     private void transfer() throws IOException {
@@ -218,6 +231,77 @@ class C13ExistingArchiveIT {
         h.sql.sql("INSERT INTO gas.physical_location_owner (volume_id, path, owner_kind, content_id, generation) SELECT volume_id, storage_path, 'GENERATION',"
                 + " content_id, generation FROM gas.file_content_generation WHERE content_id = :c").param("c", kept.contentId()).update();
         h.run(new Maintain());
+    }
+
+    private static final String CLAIMED = "00000000-0000-4000-8000-000000000095";
+
+    /** An OPERATION_COPY record of {@code operation} at {@code path}, both SQL expressions over {@code o}. */
+    private static String ownCopy(String operation, String path, boolean named, boolean open) {
+        return "INSERT INTO gas.unresolved_object (unresolved_id, volume_id, path, operation_id, content_id, kind, detail"
+                + (open ? "" : ", status, resolution, resolution_detail, resolved_at") + ") SELECT '" + CLAIMED + "', o.volume_id, " + path
+                + ", o.operation_id, " + (named ? "o.content_id" : "NULL") + ", 'OPERATION_COPY', 'x'"
+                + (open ? "" : ", 'RESOLVED', 'ABSENT', 'x', now()") + " FROM gas.file_operation o WHERE o.operation_id = " + operation;
+    }
+
+    /** Finding 94-03: W1 needs a record that the location was the operation's target. */
+    @Test
+    void a95_03_anOwnCopyIsAdmittedOnlyAtAWitnessedTargetOfItsOperation() throws Exception {
+        transfer();
+        h.run(new Transition(archive));
+        assertThat(h.sql.sql("SELECT kind || ' ' || status || ' ' || (path = (SELECT target_path FROM gas.file_operation o WHERE o.operation_id = u.operation_id))"
+                        + " FROM gas.unresolved_object u WHERE operation_id = :o").param("o", cancelled).query(String.class).single())
+                .as("a real one, written by the product and admitted").isEqualTo("OPERATION_COPY OPEN true");
+        assertThat(h.sql.sql("SELECT count(*) FROM gas.file_operation WHERE kind = 'REPAIR' AND outcome = 'REPAIRED'").query(Long.class).single())
+                .as("repeated repairs, admitted").isEqualTo(2);
+
+        String repair = "(SELECT operation_id FROM gas.file_operation WHERE kind = 'REPAIR' ORDER BY target_generation DESC LIMIT 1)";
+        String elsewhere = "regexp_replace(o.target_path, '[.]g[0-9]+$', '') || '.g99'";
+        String unknown = "replace(regexp_replace(o.target_path, '[.]g[0-9]+$', ''), o.content_id::text, '" + CLAIMED + "')";
+        String former = "(SELECT source_path FROM gas.quarantine_object q WHERE q.operation_id = o.operation_id AND q.reason = 'PARTIAL_COPY')";
+        try (Connection c = h.db.connectAsDba(); var s = c.createStatement()) {
+            JdbcClient jdbc = JdbcClient.create(new org.springframework.jdbc.datasource.SingleConnectionDataSource(c, true));
+            c.setAutoCommit(false);
+            for (boolean open : List.of(true, false)) {
+                for (String unwitnessed : List.of(ownCopy(repair, elsewhere, true, open),
+                        ownCopy("'" + recovered + "'", elsewhere, true, open), ownCopy("'" + recovered + "'", elsewhere, false, open),
+                        ownCopy("'" + unfinished + "'", unknown, false, open))) {
+                    assertThat(s.executeUpdate(unwitnessed)).isEqualTo(1);
+                    assertThat(HistoricalAdmission.examine(jdbc).findings()).as(unwitnessed).anySatisfy(f -> {
+                        assertThat(f.kind()).isEqualTo(Kind.UNPROVED);
+                        assertThat(f.subject()).contains(CLAIMED);
+                    });
+                    c.rollback();
+                }
+                // The quarantine entry of its partial copy records where its target was before; nothing else would.
+                assertThat(s.executeUpdate(ownCopy("'" + recovered + "'", former, true, open))).isEqualTo(1);
+                assertThat(HistoricalAdmission.examine(jdbc).findings()).as("a former target with its record").isEmpty();
+                s.execute("SET LOCAL session_replication_role = 'replica'");
+                s.executeUpdate("DELETE FROM gas.quarantine_object WHERE operation_id = '" + recovered + "'");
+                assertThat(HistoricalAdmission.examine(jdbc).findings()).as("without it").anySatisfy(f -> {
+                    assertThat(f.kind()).isEqualTo(Kind.UNPROVED);
+                    assertThat(f.subject()).contains(CLAIMED);
+                });
+                c.rollback();
+            }
+        }
+        // Through the whole maintenance, open and settled: no READY, no reopening, and nothing rewritten to make it fit.
+        for (boolean open : List.of(true, false)) {
+            h.sql.sql(ownCopy(repair, elsewhere, true, open)).update();
+            assertThatThrownBy(() -> h.run(new Maintain())).isInstanceOf(MaintenanceRefused.class)
+                    .hasMessageContaining("Historical admission: UNPROVED unresolved object " + CLAIMED);
+            assertThat(h.mode()).isEqualTo("OFFLINE");
+            assertThat(h.runtimeOpen()).isFalse();
+            assertThat(h.host.calls).last().isEqualTo("keepReport");
+            h.host.calls.clear();
+            assertThatThrownBy(() -> h.reopen()).isInstanceOf(MaintenanceRefused.class);
+            assertThat(h.host.calls).isEmpty();
+            try (Connection c = h.db.connectAsDba(); var s = c.createStatement()) {
+                s.execute("SET session_replication_role = 'replica'");
+                assertThat(s.executeUpdate("DELETE FROM gas.unresolved_object WHERE unresolved_id = '" + CLAIMED + "'")).isEqualTo(1);
+            }
+        }
+        h.run(new Maintain());
+        assertThat(h.mode()).isEqualTo("READY");
     }
 
     private void own(String host, String process) {

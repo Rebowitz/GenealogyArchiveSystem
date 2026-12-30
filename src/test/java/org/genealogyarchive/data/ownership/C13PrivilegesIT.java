@@ -107,6 +107,13 @@ class C13PrivilegesIT {
         dba("CREATE ROLE " + other);
         departures.put("GRANT SELECT ON gas.app_user TO " + other, "REVOKE SELECT ON gas.app_user FROM " + other);
         departures.put("GRANT " + r + " TO " + other, "REVOKE " + r + " FROM " + other);
+        eachIsFound(departures);
+    }
+
+    private void eachIsFound(Map<String, String> departures) throws SQLException {
+        String r = h.roles.runtimeRole();
+        String a = h.roles.adminRole();
+        String db = h.db.name();
         for (var d : departures.entrySet()) {
             dba(d.getKey());
             assertThat(problems()).as(d.getKey()).isNotEmpty();
@@ -119,6 +126,81 @@ class C13PrivilegesIT {
             }
             assertThat(problems()).as("undone by " + d.getValue()).isEmpty();
         }
+    }
+
+    /** Finding 94-04: the names of the privileges are those adopted, but they may be passed on, or reach further than they say. */
+    @Test
+    void a95_04_grantOptionsAndIndirectAuthorityAreFound() throws Exception {
+        String r = h.roles.runtimeRole();
+        String a = h.roles.adminRole();
+        String db = h.db.name();
+        assertThat(problems()).isEmpty();
+        Map<String, String> departures = new LinkedHashMap<>();
+        for (String granted : List.of("CONNECT ON DATABASE " + db, "USAGE ON SCHEMA gas", "SELECT ON gas.citation", "UPDATE (archive_name) ON gas.archive_instance",
+                "USAGE ON ALL SEQUENCES IN SCHEMA gas")) {
+            departures.put("GRANT " + granted + " TO " + r + " WITH GRANT OPTION", "REVOKE GRANT OPTION FOR " + granted + " FROM " + r);
+        }
+        departures.put("GRANT CONNECT ON DATABASE " + db + " TO " + a + " WITH GRANT OPTION", "REVOKE GRANT OPTION FOR CONNECT ON DATABASE " + db + " FROM " + a);
+        departures.put("GRANT EXECUTE ON FUNCTION gas.reject_removal() TO " + r + " WITH GRANT OPTION", "REVOKE EXECUTE ON FUNCTION gas.reject_removal() FROM " + r);
+        departures.put("GRANT USAGE ON SCHEMA public TO " + r, "REVOKE USAGE ON SCHEMA public FROM " + r);
+        departures.put("GRANT EXECUTE ON FUNCTION pg_catalog.pg_read_file(text) TO PUBLIC", "REVOKE EXECUTE ON FUNCTION pg_catalog.pg_read_file(text) FROM PUBLIC");
+        departures.put("CREATE FUNCTION public.elevated() RETURNS bigint LANGUAGE sql SECURITY DEFINER AS 'SELECT count(*) FROM gas.maintenance_receipt'",
+                "DROP FUNCTION public.elevated()");
+        departures.put("CREATE VIEW public.elevated AS SELECT * FROM gas.maintenance_receipt; GRANT SELECT ON public.elevated TO PUBLIC", "DROP VIEW public.elevated");
+        departures.put("CREATE RULE elevated AS ON DELETE TO gas.worker_presence DO ALSO DELETE FROM gas.app_user", "DROP RULE elevated ON gas.worker_presence");
+        // The runtime role may not call them, and they run all the same.
+        for (String rights : List.of("SECURITY DEFINER", "SECURITY INVOKER")) {
+            departures.put("CREATE FUNCTION public.elevated() RETURNS trigger LANGUAGE plpgsql " + rights + " AS 'BEGIN RETURN NULL; END';"
+                            + " REVOKE EXECUTE ON FUNCTION public.elevated() FROM PUBLIC;"
+                            + " CREATE TRIGGER elevated AFTER INSERT ON gas.worker_presence FOR EACH ROW EXECUTE FUNCTION public.elevated()",
+                    "DROP TRIGGER elevated ON gas.worker_presence; DROP FUNCTION public.elevated()");
+        }
+        eachIsFound(departures);
+        // A function that gives nobody any right is no departure, nor is one that the runtime role cannot call.
+        dba("CREATE FUNCTION public.harmless() RETURNS int LANGUAGE sql AS 'SELECT 1'");
+        dba("CREATE FUNCTION public.of_the_dba() RETURNS int LANGUAGE sql SECURITY DEFINER AS 'SELECT 1'; REVOKE EXECUTE ON FUNCTION public.of_the_dba() FROM PUBLIC");
+        assertThat(problems()).isEmpty();
+        dba("DROP FUNCTION public.harmless(); DROP FUNCTION public.of_the_dba()");
+    }
+
+    /** Finding 94-04, through the whole maintenance: what it grants itself it puts right; anything else keeps the installation closed. */
+    @Test
+    void a95_04_unresolvedAuthorityPreventsReadyAndReopening() {
+        String r = h.roles.runtimeRole();
+        dba("GRANT USAGE ON SCHEMA gas TO " + r + " WITH GRANT OPTION");
+        dba("GRANT UPDATE (archive_name) ON gas.archive_instance TO " + r + " WITH GRANT OPTION");
+        h.run(new Maintain());
+        assertThat(h.sql.sql("SELECT has_schema_privilege(:r, 'gas', 'USAGE WITH GRANT OPTION')"
+                        + " OR has_column_privilege(:r, 'gas.archive_instance', 'archive_name', 'UPDATE WITH GRANT OPTION')")
+                .param("r", r).query(Boolean.class).single()).isFalse();
+        h.host.calls.clear();
+        dba("GRANT CONNECT ON DATABASE " + h.db.name() + " TO " + r + " WITH GRANT OPTION");
+        assertThatThrownBy(() -> h.run(new Maintain())).isInstanceOf(MaintenanceRefused.class).hasMessageContaining("with grant option");
+        assertThat(h.host.calls).as("before any effect").isEmpty();
+        dba("REVOKE GRANT OPTION FOR CONNECT ON DATABASE " + h.db.name() + " FROM " + r);
+
+        String external = "CREATE FUNCTION public.elevated() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS 'BEGIN RETURN NULL; END';"
+                + " CREATE TRIGGER elevated AFTER INSERT ON gas.worker_presence FOR EACH ROW EXECUTE FUNCTION public.elevated()";
+        String remove = "DROP TRIGGER elevated ON gas.worker_presence; DROP FUNCTION public.elevated()";
+        dba(external);
+        assertThatThrownBy(() -> h.run(new Maintain())).isInstanceOf(MaintenanceRefused.class).hasMessageContaining("elevated");
+        assertThat(h.mode()).isEqualTo("OFFLINE");
+        assertThat(h.runtimeOpen()).isFalse();
+        dba(remove);
+
+        h.host.before = name -> {
+            if (name.equals("commit opening the runtime role")) {
+                throw new SyntheticMaintenanceHost.Killed(name);
+            }
+        };
+        assertThatThrownBy(() -> h.run(new Maintain())).isInstanceOf(SyntheticMaintenanceHost.Killed.class);
+        h.host.before = name -> { };
+        dba(external);
+        assertThatThrownBy(() -> h.reopen()).isInstanceOf(MaintenanceRefused.class).hasMessageContaining("elevated");
+        assertThat(h.runtimeOpen()).isFalse();
+        dba(remove);
+        h.reopen();
+        assertThat(h.runtimeOpen()).isTrue();
     }
 
     @Test

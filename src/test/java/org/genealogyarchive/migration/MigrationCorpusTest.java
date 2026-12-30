@@ -49,6 +49,7 @@ class MigrationCorpusTest {
         MigrationCorpus corpus = MigrationCorpus.admit(approved, files);
         assertThat(corpus.lastVersion()).isEqualTo("0026");
         assertThat(corpus.placeholders()).hasSize(12);
+        assertThat(corpus.versionUsing("gas_receipt_id")).isEqualTo("0026");
         assertThat(corpus.resources().getResources("V", new String[] {".sql"})).hasSize(26);
         assertThat(corpus.resources().getResources("beforeMigrate", new String[] {".sql"})).isEmpty();
     }
@@ -120,5 +121,16 @@ class MigrationCorpusTest {
             Files.writeString(b.resolve(NAME), "SELECT 1;");
             assertThatThrownBy(() -> MigrationCorpus.read(approved, loader, "m/")).hasMessageContaining("2 times");
         }
+    }
+
+    /** What a pending exit is bound to (finding 94-01): any other content or name is another target. */
+    @Test
+    void a95_01_theDigestIdentifiesNamesAndContent() {
+        String digest = admit("SELECT 1;").digest();
+        assertThat(admit("SELECT 1;").digest()).isEqualTo(digest).matches("[0-9a-f]{64}");
+        assertThat(admit("SELECT 2;").digest()).isNotEqualTo(digest);
+        String other = "V0001__another_name.sql";
+        assertThat(MigrationCorpus.admit(Map.of(other, MigrationCorpus.sha256(utf8("SELECT 1;"))), Map.of(other, utf8("SELECT 1;"))).digest()).isNotEqualTo(digest);
+        assertThatThrownBy(() -> admit("SELECT 1;").versionUsing("absent")).isInstanceOf(MigrationCorpus.CorpusRefusedException.class);
     }
 }

@@ -15,7 +15,9 @@ import java.util.stream.Collectors;
  * The database authority of an installation, exactly as adopted by the owner (OD-6; PHASE-4-DECISIONS, 2026-12-29, D4-46
  * Assignment 93). The administrative role grants the runtime role these privileges after a migration, and nothing else. What
  * is verified is the <b>effective</b> authority: including privileges through PUBLIC, columns, memberships, defaults and functions
- * that run with their owner's rights.
+ * that run with their owner's rights. None of it may be passed on, and nothing the runtime role can reach, by calling it or
+ * through a trigger or rule of the schema, may lie outside the schema and its owner. Where that is not so, it is refused, not
+ * examined further.
  *
  * <p>There is no way to add a privilege here at run time. A writer that needs more is refused by the database, and the
  * allocation is brought to the owner.
@@ -111,6 +113,7 @@ final class AdoptedGrants {
         expect(p, "privileges on the database, apart from its owner's",
                 List.of(admin + " CONNECT", runtime + " CONNECT").stream().sorted().toList(), jdbc.sql("""
                 SELECT CASE WHEN x.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(x.grantee) END || ' ' || x.privilege_type
+                       || CASE WHEN x.is_grantable THEN ' with grant option' ELSE '' END
                   FROM pg_database d CROSS JOIN LATERAL aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) x
                  WHERE d.datname = current_database() AND x.grantee <> d.datdba
                 """).query(String.class).list().stream().sorted().toList());
@@ -176,6 +179,9 @@ final class AdoptedGrants {
                   FROM (SELECT relname::text AS name, relacl AS acl FROM pg_class WHERE relnamespace = 'gas'::regnamespace
                         UNION ALL SELECT c.relname || '.' || a.attname, a.attacl FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid
                                    WHERE c.relnamespace = 'gas'::regnamespace
+                        -- Anyone may execute a function by default. It gives no right: it runs with its caller's.
+                        UNION ALL SELECT f.proname || '()', (SELECT array_agg(i) FROM unnest(f.proacl) i WHERE i::text NOT LIKE '=%')
+                                    FROM pg_proc f WHERE f.pronamespace = 'gas'::regnamespace
                         UNION ALL SELECT 'the schema', nspacl FROM pg_namespace WHERE nspname = 'gas') o
                  CROSS JOIN LATERAL aclexplode(o.acl) x
                  WHERE x.grantee NOT IN (CAST(:a AS regrole), CAST(:r AS regrole))
@@ -183,11 +189,49 @@ final class AdoptedGrants {
         expect(p, "privileges the runtime role holds beyond the schema", List.of(), jdbc.sql("""
                 SELECT 'CREATE in schema ' || nspname FROM pg_namespace WHERE has_schema_privilege(:r, oid, 'CREATE')
                 UNION ALL SELECT 'CREATE or TEMPORARY on the database' WHERE has_database_privilege(:r, current_database(), 'CREATE, TEMPORARY')
-                UNION ALL SELECT 'granting its privileges' WHERE EXISTS (
-                              SELECT 1 FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) x
-                               WHERE x.grantee = CAST(:r AS regrole) AND x.is_grantable)
+                UNION ALL SELECT 'granting ' || x.privilege_type || ' on ' || o.name
+                            FROM (SELECT oid::regclass::text AS name, relacl AS acl FROM pg_class
+                                  UNION ALL SELECT attrelid::regclass || '.' || attname, attacl FROM pg_attribute WHERE attacl IS NOT NULL
+                                  UNION ALL SELECT oid::regprocedure::text, proacl FROM pg_proc
+                                  UNION ALL SELECT 'schema ' || nspname, nspacl FROM pg_namespace) o
+                           CROSS JOIN LATERAL aclexplode(o.acl) x
+                           WHERE x.grantee = CAST(:r AS regrole) AND x.is_grantable
+                -- Whatever kind of object it is: only the schema and its relations and functions were granted anything.
+                UNION ALL SELECT 'a privilege on ' || pg_describe_object(s.classid, s.objid, s.objsubid) FROM pg_shdepend s
+                           WHERE s.refclassid = 'pg_authid'::regclass AND s.refobjid = CAST(:r AS regrole) AND s.deptype = 'a'
+                             AND s.dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+                             AND NOT (s.classid = 'pg_namespace'::regclass AND s.objid = 'gas'::regnamespace)
+                             AND NOT EXISTS (SELECT 1 FROM pg_class c WHERE s.classid = 'pg_class'::regclass AND c.oid = s.objid
+                                                AND c.relnamespace = 'gas'::regnamespace)
+                             AND NOT EXISTS (SELECT 1 FROM pg_proc f WHERE s.classid = 'pg_proc'::regclass AND f.oid = s.objid
+                                                AND f.pronamespace = 'gas'::regnamespace)
+                -- Through PUBLIC. A view runs with its owner's rights. OIDs below 16384 are the server's own objects.
+                UNION ALL SELECT 'access to ' || c.oid::regclass FROM pg_class c
+                           WHERE c.oid >= 16384 AND c.relkind IN ('r', 'v', 'm', 'p', 'f') AND c.relnamespace <> 'gas'::regnamespace
+                             AND c.relnamespace <> 'pg_toast'::regnamespace
+                             AND (has_table_privilege(:r, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                                  OR has_any_column_privilege(:r, c.oid, 'SELECT, INSERT, UPDATE, REFERENCES'))
                 UNION ALL SELECT 'server parameter ' || parname FROM pg_parameter_acl WHERE has_parameter_privilege(:r, parname, 'SET, ALTER SYSTEM')
                 """).param("r", runtime).query(String.class).list());
+        expect(p, "routines outside the schema that give the runtime role other rights", List.of(), jdbc.sql("""
+                SELECT f.oid::regprocedure::text FROM pg_proc f
+                 WHERE f.oid >= 16384 AND f.prosecdef AND f.pronamespace <> 'gas'::regnamespace AND has_function_privilege(:r, f.oid, 'EXECUTE')
+                UNION ALL
+                -- The server's own, which it reserves for administrators or its predefined roles.
+                SELECT f.oid::regprocedure::text FROM pg_init_privs i JOIN pg_proc f ON f.oid = i.objoid
+                 WHERE i.classoid = 'pg_proc'::regclass AND i.privtype = 'i' AND has_function_privilege(:r, f.oid, 'EXECUTE')
+                   AND NOT EXISTS (SELECT 1 FROM aclexplode(i.initprivs) x WHERE x.grantee = 0 AND x.privilege_type = 'EXECUTE')
+                """).param("r", runtime).query(String.class).list());
+        // These run without anyone's EXECUTE privilege being asked, a rule even with the rights of the table's owner.
+        expect(p, "triggers that run a function outside the schema, and rules", List.of(), jdbc.sql("""
+                SELECT t.tgname || ' on ' || c.relname || ' runs ' || f.oid::regprocedure
+                  FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_proc f ON f.oid = t.tgfoid
+                 WHERE c.relnamespace = 'gas'::regnamespace AND NOT t.tgisinternal
+                   AND (f.pronamespace <> 'gas'::regnamespace OR f.proowner <> CAST(:a AS regrole))
+                UNION ALL
+                SELECT w.rulename || ' on ' || c.relname FROM pg_rewrite w JOIN pg_class c ON c.oid = w.ev_class
+                 WHERE c.relnamespace = 'gas'::regnamespace AND w.rulename <> '_RETURN'
+                """).param("a", admin).query(String.class).list());
         // A trigger or function runs with its caller's rights unless it is one of these.
         expect(p, "functions running with their owner's rights", List.of(), jdbc.sql(
                 "SELECT proname::text FROM pg_proc WHERE pronamespace = 'gas'::regnamespace AND prosecdef").query(String.class).list());

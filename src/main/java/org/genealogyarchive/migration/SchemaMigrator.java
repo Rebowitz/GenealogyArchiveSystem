@@ -12,6 +12,7 @@ import javax.sql.DataSource;
 import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
@@ -38,6 +39,8 @@ public final class SchemaMigrator {
 
     /** Flyway's supported single-connection path: a session advisory lock instead of a second, locking transaction (D-2). */
     private static final Map<String, String> SINGLE_CONNECTION = Map.of("flyway.postgresql.transactional.lock", "false");
+
+    private static final String[] NEVER_IGNORED = {};
 
     private final DataSource dataSource;
     private final String targetVersion;
@@ -84,10 +87,10 @@ public final class SchemaMigrator {
         this.locations = locations;
         this.corpus = corpus;
         this.values = values;
-        this.flyway = configure(dataSource);
+        this.flyway = configure(dataSource, NEVER_IGNORED);
     }
 
-    private Flyway configure(DataSource connections) {
+    private Flyway configure(DataSource connections, String... ignored) {
         var configuration = Flyway.configure();
         if (targetVersion != null) {
             configuration = configuration.target(targetVersion);
@@ -108,7 +111,7 @@ public final class SchemaMigrator {
                 .validateMigrationNaming(true)
                 .validateOnMigrate(true)
                 // Never ignore unknown ("future"), missing or failed migrations: report them.
-                .ignoreMigrationPatterns(new String[0])
+                .ignoreMigrationPatterns(ignored)
                 .outOfOrder(false)
                 .baselineOnMigrate(false)
                 .cleanDisabled(true)
@@ -143,7 +146,7 @@ public final class SchemaMigrator {
             MigrateResult result = null;
             Throwable failure = null;
             try {
-                result = configure(connections).migrate();
+                result = configure(connections, NEVER_IGNORED).migrate();
             } catch (RuntimeException | Error e) {
                 failure = e;
             }
@@ -215,6 +218,37 @@ public final class SchemaMigrator {
         }
         return SchemaStatus.of(SchemaStatus.State.CURRENT, currentVersion, pending,
                 "Schema is current at version " + currentVersion + ".");
+    }
+
+    /**
+     * As {@link #status}, but a schema that is BEHIND is reported so only if what was applied is exactly the beginning of this
+     * build's migrations, in their order and with their checksums (contract s.7.1 E-1, E-2). {@link #status} itself reports
+     * BEHIND without having validated anything. Changes nothing.
+     */
+    public SchemaStatus validatedStatus() {
+        SchemaStatus status = status();
+        if (status.state() != SchemaStatus.State.BEHIND && status.state() != SchemaStatus.State.CURRENT) {
+            return status;
+        }
+        List<String> problems = new ArrayList<>();
+        MigrationInfo[] all = flyway.info().all();
+        List<String> known = Arrays.stream(all).filter(m -> m.getVersion() != null).map(MigrationInfo::getVersion).distinct().sorted()
+                .map(v -> v.getVersion()).toList();
+        // Flyway's own entry for creating the schema comes first and has no version.
+        List<String> recorded = Arrays.stream(all).filter(m -> m.getInstalledRank() != null && !(m.getType().isSynthetic()
+                        && m.getVersion() == null && m.getInstalledRank() == 0))
+                .sorted(Comparator.comparing(MigrationInfo::getInstalledRank))
+                .map(m -> m.getVersion() == null || m.getType().isSynthetic() ? m.getType() + " " + m.getDescription() : m.getVersion().getVersion())
+                .toList();
+        if (recorded.size() > known.size() || !recorded.equals(known.subList(0, recorded.size()))) {
+            problems.add("The applied migrations are not, in order, the first ones of this build: " + recorded);
+        }
+        ValidateResult applied = configure(dataSource, "*:pending").validateWithResult();
+        if (!applied.validationSuccessful) {
+            problems.add("Applied migrations do not match this build: " + applied.getAllErrorMessages());
+        }
+        return problems.isEmpty() ? status
+                : new SchemaStatus(SchemaStatus.State.INVALID, status.currentVersion(), status.pendingVersions(), problems);
     }
 
     private static String describe(MigrationInfo m) {

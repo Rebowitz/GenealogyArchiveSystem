@@ -118,6 +118,22 @@ public final class MigrationCorpus {
         return texts.lastKey().substring(1, 5);
     }
 
+    /** What identifies this corpus: the digest of all names with the digests of their content. */
+    public String digest() {
+        StringBuilder all = new StringBuilder();
+        texts.forEach((name, text) -> all.append(name).append(' ').append(sha256(text.getBytes(StandardCharsets.UTF_8))).append('\n'));
+        return sha256(all.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** The version of the one migration that uses the value {@code name}. */
+    public String versionUsing(String name) {
+        List<String> files = texts.entrySet().stream().filter(e -> e.getValue().contains("${" + name + "}")).map(Map.Entry::getKey).toList();
+        if (files.size() != 1) {
+            throw new CorpusRefusedException("the value " + name + " is used by " + files);
+        }
+        return files.get(0).substring(1, 5);
+    }
+
     /** Names of the values the corpus needs. */
     Set<String> placeholders() {
         Set<String> names = new TreeSet<>();

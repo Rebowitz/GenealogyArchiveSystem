@@ -10,6 +10,8 @@ import org.genealogyarchive.data.HistoricalDateRepository;
 import org.genealogyarchive.data.PostgresServer;
 import org.genealogyarchive.data.StorageVolumeRepository;
 import org.genealogyarchive.data.Transactions;
+import org.genealogyarchive.data.ownership.MaintenanceHost.Attempted;
+import org.genealogyarchive.data.ownership.MaintenanceHost.Reopening;
 import org.genealogyarchive.dates.HistoricalDateIntegrity;
 import org.genealogyarchive.history.ChangeRecorder;
 import org.genealogyarchive.history.HistoryService;
@@ -35,7 +37,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * The exclusive offline maintenance boundary (contract s.6, s.7): entry, migration, bootstrap of a fresh archive, the one-time
@@ -48,6 +52,12 @@ import java.util.UUID;
  * <p><b>Outcomes.</b> Each administrative transaction runs through {@link OwnTransactions}. If its COMMIT was not confirmed, its
  * session is first shown to have ended; then the evidence that is atomic with that transaction decides (s.7.4). A mode or
  * binding that merely looks right decides nothing, and what cannot be decided stops with {@link MaintenanceRefused.Undecided}.
+ * What was attempted is noted on the host with every value before its COMMIT, and a receipt counts only if it has exactly
+ * those ({@link MaintenanceEvidence}).
+ *
+ * <p><b>Reopening.</b> READY in the database does not say that reopening is due: an installation that a later maintenance began to
+ * close, or that was restored, looks the same. What does is the exit noted on the host for exactly that READY receipt and
+ * target. Entering maintenance closes it before anything else; without it, only complete maintenance reopens.
  *
  * <p><b>Development only (D4-51).</b> The product constructs none of this, has no {@link MaintenanceHost} and no corpus with the
  * control migration ({@code ArchitectureTest}, {@code OwnershipIsolationTest}).
@@ -87,6 +97,17 @@ public final class Maintenance {
         boolean ready() {
             return mode.equals("READY");
         }
+
+        /** By column, as in an {@link Attempted}. */
+        Map<String, String> texts() {
+            Map<String, Object> values = new TreeMap<>();
+            values.put("mode", mode);
+            values.put("installation_id", installation);
+            values.put("host_id", host);
+            values.put("maintenance_attempt_id", attempt);
+            values.put("ready_report_digest", digest);
+            return MaintenanceEvidence.texts(values);
+        }
     }
 
     private enum Outcome { COMMITTED, NOT_COMMITTED }
@@ -99,6 +120,7 @@ public final class Maintenance {
     private final MaintenanceSessions sessions;
     private final JdbcClient jdbc;
     private final AdoptedGrants grants;
+    private final MaintenanceEvidence evidence;
     /** Every change of the database needs the exclusive fence at its start and immediately before its COMMIT. */
     private final OwnTransactions fenced;
     /** For reopening only, which changes nothing but the runtime role and only while the installation is READY. */
@@ -120,6 +142,7 @@ public final class Maintenance {
                 backend -> host.recordAttempt(backend, "a session of this tool"), limit, quiet);
         this.jdbc = JdbcClient.create(sessions);
         this.grants = new AdoptedGrants(jdbc, adminRole, runtimeRole);
+        this.evidence = new MaintenanceEvidence(jdbc);
         this.fenced = new OwnTransactions(sessions, operation -> requireFence());
         this.unfenced = new OwnTransactions(sessions, CommitPermit.ALWAYS);
     }
@@ -131,7 +154,10 @@ public final class Maintenance {
      * @throws MaintenanceRefused if anything is missing, contradictory or undecided
      */
     public Completed run(Request request) {
+        host.holdRecord();
         bind(request);
+        // From here on nothing may complete an earlier exit; if this run stops, only another complete one reopens.
+        host.closeExit();
         enter();
         // Nothing read before the producers were excluded is relied on.
         Optional<State> found = bind(request);
@@ -153,7 +179,7 @@ public final class Maintenance {
         String report = validate(attempt);
         Completed completed = new Completed(attempt, archive().orElseThrow(), corpus.lastVersion(), report);
         becomeReady(completed);
-        reopen();
+        completeExit();
         return completed;
     }
 
@@ -168,13 +194,10 @@ public final class Maintenance {
         refuseIfAny("The roles are not those adopted", grants.roleProblems());
         sessions.requireRuntimeRoleIsOnlyOurs();
         MaintenanceHost.Configuration configured = configuration();
-        SchemaStatus schema = migrator(Map.of()).status();
-        if (schema.state() == SchemaStatus.State.AHEAD || schema.state() == SchemaStatus.State.FAILED
-                || schema.state() == SchemaStatus.State.INVALID || schema.state() == SchemaStatus.State.UNAVAILABLE) {
-            throw new MaintenanceRefused("The schema is " + schema.state() + ": " + String.join(" ", schema.messages()));
-        }
+        validatedSchema();
         Optional<UUID> archive = archive();
         Optional<State> state = state();
+        state.ifPresent(s -> requireAgreement(s, archive));
         switch (request) {
             case Bootstrap b -> {
                 if (state.isEmpty() ? archive.isPresent() || configured.expectedArchiveId().isPresent() 
@@ -195,6 +218,20 @@ public final class Maintenance {
         configured.expectedArchiveId().ifPresent(id -> requireSame("Archive ID", id, archive.orElse(null)));
         state.ifPresent(s -> requireBinding(s, request, configured));
         return state;
+    }
+
+    /** E-1, E-2: what is applied is validated, also if more is pending; that is all a migration may be added to. */
+    private SchemaStatus validatedSchema() {
+        SchemaStatus schema = migrator(Map.of()).validatedStatus();
+        if (schema.state() == SchemaStatus.State.AHEAD || schema.state() == SchemaStatus.State.FAILED
+                || schema.state() == SchemaStatus.State.INVALID || schema.state() == SchemaStatus.State.UNAVAILABLE) {
+            throw new MaintenanceRefused("The schema is " + schema.state() + ": " + String.join(" ", schema.messages()));
+        }
+        return schema;
+    }
+
+    private void requireAgreement(State state, Optional<UUID> archive) {
+        refuseIfAny("Contradictory evidence about earlier maintenance", evidence.problems(state.texts(), archive, host::recordedTransition));
     }
 
     private void requireArchive(Optional<State> state, MaintenanceHost.Configuration configured, Optional<UUID> archive) {
@@ -258,12 +295,13 @@ public final class Maintenance {
     private UUID goOffline(State from) {
         UUID attempt = UUID.randomUUID();
         UUID receipt = UUID.randomUUID();
+        State to = new State("OFFLINE", from.installation, from.host, attempt, null);
         transition("ENTER_OFFLINE of attempt " + attempt, () -> {
             sessions.requireAlone();
             change("mode = 'OFFLINE', maintenance_attempt_id = :attempt, ready_report_digest = NULL", from, attempt, from.installation, from.host, null);
-            receipt(receipt, attempt, "ENTER_OFFLINE").with("old_mode", "READY").with("new_mode", "OFFLINE").with("old_attempt_id", from.attempt)
-                    .with("freeze_statement", freeze).with("exclusion_statement", exclusion).insert();
-        }, () -> decided(receipt, attempt, "ENTER_OFFLINE", from, new State("OFFLINE", from.installation, from.host, attempt, null)));
+            return receipt(receipt, attempt, "ENTER_OFFLINE").with("old_mode", "READY").with("new_mode", "OFFLINE").with("old_attempt_id", from.attempt)
+                    .with("freeze_statement", freeze).with("exclusion_statement", exclusion).between(from, to);
+        });
         return attempt;
     }
 
@@ -279,13 +317,14 @@ public final class Maintenance {
         MaintenanceHost.Configuration to = configuration();
         UUID receipt = UUID.randomUUID();
         String newHost = host.hostId();
+        State bound = new State("OFFLINE", to.installationId(), newHost, attempt, null);
         transition("REBIND of attempt " + attempt, () -> {
             change("installation_id = :installation, host_id = :host", from, attempt, to.installationId(), newHost, null);
-            receipt(receipt, attempt, "REBIND").with("old_installation_id", r.formerInstallationId).with("old_host_id", r.formerHostId)
+            return receipt(receipt, attempt, "REBIND").with("old_installation_id", r.formerInstallationId).with("old_host_id", r.formerHostId)
                     .with("new_installation_id", to.installationId()).with("new_host_id", newHost).with("freeze_statement", freeze)
                     .with("exclusion_statement", exclusion).with("former_host_statement", statement("former-host", r.formerHostStatement))
-                    .with("restore_statement", statement("restore", r.restoreStatement)).insert();
-        }, () -> decided(receipt, attempt, "REBIND", from, new State("OFFLINE", to.installationId(), newHost, attempt, null)));
+                    .with("restore_statement", statement("restore", r.restoreStatement)).between(from, bound);
+        });
     }
 
     /** X-2. */
@@ -297,9 +336,10 @@ public final class Maintenance {
         transition("READY of attempt " + c.attemptId, () -> {
             sessions.requireAlone();
             change("mode = 'READY', ready_report_digest = decode(:digest, 'hex')", from, c.attemptId, from.installation, from.host, digest);
-            receipt(receipt, c.attemptId, "READY").with("old_mode", "OFFLINE").with("new_mode", "READY").with("old_attempt_id", c.attemptId)
-                    .with("ready_report_digest", HexFormat.of().parseHex(digest)).with("exclusion_statement", exclusion).insert();
-        }, () -> decided(receipt, c.attemptId, "READY", from, new State("READY", from.installation, from.host, c.attemptId, digest)));
+            return receipt(receipt, c.attemptId, "READY").with("old_mode", "OFFLINE").with("new_mode", "READY").with("old_attempt_id", c.attemptId)
+                    .with("ready_report_digest", HexFormat.of().parseHex(digest)).with("exclusion_statement", exclusion)
+                    .between(from, new State("READY", from.installation, from.host, c.attemptId, digest));
+        });
     }
 
     /** The CAS of the singleton. Whatever it does not find as expected rolls the transaction back. */
@@ -323,22 +363,38 @@ public final class Maintenance {
         }
     }
 
-    /** s.7.4 for ENTER_OFFLINE, REBIND and READY: the exact receipt together with the new state, or neither. */
-    private Outcome decided(UUID receipt, UUID attempt, String kind, State from, State to) {
-        Optional<State> now = state();
-        boolean received = jdbc.sql("SELECT EXISTS (SELECT 1 FROM gas.maintenance_receipt WHERE receipt_id = :r AND attempt_id = :a AND kind = :k)")
-                .param("r", receipt).param("a", attempt).param("k", kind).query(Boolean.class).single();
-        if (received && now.equals(Optional.of(to))) {
+    /**
+     * s.7.4 for a transition with a receipt: exactly the receipt that was attempted, value by value, together with the new state and
+     * whatever else belongs to the same transaction; or nothing of it and the state as before. The receipt's ID alone, or a state
+     * that looks right, is a contradiction like any other.
+     */
+    private Outcome decided(Attempted t) {
+        Map<String, String> now = state().map(State::texts).orElse(Map.of());
+        Map<String, String> received = evidence.receipt(t.receiptId());
+        boolean initialization = t.kind().equals("ARCHIVE_INITIALIZED");
+        Optional<UUID> archive = archive();
+        if (received.equals(t.receipt()) && now.equals(t.after()) && (!initialization
+                || archive.isPresent() && archive.get().toString().equals(t.receipt().get("archive_id")) && evidence.initializationRecorded(archive.get()))) {
             return Outcome.COMMITTED;
-        } else if (!received && now.equals(Optional.of(from))) {
+        } else if (received.isEmpty() && now.equals(t.before()) && !evidence.otherReceiptFor(t) && !(initialization && archive.isPresent())) {
             return Outcome.NOT_COMMITTED;
         }
-        throw new MaintenanceRefused("Contradictory evidence about " + kind + " of attempt " + attempt + ": receipt "
-                + (received ? "present" : "absent") + ", state " + now);
+        throw new MaintenanceRefused("Contradictory evidence about " + t.kind() + " of attempt " + t.attemptId() + ": attempted " + t.receipt()
+                + " with state " + t.after() + "; found " + received + " with state " + now);
+    }
+
+    /** Runs one transition that has a receipt. {@code body} changes what there is to change and says what the receipt is. */
+    private void transition(String name, Supplier<Attempted> body) {
+        Attempted[] attempted = new Attempted[1];
+        transition(name, () -> {
+            attempted[0] = body.get();
+            insert(attempted[0]);
+            host.recordTransition(attempted[0]);
+        }, () -> decided(attempted[0]));
     }
 
     /** Runs one transition until it is decided. It is repeated only when it is established that it did not commit. */
-    private void transition(String name, Runnable body, java.util.function.Supplier<Outcome> evidence) {
+    private void transition(String name, Runnable body, Supplier<Outcome> evidence) {
         for (int i = 0; i < ATTEMPTS; i++) {
             if (attempted(fenced, name, body) || evidence.get() == Outcome.COMMITTED) {
                 return;
@@ -351,8 +407,9 @@ public final class Maintenance {
     private boolean attempted(OwnTransactions transactions, String name, Runnable body) {
         try {
             transactions.execute(name, status -> {
-                host.recordAttempt(ownBackend(), name);
                 body.run();
+                // Last, so that everything attempted is known; nothing takes effect before the COMMIT that follows.
+                host.recordAttempt(ownBackend(), name);
                 return null;
             });
             return true;
@@ -376,7 +433,8 @@ public final class Maintenance {
         UUID attempt = UUID.randomUUID();
         Map<String, String> values = new LinkedHashMap<>();
         values.put("gas_attempt_id", attempt.toString());
-        values.put("gas_receipt_id", UUID.randomUUID().toString());
+        UUID receipt = UUID.randomUUID();
+        values.put("gas_receipt_id", receipt.toString());
         values.put("gas_installation_id", configuration().installationId());
         values.put("gas_host_id", host.hostId());
         values.put("gas_archive_state", archive.isEmpty() ? "PRISTINE" : "LEGACY_INITIALIZED");
@@ -387,8 +445,21 @@ public final class Maintenance {
         values.put("gas_freeze_statement", freeze);
         values.put("gas_exclusion_statement", exclusion);
         values.put("gas_checkpoint_statement", statement("checkpoint", host.checkpoint()));
+        // What the control migration has to leave, noted before it runs. Each session it may run in is noted when it opens.
+        Map<String, String> expected = new TreeMap<>(Map.of("kind", "SEED", "new_mode", "OFFLINE", "final_version", corpus.versionUsing("gas_receipt_id")));
+        SEED_COLUMNS.forEach((value, column) -> {
+            if (!values.get(value).isEmpty()) {
+                expected.put(column, values.get(value));
+            }
+        });
+        Attempted seed = new Attempted(receipt, attempt, "SEED", Map.of(),
+                new State("OFFLINE", values.get("gas_installation_id"), values.get("gas_host_id"), attempt, null).texts(), expected, target());
+        host.recordTransition(seed);
         migrate(values);
-        return state().filter(s -> s.attempt.equals(attempt)).orElseThrow(() -> new MaintenanceRefused("The control migration left another attempt")).attempt;
+        if (decided(seed) != Outcome.COMMITTED) {
+            throw new MaintenanceRefused("The control migration left no SEED receipt");
+        }
+        return attempt;
     }
 
     /**
@@ -399,7 +470,7 @@ public final class Maintenance {
         boolean interrupted = false;
         String start = migrator(Map.of()).status().currentVersion();
         for (int i = 0; i < ATTEMPTS; i++) {
-            if (migrator(Map.of()).status().isCurrent()) {
+            if (validatedSchema().isCurrent()) {
                 break;
             }
             sessions.requireAlone();
@@ -412,7 +483,7 @@ public final class Maintenance {
                 e.connections().forEach(c -> sessions.confirmEnded(sessions.of(c), "a migration", e));
             }
         }
-        SchemaStatus after = migrator(Map.of()).status();
+        SchemaStatus after = validatedSchema();
         if (!after.isCurrent()) {
             throw new MaintenanceRefused("The migration did not complete; the schema is " + after.state());
         }
@@ -426,21 +497,19 @@ public final class Maintenance {
      */
     private void recordMigrated(String start, boolean interrupted) {
         State state = state().orElseThrow(() -> new MaintenanceRefused("The schema has no installation state"));
-        String last = jdbc.sql("""
-                SELECT final_version FROM gas.maintenance_receipt WHERE kind IN ('SEED', 'MIGRATED')
-                 ORDER BY string_to_array(final_version, '.')::int[] DESC LIMIT 1
-                """).query(String.class).single();
+        // Only receipts that follow from the history count, so what they do not account for is a gap in them and not in it.
+        requireAgreement(state, archive());
+        String last = evidence.accountedVersion();
         String actual = corpus.lastVersion();
-        if (Integer.parseInt(last) >= Integer.parseInt(actual)) {
+        if (last.equals(actual)) {
             return;
         }
         // More than this run applied, or not known to be exactly that: the receipt is written after the fact.
         boolean reconciled = interrupted || start != null && !last.equals(start);
         UUID receipt = UUID.randomUUID();
         transition("MIGRATED to " + actual, () -> receipt(receipt, state.attempt, "MIGRATED").with("start_version", last)
-                .with("final_version", actual).with("reconciled", reconciled).with("checkpoint_statement", host.checkpoint()).insert(),
-                () -> jdbc.sql("SELECT EXISTS (SELECT 1 FROM gas.maintenance_receipt WHERE attempt_id = :a AND kind = 'MIGRATED' AND final_version = :f)")
-                        .param("a", state.attempt).param("f", actual).query(Boolean.class).single() ? Outcome.COMMITTED : Outcome.NOT_COMMITTED);
+                .with("final_version", actual).with("reconciled", reconciled)
+                .with("checkpoint_statement", statement("checkpoint", host.checkpoint())).between(state, state));
     }
 
     private SchemaMigrator migrator(Map<String, String> values) {
@@ -453,6 +522,14 @@ public final class Maintenance {
     private static final List<String> SEED_VALUES = List.of("gas_attempt_id", "gas_receipt_id", "gas_installation_id", "gas_host_id",
             "gas_archive_state", "gas_archive_id", "gas_database_identity", "gas_start_version", "gas_operator", "gas_freeze_statement",
             "gas_exclusion_statement", "gas_checkpoint_statement");
+
+    /** The column of the SEED receipt that each of them ends up in. */
+    private static final Map<String, String> SEED_COLUMNS = Map.ofEntries(Map.entry("gas_attempt_id", "attempt_id"),
+            Map.entry("gas_receipt_id", "receipt_id"), Map.entry("gas_installation_id", "new_installation_id"), Map.entry("gas_host_id", "new_host_id"),
+            Map.entry("gas_archive_state", "archive_state"), Map.entry("gas_archive_id", "archive_id"),
+            Map.entry("gas_database_identity", "database_identity"), Map.entry("gas_start_version", "start_version"),
+            Map.entry("gas_operator", "operator_principal"), Map.entry("gas_freeze_statement", "freeze_statement"),
+            Map.entry("gas_exclusion_statement", "exclusion_statement"), Map.entry("gas_checkpoint_statement", "checkpoint_statement"));
 
     // ---- bootstrap (s.7.5) ---------------------------------------------------------------------------------------------------
 
@@ -467,19 +544,13 @@ public final class Maintenance {
                 }
                 change("mode = mode", from, attempt, from.installation, from.host, null);
                 ArchiveInstance created = archiveService().initialize(Actor.commandLine(), name);
-                receipt(receipt, attempt, "ARCHIVE_INITIALIZED").with("archive_id", created.archiveId())
-                        .with("new_installation_id", from.installation).with("new_host_id", from.host).insert();
-            }, () -> {
-                // All or none: the archive with its receipt, or neither.
-                Optional<UUID> stored = archive();
-                Optional<UUID> received = initializedBy(attempt);
-                if (!stored.equals(received)) {
-                    throw new MaintenanceRefused("Contradictory evidence about the initialization: archive " + stored + ", receipt " + received);
-                }
-                return stored.isPresent() ? Outcome.COMMITTED : Outcome.NOT_COMMITTED;
+                return receipt(receipt, attempt, "ARCHIVE_INITIALIZED").with("archive_id", created.archiveId())
+                        .with("new_installation_id", from.installation).with("new_host_id", from.host).between(from, from);
             });
         }
         UUID created = archive().orElseThrow();
+        // Also for one that an earlier run created: the archive, its receipt and its change history, or a refusal.
+        requireAgreement(requireOffline(attempt), Optional.of(created));
         requireSame("Archive ID", created, initializedBy(attempt).orElse(null));
         if (configuration().expectedArchiveId().isEmpty()) {
             host.configureExpectedArchive(created);
@@ -552,6 +623,8 @@ public final class Maintenance {
     }
 
     private void release(UUID attempt, UUID operation, OwnerToken token, String grounds) {
+        String detail = "EFFECT_OWNER_RELEASED_OFFLINE: attempt " + attempt + ", from instance " + token.instance() + ", interval "
+                + token.interval() + " (" + token.processId() + "); " + grounds;
         transition("the release of operation " + operation, () -> {
             requireOffline(attempt);
             if (token.bind(jdbc.sql("UPDATE gas.file_operation SET " + OwnerToken.SET_FREE + " WHERE operation_id = :op AND " + OwnerToken.IS_THIS))
@@ -562,14 +635,18 @@ public final class Maintenance {
                     INSERT INTO gas.file_operation_event (operation_id, seq, from_state, to_state, detail)
                     SELECT o.operation_id, 1 + coalesce((SELECT max(seq) FROM gas.file_operation_event e WHERE e.operation_id = o.operation_id), 0),
                            o.state, o.state, left(:detail, 4000) FROM gas.file_operation o WHERE o.operation_id = :op
-                    """).param("op", operation).param("detail", "EFFECT_OWNER_RELEASED_OFFLINE: attempt " + attempt + ", from instance "
-                    + token.instance() + ", interval " + token.interval() + " (" + token.processId() + "); " + grounds).update();
+                    """).param("op", operation).param("detail", detail).update();
         }, () -> {
             Optional<OwnerToken> now = OwnerToken.recordedOn(jdbc, operation);
-            if (now.isPresent() && !now.get().equals(token)) {
-                throw new MaintenanceRefused("Operation " + operation + " has another token now");
+            boolean noted = jdbc.sql("SELECT EXISTS (SELECT 1 FROM gas.file_operation_event WHERE operation_id = :op AND detail = left(:detail, 4000))")
+                    .param("op", operation).param("detail", detail).query(Boolean.class).single();
+            if (now.isEmpty() && noted) {
+                return Outcome.COMMITTED;
+            } else if (now.equals(Optional.of(token)) && !noted) {
+                return Outcome.NOT_COMMITTED;
             }
-            return now.isEmpty() ? Outcome.COMMITTED : Outcome.NOT_COMMITTED;
+            throw new MaintenanceRefused("Contradictory evidence about the release of operation " + operation + ": token " + now
+                    + ", event " + (noted ? "present" : "absent"));
         });
     }
 
@@ -613,7 +690,7 @@ public final class Maintenance {
         long owned = jdbc.sql("SELECT count(*) FROM gas.file_operation WHERE NOT (" + OwnerToken.IS_FREE + ")").query(Long.class).single();
         String report = String.join("\n", "Validation of attempt " + attempt, "database " + databaseIdentity(),
                 "installation " + state.installation + " on host " + state.host, "archive " + archive.map(UUID::toString).orElse("none"),
-                "schema " + corpus.lastVersion(), "classified " + admission.rows(), "operations still owned by a process of this host: " + owned,
+                "target " + target(), "classified " + admission.rows(), "operations still owned by a process of this host: " + owned,
                 "exclusion: " + exclusion, problems.isEmpty() ? "no problem" : "problems:\n" + String.join("\n", problems), "");
         if (!problems.isEmpty()) {
             host.keepReport(report, MigrationCorpus.sha256(report.getBytes(StandardCharsets.UTF_8)));
@@ -623,13 +700,39 @@ public final class Maintenance {
     }
 
     /**
-     * X-3, and its completion by a later run if it was interrupted (s.6.6). Only for an installation that is READY by the receipt of
-     * its current attempt and bound to this configuration and host; the validation is not repeated and READY is not written again.
+     * Completes X-3 if it was interrupted (s.6.6): only the exit that this host noted for exactly the READY receipt the database
+     * has, and only by the target it was validated for. The validation is not repeated, READY is not written again, and an action
+     * that is noted as done is not repeated. In every other case, complete maintenance is needed.
      */
     public void reopen() {
+        host.holdRecord();
+        completeExit();
+    }
+
+    private void completeExit() {
         requireReopenable();
-        host.installLaunchArtifacts();
-        host.configureRuntimeCredential();
+        if (!validatedSchema().isCurrent()) {
+            throw new MaintenanceRefused("The schema is not that of this tool");
+        }
+        reopening(Reopening.ARTIFACTS, host::installLaunchArtifacts);
+        reopening(Reopening.CREDENTIAL, host::configureRuntimeCredential);
+        reopening(Reopening.LOGIN, this::openRuntimeRole);
+        requireReopenable();
+        if (!grants.loginAllowed()) {
+            throw new MaintenanceRefused("The runtime role was closed again after this exit had opened it; repeat the maintenance");
+        }
+        host.unfreeze();
+        host.closeExit();
+    }
+
+    private void reopening(Reopening action, Runnable effect) {
+        if (!requireReopenable().done().contains(action)) {
+            effect.run();
+            host.reopened(action);
+        }
+    }
+
+    private void openRuntimeRole() {
         for (int i = 0; i < ATTEMPTS && !grants.loginAllowed(); i++) {
             attempted(unfenced, "opening the runtime role", () -> {
                 requireNotReopenedMeanwhile();
@@ -642,20 +745,33 @@ public final class Maintenance {
         if (!grants.loginAllowed()) {
             throw new MaintenanceRefused("The runtime role could not be opened");
         }
-        host.unfreeze();
     }
 
-    private void requireReopenable() {
+    /** The pending exit, if it is that of the validated state which is there now, for this target, configuration and host. */
+    private MaintenanceHost.Exit requireReopenable() {
         State s = state().orElseThrow(() -> new MaintenanceRefused("There is no installation state"));
-        boolean received = s.ready() && jdbc.sql("""
-                SELECT EXISTS (SELECT 1 FROM gas.maintenance_receipt r JOIN gas.installation_state i ON i.maintenance_attempt_id = r.attempt_id
-                                WHERE r.kind = 'READY' AND r.ready_report_digest = i.ready_report_digest)
-                """).query(Boolean.class).single();
         MaintenanceHost.Configuration c = configuration();
-        if (!received || !s.installation.equals(c.installationId()) || !s.host.equals(host.hostId()) || !archive().equals(c.expectedArchiveId())) {
-            throw new MaintenanceRefused("The installation is not READY by a validated attempt for this configuration and host");
+        MaintenanceHost.Exit exit = host.pendingExit().orElse(null);
+        List<String> problems = new ArrayList<>();
+        if (exit == null) {
+            problems.add("no exit is pending on this host");
+        } else {
+            if (!exit.ready().kind().equals("READY") || !s.texts().equals(exit.ready().after())
+                    || !evidence.receipt(exit.ready().receiptId()).equals(exit.ready().receipt())) {
+                problems.add("the pending exit is of another READY transition than the state found, or of one that did not commit");
+            }
+            if (!exit.ready().target().equals(target())) {
+                problems.add("the pending exit is to " + exit.ready().target() + ", this tool and database are " + target());
+            }
         }
+        if (!s.ready() || !s.installation.equals(c.installationId()) || !s.host.equals(host.hostId()) || !archive().equals(c.expectedArchiveId())) {
+            problems.add("the state is " + s);
+        }
+        refuseIfAny("The installation is not READY by a validated exit that is still to be completed for this configuration, host and target;"
+                + " complete maintenance is needed", problems);
+        requireAgreement(s, archive());
         refuseIfAny("The roles or privileges are not those adopted", grants.privilegeProblems());
+        return exit;
     }
 
     // ---- helpers -----------------------------------------------------------------------------------------------------------------
@@ -696,6 +812,15 @@ public final class Maintenance {
         return jdbc.sql("SELECT to_regclass(:t) IS NOT NULL").param("t", "gas." + table).query(Boolean.class).single();
     }
 
+    /**
+     * What an exit is valid for (s.10.2). The OID tells a database that was restored under its old name from the one that was
+     * validated.
+     */
+    private Map<String, String> target() {
+        return new TreeMap<>(Map.of("schema", corpus.lastVersion(), "migrations", corpus.digest(), "executable", statement("executable", host.executable()),
+                "database", databaseIdentity() + "/" + jdbc.sql("SELECT oid::text FROM pg_database WHERE datname = current_database()").query(String.class).single()));
+    }
+
     private String databaseIdentity() {
         return jdbc.sql("SELECT current_database() || '@' || system_identifier FROM pg_control_system()").query(String.class).single();
     }
@@ -730,6 +855,24 @@ public final class Maintenance {
         }
     }
 
+    private void insert(Attempted t) {
+        List<String> values = new ArrayList<>();
+        List<String> columns = List.copyOf(t.receipt().keySet());
+        for (String c : columns) {
+            values.add(switch (c) {
+                case "receipt_id", "attempt_id", "old_attempt_id", "archive_id" -> "CAST(:" + c + " AS uuid)";
+                case "ready_report_digest" -> "decode(:" + c + ", 'hex')";
+                case "reconciled" -> "CAST(:" + c + " AS boolean)";
+                default -> ":" + c;
+            });
+        }
+        var sql = jdbc.sql("INSERT INTO gas.maintenance_receipt (" + String.join(", ", columns) + ") VALUES (" + String.join(", ", values) + ")");
+        for (String c : columns) {
+            sql = sql.param(c, t.receipt().get(c));
+        }
+        sql.update();
+    }
+
     private Receipt receipt(UUID id, UUID attempt, String kind) {
         return new Receipt(id, attempt, kind);
     }
@@ -748,13 +891,9 @@ public final class Maintenance {
             return this;
         }
 
-        private void insert() {
-            var sql = jdbc.sql("INSERT INTO gas.maintenance_receipt (" + String.join(", ", fields.keySet()) + ") VALUES (:"
-                    + String.join(", :", fields.keySet()) + ")");
-            for (var f : fields.entrySet()) {
-                sql = sql.param(f.getKey(), f.getValue());
-            }
-            sql.update();
+        private Attempted between(State before, State after) {
+            return new Attempted((UUID) fields.get("receipt_id"), (UUID) fields.get("attempt_id"), (String) fields.get("kind"), before.texts(),
+                    after.texts(), MaintenanceEvidence.texts(fields), target());
         }
     }
 }

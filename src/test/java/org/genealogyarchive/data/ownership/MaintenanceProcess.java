@@ -31,10 +31,15 @@ final class MaintenanceProcess implements AutoCloseable {
 
     /** @param stopAt the action to stop at, or "-" */
     MaintenanceProcess(C13Harness h, Path state, String request, String stopAt) throws IOException {
+        this(h, state, request, stopAt, true);
+    }
+
+    /** @param holdsRecord false only to see what the fence excludes by itself */
+    MaintenanceProcess(C13Harness h, Path state, String request, String stopAt, boolean holdsRecord) throws IOException {
         Files.createDirectories(state);
         ProcessBuilder java = new ProcessBuilder(List.of(ProcessHandle.current().info().command().orElseThrow(),
                 "-XX:TieredStopAtLevel=1", "-XX:+UseSerialGC", "-Xmx160m", "-cp", System.getProperty("java.class.path"),
-                MaintenanceProcess.class.getName(), h.db.url(), h.roles.adminRole(), h.roles.runtimeRole(), state.toString(), request, stopAt))
+                MaintenanceProcess.class.getName(), h.db.url(), h.roles.adminRole(), h.roles.runtimeRole(), state.toString(), request, stopAt, String.valueOf(holdsRecord)))
                 .redirectError(ProcessBuilder.Redirect.DISCARD);
         java.environment().put("GAS_DB_PASSWORD", h.db.password());
         process = java.start();
@@ -77,6 +82,80 @@ final class MaintenanceProcess implements AutoCloseable {
         Path fenceFile = state.resolve("fence");
         SyntheticMaintenanceHost host = new SyntheticMaintenanceHost() {
             private Supplier<Optional<String>> fence = () -> Optional.of("not taken");
+            private java.nio.channels.FileLock record;
+
+            @Override
+            public void holdRecord() {
+                if (!Boolean.parseBoolean(a[6])) {
+                    return;
+                }
+                try {
+                    // Never closed: the end of the process releases it.
+                    record = java.nio.channels.FileChannel.open(state.resolve("record"), StandardOpenOption.CREATE, StandardOpenOption.WRITE).tryLock();
+                } catch (IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+                if (record == null) {
+                    throw new MaintenanceRefused("The attempt record is in use by another process");
+                }
+                load();
+            }
+
+            /** What earlier processes noted; read only once no other can add to it. */
+            private void load() {
+                try {
+                    Path ready = state.resolve("exit");
+                    if (Files.exists(ready)) {
+                        try (var in = new java.io.ObjectInputStream(Files.newInputStream(ready))) {
+                            @SuppressWarnings("unchecked")
+                            var maps = (List<java.util.Map<String, String>>) in.readObject();
+                            exit = new Exit(new Attempted(UUID.fromString(maps.get(1).get("receipt_id")), UUID.fromString(maps.get(1).get("attempt_id")),
+                                    "READY", maps.get(0), maps.get(2), maps.get(1), maps.get(3)),
+                                    maps.get(4).keySet().stream().map(Reopening::valueOf).collect(java.util.stream.Collectors.toSet()));
+                        }
+                    }
+                } catch (IOException | ClassNotFoundException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+
+            private void store() {
+                try {
+                    if (exit == null) {
+                        Files.deleteIfExists(state.resolve("exit"));
+                        return;
+                    }
+                    Attempted t = exit.ready();
+                    java.util.Map<String, String> done = new java.util.HashMap<>();
+                    exit.done().forEach(d -> done.put(d.name(), ""));
+                    Path next = state.resolve("exit.new");
+                    try (var out = new java.io.ObjectOutputStream(Files.newOutputStream(next))) {
+                        out.writeObject(new java.util.ArrayList<>(List.of(new java.util.HashMap<>(t.before()), new java.util.HashMap<>(t.receipt()),
+                                new java.util.HashMap<>(t.after()), new java.util.HashMap<>(t.target()), done)));
+                    }
+                    Files.move(next, state.resolve("exit"), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                } catch (IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            }
+
+            @Override
+            public void recordTransition(Attempted transition) {
+                super.recordTransition(transition);
+                store();
+            }
+
+            @Override
+            public void reopened(Reopening action) {
+                super.reopened(action);
+                store();
+            }
+
+            @Override
+            public void closeExit() {
+                super.closeExit();
+                store();
+            }
 
             @Override
             public String excludeProducers() {
@@ -129,7 +208,11 @@ final class MaintenanceProcess implements AutoCloseable {
         try (HikariDataSource ds = DataSources.createOnDemand(new DatabaseSettings(a[0], a[1], Secret.of(password), 4), "maintenance")) {
             Maintenance tool = new Maintenance(host, ds, C13Harness.corpus(C13Harness.PRODUCT, C13Harness.CONTROL), a[1], a[2],
                     Duration.ofSeconds(10), Duration.ofMillis(150));
-            tool.run(a[4].equals("bootstrap") ? new Maintenance.Bootstrap("Test Archive") : new Maintenance.Maintain());
+            if (a[4].equals("reopen")) {
+                tool.reopen();
+            } else {
+                tool.run(a[4].equals("bootstrap") ? new Maintenance.Bootstrap("Test Archive") : new Maintenance.Maintain());
+            }
             System.out.println("DONE");
         } catch (MaintenanceRefused e) {
             System.out.println("REFUSED " + e.getMessage().replace('\n', ' '));

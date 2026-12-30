@@ -61,6 +61,9 @@ final class C13Harness implements AutoCloseable {
             try {
                 h.faults = c -> Fault.NONE;
                 h.host.reset();
+                if (h.sql.sql("SELECT EXISTS (SELECT 1 FROM gas.flyway_schema_history WHERE version = '0027')").query(Boolean.class).single()) {
+                    throw new IllegalStateException("migrated further by a test");
+                }
                 if (!h.mode().equals("READY") || !h.runtimeOpen()) {
                     h.run(new Maintenance.Maintain());
                 }
@@ -133,8 +136,12 @@ final class C13Harness implements AutoCloseable {
     }
 
     void reopen() {
+        reopen(PRODUCT, CONTROL);
+    }
+
+    void reopen(Path... corpus) {
         try (HikariDataSource ds = DataSources.createOnDemand(roles.admin(), "maintenance")) {
-            tool(ds, PRODUCT, CONTROL).reopen();
+            tool(ds, corpus).reopen();
         }
     }
 
