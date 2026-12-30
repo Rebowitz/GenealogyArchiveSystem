@@ -26,6 +26,44 @@ at the **Gate C realistic renewal-load assessment**.
 correction or load work. Nothing in the C1 records should be read as saying that the renewal interval guarantees a
 fixed number of successful passes, or as establishing production capacity.
 
+**Builder response (D4-46 Assignment 99, Gate C increment C14).** The description is corrected; the behaviour is unchanged.
+`IngestionService` now says that the delay begins after a pass, that every busy row can add its full wait to the pass, that waiting for a
+connection and executing come on top, and that neither a number of passes nor a renewal by a deadline is guaranteed. The statement of twelve passes
+in the older records is superseded by this response.
+
+**Measured** (`RenewalLoadIT`, `RenewalLoadCandidateIT`): gaps between the renewals of each upload, recorded in the database by its own clock.
+Grace period PT1M (delay 5 s, wait per busy row 1.25 s). Stalled receivers send nothing after their first bytes, so only the renewal keeps them alive;
+slow ones send 512 bytes every 200 ms.
+
+| Load (connections in the pool) | Receivers (slow + stalled) | Measured | Largest gap, row free | Largest gap, row held 30 s |
+|---|---|---|---|---|
+| Ordinary queries (10) | 2 + 4 | 45 s | 5.04 s | - |
+| The same, four rows held (10) | 2 + 6 | 45 s | 10.81 s | 37.00 s |
+| Three times as many receivers as connections (10) | 8 + 22 | 45 s | 5.12 s | - |
+| Renewals often queue for a connection: 15 threads, 1 s of work, 0.5 s pause (10) | 2 + 6 | 45 s | 7.03 s | - |
+| Candidate, four rows held (12) | 2 + 6 | 45 s | 10.87 s | 37.05 s |
+| **Saturated:** 20 threads taking every connection back at once (10) | 2 + 6 | 75 s | **76.65 s** | - |
+
+Local, Windows 10, PostgreSQL 16.11, the candidate on 18.1. After every load but the last, recovery's own rule was asked what it would abandon: nothing.
+CI run `52747536096` repeated the loads in all four cells with similar values; the saturated pool gave about 75 s, the whole measurement, in each.
+
+**Operating envelope shown.** With PT1M, under every load but the last, the gap stays well below the grace period. It follows the finding's
+arithmetic: about 5 s, plus 1.25 s per busy row, plus every wait for a connection.
+
+**Demonstrated limit.** While other work keeps the pool saturated without a pause, the renewal hardly gets a connection. The gap then exceeded PT1M, so recovery
+may take a live, stalled receiver for abandoned. Its upload would end without being archived; nothing archived is affected. The concern of the finding is
+therefore confirmed for this case, in the ordinary product.
+
+**Other limits.** By arithmetic, not by a test: 44 busy rows, or a row held for about 55 s, also exceed PT1M. PT1M is the shortest period that can be configured,
+and the delay and the waits are at their maximum there already, so a longer one only adds margin. In the candidate a receiving upload keeps a connection, so
+the number of uploads is limited there to the pool size less four (GAS-P4-046). These are development tests on small disposable databases, no statement
+about production throughput and no Gate B qualification.
+
+**For the owner.** Either accept the envelope with its limit, or release a small change that gives the renewal a connection of its own. The builder
+recommends the latter; it was not made, because it changes accepted product behaviour outside this release.
+
+**Status after this response.** OPEN, pending independent confirmation and owner disposition.
+
 ## Assignment 55: independent C2 implementation review
 
 Report: `Gate-C-D4-46-Assignment-55-Independent-C2-Implementation-Review.md` (11,108 bytes, SHA-256

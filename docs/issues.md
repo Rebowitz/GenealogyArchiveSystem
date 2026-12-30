@@ -264,6 +264,18 @@ record names as that operation's target; otherwise the archive stays OFFLINE (`a
 **[2026-12-30, D4-46 Assignment 99]** C13 is accepted. What remains for this issue: the ordinary product's exposure, admission of historical
 overlaps in a real archive, and activation. C14 may demonstrate the prevention in an integrated candidate; that does not close it.
 
+**[Gate C increment C14, 2026-12-30, D4-46 Assignment 99]** What is left in the ordinary product is established by execution, through ordinary
+operations only (`candidate/GasP4004CandidateIT`, control case):
+- **Still there:** the product's planner gives a new repair the location that an attested move has just emptied. If the new repair makes its
+  copy after the settlement's last look at that location and before the settlement releases the claims there, its claim is released.
+- **Narrower than described above,** by corrections already accepted: a settlement looks again in its own transaction and stops if an object is
+  at the location (86-01, C11); and while the older operation still claims it, the single-owner registry refuses a second claim.
+- **In the integrated candidate** the new repair gets a generation of its own, waits for the settlement and keeps its claim. An inherited archive
+  with two unfinished operations at one location stays OFFLINE; no service or command gets in (`candidate/C14ExistingArchiveIT`).
+- **Remaining, exactly:** (1) the ordinary product keeps this window until ownership is activated in it, or until the owner releases a correction
+  of its planner and settlement; (2) no real archive has been examined for overlaps that exist already; (3) the product corpus with the
+  control migration and activation are not approved.
+
 Status: **still OPEN**.
 
 ## GAS-P4-005: MINOR. An older web process keeps writing against a newer schema (accepted Phase 1–2 code)
@@ -317,6 +329,9 @@ only; it does not change an older process that is already running. Status unchan
 **[D4-31, 2026-11-17]** The 3.9 note above describes a superseded direction. Old-executable exclusion is now governed
 by Rule C-08 and remains open proof obligation 1 (`PHASE-4-DECISIONS.md`, D4-31). Status unchanged: OPEN.
 
+**[Gate C increment C14, 2026-12-30, D4-46 Assignment 99]** In the integrated candidate no process writes unless its own migrations, installation and
+Archive ID agree with the database; a mismatch found while running ends it (`candidate/C14CandidateIT`, `c14_04`, `c14_06`). A process of the older
+build is kept out by the closed former role and the frozen application (`candidate/C14ExistingArchiveIT`). The ordinary product is unchanged. Status: OPEN.
 
 ## GAS-P4-037: MAJOR. By default Flyway commits a migration and its history row in separate transactions
 
@@ -605,3 +620,57 @@ Status of the destruction component before Assignment 91 (superseded): MAJOR, OP
 **[Owner disposition, 2026-12-29, D4-46 Assignment 91]** Destruction component **CLOSED** within the durability correction that
 Assignment 90 established independently, and independently of finding 90-01. Excluded: destructions completed earlier, the accepted
 Windows directory-flush limitation, and real storage qualification. Both components are now closed.
+
+---
+
+## GAS-P4-045: MAJOR. With durable ownership, a storage error or a lost COMMIT keeps the operation owned (candidate only)
+
+| | |
+|---|---|
+| Found | 2026-12-30, D4-46 Assignment 99 (builder, integrating C9 to C12 into the C14 candidate) |
+| Phase | Gate C candidate assembly (`OwnedOperationEffects`, test sources). The ordinary product is **not** affected |
+| Status | **OPEN**; needs an owner decision before activation. Nothing was changed |
+
+**Condition.** A deletion, write or move ends with an error, for example because another program has the file open on Windows, a directory is not
+writable, or the disk is full. The accepted rule counts every such call as unsettled, so the operation keeps its token. An upload that ends early
+is an exception: removing its staged part settles it.
+
+**Effect.** No bytes are at risk, and the condition is visible (CLEANUP_INCOMPLETE, a note, the token). But the ordinary product tries again later,
+and the candidate does not: its own token stands in the way, reclaim is refused (D4-50B), and maintenance releases tokens only with storage exclusion,
+which nothing establishes. The operation stays where it is until then. On Windows a file in use is an everyday event.
+
+**The same consequence by another route.** If the database session ends within the COMMIT of an effect, such as the publication of an ingest, the
+accepted rule (contract s.5.1 (c)) decides nothing: the operation stops, keeps its token and stays where it is, even if the transaction did not
+commit. Nothing is archived twice (`UncertainCommitCandidateIT`, `archived`). A lost COMMIT when ownership is taken or released is decided, and the work
+goes on.
+
+**Evidence.** `DestructionCandidateIT.tx007_...` (the obstacle is gone, recovery runs, the token and the file stay); the ordinary behaviour is in
+`DestructionIT.tx007_...`. The same follows a process that ends within a storage call (`RecoveryCandidateIT`, `C14CandidateIT.c14_07_...`), which D4-50B intends.
+
+**Choices for the owner.** (a) Accept it, with a documented administrative route once storage exclusion is qualified. (b) Release a narrow rule for
+errors that the operating system returned synchronously before any effect, such as a sharing violation, and for effects whose own records show whether
+they were committed, with its own review. The builder recommends (b) before activation; it is not needed for safety.
+
+---
+
+## GAS-P4-046: MAJOR. With durable ownership, uploads could take every database connection of the web process (candidate only)
+
+| | |
+|---|---|
+| Found | 2026-12-30, D4-46 Assignment 99 (builder, measuring renewals for 53-01 over the C14 candidate) |
+| Phase | Gate C candidate assembly. The ordinary product is **not** affected: a receiving upload keeps no connection there |
+| Status | **Corrected in the candidate** by a limit (below), pending independent review. A decision about the limit is needed before activation |
+
+**Condition.** The ownership of a new upload is taken in the database session of its advisory lock, and `OwnedOperationEffects.beginReceiving` keeps that
+session until the upload ends. Each receiving upload, slow and stalled ones included, therefore occupies one pooled connection.
+
+**Effect.** With as many uploads as connections, nothing else in the web process got one: pages, the progress of the uploads and the renewal of
+their receivers. In a development run with twelve connections, twelve uploads stopped one another until several failed, and some of those kept
+their ownership (GAS-P4-045). Nothing unverified was archived.
+
+**Correction.** `EffectsInProgress` admits as many uploads at once as the pool has connections less four (six with the default of ten), and refuses one
+more before anything is recorded, with a message to try again. The accepted ownership classes are unchanged. Test:
+`RenewalLoadCandidateIT.uploadsLeaveConnectionsForEverythingElse`.
+
+**Before activation.** The ordinary product has no such limit; it was measured with 30 uploads on ten connections. If the limit is too low in practice,
+`database.maxPoolSize` can be raised to at most 100, or the owner releases a change so that a receiving upload does not keep its lock session.

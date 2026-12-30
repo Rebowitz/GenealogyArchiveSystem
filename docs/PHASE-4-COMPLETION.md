@@ -379,3 +379,61 @@ CI run `52686619269`, attempt 1: success on Linux and Windows × PostgreSQL 16 a
 Limits and details: `PHASE-4-GATE-C-CORRECTIONS.md`, Assignment 96 (94-01, 94-02, 94-04 OPEN; 94-03 CLOSED). C13 stays NOT ACCEPTED; GAS-P4-004 stays OPEN.
 
 **Acceptance (Assignment 99, 2026-12-30).** The two correction paragraphs above give the state before it. GAS-P4-004 stays OPEN.
+
+### Increment C14: integrated product candidate (IMPLEMENTED for development, NOT ACCEPTED)
+
+| | |
+|---|---|
+| Release | D4-46 Assignment 99 (`PHASE-4-DECISIONS.md`, 2026-12-30) |
+| Executable | `b6295c3f97792c6d7c4dd1dc9ebdae8af30fd3d9` on `phase-4` |
+| Status | Development candidate, awaiting one consolidated independent review. No operational use of any kind |
+
+1. **Implemented,** in test sources only (`src/test/java/.../candidate`, `boot/CandidateProcesses`, `platform/installation/CandidateMechanisms`):
+   - *Runtime* (`CandidateRuntime`): shared fence before the first database connection, own process identity, host ID, installation state and
+     schema decide admission. Without admission every connection is read only at the server, work on operations is refused, and the archive
+     is not ready. The check is repeated every 5 s; after a mismatch nothing new is committed and the process ends itself (exit code 7).
+   - *Entry paths* (`Candidate`): the product's web application, worker and administrative commands over the accepted services, with
+     durable ownership for receiving, ingest, repair, quarantine, settlement, recovery and destruction. `migrate` and `init-archive` are refused;
+     bootstrap, transition, maintenance, rebinding and reopening go through the accepted `Maintenance`.
+   - *Maintenance host* (`InstalledMaintenanceHost`) for Linux and Windows: application file by SHA-256, runtime credential, expected Archive
+     ID, reports, checkpoint and volume markers. The service manager is reached only through the host scripts, which now can also observe a
+     freeze without changing anything (`observe-frozen`). It never claims storage exclusion.
+   - *Attempt record* (`AttemptRecord`): append-only, each entry forced to disk and chained by digest, locked by one process until it ends.
+     Only an incomplete last entry is dropped; any other damage refuses. Entries missing at the end cannot be seen from the file itself.
+   - *Migration corpus:* V0001 to V0026 by an explicit list of SHA-256 (`candidate/corpus.sha256`). The product's own corpus is unchanged.
+2. **Isolation** (D4-51D). The product's classes, package, installers and configuration hold nothing of the candidate (`CandidateIsolationTest`,
+   `ArchitectureTest`). The candidate runs only on a database whose name and comment, and on storage whose neighbouring file, carry the same token
+   of a disposable fixture; services and maintenance check that before any effect. No setting turns this off. Its package is made in CI
+   from test classes; a test shows that no fixture, fault or synthetic identity is in it or reachable from it.
+3. **Schema/migration changes.** None in the product. `V0026` stays a test resource.
+4. **File/storage behavior.** Ordinary product: unchanged. The only change under `src/main` is the description of the receiver renewal (53-01).
+5. **Acceptance tests.** `C14CandidateIT` and `C14ExistingArchiveIT` (real processes, real fence, host and process identity; bootstrap,
+   startup, upgrade of an inherited archive, privileges, exclusion, interrupted maintenance, refusals, identity loss, killed worker),
+   `GasP4004CandidateIT`, seven `*CandidateIT` suites (accepted suites over the candidate), `AttemptRecordTest`, `CandidateIsolationTest`,
+   `OperationWriterInventoryTest` (15 writing statements), `UncertainCommitCandidateIT` (the server ends the session within a COMMIT), `RenewalLoadIT`,
+   `RenewalLoadCandidateIT`; candidate sections in both
+   installed-service tests.
+6. **Results.** Local (Windows 10, JDK 21): 799 unit tests pass (791 + 8 new; run before the last test-support corrections).
+   CI run `52747536096`: success on Linux and Windows × PostgreSQL 16 and 18, 2,007 tests per cell (799 unit, 1,208 integration), 0 failures, 0 skipped; none
+   of the 1,916 before is missing, the same 91 added in every cell. Installed-service tests pass in all four. **Windows/16 needed a second attempt:** the first
+   was cancelled at the 75-minute limit on a slow machine, without a failed test, ten classes before the end. Successful Windows cells took 64 of 75 minutes (53
+   before C14); the C14 tests take about 11. Earlier runs failed on test support only: a staging directory made by the fixture, a missing measurement, `/opt` left
+   writable by the hosted image, and a control that looked for the wrong check (on Windows it passed without proving anything until corrected).
+7. **Known limitations.**
+   - *Where the candidate refuses and the ordinary product goes on:* work of a process that ended within a storage call (D4-50B), and an operation
+     whose storage call ended with an error or whose COMMIT was not confirmed (GAS-P4-045, OPEN). Both keep their ownership; nothing takes them over.
+   - Fence, host ID and process identity are exercised, not qualified. That storage requests are settled is never established.
+   - CI margin: a Windows machine slower than usual can exceed the 75-minute limit, as happened once.
+   - The seven suites over the candidate use a synthetic fence and host, because one process can take the fence only once.
+   - The Windows installer leaves the data directory open to the installing account. The candidate refuses that; CI closes it first.
+   - The candidate also refuses an application below a directory that others can write. The hosted Ubuntu image leaves `/opt` like that; the service
+     test shows the refusal first and then closes `/opt` on that machine.
+   - In an installed service, a mismatch at startup is retried by the service manager (Linux: every 30 s), each time refused.
+   - The candidate receives at most as many uploads at once as it has database connections less four; a further one is refused (GAS-P4-046).
+     The ordinary product has no such limit.
+   - When other work keeps every database connection busy without a pause, a receiver's renewal can take longer than PT1M (76.65 s measured), in
+     the ordinary product too (53-01).
+   - GAS-P4-004, GAS-P4-005 and 53-01 stay OPEN.
+8. **Unresolved specification questions.** For activation: which returned storage errors and unconfirmed effects may count as settled (GAS-P4-045).
+   For 53-01: accept the measured envelope with its limit, or give the renewal a connection of its own.
+9. **Deviations.** None from the contract.
