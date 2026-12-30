@@ -565,7 +565,7 @@ admitted it on the writer's form alone; finding 94-03 and s.8.3, s.8.5 and s.8.6
 
 **Evidence.** `C13ExistingArchiveIT`, `a95_03_...`.
 
-**Status.** OPEN pending focused independent confirmation and owner disposition.
+**Status.** **CLOSED** by the owner (D4-46 Assignment 97, 2026-12-29) after the focused independent confirmation, Assignment 96 (identified below).
 
 ### 94-04
 
@@ -590,5 +590,85 @@ Maintenance puts right what it grants itself (schema, relations, columns, sequen
 
 **Evidence.** `C13PrivilegesIT`, `a95_04_...`; `c13_20` to `c13_23` and the `*RuntimeRoleIT` suites for the unchanged allocation. The
 fixture of `c13_09_aReceiptOfAnotherStateIsAContradictionAndStops` now has its interfering function in the schema: elsewhere, it is refused earlier.
+
+**Status.** OPEN pending focused independent confirmation and owner disposition.
+
+## Assignment 96: focused independent confirmation of 94-01 to 94-04
+
+Report: `Gate-C-D4-46-Assignment-96-Focused-Independent-C13-Correction-Confirmation.md` (11,003 bytes, SHA-256
+`808e2764ee235bc457c70be8cc7bb8cfa838ff4cfd722340721f7b4912a3d773`), at `9a7b7809bd8950696cdff9838f5216fc76180365`. Verdict: owner disposition
+required, a material blocker remains. Owner disposition (Assignment 97, 2026-12-29): accepted as completed independent confirmation work. **94-03: CLOSED.** 94-01, 94-02
+and 94-04 stay OPEN for the residuals below; what the confirmation found resolved in them stays resolved. The texts above are not changed.
+
+### 94-01, residual
+
+**Independent determination (verbatim, Assignment 96):**
+
+The original stale READY path is corrected. Maintenance.run holds the protected record and closes the pending exit before freeze. Reopening holds the same exclusion through external actions. A pending READY must match the actual receipt, singleton, configuration, host, database identity and OID, executable, schema and corpus digest. Seven partial exits resume without another READY. Process controls distinguish record exclusion from the installation fence.
+
+**Residual.** Contract §6.6 requires reading actual artifact, configuration, LOGIN and unit state on recovery. Maintenance:712–779 skips ARTIFACTS and CREDENTIAL solely on Exit.done. MaintenanceHost defines these as actions noted done. Its configuration exposes installation and archive IDs, and executable identifies the tool. Neither establishes the currently installed launch artifact or credential selection. If either earlier result ceases to hold across interruption, the same tool and intact record can still progress to LOGIN and unfreeze. LOGIN itself is rechecked. The synthetic seven-point control verifies call order with unchanged earlier results.
+
+**Minimum closure.** Require fresh confirmation of already-noted launch and credential postconditions before relying on them, through the existing host boundary. Refuse or safely re-establish discrepancies before proceeding. Demonstrate changed and unverifiable earlier results alongside normal resume, with no READY replay. Real durable storage, exclusive locking and installed service observations remain qualification work.
+
+**Whole-server restore.** A physical copy can preserve every database identifier while the exact exit is still pending. Within trusted, supervised administration, mandatory full maintenance after every restore is sufficient for this indistinguishable case under §§6.1, 7.6 and 8.1. Keep runtime excluded, invalidate pending exit authority and enter full validation before service admission. No automatic restore detection is claimed. This procedural boundary does not replace §6.6 checks during ordinary interrupted exit.
+
+**Builder response (Assignment 97).** Corrected at `f7909e8c7c1b8ac9c5e5944500847971fa175daf`.
+- **Observed, not remembered.** The host interface now has to look, each time, at the installed launch artifacts, the selected credential and
+  the units. The role's LOGIN is read from the database. A note that an action was done only says what to look at.
+- **When.** Before each reopening action, in the transaction that opens the role, and immediately before the freeze ends. Until the role is noted as
+  opened, the freeze must be observed too; afterwards the units may be in either state, because ending the freeze may have begun.
+- **What does not hold, or cannot be read, refuses.** Nothing is put back there: complete maintenance is the way out. If the results are as
+  they were, the same exit is completed without repeating them and without another READY. Notes out of order, and a role that is open
+  before this exit came to it, are refused as well.
+
+**Limit.** What the observations really look at on an installed system is an obligation of the future host implementation and its qualification.
+
+**Evidence.** `C13CorrectionsIT`, `a97_01_...`; unchanged `a95_01_...`.
+
+**Status.** OPEN pending focused independent confirmation and owner disposition.
+
+**Whole-server restoration.** The owner's requirement is recorded in `PHASE-4-DECISIONS.md` (Assignment 97). It is a procedure, not a detection.
+
+### 94-02, residual
+
+**Independent determination (verbatim, Assignment 96):**
+
+Attempted carries receipt ID, kind, attempt, before/after values, payload and target before commitment. Settlement waits for backend absence and compares the complete receipt except database time, singleton and applicable initialization history. SEED, exact rebind pairs and READY digest receive specific checks. Prefix validation runs before consequential entry and under exclusion, checks installed order and validates checksums with pending migrations exempted only for prefix inspection. Checkpoints must follow applied versions. Genuine missing aggregates reconcile from history. D-2 configuration and C8 containment remain intact.
+
+**Residual.** MaintenanceEvidence.problems:100–159 counts one origin per referenced attempt but never requires a matching READY for the predecessor named by ENTER_OFFLINE. The local comparison iterates only receipts still present. For example, SEED A and ENTER_OFFLINE B naming A, with B OFFLINE but A's READY absent, satisfy the origin counts. With otherwise matching archive, initialization, binding and migration evidence, the implementation can continue B although its asserted previous READY lacks the mandatory atomic receipt. Likewise two successors can cite the same earlier completed attempt. When local notes are unavailable after rebind, matching any historical binding in the absence of a current binding receipt cannot establish which binding was last. A fresh exclusion does not resolve contradictory history.
+
+**Minimum closure.** Check one coherent predecessor chain from SEED through the current attempt, requiring each consumed READY, consistent rebind succession and agreement with the current singleton. Refuse missing, forked or contradictory links before continuation. Contrast healthy rebind without former notes against those contradictions. The former host's private record need not be transported when the database evidence is sufficient. No second journal is needed.
+
+**Builder response (Assignment 97).** Corrected at `f7909e8c7c1b8ac9c5e5944500847971fa175daf`, in `MaintenanceEvidence`.
+- **One succession.** From SEED on, each attempt begins by leaving the READY of the one before. That one has exactly one READY receipt, and exactly one
+  attempt follows it. Every receipt belongs to an attempt of this succession.
+- **Its end is the state.** The last attempt, its mode and its report digest are those of `installation_state`.
+- **Bindings** follow one another from SEED through every REBIND, also through several in one attempt. The state has the one they lead to; an earlier one is refused.
+- **Equivalent omissions closed:** the initialization names the binding of SEED, and a later checkpoint is not of an earlier attempt.
+- **When.** Before any effect, again under exclusion, at every reopening step (as before), and now also in the validation before READY.
+- The receipts' times are not used, since they come from different hosts. Notes of a former host are not needed.
+
+**Evidence.** `C13CorrectionsIT`, `a97_02_...`; unchanged `a95_02_...`.
+
+**Status.** OPEN pending focused independent confirmation and owner disposition.
+
+### 94-04, residual
+
+**Independent determination (verbatim, Assignment 96):**
+
+Database, schema, relation, column, sequence and routine delegation checks now cover the reported grant options. The corrected checks reject reachable external owner-rights routines, opened restricted server routines, external table/view access, foreign trigger targets and non-return rules. Ordinary invoker functions confer no extra owner authority by themselves. Approved migration digests are an appropriate trust basis for reviewed bodies within the protected corpus, subject to installed integrity checks. The adopted grants, administrative role powers and writer paths remain unchanged.
+
+**Residual.** AdoptedGrants:173–175 limits effective sequence checks to gas. Lines 198–214 check named runtime ACL dependencies and external table-like objects but omit external sequences from the PUBLIC check. An accessible external sequence with UPDATE through PUBLIC therefore has no required direct runtime ACL entry and falls outside both effective checks. This leaves sequence-setting authority unaccounted for despite OD-6's express exclusion. The external relation list also omits MAINTAIN on versions where the internal check recognizes it. Both READY and reopening rely on this validator.
+
+**Minimum closure.** Include effective external sequence rights and all applicable external relation operations in the existing bounded comparison. Verify refusal at READY and pending exit for otherwise matching permissions, with healthy writers and harmless invoker dependencies retained. No expanded grants or general cluster audit.
+
+**Builder response (Assignment 97).** Corrected at `f7909e8c7c1b8ac9c5e5944500847971fa175daf`, in `AdoptedGrants`; the grants are unchanged.
+- Any effective privilege on a sequence outside the schema is refused, whether granted directly or through PUBLIC.
+- The same list of operations now applies inside and outside the schema, with MAINTAIN from PostgreSQL 17 on.
+- **Equivalent omission closed:** a privilege for PUBLIC on one of the server's own relations or columns beyond what the server set up itself.
+
+**Limit.** Only relations, columns and sequences of this database were added. This is not an audit of the cluster.
+
+**Evidence.** `C13PrivilegesIT`, `a97_04_...`; unchanged `a95_04_...`, `c13_20` to `c13_23` and the `*RuntimeRoleIT` suites.
 
 **Status.** OPEN pending focused independent confirmation and owner disposition.

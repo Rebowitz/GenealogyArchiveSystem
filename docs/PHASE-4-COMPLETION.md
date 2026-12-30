@@ -368,3 +368,10 @@ boundary. No schema change, no wider privilege, no operational use; the ordinary
 JDK 21): 791 unit tests pass. CI run `52667870098`, attempt 1: success on Linux and Windows × PostgreSQL 16 and 18, 1,898 tests per
 cell (791 unit, 1,107 integration), 0 failures, 0 skipped; none of the 1,863 before is missing, 35 added. The slowest cell took 59 of 75 minutes.
 Limits and details: `PHASE-4-GATE-C-CORRECTIONS.md`, 94-01 to 94-04 (OPEN). C13 stays NOT ACCEPTED; GAS-P4-004 stays OPEN.
+
+**Correction of the residuals of 94-01, 94-02 and 94-04 (Assignment 97).** Executable `f7909e8c7c1b8ac9c5e5944500847971fa175daf`. An exit goes on only while the launch artifacts,
+credential, units and LOGIN are observed to be as it left them; the receipts must form one succession of attempts and bindings that ends at the
+installation state; the privilege comparison covers sequences and every relation operation outside the schema. No schema change, no
+wider privilege, no operational use. Local (Windows 10, JDK 21): 791 unit tests pass.
+CI run `52686619269`, attempt 1: success on Linux and Windows × PostgreSQL 16 and 18, 1,916 tests per cell (791 unit, 1,125 integration), 0 failures, 0 skipped; none of the 1,898 before is missing, 18 added. The slowest cell took 53 of 75 minutes.
+Limits and details: `PHASE-4-GATE-C-CORRECTIONS.md`, Assignment 96 (94-01, 94-02, 94-04 OPEN; 94-03 CLOSED). C13 stays NOT ACCEPTED; GAS-P4-004 stays OPEN.

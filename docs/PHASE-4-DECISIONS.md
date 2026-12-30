@@ -1747,6 +1747,27 @@ preparation, empirical qualification, or expenditure.
 **Holds after this entry:** C1 to C12 ACCEPTED (exact scopes). C13, WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED. AU-9:
 NOT AUTHORIZED. WP2: HOLD. All D4-50B and D4-50D fail-closed routes remain in force.
 
+## Owner disposition (2026-12-29, D4-46 Assignment 97): Assignment 96 confirmation, 94-03 closed, restoration requirement
+
+The owner accepted Assignment 96 as completed independent confirmation work:
+`Gate-C-D4-46-Assignment-96-Focused-Independent-C13-Correction-Confirmation.md` (11,003 bytes, SHA-256
+`808e2764ee235bc457c70be8cc7bb8cfa838ff4cfd722340721f7b4912a3d773`), at the executable `9a7b7809bd8950696cdff9838f5216fc76180365`.
+
+- **94-03: CLOSED.** GAS-P4-004 stays OPEN.
+- **94-01, 94-02 and 94-04: OPEN** for their residual components. The components that were independently found resolved are preserved.
+- **C13 acceptance stays withheld.** One bounded consolidated correction of the three residuals is authorized; one focused independent confirmation is then to be
+  recommended. No comprehensive C13 review and no automatic further correction cycle is authorized.
+- **Requirement after a whole-server restoration (adopted).** Following any whole-server restoration, keep runtime excluded, invalidate pending exit authority and undertake full
+  maintenance and validation before service admission. This is accepted within the trusted-administration boundary. Automatic detection of
+  an indistinguishable physical restoration is neither required nor claimed. It does not replace the ordinary verification of an interrupted exit.
+
+**Not released:** relaxation of a governing requirement, expansion of the OD-6 privileges, reopening of C1 to C12 or 94-03, real maintenance-host integration or activation, product
+control-schema migration, maintenance, admission or rebinding of a real archive, operational deployment, Group 7, formal Gate B execution,
+persistent preparation, empirical qualification, or expenditure.
+
+**Holds after this entry:** C1 to C12 ACCEPTED (exact scopes). C13, WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED. AU-9:
+NOT AUTHORIZED. WP2: HOLD. All D4-50B and D4-50D fail-closed routes remain in force.
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 
