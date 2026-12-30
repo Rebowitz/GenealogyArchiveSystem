@@ -29,14 +29,15 @@ id -u "$APP_USER" >/dev/null 2>&1 && [ -d "$ETC" ] || refuse "there is no instal
 
 # The actions below concern fixed units and paths. That they are those of the maintained installation is asked of systemd.
 observe_targets() {
-  local unit start
+  local unit start command
   [ "$(realpath -m "$1")" = "$(realpath -m "$JAR")" ] || refuse "the application $1 is not the one of this host's units, $JAR"
   [ "$(realpath -m "$2")" = "$(realpath -m "$ETC/installation.yml")" ] || refuse "the configuration $2 is not the one of this host's units"
   for unit in $UNITS; do
     [ "$(systemctl show -p LoadState --value "$unit")" = loaded ] || refuse "$unit is not installed"
     start="$(systemctl show -p ExecStart --value "$unit")"
     [ "$(grep -o 'argv\[\]=' <<<"$start" | wc -l)" = 1 ] || refuse "$unit does not start exactly one command"
-    case "$start" in *" -jar $JAR ${unit##*-} ;"*) ;; *) refuse "$unit does not run $JAR: $start" ;; esac
+    case "$unit" in *-web) command=serve ;; *) command=worker ;; esac
+    case "$start" in *" -jar $JAR $command ;"*) ;; *) refuse "$unit does not run $JAR: $start" ;; esac
     case " $(systemctl show -p Environment --value "$unit") " in
       *" GAS_CONFIG=$ETC/installation.yml "*) ;; *) refuse "$unit has another configuration" ;; esac
     [ "$(systemctl show -p User --value "$unit")" = "$APP_USER" ] || refuse "$unit runs as another account"

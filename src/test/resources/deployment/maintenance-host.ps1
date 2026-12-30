@@ -47,7 +47,7 @@ function Show-Targets {
         if ([IO.Path]::GetDirectoryName($wrapper) -ne [IO.Path]::GetFullPath($AppDir).TrimEnd('\')) { throw "Refused: $id runs $command, not from $AppDir" }
         [xml]$xml = Get-Content -LiteralPath ([IO.Path]::ChangeExtension($wrapper, '.xml')) -Raw
         $arguments = "$($xml.service.arguments) "
-        $kind = $id.Substring('GenealogyArchive'.Length).ToLowerInvariant()
+        $kind = if ($id -eq 'GenealogyArchiveWeb') { 'serve' } else { 'worker' }
         if ($xml.service.id -ne $id -or -not $arguments.EndsWith(" -jar `"$Jar`" $kind --config=`"$Config`" ", [StringComparison]::OrdinalIgnoreCase)) {
             throw "Refused: $id does not run $Jar with $Config`: $arguments"
         }
