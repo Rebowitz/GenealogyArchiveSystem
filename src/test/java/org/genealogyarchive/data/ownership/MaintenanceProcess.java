@@ -104,6 +104,13 @@ final class MaintenanceProcess implements AutoCloseable {
             /** What earlier processes noted; read only once no other can add to it. */
             private void load() {
                 try {
+                    // What earlier processes did to the synthetic host is still there.
+                    Path found = state.resolve("actual");
+                    if (Files.exists(found)) {
+                        for (String line : Files.readAllLines(found)) {
+                            actual.put(line.substring(0, line.indexOf('=')), line.substring(line.indexOf('=') + 1));
+                        }
+                    }
                     Path ready = state.resolve("exit");
                     if (Files.exists(ready)) {
                         try (var in = new java.io.ObjectInputStream(Files.newInputStream(ready))) {
@@ -117,6 +124,12 @@ final class MaintenanceProcess implements AutoCloseable {
                 } catch (IOException | ClassNotFoundException e) {
                     throw new IllegalStateException(e);
                 }
+            }
+
+            @Override
+            void effect(String what, String value) {
+                super.effect(what, value);
+                write(state.resolve("actual"), what + "=" + value + "\n");
             }
 
             private void store() {

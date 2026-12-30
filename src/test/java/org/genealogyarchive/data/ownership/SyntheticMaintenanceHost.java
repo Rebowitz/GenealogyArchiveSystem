@@ -38,6 +38,10 @@ class SyntheticMaintenanceHost implements MaintenanceHost {
     String recordHeldBy;
     final Map<UUID, Attempted> transitions = new HashMap<>();
     Exit exit;
+    /** What is really there now, whatever was noted: "units", "artifacts" and "credential". A test may change it. */
+    final Map<String, String> actual = new HashMap<>(Map.of("units", "enabled"));
+    /** Those of them that cannot be read. */
+    final Set<String> unreadable = new HashSet<>();
     /** Runs before each change of the exit's record, which is not among the {@link #calls}. */
     java.util.function.Consumer<String> beforeNote = name -> { };
     /** Actions, in order; reads are not listed. */
@@ -58,7 +62,35 @@ class SyntheticMaintenanceHost implements MaintenanceHost {
         beforeNote = name -> { };
         executable = "synthetic executable 1";
         recordHeldBy = null;
+        unreadable.clear();
         calls.clear();
+    }
+
+    /** The effect of an action on the host. */
+    void effect(String what, String value) {
+        actual.put(what, value);
+    }
+
+    private Optional<String> problem(String what, String expected) {
+        if (unreadable.contains(what)) {
+            return Optional.of("the " + what + " cannot be read");
+        }
+        return expected.equals(actual.get(what)) ? Optional.empty() : Optional.of("the " + what + " found: " + actual.get(what));
+    }
+
+    @Override
+    public Optional<String> freezeProblem() {
+        return problem("units", "frozen");
+    }
+
+    @Override
+    public Optional<String> launchArtifactsProblem() {
+        return problem("artifacts", executable);
+    }
+
+    @Override
+    public Optional<String> runtimeCredentialProblem() {
+        return problem("credential", "runtime role");
     }
 
     private void act(String name) {
@@ -128,6 +160,7 @@ class SyntheticMaintenanceHost implements MaintenanceHost {
     @Override
     public String freeze() {
         act("freeze");
+        effect("units", "frozen");
         return freezeStatement;
     }
 
@@ -190,15 +223,18 @@ class SyntheticMaintenanceHost implements MaintenanceHost {
     @Override
     public void installLaunchArtifacts() {
         act("installLaunchArtifacts");
+        effect("artifacts", executable);
     }
 
     @Override
     public void configureRuntimeCredential() {
         act("configureRuntimeCredential");
+        effect("credential", "runtime role");
     }
 
     @Override
     public void unfreeze() {
         act("unfreeze");
+        effect("units", "enabled");
     }
 }

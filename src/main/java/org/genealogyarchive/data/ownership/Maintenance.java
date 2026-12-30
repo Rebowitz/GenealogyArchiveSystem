@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -665,6 +666,7 @@ public final class Maintenance {
         MaintenanceHost.Configuration configured = configuration();
         List<String> problems = new ArrayList<>(new PostMigrationValidator(sessions, migrator(Map.of())).validate());
         grants.privilegeProblems().forEach(p -> problems.add("Privileges: " + p));
+        evidence.problems(state.texts(), archive(), host::recordedTransition).forEach(p -> problems.add("Maintenance receipts: " + p));
         if (grants.loginAllowed()) {
             problems.add("The runtime role is open");
         }
@@ -702,7 +704,8 @@ public final class Maintenance {
     /**
      * Completes X-3 if it was interrupted (s.6.6): only the exit that this host noted for exactly the READY receipt the database
      * has, and only by the target it was validated for. The validation is not repeated, READY is not written again, and an action
-     * that is noted as done is not repeated. In every other case, complete maintenance is needed.
+     * that is noted as done is not repeated if its result is observed to be still there. In every other case, complete
+     * maintenance is needed: whoever changed a result meanwhile, it is not put back here.
      */
     public void reopen() {
         host.holdRecord();
@@ -718,9 +721,6 @@ public final class Maintenance {
         reopening(Reopening.CREDENTIAL, host::configureRuntimeCredential);
         reopening(Reopening.LOGIN, this::openRuntimeRole);
         requireReopenable();
-        if (!grants.loginAllowed()) {
-            throw new MaintenanceRefused("The runtime role was closed again after this exit had opened it; repeat the maintenance");
-        }
         host.unfreeze();
         host.closeExit();
     }
@@ -771,7 +771,40 @@ public final class Maintenance {
                 + " complete maintenance is needed", problems);
         requireAgreement(s, archive());
         refuseIfAny("The roles or privileges are not those adopted", grants.privilegeProblems());
+        requireResults(exit.done());
         return exit;
+    }
+
+    /**
+     * s.6.6: a note that an action was done says nothing about now. Everything the next action relies on is observed again, before
+     * each of them and, for the opening of the role, in the transaction that opens it.
+     */
+    private void requireResults(Set<Reopening> done) {
+        List<String> problems = new ArrayList<>();
+        for (Reopening action : Reopening.values()) {
+            if (!done.contains(action)) {
+                // They are done in their order, so nothing later can have been noted.
+                done.stream().filter(later -> later.compareTo(action) > 0).forEach(later -> problems.add(later + " is noted as done, but not " + action));
+                continue;
+            }
+            switch (action) {
+                case ARTIFACTS -> host.launchArtifactsProblem().ifPresent(p -> problems.add("the launch artifacts: " + p));
+                case CREDENTIAL -> host.runtimeCredentialProblem().ifPresent(p -> problems.add("the runtime credential: " + p));
+                case LOGIN -> {
+                    if (!grants.loginAllowed()) {
+                        problems.add("the runtime role was closed again");
+                    }
+                }
+            }
+        }
+        if (!done.contains(Reopening.LOGIN)) {
+            // Afterwards the last action may have begun, and the units may be in either state.
+            host.freezeProblem().ifPresent(p -> problems.add("the freeze: " + p));
+            if (!done.contains(Reopening.CREDENTIAL) && grants.loginAllowed()) {
+                problems.add("the runtime role is open, although this exit had not come to that");
+            }
+        }
+        refuseIfAny("What this exit had done is no longer established; repeat the maintenance", problems);
     }
 
     // ---- helpers -----------------------------------------------------------------------------------------------------------------

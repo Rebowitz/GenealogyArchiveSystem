@@ -148,6 +148,7 @@ final class AdoptedGrants {
                 + " 'pg_authid'::regclass AND refobjid = CAST('" + runtime + "' AS regrole) AND deptype = 'o'"));
         // Privileges by relation and column, as they take effect, whatever they come from.
         boolean maintain = jdbc.sql("SELECT current_setting('server_version_num')::int >= 170000").query(Boolean.class).single();
+        String relationPrivileges = "SELECT INSERT UPDATE DELETE TRUNCATE REFERENCES TRIGGER" + (maintain ? " MAINTAIN" : "");
         Map<String, Set<String>> actual = new TreeMap<>();
         jdbc.sql("""
                 SELECT c.relname, x.p FROM pg_class c CROSS JOIN unnest(string_to_array(:privileges, ' ')) x(p)
@@ -159,7 +160,7 @@ final class AdoptedGrants {
                  CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'REFERENCES']) x(p)
                  WHERE c.relnamespace = 'gas'::regnamespace AND c.relkind IN ('r', 'v', 'm', 'p', 'f')
                    AND has_column_privilege(:r, c.oid, a.attnum, x.p) AND NOT has_table_privilege(:r, c.oid, x.p)
-                """).param("r", runtime).param("privileges", "SELECT INSERT UPDATE DELETE TRUNCATE REFERENCES TRIGGER" + (maintain ? " MAINTAIN" : ""))
+                """).param("r", runtime).param("privileges", relationPrivileges)
                 .query((rs, n) -> actual.computeIfAbsent(rs.getString(1), t -> new TreeSet<>()).add(rs.getString(2))).list();
         Map<String, Set<String>> expected = new TreeMap<>();
         TABLES.forEach((t, privileges) -> expected.put(t, new TreeSet<>(List.of(privileges.split(", ")))));
@@ -209,10 +210,26 @@ final class AdoptedGrants {
                 UNION ALL SELECT 'access to ' || c.oid::regclass FROM pg_class c
                            WHERE c.oid >= 16384 AND c.relkind IN ('r', 'v', 'm', 'p', 'f') AND c.relnamespace <> 'gas'::regnamespace
                              AND c.relnamespace <> 'pg_toast'::regnamespace
-                             AND (has_table_privilege(:r, c.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+                             AND (has_table_privilege(:r, c.oid, replace(:privileges, ' ', ', '))
                                   OR has_any_column_privilege(:r, c.oid, 'SELECT, INSERT, UPDATE, REFERENCES'))
+                UNION ALL SELECT 'access to sequence ' || c.oid::regclass FROM pg_class c
+                           WHERE c.oid >= 16384 AND c.relnamespace <> 'gas'::regnamespace
+                             -- In this order; asked about anything but a sequence, the function fails.
+                             AND CASE WHEN c.relkind = 'S' THEN has_sequence_privilege(:r, c.oid, 'USAGE, SELECT, UPDATE') ELSE false END
+                -- The server's own relations: what everyone may do there beyond what the server set up itself. It keeps no record
+                -- of that for the information schema, whose views everyone may read; they show each role only what is its own.
+                UNION ALL SELECT x.privilege_type || ' for everyone on ' || o.id::regclass
+                            FROM (SELECT oid AS id, 0 AS part, relacl AS acl FROM pg_class
+                                  UNION ALL SELECT attrelid, attnum, attacl FROM pg_attribute WHERE attacl IS NOT NULL) o
+                           CROSS JOIN LATERAL aclexplode(o.acl) x
+                           WHERE o.id < 16384 AND x.grantee = 0 AND NOT (x.privilege_type = 'SELECT' AND o.part = 0
+                                 AND EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = o.id AND c.relnamespace = 'information_schema'::regnamespace))
+                             AND NOT EXISTS (
+                                 SELECT 1 FROM pg_init_privs i CROSS JOIN LATERAL aclexplode(i.initprivs) y
+                                  WHERE i.classoid = 'pg_class'::regclass AND i.objoid = o.id AND i.objsubid = o.part
+                                    AND y.grantee = 0 AND y.privilege_type = x.privilege_type)
                 UNION ALL SELECT 'server parameter ' || parname FROM pg_parameter_acl WHERE has_parameter_privilege(:r, parname, 'SET, ALTER SYSTEM')
-                """).param("r", runtime).query(String.class).list());
+                """).param("r", runtime).param("privileges", relationPrivileges).query(String.class).list());
         expect(p, "routines outside the schema that give the runtime role other rights", List.of(), jdbc.sql("""
                 SELECT f.oid::regprocedure::text FROM pg_proc f
                  WHERE f.oid >= 16384 AND f.prosecdef AND f.pronamespace <> 'gas'::regnamespace AND has_function_privilege(:r, f.oid, 'EXECUTE')

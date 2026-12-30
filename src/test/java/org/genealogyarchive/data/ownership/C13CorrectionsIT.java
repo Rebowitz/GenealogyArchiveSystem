@@ -21,8 +21,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Findings 94-01 and 94-02 (D4-46 Assignment 95), as their schedules look from outside. Only what the reviewed implementation
- * had as well is used here, so that this class can be run against it and shows there what was wrong.
+ * Findings 94-01 and 94-02 (D4-46 Assignments 95 and 97), as their schedules look from outside. Only what the reviewed
+ * implementation had as well is used here, so that this class can be run against it and shows there what was wrong.
  */
 class C13CorrectionsIT {
 
@@ -122,6 +122,201 @@ class C13CorrectionsIT {
         assertThat(h.runtimeOpen()).isFalse();
         h.run(new Maintain());
         assertThat(h.runtimeOpen()).isTrue();
+    }
+
+    /** What was noted as done is no longer so, or cannot be read: whoever changed it, the exit goes no further. */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "configureRuntimeCredential      | artifacts  | another build",
+            "commit opening the runtime role | artifacts  | another build",
+            "commit opening the runtime role | artifacts  | unreadable",
+            "commit opening the runtime role | credential | former role",
+            "commit opening the runtime role | credential | unreadable",
+            "commit opening the runtime role | units      | enabled",
+            "commit opening the runtime role | units      | unreadable",
+            "unfreeze                        | artifacts  | another build",
+            "unfreeze                        | artifacts  | unreadable",
+            "unfreeze                        | credential | former role",
+            "unfreeze                        | credential | unreadable"})
+    void a97_01_anEarlierResultThatNoLongerHoldsStopsTheExit(String at, String what, String change) {
+        h = C13Harness.ready();
+        killAt(at, new Maintain());
+        List<String> receipts = h.receipts();
+        boolean open = h.runtimeOpen();
+        assertThat(open).isEqualTo(at.equals("unfreeze"));
+        String before = h.host.actual.get(what);
+        if (change.equals("unreadable")) {
+            h.host.unreadable.add(what);
+        } else {
+            h.host.actual.put(what, change);
+        }
+
+        assertThatThrownBy(() -> h.reopen()).isInstanceOf(MaintenanceRefused.class).hasMessageContaining("no longer established").hasMessageContaining(what);
+        assertThat(h.host.calls).as("nothing is done on the host").isEmpty();
+        assertThat(h.runtimeOpen()).isEqualTo(open);
+        assertThat(h.receipts()).isEqualTo(receipts);
+
+        // With the results as they were, the same exit is completed, and only what was left of it is done.
+        h.host.unreadable.clear();
+        h.host.actual.put(what, before);
+        h.reopen();
+        assertThat(h.host.calls).doesNotContain("installLaunchArtifacts", "commit READY").endsWith("unfreeze");
+        assertThat(h.runtimeOpen()).isTrue();
+        assertThat(h.receipts()).as("READY is not written again").isEqualTo(receipts).containsExactly("ENTER_OFFLINE", "READY");
+    }
+
+    /** The same within one uninterrupted run, and complete maintenance as the way out. */
+    @Test
+    void a97_01_aResultThatChangesWhileTheExitGoesOnStopsIt() {
+        h = C13Harness.ready();
+        for (String at : List.of("configureRuntimeCredential", "commit opening the runtime role")) {
+            h.host.before = name -> {
+                if (name.equals(at)) {
+                    h.host.actual.put("artifacts", "another build");
+                }
+            };
+            h.host.calls.clear();
+            assertThatThrownBy(() -> h.run(new Maintain())).as(at).isInstanceOf(MaintenanceRefused.class).hasMessageContaining("another build");
+            assertThat(h.host.calls).endsWith(at).doesNotContain("unfreeze");
+            assertThat(h.runtimeOpen()).isEqualTo(at.startsWith("commit"));
+            assertThat(h.host.actual).containsEntry("units", "frozen");
+        }
+        h.host.before = name -> { };
+        h.run(new Maintain());
+        assertThat(h.host.actual).containsEntry("units", "enabled").containsEntry("artifacts", h.host.executable);
+        assertThat(h.runtimeOpen()).isTrue();
+    }
+
+    // ---- 94-02: one succession of attempts and bindings ------------------------------------------------------------------------
+
+    private static final String PRESENT = "(SELECT maintenance_attempt_id FROM gas.installation_state)";
+    private static final String FORMER = "(SELECT old_attempt_id FROM gas.maintenance_receipt WHERE kind = 'ENTER_OFFLINE' AND attempt_id = " + PRESENT + ")";
+    private static final String FIRST = "(SELECT attempt_id FROM gas.maintenance_receipt WHERE kind = 'SEED')";
+
+    /** Each damage by itself, refused before any effect, and undone. */
+    private void eachIsRefused(List<String> damages, Runnable attempt) {
+        for (String damage : damages) {
+            tamper("CREATE TABLE public.receipts AS SELECT * FROM gas.maintenance_receipt", "CREATE TABLE public.state AS SELECT * FROM gas.installation_state");
+            tamper(damage);
+            String mode = h.mode();
+            boolean open = h.runtimeOpen();
+            h.host.calls.clear();
+            assertThatThrownBy(attempt::run).as(damage).isInstanceOf(MaintenanceRefused.class).hasMessageContaining("Contradictory evidence");
+            assertThat(h.host.calls).as("before any effect: " + damage).isEmpty();
+            assertThat(h.mode()).isEqualTo(mode);
+            assertThat(h.runtimeOpen()).isEqualTo(open);
+            tamper("DELETE FROM gas.maintenance_receipt", "INSERT INTO gas.maintenance_receipt SELECT * FROM public.receipts",
+                    "DELETE FROM gas.installation_state", "INSERT INTO gas.installation_state SELECT * FROM public.state");
+            h.sql.sql("DROP TABLE public.receipts, public.state").update();
+        }
+    }
+
+    private static String receiptLike(String which, String values) {
+        return "INSERT INTO gas.maintenance_receipt SELECT (jsonb_populate_record(r, jsonb_build_object('receipt_id', gen_random_uuid(), " + values
+                + "))).* FROM gas.maintenance_receipt r WHERE " + which;
+    }
+
+    @Test
+    void a97_02_everyAttemptFollowsFromTheCompletedOneBeforeIt() {
+        h = C13Harness.ready();
+        h.run(new Maintain());
+        String successor = "kind = 'ENTER_OFFLINE' AND attempt_id = " + PRESENT;
+        List<String> broken = List.of(
+                "DELETE FROM gas.maintenance_receipt WHERE kind = 'READY' AND attempt_id = " + FORMER,
+                "DELETE FROM gas.maintenance_receipt WHERE kind = 'READY' AND attempt_id = " + FIRST,
+                receiptLike(successor, "'attempt_id', gen_random_uuid()"));
+        killAt("installLaunchArtifacts", new Maintain());
+        eachIsRefused(broken, () -> h.reopen());
+        // READY itself: its receipt, its report and its attempt are those the receipts lead to.
+        eachIsRefused(List.of(broken.get(0), broken.get(2),
+                "DELETE FROM gas.maintenance_receipt WHERE kind = 'READY' AND attempt_id = " + PRESENT,
+                "UPDATE gas.installation_state SET ready_report_digest = decode(repeat('ab', 32), 'hex')",
+                "UPDATE gas.installation_state SET (maintenance_attempt_id, ready_report_digest) = (SELECT attempt_id, ready_report_digest"
+                        + " FROM gas.maintenance_receipt WHERE kind = 'READY' AND attempt_id = " + FORMER + ")"), () -> h.run(new Maintain()));
+        h.reopen();
+
+        killAt("keepReport", new Maintain());
+        eachIsRefused(List.of(broken.get(0), broken.get(1), broken.get(2),
+                // Two attempts began by leaving the same READY, and the one that was left last has no successor.
+                "UPDATE gas.maintenance_receipt SET old_attempt_id = " + FIRST + " WHERE " + successor), () -> {
+            // Without notes of the former one, as after a rebinding: the receipts themselves have to show it.
+            h.host.transitions.clear();
+            h.run(new Maintain());
+        });
+        h.run(new Maintain());
+        assertThat(h.receipts()).containsExactly("ENTER_OFFLINE", "READY", "ENTER_OFFLINE", "READY", "ENTER_OFFLINE", "READY");
+        assertThat(h.runtimeOpen()).isTrue();
+    }
+
+    @Test
+    void a97_02_theBindingIsWhereTheRebindingsLead() {
+        h = C13Harness.ready();
+        String id = h.host.installationId;
+        List<String> hosts = List.of(h.host.hostId, "host-2-" + UUID.randomUUID(), "host-3-" + UUID.randomUUID(), "host-4-" + UUID.randomUUID());
+        // Without the former host's notes throughout, and twice within one attempt that was moved on before it was complete.
+        for (int to = 1; to < hosts.size(); to++) {
+            h.host.transitions.clear();
+            h.host.hostId = hosts.get(to);
+            Rebind rebind = new Rebind(id, hosts.get(to - 1), "former host is off", "restored together");
+            if (to == 2) {
+                killAt("keepReport", rebind);
+            } else {
+                h.run(rebind);
+            }
+        }
+        assertThat(h.receipts()).containsExactly("ENTER_OFFLINE", "REBIND", "READY", "ENTER_OFFLINE", "REBIND", "REBIND", "READY");
+        h.host.transitions.clear();
+        h.run(new Maintain());
+
+        String rebinding = "kind = 'REBIND' AND new_host_id = '" + hosts.get(3) + "'";
+        h.host.transitions.clear();
+        eachIsRefused(List.of(
+                "DELETE FROM gas.maintenance_receipt WHERE kind = 'REBIND' AND new_host_id = '" + hosts.get(1) + "'",
+                "UPDATE gas.maintenance_receipt SET old_host_id = '" + hosts.get(1) + "' WHERE " + rebinding,
+                receiptLike(rebinding, "'old_host_id', 'a host never bound'")), () -> h.run(new Maintain()));
+        // Bound once, but no longer: what a stale copy of the state, or a hand, would claim.
+        for (String former : hosts.subList(0, 3)) {
+            h.host.hostId = former;
+            eachIsRefused(List.of("UPDATE gas.installation_state SET host_id = '" + former + "'"), () -> h.run(new Maintain()));
+        }
+        h.host.hostId = hosts.get(3);
+        h.host.transitions.clear();
+        h.run(new Maintain());
+        assertThat(h.runtimeOpen()).isTrue();
+    }
+
+    /** What contradicts itself only after the last look under exclusion still prevents READY. */
+    @Test
+    void a97_02_theReceiptsAreExaminedAgainBeforeReady() {
+        h = C13Harness.ready();
+        String host = h.host.hostId;
+        h.host.hostId = "host-" + UUID.randomUUID();
+        h.host.before = name -> {
+            if (name.equals("commit REBIND")) {
+                tamper("DELETE FROM gas.maintenance_receipt WHERE kind = 'READY'");
+            }
+        };
+        assertThatThrownBy(() -> h.run(new Rebind(h.host.installationId, host, "former host is off", "restored together")))
+                .isInstanceOf(MaintenanceRefused.class).hasMessageContaining("stays OFFLINE").hasMessageContaining("READY receipts");
+        assertThat(h.mode()).isEqualTo("OFFLINE");
+        assertThat(h.runtimeOpen()).isFalse();
+        assertThat(h.host.calls).doesNotContain("commit READY", "installLaunchArtifacts", "unfreeze");
+    }
+
+    /** A later checkpoint belongs to the same or a later attempt. */
+    @Test
+    void a97_02_checkpointsFollowTheOrderOfTheAttempts() {
+        own = C13Harness.fresh();
+        h = own;
+        h.run(new Bootstrap("Test Archive"));
+        h.run(new Maintain(), LATER);
+        String later = "INSERT INTO gas.flyway_schema_history SELECT (jsonb_populate_record(f, jsonb_build_object('version', '0028', 'installed_rank',"
+                + " f.installed_rank + 1))).* FROM gas.flyway_schema_history f WHERE version = '0027'";
+        tamper(later, receiptLike("kind = 'MIGRATED'", "'attempt_id', " + FIRST + ", 'start_version', '0027', 'final_version', '0028'"));
+        Map<String, String> state = MaintenanceEvidence.texts(h.sql.sql("SELECT mode, installation_id, host_id, maintenance_attempt_id, ready_report_digest"
+                + " FROM gas.installation_state").query().singleRow());
+        assertThat(new MaintenanceEvidence(h.sql).problems(state, java.util.Optional.of(h.host.expectedArchiveId), id -> java.util.Optional.empty()))
+                .singleElement().asString().contains("earlier attempt");
     }
 
     // ---- 94-02: outcome of a transition ---------------------------------------------------------------------------------------

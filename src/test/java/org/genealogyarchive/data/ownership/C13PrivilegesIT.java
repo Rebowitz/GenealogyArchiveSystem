@@ -203,6 +203,73 @@ class C13PrivilegesIT {
         assertThat(h.runtimeOpen()).isTrue();
     }
 
+    private boolean maintainIsSupported() {
+        return h.sql.sql("SELECT current_setting('server_version_num')::int >= 170000").query(Boolean.class).single();
+    }
+
+    /** Residual of finding 94-04: sequences and every operation on relations outside the schema, whoever was granted them. */
+    @Test
+    void a97_04_everyPrivilegeOnSequencesAndRelationsElsewhereIsFound() throws Exception {
+        String r = h.roles.runtimeRole();
+        dba("CREATE SEQUENCE public.outside; CREATE TABLE public.outside_table (a int)");
+        assertThat(problems()).as("they give the runtime role nothing").isEmpty();
+        Map<String, String> departures = new LinkedHashMap<>();
+        List<String> granted = new java.util.ArrayList<>(List.of("UPDATE ON SEQUENCE public.outside", "SELECT ON SEQUENCE public.outside",
+                "USAGE ON SEQUENCE public.outside", "TRUNCATE ON public.outside_table", "UPDATE (a) ON public.outside_table",
+                "UPDATE ON pg_catalog.pg_proc", "SELECT (rolpassword) ON pg_catalog.pg_authid"));
+        if (maintainIsSupported()) {
+            granted.addAll(List.of("MAINTAIN ON public.outside_table", "MAINTAIN ON gas.citation", "MAINTAIN ON pg_catalog.pg_proc"));
+        }
+        for (String g : granted) {
+            for (String to : List.of("PUBLIC", r)) {
+                departures.put("GRANT " + g + " TO " + to, "REVOKE " + g + " FROM " + to);
+            }
+        }
+        eachIsFound(departures);
+        // It is real: the names and privileges adopted for the schema are all unchanged, and the runtime role sets the sequence.
+        dba("GRANT UPDATE ON SEQUENCE public.outside TO PUBLIC");
+        try (Connection c = h.connectAsRuntime(); var s = c.createStatement()) {
+            s.execute("SELECT setval('public.outside', 42)");
+        }
+        assertThat(problems()).singleElement().asString().contains("access to sequence").contains("outside");
+        dba("DROP SEQUENCE public.outside; DROP TABLE public.outside_table");
+        assertThat(problems()).isEmpty();
+    }
+
+    @Test
+    void a97_04_theyPreventReadyAndReopening() {
+        Map<String, String> external = new LinkedHashMap<>();
+        external.put("CREATE SEQUENCE public.outside; GRANT UPDATE ON SEQUENCE public.outside TO PUBLIC", "DROP SEQUENCE public.outside");
+        if (maintainIsSupported()) {
+            external.put("CREATE TABLE public.outside (a int); GRANT MAINTAIN ON public.outside TO PUBLIC", "DROP TABLE public.outside");
+        }
+        for (var e : external.entrySet()) {
+            dba(e.getKey());
+            h.host.calls.clear();
+            assertThatThrownBy(() -> h.run(new Maintain())).as(e.getKey()).isInstanceOf(MaintenanceRefused.class).hasMessageContaining("outside");
+            assertThat(h.mode()).isEqualTo("OFFLINE");
+            assertThat(h.runtimeOpen()).isFalse();
+            assertThat(h.host.calls).doesNotContain("commit READY", "unfreeze");
+            dba(e.getValue());
+
+            h.host.before = name -> {
+                if (name.equals("commit opening the runtime role")) {
+                    throw new SyntheticMaintenanceHost.Killed(name);
+                }
+            };
+            assertThatThrownBy(() -> h.run(new Maintain())).isInstanceOf(SyntheticMaintenanceHost.Killed.class);
+            h.host.before = name -> { };
+            h.host.calls.clear();
+            dba(e.getKey());
+            assertThatThrownBy(() -> h.reopen()).as(e.getKey()).isInstanceOf(MaintenanceRefused.class).hasMessageContaining("outside");
+            assertThat(h.host.calls).isEmpty();
+            assertThat(h.runtimeOpen()).isFalse();
+            dba(e.getValue());
+            h.reopen();
+            assertThat(h.runtimeOpen()).isTrue();
+        }
+    }
+
     @Test
     void c13_22_maintenanceRestoresTheAdoptedPrivilegesAndRefusesOtherRoles() {
         String r = h.roles.runtimeRole();

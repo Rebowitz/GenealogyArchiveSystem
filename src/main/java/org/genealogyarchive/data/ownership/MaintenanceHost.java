@@ -48,7 +48,7 @@ public interface MaintenanceHost {
      * An exit that was begun and is not known to have been finished.
      *
      * @param ready the READY transition it follows; that this committed must still be established
-     * @param done  the actions noted as done
+     * @param done  the actions noted as done; that a result is still there must be observed again before it is relied on
      */
     record Exit(Attempted ready, Set<Reopening> done) {
         public Exit {
@@ -77,6 +77,12 @@ public interface MaintenanceHost {
 
     /** M-2: keeps every service and supported launch path from starting, across a restart of the host. */
     String freeze();
+
+    /**
+     * Looks at the units and launch paths as they are now: why the freeze is not established to be in force; empty if it is. What
+     * {@link #freeze} did or said earlier does not answer this.
+     */
+    Optional<String> freezeProblem();
 
     /**
      * M-4: the services have ended, legacy processes and former hosts are verified to be excluded, and this process holds the
@@ -137,6 +143,18 @@ public interface MaintenanceHost {
 
     /** X-3 (b): the services' configuration names the runtime role's credential, and no other. */
     void configureRuntimeCredential();
+
+    /**
+     * Looks at the installed launch artifacts as they are now (s.6.6): why they are not established to be exactly those of
+     * {@link #executable}; empty if they are. That they were installed earlier does not answer this.
+     */
+    Optional<String> launchArtifactsProblem();
+
+    /**
+     * Looks at the services' configuration as it is now (s.6.6): why it is not established to name the runtime role's credential, and
+     * no other; empty if it does. No secret is part of the answer.
+     */
+    Optional<String> runtimeCredentialProblem();
 
     /** X-3 (d): ends the freeze. The services can take the fence once this process has ended. */
     void unfreeze();
