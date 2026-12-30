@@ -235,7 +235,6 @@ sql -1 -c "SET gas_provision.admin = 'gas_test_service_admin'; SET gas_provision
   -f src/test/resources/deployment/provision-existing.sql
 for role in admin runtime; do
   (umask 077; openssl rand -hex 24 > "$ADMIN/$role-password")
-  echo "::add-mask::$(cat "$ADMIN/$role-password")"
   sql -c "ALTER ROLE gas_test_service_$role PASSWORD '$(cat "$ADMIN/$role-password")'"
 done
 PGPASSWORD="$GAS_TEST_DB_PASSWORD" "$GAS_PG_BIN/pg_dump" -h localhost -p "$GAS_PG_PORT" -U "$GAS_TEST_DB_USER" -Fc -f "$ADMIN/backup" "$DBNAME"

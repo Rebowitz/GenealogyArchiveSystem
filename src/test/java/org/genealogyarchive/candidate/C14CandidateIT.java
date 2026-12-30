@@ -68,7 +68,9 @@ class C14CandidateIT {
     }
 
     static UUID upload(WebSession s, String name, byte[] bytes) {
-        String batch = WebSession.location(s.submit("/files/upload", "/files/batches", Map.of())).replaceAll(".*/files/batches/([0-9a-f-]{36}).*", "$1");
+        HttpResponse<String> started = s.submit("/files/upload", "/files/batches", Map.of());
+        assertThat(started.statusCode()).as(started.body()).isEqualTo(302);
+        String batch = WebSession.location(started).replaceAll(".*/files/batches/([0-9a-f-]{36}).*", "$1");
         HttpResponse<String> put = s.put("/files/upload", "/files/batches/" + batch + "/items/one", Map.of("X-File-Name", name),
                 HttpRequest.BodyPublishers.ofByteArray(bytes));
         assertThat(put.statusCode()).as(put.body()).isEqualTo(200);

@@ -59,7 +59,7 @@ final class CandidateFixture implements AutoCloseable {
         etc = Files.createDirectories(dir.resolve("etc"));
         admin = Files.createDirectories(dir.resolve("admin"));
         storage = Files.createDirectories(dir.resolve("storage"));
-        staging = storage.resolve("staging");
+        staging = storage.resolve("staging"); // made by the product itself, closed to other accounts
         config = etc.resolve("installation.yml");
         application = Files.writeString(dir.resolve("application.jar"), "the application as it was before");
         target = Files.writeString(admin.resolve("target.jar"), "the application to install");
@@ -155,7 +155,7 @@ final class CandidateFixture implements AutoCloseable {
                 files:
                   stagingDirectory: '%s'
                   cacheDirectory: '%s'
-                """.formatted(db.url(), user, etc.resolve("db-password"), Files.createDirectories(staging),
+                """.formatted(db.url(), user, etc.resolve("db-password"), staging,
                 Files.createDirectories(storage.resolve("cache"))) + (root == null ? "" : "storageRoots:\n  '" + volume + "': '" + root + "'\n"));
         if (root != null) {
             Files.writeString(DisposableFixture.witness(root), token);

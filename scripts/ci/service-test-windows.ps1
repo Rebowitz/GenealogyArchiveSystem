@@ -310,7 +310,6 @@ Invoke-Sql -1 -c "SET gas_provision.admin = 'gas_test_service_admin'; SET gas_pr
     -f 'src\test\resources\deployment\provision-existing.sql' | Out-Null
 foreach ($role in 'admin', 'runtime') {
     $secret = -join ((1..48) | ForEach-Object { '{0:x}' -f (Get-Random -Maximum 16) })
-    Write-Output "::add-mask::$secret"
     Set-Content -Path "$Admin\$role-password" -Value $secret -NoNewline -Encoding ascii
     Invoke-Sql -c "ALTER ROLE gas_test_service_$role PASSWORD '$secret'" | Out-Null
 }

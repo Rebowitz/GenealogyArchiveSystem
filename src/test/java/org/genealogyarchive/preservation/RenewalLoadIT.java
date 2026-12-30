@@ -169,7 +169,7 @@ class RenewalLoadIT {
             Map<UUID, Double> gaps = gaps(dba, stalled, from);
             double free = gaps.entrySet().stream().filter(e -> !locked.contains(e.getKey())).mapToDouble(Map.Entry::getValue).max().orElseThrow();
             double busy = locked.stream().mapToDouble(gaps::get).max().orElse(0);
-            long passes = dba.sql("SELECT max(n) FROM (SELECT count(*) n FROM load.renewal WHERE operation_id IN (:s) AND NOT bytes AND at > :f GROUP BY operation_id) x")
+            long passes = dba.sql("SELECT coalesce(max(n), 0) FROM (SELECT count(*) n FROM load.renewal WHERE operation_id IN (:s) AND NOT bytes AND at > :f GROUP BY operation_id) x")
                     .param("s", stalled).param("f", from.atOffset(java.time.ZoneOffset.UTC)).query(Long.class).single();
             System.out.printf(java.util.Locale.ROOT, "RENEWAL load='%s' receivers=%d slow=%d stalled=%d locked=%d lockedFor=%ds readers=%d holders=%d pool=%d measured=%ds "
                             + "maxGapUnlocked=%.2fs maxGapLocked=%.2fs renewalsPerUpload<=%d grace=%ds%n", load.name, receivers, load.slow, load.stalled,
