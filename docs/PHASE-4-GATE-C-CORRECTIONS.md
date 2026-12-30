@@ -724,3 +724,126 @@ Report: `Gate-C-D4-46-Assignment-98-Focused-Independent-C13-Residual-Confirmatio
 `f7909e8c7c1b8ac9c5e5944500847971fa175daf`. Verdict: **ACCEPT — READY FOR OWNER C13 ACCEPTANCE CONSIDERATION**; all three residuals resolved, no new finding. Owner
 disposition (Assignment 99, 2026-12-30): accepted; **94-01, 94-02 and 94-04 CLOSED**; 94-03 stays CLOSED; C13 accepted at that commit. The
 limits of the evidence are recorded in `PHASE-4-DECISIONS.md`.
+
+## Assignment 100: consolidated independent review of C14 (integration)
+
+Report: `Gate-C-D4-46-Assignment-100-Consolidated-Independent-C14-Integration-Review.md` (15,724 bytes, SHA-256
+`5393711d6495e5b3363d6b7916cee9f0a4d3a2bfa68313b8925a3f62c9b46ad2`), at `b6295c3f97792c6d7c4dd1dc9ebdae8af30fd3d9`. Verdict: **CORRECTIONS
+REQUIRED — MATERIAL C14 DEFECT**. Owner disposition (D4-46 Assignment 101, 2026-12-30): accepted as completed review work; all four findings
+OPEN; one consolidated correction increment released. The finding text is the auditor's and is never altered.
+
+### 100-01
+
+**Finding (verbatim, Assignment 100):**
+
+**100-01 • An obsolete maintenance exit can regain authority.** AttemptRecord locks a protected file, chains and forces entries, checks the surviving sequence and trims incomplete tails. This detects interior damage but accepts an intact prefix. CREATE also cannot distinguish loss from first use by itself. Database receipts constrain transitions, not every local exit action. A missing local note need not contradict a committed receipt. Recording a backend session alone does not establish which local action completed.
+
+Consider a validated READY exit through LOGIN, unfreeze and CLOSED. Loss of CLOSED reconstitutes a pending exit. More seriously, a subsequent full entry invalidates the earlier exit and freezes services. Interrupt before login exclusion changes the database and lose the suffix back through the earlier CLOSED. READY, receipt, binding, target, credentials and login can all still agree. Maintenance.requireResults permits either unit state after LOGIN, and completeExit can unfreeze despite the intervening entry. An idempotent retry does not restore the missing authority. This differs from an unacknowledged torn append. Interior deletion tests and database-ahead checks do not cover it.
+
+Require independent durable corroboration of the current exit and its invalidation, or deny ambiguous continuation and require full maintenance. Verify missing file, valid-prefix rollback, torn close and intervening freeze alongside genuine resumable interruption. Do not replay READY. Whole-server restoration always invalidates continuation and requires full maintenance. This is an integrated §6.6 correctness gap, not a change to C13.
+
+**Builder response (Assignment 101).** `ExitWitness` (new), `AttemptRecord`; `Maintenance` is unchanged.
+- **Separate evidence.** One file beside the installation's settings, apart from the attempt record, holds one random value. It is replaced, durably, before
+  an exit begins and before one is ended. The exit in the record carries the value it began with.
+- **Authority.** An exit is taken up only if the file names the same one. Every complete entry ends the former exit there first, before the freeze, also if its
+  own record knows of no exit. A lost close, an earlier prefix, a torn close or a new record therefore gives no authority.
+- **Refusal.** Missing or different: "no exit is pending", nothing is changed, and complete maintenance is needed and possible.
+- **Kept.** A genuine interruption is taken up as before, and READY is not replayed.
+
+**Limit.** If both files are set back together, as by restoring the whole server, nothing here shows it. The standing rule applies: complete
+maintenance after such a restoration.
+
+**Evidence.** `C14CorrectionsIT.c14_09_...` and `c14_10_...`, `AttemptRecordTest` (three new). On the reviewed code the schedule of the finding (finished exit, new entry
+interrupted after the freeze and before the login is closed, record set back) ends with "DONE reopened". Interrupted only after the login was closed, the
+reviewed code refused too.
+
+**Status.** OPEN pending focused independent confirmation and owner disposition.
+
+### 100-02
+
+**Finding (verbatim, Assignment 100):**
+
+**100-02 • Disposable authority does not cover the installation.** Candidate.maintain calls holdRecord before DisposableFixture.require, so even a rejected target can see record creation or truncation. The gas_test_ name, database comment and matching sibling witnesses positively bind the configured volume roots. They do not bind the independent staging directory, administrator directory, installed application, service credentials or OS units. Scripted host actions operate on installed services. A disposable database and marked roots paired with a protected but unrelated installation can pass that check. Protection establishes who may modify a directory, not whether it is disposable. The actual administrative pool is also created afresh after the checked pool closes.
+
+Bind all effective mutable targets to the same disposable installation before mutation, including record access that can write. Carry the verified configuration through use or revalidate it. Demonstrate mixed-target refusal without file, role or service change on both platforms. No actual unrelated installation impact observed.
+
+**Builder response (Assignment 101).** `InstalledMaintenanceHost.admit` (new), `DisposableFixture`, `HostActions.observeTargets` (new), both host scripts.
+- **First.** Admission only looks. The attempt record is opened after it; every action that changes something refuses without it.
+- **What is bound to the database's token:** each storage root, staging, cache, and the directories of the settings, the fence, the attempt record, the application and
+  the services' password, each by a mark of its own beside the place where it really is (links and junctions are followed); and both roles, by their comment.
+- **Services.** systemd or Windows is asked what its units would really start; another application, configuration or account is refused. With these
+  arguments the scripts repeat that before every action.
+- **Through use.** Before each change on the host the configuration and all marks are examined again and have to be the same. Every
+  administrative connection is asked for the database's name, identity, server and token before it is given out.
+
+**Limits.** Between a check and the change after it, somebody with administrative rights could still replace something. The mark is for disposable
+fixtures; what stands in its place for a real installation is part of activation.
+
+**Evidence.** `C14CorrectionsIT.c14_11_...`, `MaintenanceTargetsIT`, and refusals in both installed-service tests, each followed by a check that nothing was changed. The
+reviewed code maintained an installation whose administrative directory carried another fixture's mark.
+
+**Status.** OPEN pending focused independent confirmation and owner disposition.
+
+### 100-03
+
+**Finding (verbatim, Assignment 100):**
+
+**100-03 • Maintenance executable identity is asserted by the target.** MaintenanceHost.executable requires identification of this executable by content. InstalledMaintenanceHost.executable hashes the configured target. Installation and later comparison use that same source. Running tool A with a different protected target B can therefore report B while applying A's corpus and logic. CI supplied the same candidate for both, which exercises only agreement. Establish the running package identity independently and require agreement with the authorized target and installed bytes through reopening. Refuse a different or replaced target before relying on it. No production corpus approval follows.
+
+**Builder response (Assignment 101).** `RunningExecutable` (new), `InstalledMaintenanceHost`.
+- **Identity** comes from where the running classes were loaded, not from a setting. The content is taken when the process begins, and the file has to be the same
+  whenever it is used. A process that does not run from one protected package file is refused.
+- **Agreement.** The authorized target has to be the same bytes, before anything is changed and at every later use, also when an exit is taken up. What is
+  installed is compared with it while it is copied, before it takes the application's place.
+
+**Limit.** The Java runtime and the operating system are trusted. No approval of a production corpus follows.
+
+**Evidence.** `C14CorrectionsIT.c14_12_...`, `RunningExecutableTest`, `MaintenanceTargetsIT`, and a different target in both installed-service tests. The reviewed code
+installed a target that was not the running package.
+
+**Status.** OPEN pending focused independent confirmation and owner disposition.
+
+### 100-04
+
+**Finding (verbatim, Assignment 100):**
+
+**100-04 • GAS-P4-046 remains open at small pool sizes.** InstallationConfigLoader accepts 1–100. EffectsInProgress reserves four but uses max(1, size − 4). Sizes 1–4 still admit one. At one, a receiving lock can pin the only connection while progress or completion needs another checkout. Timeouts and retained ownership are possible. Refuse receiving when the reserve cannot fit or require at least five for upload-enabled operation. Check 1, 4, 5 and default 10, mixed ingest/repair, refusal before insertion, fault release and uncertain cleanup.
+
+**Builder response (Assignment 101).** `EffectsInProgress.Receivers`, `CandidateRuntime`.
+- The capacity is the pool's size less four, and none below five. Such a pool refuses every upload and repair, before anything is recorded, and says that at
+  least five connections are needed.
+- There is one limit for each pool, however often services are made over it, for ingests and repairs together. A place is given back when the work ends, whether or
+  not its ownership is.
+
+**Limit.** The four connections are headroom of this process, no guarantee for any one use of them and none for other processes. With very small pools other
+work can wait for a second connection too, as in the ordinary product.
+
+**Evidence.** `ReceiversTest`; `RenewalLoadCandidateIT.receivingIsBoundedByThePool` with 1, 4, 5 and 10 connections, ingests and a repair together, failed uploads more often
+than there are places, and one that has to keep its ownership. The reviewed code admitted an upload with four connections, and with one ran into a
+connection timeout.
+
+**Status.** OPEN pending focused independent confirmation and owner disposition.
+
+### 53-01, GAS-P4-045 and GAS-P4-046 in Assignment 100
+
+**Independent determinations (verbatim, Assignment 100):**
+
+**53-01 — confirmed, correct before Gate C under owner direction.** Local 76.65 s is reported, 16.65 s beyond grace. Retained CI saturated gaps were 75.01, 75.02, 75.07 and 75.07 s. Twenty competing one-second database sleepers without pause against ten connections, two slow and six stalled receivers for 75 s, credibly demonstrate ordinary pool starvation. Server-side renewal observations include window edges and missing renewals. This establishes exposure, not executed abandonment. The test's delay threshold alone does not enforce grace. Short 45 s loads cannot establish a 60 s guarantee. Candidate contention used 12 connections and four rows held 30 s, not the saturated ordinary case.
+
+Use a bounded renewal-only checkout independent of ordinary demand, retaining single-row transactions, authority, containment and shutdown controls. That removes this checkout competition only. Check live stalled receivers beyond grace under saturation in both applicable paths, row waits accumulating across a pass, scheduling delay, unavailable database and recovery. Do not promise renewal during outage.
+
+**GAS-P4-045 — settle policy before Gate C, correct before activation.** Release through normal checked completion only after established failure with no outstanding request, uncertain commit or unresolved physical consequence and current ownership verified. Known durability failure is adverse even if the call ended. Preserve evidence and ownership until safe disposition. Unsettled requests require verified exclusion and settlement. Resolve uncertain commitment against authoritative transaction evidence where possible, otherwise retain and contain. Never infer clearance from error, elapsed time or a dead process. Existing supervised offline resolution suffices where it can establish safety. Otherwise remain blocked. No new recovery subsystem justified.
+
+**046 — retain policy subject to 100-04.** Unlike ordinary receiving, candidate uploads pin sessions. All 12 pinned can starve independent work. FileController and PreservationController reach IngestionService and RepairService through beginReceiving. Nonblocking acquisition precedes creation, failure returns the permit and Work.close releases once in finally. Permit return does not clear ownership. Candidate control holds eight of twelve, refuses the ninth without a row, checks readiness and renewal, then progress after release. Six of ten is a reasonable default. Four slots provide headroom, not guaranteed availability for concurrent progress, EDT, settlement, other clients or a second limiter sharing a pool.
+
+**Builder response to 53-01 (Assignment 101).** `DataSources.createForRenewals`, `CoreConfiguration`, `FileOperationRepository`, `CandidateRuntime`. Each process
+that receives uploads has one further connection, for renewals and nothing else, opened when first needed and closed with the process, in the ordinary product
+and in the candidate. The transaction of one row, the eligibility, the database's clock and the wait for a held row are unchanged. In the candidate it
+is subject to the same admission as every other connection. See the measurements in `PHASE-4-COMPLETION.md`.
+
+**Builder response to GAS-P4-045 and GAS-P4-046.** See `issues.md`; for 046 also 100-04 above.
+
+**Evidence.** `RenewalLoadIT` and `RenewalLoadCandidateIT`, `renewalsDoNotWaitForTheOrdinaryConnections` and `renewalsGoOnAfterTheDatabaseWasUnavailable`; for GAS-P4-045
+`EstablishedOutcomeIT`, `UncertainCommitCandidateIT` and `DestructionCandidateIT`.
+
+**Status.** All three OPEN pending focused independent confirmation and owner disposition.

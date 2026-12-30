@@ -629,7 +629,7 @@ Windows directory-flush limitation, and real storage qualification. Both compone
 |---|---|
 | Found | 2026-12-30, D4-46 Assignment 99 (builder, integrating C9 to C12 into the C14 candidate) |
 | Phase | Gate C candidate assembly (`OwnedOperationEffects`, test sources). The ordinary product is **not** affected |
-| Status | **OPEN**; needs an owner decision before activation. Nothing was changed |
+| Status | **OPEN**. Corrected in the candidate (D4-46 Assignment 101, below), pending independent confirmation and owner disposition |
 
 **Condition.** A deletion, write or move ends with an error, for example because another program has the file open on Windows, a directory is not
 writable, or the disk is full. The accepted rule counts every such call as unsettled, so the operation keeps its token. An upload that ends early
@@ -651,6 +651,32 @@ goes on.
 errors that the operating system returned synchronously before any effect, such as a sharing violation, and for effects whose own records show whether
 they were committed, with its own review. The builder recommends (b) before activation; it is not needed for safety.
 
+**Owner disposition (D4-46 Assignment 101, 2026-12-30).** The narrow correction is released: `PHASE-4-DECISIONS.md`.
+
+**Correction (Assignment 101).** The ordinary checked release at the end of the work (contract T-4, only with the current token) now also follows these
+two established failures. Everything else keeps ownership as before.
+
+| What ended the attempt | What happens |
+|---|---|
+| The host answered no (access denied, in use by another program on Windows, not found, directory not empty), **and** the object at the path is the same as before the call | Nothing is open: released; the next attempt goes on |
+| The host answered no, but the object is different or cannot be examined | Owned |
+| Any other error: device, full volume, interrupted or partial transfer | Owned |
+| A required force or flush did not succeed, whatever the reason (contract s.5.5 C-1) | Owned; nothing later settles it |
+| COMMIT not confirmed; the server says of the transaction's own number: aborted | Known not to have committed; released; the next attempt goes on |
+| The same; the server says: committed, and every operation row carries that number | Known to have committed; the work goes on |
+| The same; still in progress, forgotten, contradictory, or no answer within 20 s | Unknown (contract s.5.1 (c)): the interval stops, owned |
+| The process ended | Owned (D4-50B); nothing is inferred from that |
+
+The number is asked for in the transaction itself, before COMMIT is requested (`pg_current_xact_id`, `pg_xact_status`); no privilege was added.
+Code: `OwnedOperationEffects`, `EffectTransactions`, `OwnTransactions`, `AdmittedEffects.establishingOutcomes`. Only the candidate uses it.
+
+**What remains for each case that stays owned.** Somebody has to establish that no storage request of the former attempt can still take effect, under supervised
+offline maintenance with storage exclusion (contract s.6), which is not qualified. For an unknown COMMIT the server has to be
+reachable and that transaction ended. In a Windows of another language than English a file in use is not recognised as such, and ownership stays.
+
+**Tests.** `EstablishedOutcomeIT`, `UncertainCommitCandidateIT`, `DestructionCandidateIT` (now with the accepted retry of `DestructionIT.tx007_...`);
+unchanged: the retained cases of `C9IngestRepairIT`, `C11QuarantineAdministrationIT`, `C12DestructionIT`, `RecoveryCandidateIT`.
+
 ---
 
 ## GAS-P4-046: MAJOR. With durable ownership, uploads could take every database connection of the web process (candidate only)
@@ -659,7 +685,7 @@ they were committed, with its own review. The builder recommends (b) before acti
 |---|---|
 | Found | 2026-12-30, D4-46 Assignment 99 (builder, measuring renewals for 53-01 over the C14 candidate) |
 | Phase | Gate C candidate assembly. The ordinary product is **not** affected: a receiving upload keeps no connection there |
-| Status | **Corrected in the candidate** by a limit (below), pending independent review. A decision about the limit is needed before activation |
+| Status | **OPEN**. Corrected in the candidate by a limit (below), completed for small pools (finding 100-04), pending independent confirmation and owner disposition |
 
 **Condition.** The ownership of a new upload is taken in the database session of its advisory lock, and `OwnedOperationEffects.beginReceiving` keeps that
 session until the upload ends. Each receiving upload, slow and stalled ones included, therefore occupies one pooled connection.
@@ -674,3 +700,7 @@ more before anything is recorded, with a message to try again. The accepted owne
 
 **Before activation.** The ordinary product has no such limit; it was measured with 30 uploads on ten connections. If the limit is too low in practice,
 `database.maxPoolSize` can be raised to at most 100, or the owner releases a change so that a receiving upload does not keep its lock session.
+
+**Owner disposition (D4-46 Assignment 101, 2026-12-30).** The policy, capacity less four, is retained. **Correction for small pools:** below five
+connections nothing is received; before, one upload was still admitted (100-04 in `PHASE-4-GATE-C-CORRECTIONS.md`). Test: `ReceiversTest`,
+`RenewalLoadCandidateIT.receivingIsBoundedByThePool`.

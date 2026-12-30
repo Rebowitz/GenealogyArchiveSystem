@@ -1798,6 +1798,36 @@ AUTHORIZED. WP2: HOLD. All D4-50B and D4-50D fail-closed routes remain in force.
 
 ---
 
+## Owner disposition (2026-12-30, D4-46 Assignment 101): Assignment 100 accepted as review work, and one C14 correction increment
+
+The owner accepted Assignment 100 as completed independent review work and retains its verdict, **CORRECTIONS REQUIRED — MATERIAL C14 DEFECT**:
+`Gate-C-D4-46-Assignment-100-Consolidated-Independent-C14-Integration-Review.md` (15,724 bytes, SHA-256
+`5393711d6495e5b3363d6b7916cee9f0a4d3a2bfa68313b8925a3f62c9b46ad2`), of the executable
+`b6295c3f97792c6d7c4dd1dc9ebdae8af30fd3d9`. **C14 acceptance stays withheld.**
+
+- **100-01 to 100-04: OPEN.** They are transcribed verbatim in `PHASE-4-GATE-C-CORRECTIONS.md`.
+- **Released: one consolidated correction increment** for 100-01 to 100-04, 53-01 and GAS-P4-045. Where the authority to go on with an exit is not
+  positively established, the owner prefers conservative refusal and complete maintenance over added recovery machinery.
+- **53-01:** a bounded checkout for renewals alone, in the ordinary product and in the candidate. It gives no guarantee during an outage or under
+  arbitrary contention.
+- **GAS-P4-045:** the narrow correction. Ownership is given up in the normal way only after an established failure without an unresolved effect and with
+  current ownership verified. A known failure of required durability stays adverse. An uncertain COMMIT is resolved by authoritative transaction evidence
+  where that is possible; otherwise it is retained and contained. No automatic reclaim, no recovery subsystem, no exception to durability.
+- **GAS-P4-046:** the policy "pool capacity less four" is retained, subject to 100-04. A pool that cannot leave the reserve receives nothing; one is
+  not forced. The reserve is no guarantee for the whole system.
+- **Preserved:** the acceptance of C1 to C13 in their exact scopes, all earlier closures, and what Assignment 100 established independently for C14.
+  **GAS-P4-004 and GAS-P4-005 stay OPEN.** After restoration of a whole server, complete maintenance is always required.
+
+**Not released:** relaxation of a governing requirement, privilege expansion, reopening of accepted scopes, an active control-schema migration of the
+ordinary product, maintenance or historical admission of a real archive, operational deployment or activation, automatic reclaim, formal Gate B
+execution, persistent preparation, empirical qualification, further expenditure, a comprehensive C14 rereview, or an automatic further
+correction cycle.
+
+**Holds after this entry:** C1 to C13 ACCEPTED (exact scopes). C14, WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED. AU-9: NOT
+AUTHORIZED. WP2: HOLD. All D4-50B and D4-50D fail-closed routes remain in force.
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 
