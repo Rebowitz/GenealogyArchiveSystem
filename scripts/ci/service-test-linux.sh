@@ -264,6 +264,13 @@ says "is not disposable test storage" maintain --request=transition --archive="$
 printf '%s\n' "$TOKEN" > "$VOLUME.gas-disposable-fixture"
 chmod 0644 "$VOLUME.gas-disposable-fixture"
 
+# Whoever can write the directory above the application could replace it. Some CI images leave /opt open to everybody.
+OPT_MODE="$(stat -c %a /opt)"
+chmod o+w /opt
+says "/opt can be changed by accounts other than root" maintain --request=transition --archive="$ARCHIVE"
+[ -f "$APP" ] || fail "an unprotected installation was touched"
+chmod go-w /opt
+
 sudo -u genealogy-archive sleep 300 &
 sleep 1
 says "processes of genealogy-archive are running" maintain --request=transition --archive="$ARCHIVE"
@@ -307,6 +314,7 @@ sleep 15
 systemctl stop genealogy-archive-worker
 grep -q 'INSTALLATION_BINDING' <(journalctl -u genealogy-archive-worker --no-pager -n 40) || fail "the binding refusal is not in the journal"
 echo "ok: the candidate's installed worker refuses an installation bound to another host"
+chmod "$OPT_MODE" /opt
 rm -rf "$ADMIN" "$ETC/fence" "$ETC/candidate.properties" "$VOLUME.gas-disposable-fixture"
 rm -f /tmp/gas-svc-scan.bin /tmp/gas-svc-down.bin /tmp/gas-svc-first.bin "$JAR_COOKIES"
 

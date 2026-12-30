@@ -66,6 +66,12 @@ public final class InstalledMaintenanceHost implements MaintenanceHost {
         Path file = directory.resolve(FILE_NAME);
         requirePrivate(file);
         this.settings = CandidateInstallation.properties(file, KEYS);
+        // Looked at before anything is touched: an application that others could replace is not installed at the end either.
+        try {
+            mechanisms.requireProtected(path("application").getParent());
+        } catch (NotEstablishedException e) {
+            throw new MaintenanceRefused(e.getMessage(), e);
+        }
         this.actions = actions.apply(path("application"));
     }
 
