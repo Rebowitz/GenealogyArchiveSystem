@@ -388,7 +388,7 @@ Limits and details: `PHASE-4-GATE-C-CORRECTIONS.md`, Assignment 96 (94-01, 94-02
 | Reviewed executable (Assignment 100) | `b6295c3f97792c6d7c4dd1dc9ebdae8af30fd3d9` on `phase-4` |
 | Corrected executable (Assignment 101, confirmed in part by Assignment 102) | `0759a7737c9e43a2226fde5d71051e1219fc0ff0` on `phase-4` |
 | Corrected executable (Assignment 103) | `005ebc418096b955c1cbd1cf1fd2784573160c0a` on `phase-4` |
-| Corrected executable (Assignment 105) | See "C14 correction of concealed retries" below |
+| Corrected executable (Assignment 105) | `66b83d5f9a55adc3595c56fecdbd76dd18092a02` on `phase-4` |
 | Status | Development candidate. 100-01 to 100-04, 53-01 and GAS-P4-046 CLOSED in their scopes (owner, Assignments 103 and 105). GAS-P4-045 OPEN: corrected (below), awaiting focused independent confirmation. No operational use of any kind |
 
 1. **Implemented,** in test sources only (`src/test/java/.../candidate`, `boot/CandidateProcesses`, `platform/installation/CandidateMechanisms`):
@@ -520,5 +520,27 @@ of 100-03 and GAS-P4-045 stay OPEN** until the owner disposes.
 7. **Known limitations.** A file in use, a directory without write access or any other storage error blocks the operation until supervised offline resolution, which is not
    qualified and is no operational recovery route. One repetition is still trusted: on an English Windows, "in use by another process" followed by success.
    Real links before `..` on Linux are shown by CI only. Windows cells took 63 and 72.5 of 75 minutes: hardly any room is left. The remaining limits of item 9 above apply, except the one on files in use.
+8. **Unresolved specification questions.** None new.
+9. **Deviations.** None from the contract.
+
+#### C14 correction of concealed retries (D4-46 Assignment 105)
+
+This replaces the above where it differs, above all the one repetition that was still trusted. Finding and response: `PHASE-4-GATE-C-CORRECTIONS.md`, Assignment 104; GAS-P4-045 in
+`issues.md`. **GAS-P4-045 stays OPEN** until the owner disposes. 100-02 and 100-03 are CLOSED within the isolated development scope.
+
+1. **Implemented.** Before Windows repeats a storage request, every failure is recorded as unresolved, whatever its message. A required force is never repeated; only opening the
+   file for it is, and that is recorded too. The variants that told nobody of a failure are gone.
+2. **Schema/migration changes.** None. No privilege was added.
+3. **File/storage behavior.** Ordinary product (`SafeFiles`, `StagingArea`, `AdvisoryEffects`): the same requests and repetitions, except that a failed renewed force of a finished copy
+   ends the attempt instead of being repeated at once.
+4. **Results.** CI run `52994461978` (attempt 1, `66b83d5`): success on Linux and Windows × PostgreSQL 16 and 18, **2,086 tests per cell (813 unit, 1,273 integration)**, 0
+   failures, 0 skipped. Against 2,071: 15 added (`RetriedStorageIT` 14, `SafeFilesTest` 1), none missing, the same in every cell. The installed-service tests passed with the same
+   checks as before. Largest renewal gaps 10.10 s, and 35.05 s for rows held 30 s.
+   Local (Windows 10): 813 unit tests; `RetriedStorageIT` 14 of 14, of which the reviewed executable passes only the 5 healthy ones.
+5. **Changed expectations of existing tests.** `EstablishedOutcomeIT.p045_aRepetitionDoesNotHideAnEarlierRequest` and `SafeFilesTest.whatIsKnownOfAFailedRequestIsSaid`
+   expected the message "in use by another process" to permit release. They now expect ownership to stay, and the failure to be told.
+6. **CI limit.** 90 instead of 75 minutes (owner). Windows with PostgreSQL 16 took 79.3 minutes, and with 18 67.0; the old limit would have ended the first.
+7. **Known limitations.** On Windows also a file that another program held only for a moment leaves the operation owned, although its work was completed. Only the supervised offline route
+   resolves that, and it is not qualified. Linux repeats nothing, so there only the failure itself is shown. The other limits above apply.
 8. **Unresolved specification questions.** None new.
 9. **Deviations.** None from the contract.
