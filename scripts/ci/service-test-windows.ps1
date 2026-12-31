@@ -406,6 +406,7 @@ foreach ($step in 'ObserveTargets', 'Freeze') {
 & $HostScript -Action ObserveTargets -AppDir $AppDir -Application $App -Config $Config -FenceDir $FenceDir
 foreach ($f in $App, $other) { if ((Get-FileHash -LiteralPath $f).Hash -ne $before) { Fail "$f was changed" } }
 Remove-Item -LiteralPath $other
+[IO.File]::WriteAllText("$Admin\maintenance.properties", $settings)
 # A wrapper that names the application, but runs another file: an earlier -jar, and arguments used only when the service starts.
 foreach ($changed in $xml.Replace(' -jar "', ' -jar "C:\other.jar" -jar "'), $xml.Replace('</arguments>', '</arguments><startarguments>-jar "C:\other.jar"</startarguments>')) {
     if ($changed -eq $xml) { Fail 'the wrapper is not written as expected' }
