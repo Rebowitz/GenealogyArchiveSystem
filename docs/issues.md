@@ -729,3 +729,20 @@ more before anything is recorded, with a message to try again. The accepted owne
 **Owner disposition (D4-46 Assignment 101, 2026-12-30).** The policy, capacity less four, is retained. **Correction for small pools:** below five
 connections nothing is received; before, one upload was still admitted (100-04 in `PHASE-4-GATE-C-CORRECTIONS.md`). Test: `ReceiversTest`,
 `RenewalLoadCandidateIT.receivingIsBoundedByThePool`.
+
+---
+
+## GAS-P4-047: MINOR. An accepted test hands a role over without waiting until its last session has ended (test only)
+
+| | |
+|---|---|
+| Found | 2026-12-31, D4-46 Assignment 103 (builder, CI run `52928977336`, attempt 1, Windows with PostgreSQL 18) |
+| Phase | Tests of Gate C increment C13. No product or candidate code is affected |
+| Status | **OPEN**. Not corrected: C13 is accepted and outside Assignment 103 |
+
+**Condition.** `C13ExistingArchiveIT.transfer` closes its connection pool and at once runs `provision-existing.sql`. Closing ends the connection at the client;
+the server's session may last a moment longer. The script then refuses, as it should: "... still has a session".
+
+**Effect.** Now and then `c13_31_...` or another test of the class fails on a slow machine. The same Java code had passed in the same cell at the commit before.
+
+**Proposal.** Let the test wait, for a bounded time, until the role has no session. The script's refusal must stay.
