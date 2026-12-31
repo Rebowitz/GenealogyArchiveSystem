@@ -225,16 +225,18 @@ public final class SafeFiles {
     /**
      * Forces the bytes of an existing file to storage without changing them. Windows does this only through a handle that may
      * write, so a file that is already protected read-only is not forced again there.
+     * <p>
+     * Only opening the file is repeated. A force that failed is not: that a later one returns does not show that the bytes
+     * the first one failed to write are durable (GAS-P4-045).
+     *
+     * @param failed as for {@link #withSharingRetry}
      */
-    public static void forceExisting(Path file) throws IOException {
+    public static void forceExisting(Path file, Consumer<IOException> failed) throws IOException {
         requirePlainFile(file);
         OpenOption access = isReadOnly(file) ? StandardOpenOption.READ : StandardOpenOption.WRITE;
-        withSharingRetry(() -> {
-            try (FileChannel channel = FileChannel.open(file, access, LinkOption.NOFOLLOW_LINKS)) {
-                channel.force(true);
-            }
-            return null;
-        });
+        try (FileChannel channel = withSharingRetry(() -> FileChannel.open(file, access, LinkOption.NOFOLLOW_LINKS), failed)) {
+            channel.force(true);
+        }
     }
 
     /**
@@ -282,19 +284,12 @@ public final class SafeFiles {
      * Runs {@code action}, retrying briefly when Windows reports that another process (antivirus,
      * indexer, backup) holds the file. Definite outcomes - missing file, existing file, access denied -
      * are never retried. On other hosts the action runs once.
-     */
-    public static <T> T withSharingRetry(IoAction<T> action) throws IOException {
-        return withSharingRetry(action, e -> { });
-    }
-
-    /**
-     * As {@link #withSharingRetry(IoAction)}.
      *
-     * @param unexplained is told of each failure after which the action is run again, unless Windows says that another process has the file
-     *                    open, which it finds before it does anything. A later success does not show what such an earlier request may
-     *                    still do. (In a Windows of another language that answer is not recognised either.)
+     * @param failed is told of each failure, whatever its kind and message, before the action is run again: a later success does not
+     *               show what the earlier request did or may still do (GAS-P4-045). The last failure is thrown. There is no
+     *               variant without it, so whoever repeats a request says what becomes of its failures.
      */
-    public static <T> T withSharingRetry(IoAction<T> action, Consumer<IOException> unexplained) throws IOException {
+    public static <T> T withSharingRetry(IoAction<T> action, Consumer<IOException> failed) throws IOException {
         IOException last = null;
         int attempts = HOST == HostPlatform.WINDOWS ? RETRIES : 1;
         for (int i = 0; i < attempts; i++) {
@@ -305,9 +300,7 @@ public final class SafeFiles {
             } catch (FileSystemException e) {
                 last = e;
                 if (i + 1 < attempts) {
-                    if (!String.valueOf(e.getReason()).contains("being used by another process")) {
-                        unexplained.accept(e);
-                    }
+                    failed.accept(e);
                     sleep(100L << i);
                 }
             }

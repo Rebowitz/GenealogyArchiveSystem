@@ -887,7 +887,7 @@ the paths that this check does not see, such as the services' password file, the
 installed-service tests, each followed by a check that application, attempt record, witness, freeze note and role were not touched. Results:
 `PHASE-4-COMPLETION.md`.
 
-**Status.** OPEN pending focused independent confirmation and owner disposition.
+**Status.** CLOSED within the isolated C14 development scope (Assignment 104; owner, Assignment 105).
 
 ### GAS-P4-045, residual
 
@@ -905,5 +905,53 @@ Contract §§5.1(a–c), 5.5 and T-4 require every effect settled before exact-t
 - **Unknown, forgotten, contradictory, missing or still pending:** retain and stop affected intervals. The polling budget is not a hard bound on blocked database calls. No speculative release or stale execution. EstablishedOutcomeIT supports the separate branches. DestructionCandidateIT restores the retry assertion for a refused deletion, without establishing safety for arbitrary compound failures. Require supervised exclusion and outcome resolution for residual uncertainty. No automatic reclaim.
 
 **Builder response (Assignment 103).** See GAS-P4-045 in `issues.md`.
+
+**Status.** OPEN pending focused independent confirmation and owner disposition.
+
+---
+
+## Assignment 104: focused independent confirmation of the residual C14 corrections
+
+Report: `Gate-C-D4-46-Assignment-104-Focused-Independent-C14-Residual-Confirmation.md` (9,269 bytes, SHA-256
+`7affa61eaad14bc7e33a25658cba942cca4b51f6994ca6fd182d2e18676b2d3d`), at `005ebc418096b955c1cbd1cf1fd2784573160c0a`. Verdict: **OWNER
+DISPOSITION REQUIRED — MATERIAL BLOCKER REMAINS**. Owner disposition (D4-46 Assignment 105, 2026-12-31): accepted as completed confirmation work.
+**100-02 and 100-03: CLOSED** within the isolated C14 development scope; the earlier closures are preserved. GAS-P4-045 stays OPEN and blocks the acceptance of C14; one
+bounded correction released. The finding text is the auditor's and is never altered.
+
+### 100-02 and 100-03 (CLOSED)
+
+**Determination (verbatim, Assignment 104):**
+
+InstalledMaintenanceHost requires the installer filename genealogy-archive.jar and a regular file in exactly one of the live and frozen locations. DisposableFixture.exact compares the original absolute path with actual resolution before use and rejects noncanonical traversal. The installation text check precedes reliance on loader-shortened paths. Existing fixture, role, administrative checkout, credential and protection checks remain. Host admission precedes writable record access and maintenance authority changes.
+
+HostActions now sends the full file to Windows. maintenance-host.ps1 compares it with the JAR it freezes and restores, checks the registered wrapper and complete expected arguments, and refuses overriding startarguments. Linux compares literal application/configuration paths, checks resolution and the complete systemd launch arguments. Both check before acting. The retained RunningExecutable comparison binds the tool to the target and verified installed bytes before reopening. An inherited old JAR may legitimately differ before replacement.
+
+Actual installed controls cover missing and present siblings, direct script observation and freeze refusal, conflicting class/JAR or wrapper arguments, Linux linked traversal and Windows junction and parent traversal. They check application content, record, witness, freeze, role and service indicators before healthy maintenance, reopening and service use. This supports the commissioned boundary under trusted administration. No claim against coordinated privileged replacement.
+
+### GAS-P4-045, concealed retries
+
+**Finding (verbatim, Assignment 104):**
+
+**Supported changes.** OwnedOperationEffects now tracks distinct Request objects. A completed cleanup cannot remove a failed staging write, and a later success at the same name removes only its own request. A move records both places. Failed protection and required durability calls that propagate remain adverse. Joined operations retain tokens together on unresolved work. Sender interruption is separated from failed disk writes. A confirmed commit or abort decides only the transaction. Unknown, contradictory or forgotten outcomes stop work. Process death provides no release. Normal T-4 still requires current exact ownership, and ended work cannot resume.
+
+**Exclusive creation is supportable at the reviewed call sites.** SafeFiles.createExclusive translates FileAlreadyExistsException from exclusive CREATE_NEW into a privately constructed NothingCreatedException. The matching subject clears only that request. The reviewed creation paths attempt creation before writing. A general collision exception or an earlier failed request gains no clearance.
+
+**Windows retry exception is unsupported.** SafeFiles.withSharingRetry, lines 286–318, suppresses the failure notification when FileSystemException.getReason() contains “being used by another process”. This supplies neither a verified native failure stage nor proof that the complete operation performed no effect. The callback can include more than opening a file. No evidence establishes that every applicable move or delete failed before any consequential step.
+
+- DestructionProcessor, StagingArea and QuarantineMoves rely on notification to mark retried failures unresolved. If notification is skipped and the next call succeeds, the outer request returns normally and is removed. Separately recorded failures survive, but this first attempt can disappear entirely. A two-path request does not cure that omission.
+- SafeFilesTest and EstablishedOutcomeIT.p045_aRepetitionDoesNotHideAnEarlierRequest distinguish a synthetic device error from the English message. The latter explicitly expects release on Windows for the message followed by success. The test throws before doing anything. It never distinguishes the same message after a partial effect. Its pass confirms the decision rule only.
+- The same evidence gap reaches durability. OwnedWork.settleContent calls SafeFiles.forceExisting, which retries open, force and close together through the overload with an empty failure observer. A retryable FileSystemException from force followed by success could leave durable seeing only success, even for a different reason string. This is a source-level failure path, not a claim that CI observed a failed force.
+
+**Minimum disposition.** Under owner rules 1–3 and contract §§5.1(a–b), 5.5 and T-4, retain ownership for every ambiguous earlier attempt, including the English case. Ensure a failed required force cannot be hidden inside a retry. Conservative refusal or recording the failure before retry is sufficient. Preserve the narrow exclusive-create exception. The discriminating cases are an earlier ambiguous or partial effect with that same text and a failed required force followed by success. No new ownership architecture or automatic recovery is justified.
+
+**Builder response (Assignment 105).** `SafeFiles`, `StagingArea`, `AdvisoryEffects`; the candidate's `OwnedOperationEffects`. Details: GAS-P4-045 in `issues.md`.
+- **No message is trusted.** `withSharingRetry` reports every failure, whatever it says, before it runs the action again. The staging removal, the deletion of an original
+  and the quarantine move (both its places) record it as unresolved, and nothing later removes that.
+- **A required force is never repeated.** `forceExisting` repeats only the opening of the file, and each failure of that is recorded. A force or close that fails ends the call, and the
+  outcome counts as not durable. Directory flushes were never repeated.
+- **No way around it.** The variants without a recipient for failures, `withSharingRetry(action)`, `forceExisting(file)` and `StagingArea.delete(id)`, no longer exist.
+- **Kept.** The exclusive creation that found something settles only itself, also within a repetition.
+
+**Evidence.** `RetriedStorageIT`, `SafeFilesTest`, `EstablishedOutcomeIT.p045_aRepetitionDoesNotHideAnEarlierRequest`. Results: `PHASE-4-COMPLETION.md`.
 
 **Status.** OPEN pending focused independent confirmation and owner disposition.

@@ -2612,7 +2612,7 @@ class Phase2AuditCorrectionsIT {
         UUID id = partialCopy("lost-staging.tif", bytes);
         Path target = onVolume(fx.operation(id).targetPath());
         byte[] partial = Files.readAllBytes(target);
-        assertThat(fx.preservation().context().staging().orElseThrow().delete(id)).isTrue();
+        assertThat(fx.preservation().context().staging().orElseThrow().delete(id, e -> { })).isTrue();
 
         FileOperation blocked = fx.process(id);
         assertThat(blocked.state()).isEqualTo(OperationState.BLOCKED);

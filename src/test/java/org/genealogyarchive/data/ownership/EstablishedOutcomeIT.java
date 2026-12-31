@@ -39,7 +39,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * GAS-P4-045 (D4-46 Assignments 101 and 103): after a failure the operation is given up only if it is established that nothing is open: the
+ * GAS-P4-045 (D4-46 Assignments 101, 103 and 105): after a failure the operation is given up only if it is established that nothing is open: the
  * server says itself what became of a transaction, or an exclusive creation found something there. An error from storage is never
  * enough, whatever its kind, whatever is seen afterwards, and whatever succeeds later. In all these cases ownership stays.
  */
@@ -372,7 +372,7 @@ class EstablishedOutcomeIT extends IsolatedPreservationHarness {
         }
     }
 
-    /** Windows only repeats such calls. An error there that is not "in use" stays open although the repetition returns. */
+    /** Windows only repeats such calls. An error there stays open although the repetition returns, also "in use" (Assignment 105). */
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void p045_aRepetitionDoesNotHideAnEarlierRequest(boolean inUse) throws IOException {
@@ -391,7 +391,7 @@ class EstablishedOutcomeIT extends IsolatedPreservationHarness {
             } catch (FileSystemException e) {
                 assertThat(windows).isFalse();
             }
-        })).isEqualTo(windows && inUse);
+        })).isFalse();
         assertThat(calls).hasValue(windows ? 2 : 1);
     }
 

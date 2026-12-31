@@ -388,7 +388,8 @@ Limits and details: `PHASE-4-GATE-C-CORRECTIONS.md`, Assignment 96 (94-01, 94-02
 | Reviewed executable (Assignment 100) | `b6295c3f97792c6d7c4dd1dc9ebdae8af30fd3d9` on `phase-4` |
 | Corrected executable (Assignment 101, confirmed in part by Assignment 102) | `0759a7737c9e43a2226fde5d71051e1219fc0ff0` on `phase-4` |
 | Corrected executable (Assignment 103) | `005ebc418096b955c1cbd1cf1fd2784573160c0a` on `phase-4` |
-| Status | Development candidate. 100-01, 100-04, 53-01 and GAS-P4-046 CLOSED in their scopes (owner, Assignment 103). 100-02, the rest of 100-03 and GAS-P4-045 OPEN: corrected (below), awaiting focused independent confirmation. No operational use of any kind |
+| Corrected executable (Assignment 105) | See "C14 correction of concealed retries" below |
+| Status | Development candidate. 100-01 to 100-04, 53-01 and GAS-P4-046 CLOSED in their scopes (owner, Assignments 103 and 105). GAS-P4-045 OPEN: corrected (below), awaiting focused independent confirmation. No operational use of any kind |
 
 1. **Implemented,** in test sources only (`src/test/java/.../candidate`, `boot/CandidateProcesses`, `platform/installation/CandidateMechanisms`):
    - *Runtime* (`CandidateRuntime`): shared fence before the first database connection, own process identity, host ID, installation state and

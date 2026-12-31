@@ -1,6 +1,7 @@
 package org.genealogyarchive.platform;
 
 import org.genealogyarchive.testsupport.DirectoryLinks;
+import org.genealogyarchive.testsupport.FaultyFiles;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -144,28 +145,28 @@ class SafeFilesTest {
         try (FileChannel channel = SafeFiles.createExclusive(file)) {
             write(channel, "content");
         }
-        SafeFiles.forceExisting(file);
+        SafeFiles.forceExisting(file, e -> { });
         SafeFiles.makeReadOnly(file);
-        SafeFiles.forceExisting(file);
+        SafeFiles.forceExisting(file, e -> { });
         assertThat(Files.readString(file)).isEqualTo("content");
         assertThat(SafeFiles.isReadOnly(file)).isTrue();
         SafeFiles.clearReadOnly(file);
-        assertThatThrownBy(() -> SafeFiles.forceExisting(temp.resolve("missing"))).isInstanceOf(IOException.class);
-        assertThatThrownBy(() -> SafeFiles.forceExisting(temp)).isInstanceOf(SafeFiles.UnsafePathException.class);
+        assertThatThrownBy(() -> SafeFiles.forceExisting(temp.resolve("missing"), e -> { })).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> SafeFiles.forceExisting(temp, e -> { })).isInstanceOf(SafeFiles.UnsafePathException.class);
     }
 
     @Test
     void sharingRetryReturnsTheResultAndDoesNotRetryDefiniteFailures() throws IOException {
-        assertThat(SafeFiles.withSharingRetry(() -> "done")).isEqualTo("done");
+        assertThat(SafeFiles.withSharingRetry(() -> "done", e -> { })).isEqualTo("done");
         int[] calls = {0};
         assertThatThrownBy(() -> SafeFiles.withSharingRetry(() -> {
             calls[0]++;
             throw new java.nio.file.NoSuchFileException("gone");
-        })).isInstanceOf(java.nio.file.NoSuchFileException.class);
+        }, e -> { })).isInstanceOf(java.nio.file.NoSuchFileException.class);
         assertThat(calls[0]).isEqualTo(1);
     }
 
-    /** GAS-P4-045: only the exclusive creation says that it did nothing; and a repetition does not hide what it cannot explain. */
+    /** GAS-P4-045: only the exclusive creation says that it did nothing; and a repetition hides no failure, whatever it says. */
     @Test
     void whatIsKnownOfAFailedRequestIsSaid() throws IOException {
         Path existing = Files.writeString(temp.resolve("there"), "x");
@@ -182,9 +183,36 @@ class SafeFilesTest {
             };
             if (SafeFiles.host() == HostPlatform.WINDOWS) {
                 assertThat(SafeFiles.withSharingRetry(second, told::add)).isEqualTo("done");
-                assertThat(told).hasSize(reason.startsWith("I/O") ? 1 : 0);
+                assertThat(told).as(reason).hasSize(1);
             } else {
                 assertThatThrownBy(() -> SafeFiles.withSharingRetry(second, told::add)).isInstanceOf(java.nio.file.FileSystemException.class);
+                assertThat(told).isEmpty();
+            }
+        }
+    }
+
+    /** GAS-P4-045: opening the file may be repeated, which is told; the force is asked for once. */
+    @Test
+    void aFailedForceIsNotRepeated() throws IOException {
+        Path file = Files.writeString(temp.resolve("copy"), "x");
+        for (FaultyFiles.Request failing : new FaultyFiles.Request[] {FaultyFiles.Request.OPEN, FaultyFiles.Request.FORCE}) {
+            FaultyFiles storage = new FaultyFiles(file.getFileSystem());
+            java.util.List<FaultyFiles.Request> asked = new java.util.ArrayList<>();
+            java.util.List<IOException> told = new java.util.ArrayList<>();
+            storage.faults = (request, at, real) -> {
+                asked.add(request);
+                if (request == failing && java.util.Collections.frequency(asked, request) == 1) {
+                    throw new java.nio.file.FileSystemException(at.toString(), null, "it is being used by another process");
+                }
+                real.run();
+            };
+            if (failing == FaultyFiles.Request.OPEN && SafeFiles.host() == HostPlatform.WINDOWS) {
+                SafeFiles.forceExisting(storage.of(file), told::add);
+                assertThat(asked).containsExactly(FaultyFiles.Request.OPEN, FaultyFiles.Request.OPEN, FaultyFiles.Request.FORCE);
+                assertThat(told).hasSize(1);
+            } else {
+                assertThatThrownBy(() -> SafeFiles.forceExisting(storage.of(file), told::add)).isInstanceOf(java.nio.file.FileSystemException.class);
+                assertThat(asked).last().isEqualTo(failing);
                 assertThat(told).isEmpty();
             }
         }

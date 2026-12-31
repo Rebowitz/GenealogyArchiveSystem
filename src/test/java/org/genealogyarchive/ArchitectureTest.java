@@ -36,6 +36,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 import static com.tngtech.archunit.core.domain.JavaCall.Predicates.target;
@@ -215,7 +216,7 @@ class ArchitectureTest {
             .that().haveNameMatching(".*\\.preservation\\.(" + CONVERTED + ")(\\$.*)?")
             .should().callMethod(FileChannel.class, "force", boolean.class)
             .orShould().callMethod(SafeFiles.class, "flushDirectory", Path.class)
-            .orShould().callMethod(SafeFiles.class, "forceExisting", Path.class)
+            .orShould().callMethod(SafeFiles.class, "forceExisting", Path.class, Consumer.class)
             .orShould().callMethod(SafeFiles.class, "ensurePlainDirectory", Path.class)
             .orShould().callMethod(ManagedVolume.class, "prepare", PortableRelativePath.class);
 
@@ -223,7 +224,7 @@ class ArchitectureTest {
     @ArchTest
     static final ArchRule stagedUploadsAreRemovedInOnePlace = noClasses()
             .that().haveNameNotMatching(".*\\.preservation\\.StagedUploads")
-            .should().callMethod(StagingArea.class, "delete", UUID.class)
+            .should().callMethod(StagingArea.class, "delete", UUID.class, Consumer.class)
             .orShould().callMethod(FileOperationRepository.class, "markStagingCleaned", UUID.class);
 
     /** The effects of the product are chosen in one place, which has no choice. */

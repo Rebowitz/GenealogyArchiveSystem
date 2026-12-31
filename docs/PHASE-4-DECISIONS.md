@@ -1875,6 +1875,39 @@ AUTHORIZED. WP2: HOLD. All D4-50B and D4-50D fail-closed routes remain in force.
 
 ---
 
+## Owner disposition (2026-12-31, D4-46 Assignment 105): Assignment 104 accepted as confirmation work, and the correction of concealed retries
+
+The owner accepted Assignment 104 as completed independent confirmation work, of the executable `005ebc418096b955c1cbd1cf1fd2784573160c0a`. Its verdict is
+**OWNER DISPOSITION REQUIRED — MATERIAL BLOCKER REMAINS**:
+`Gate-C-D4-46-Assignment-104-Focused-Independent-C14-Residual-Confirmation.md` (9,269 bytes, SHA-256
+`7affa61eaad14bc7e33a25658cba942cca4b51f6994ca6fd182d2e18676b2d3d`). **C14 acceptance stays withheld.**
+
+| Item | Disposition |
+|---|---|
+| 100-02, 100-03 | **CLOSED** within the isolated C14 development scope |
+| 100-01, 100-04, 53-01 | Closure preserved |
+| GAS-P4-046 | Closure preserved, within the integrated development scope |
+| GAS-P4-045 | **OPEN**, and blocks the acceptance of C14 |
+
+- **Rejected: the Windows retry exception.** That Windows says a file is "being used by another process" does not show that the request did nothing.
+- **Rule (GAS-P4-045).** A failed storage attempt whose no-effect outcome has not been positively established remains unresolved, regardless of subsequent
+  successful retries. Conservative refusal, or recording the failure before the retry, is sufficient. The narrow treatment of an exclusive creation that found
+  something is kept. No further message is to be shown safe, and no native dependency, automatic recovery or ownership machinery is to be added.
+- **Released: one narrowly bounded correction** of unresolved storage attempts that retries conceal, with its tests; and the limit of the ordinary CI jobs is raised
+  from 75 to **90 minutes**, published together with it. Matrix, runners and test selection stay.
+- **Preserved:** mandatory full maintenance after a whole server was restored, or if the maintenance record and the exit witness may have been set back together
+  (Assignment 103). C1 to C13 stay accepted in their exact scopes. **GAS-P4-004, GAS-P4-005 and GAS-P4-047 stay OPEN.** All deferred requirements on installation, storage
+  exclusion, supervised resolution and activation stay in force.
+
+**Not released:** relaxation of a governing requirement, further ownership architecture, a control-schema migration of the product, operational wiring or activation,
+automatic reclaim of unresolved physical effects, formal Gate B execution, persistent preparation, operational or empirical qualification, further
+expenditure, a comprehensive C14 review, or a subsequent assignment.
+
+**Holds after this entry:** C1 to C13 ACCEPTED (exact scopes). C14, WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED. AU-9: NOT
+AUTHORIZED. WP2: HOLD. All D4-50B and D4-50D fail-closed routes remain in force.
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 

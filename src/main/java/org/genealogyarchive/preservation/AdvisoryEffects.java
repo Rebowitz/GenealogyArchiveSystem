@@ -156,7 +156,7 @@ public final class AdvisoryEffects implements OperationEffects {
 
         @Override
         public void settleContent(Path file) throws IOException {
-            SafeFiles.forceExisting(file);
+            SafeFiles.forceExisting(file, e -> unrecorded(file));
         }
 
         @Override

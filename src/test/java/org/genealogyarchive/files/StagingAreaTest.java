@@ -72,7 +72,7 @@ class StagingAreaTest {
         assertThat(StagingArea.operationOf("stray.tmp")).isEmpty();
         assertThat(staging.list()).containsExactly(op + ".part");
 
-        assertThat(staging.delete(op)).isTrue();
+        assertThat(staging.delete(op, e -> { })).isTrue();
         assertThat(staging.existing(op)).isEmpty();
     }
 
@@ -82,18 +82,18 @@ class StagingAreaTest {
         StagingArea staging = new StagingArea(temp.resolve("staging"));
         staging.verify();
         UUID op = UUID.randomUUID();
-        assertThat(staging.delete(op)).as("nothing is there").isTrue();
+        assertThat(staging.delete(op, e -> { })).as("nothing is there").isTrue();
         staging.create(op).close();
         if (posix(temp)) {
             Files.setPosixFilePermissions(staging.directory(), PosixFilePermissions.fromString("rw-------"));
             try {
-                assertThatThrownBy(() -> staging.delete(op)).isInstanceOf(IOException.class);
+                assertThatThrownBy(() -> staging.delete(op, e -> { })).isInstanceOf(IOException.class);
             } finally {
                 Files.setPosixFilePermissions(staging.directory(), PosixFilePermissions.fromString("rwx------"));
             }
         }
         assertThat(staging.existing(op)).isPresent();
-        assertThat(staging.delete(op)).isTrue();
+        assertThat(staging.delete(op, e -> { })).isTrue();
     }
 
     @Test

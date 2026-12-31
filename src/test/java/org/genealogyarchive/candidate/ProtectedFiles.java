@@ -68,7 +68,8 @@ final class ProtectedFiles {
             }
             out.force(true);
         }
-        SafeFiles.withSharingRetry(() -> Files.move(next, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING));
+        SafeFiles.withSharingRetry(() -> Files.move(next, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING),
+                e -> { }); // no operation owns this file
         SafeFiles.flushDirectory(file.getParent());
     }
 

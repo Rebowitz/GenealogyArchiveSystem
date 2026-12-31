@@ -629,7 +629,7 @@ Windows directory-flush limitation, and real storage qualification. Both compone
 |---|---|
 | Found | 2026-12-30, D4-46 Assignment 99 (builder, integrating C9 to C12 into the C14 candidate) |
 | Phase | Gate C candidate assembly (`OwnedOperationEffects`, test sources). The ordinary product is **not** affected |
-| Status | **OPEN**. Corrected in the candidate (D4-46 Assignments 101 and 103, below), pending independent confirmation and owner disposition |
+| Status | **OPEN**. Corrected in the candidate (D4-46 Assignments 101, 103 and 105, below), pending independent confirmation and owner disposition |
 
 **Condition.** A deletion, write or move ends with an error, for example because another program has the file open on Windows, a directory is not
 writable, or the disk is full. The accepted rule counts every such call as unsettled, so the operation keeps its token. An upload that ends early
@@ -701,6 +701,33 @@ until supervised offline resolution, which needs storage exclusion and is not qu
 
 **Tests.** `EstablishedOutcomeIT` (the schedules), `SafeFilesTest`. **Changed expectations:** `EstablishedOutcomeIT.p045_aRefusal...` and
 `DestructionCandidateIT.tx007_...` expect ownership to stay, the latter as before Assignment 101.
+
+**Assignment 104 (independent): one material residual.** The rest is supported. The exception for "in use by another process" is not: the message does not show that
+the request did nothing, and if the repetition succeeded the first attempt disappeared entirely. A failed force could disappear in the same way, because
+`forceExisting` repeated opening, force and close together and told nobody. Text: `PHASE-4-GATE-C-CORRECTIONS.md`. The owner rejected the exception (Assignment 105).
+
+**Correction (Assignment 105).** One rule: a failed attempt that is not shown to have done nothing stays unresolved, whatever succeeds later.
+
+| Repeated request | Before | Now |
+|---|---|---|
+| Removal of a staged upload (`StagedUploads`, `StagingArea.delete`) | Recorded, except "in use" | Every failure recorded before the repetition |
+| Deletion of an original (`DestructionProcessor`) | The same | The same; all operations taking part stay owned |
+| Quarantine move and return (`QuarantineMoves.rename`) | The same | The same, for both places |
+| Renewed force of a finished copy (`settleContent`, `SafeFiles.forceExisting`) | Opening, force and close repeated, nothing recorded | Only the opening is repeated, and recorded. A failed force or close ends the call: not durable |
+
+- The variants of `withSharingRetry`, `forceExisting` and `StagingArea.delete` without a recipient for failures are gone. Two rules of `ArchitectureTest` name the
+  new signatures; the one on the removal of staged uploads had not covered the variant that the product uses.
+- **Not concerned:** `ExitWitness` and `ProtectedFiles` (candidate, maintenance) also repeat a move of their own files. No operation owns those, their content was
+  forced before, and the accepted maintenance is not reopened; they now say explicitly that they record nothing.
+- **Ordinary product:** the same requests and repetitions; it has no ownership to keep. One difference in principle: a force that failed is no longer
+  repeated at once: the attempt fails, and the job tries again later. As far as the builder knows (not tested), the JDK reports a failed force as a plain
+  `IOException`, which was not repeated before either.
+
+**Consequence.** On Windows, also a file that another program held only for a moment leaves the operation owned, although its work was completed. Resolving that needs the
+supervised offline route, which is not qualified.
+
+**Tests.** `RetriedStorageIT` lets each of these requests, as the product makes it, fail once below the product's own call (`FaultyFiles`) with that message, with and without an
+effect. On the reviewed executable ownership was given up in each of them. Linux repeats nothing; there the failure itself keeps ownership.
 
 ---
 

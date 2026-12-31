@@ -43,7 +43,8 @@ final class ExitWitness {
                 ProtectedFiles.write(out, ByteBuffer.wrap(value.getBytes(StandardCharsets.US_ASCII)));
                 out.force(true);
             }
-            SafeFiles.withSharingRetry(() -> Files.move(next, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING));
+            SafeFiles.withSharingRetry(() -> Files.move(next, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING),
+                    e -> { }); // no operation owns this file
             SafeFiles.flushDirectory(file.getParent());
         } catch (IOException e) {
             throw new MaintenanceRefused("Which exit is the present one could not be recorded in " + file, e);

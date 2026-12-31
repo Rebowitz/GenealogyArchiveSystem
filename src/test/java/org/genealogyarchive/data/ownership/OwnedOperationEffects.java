@@ -528,7 +528,7 @@ public final class OwnedOperationEffects implements OperationEffects {
 
         private void settleContent(UUID operationId, Path file) throws IOException {
             durable(operationId, file, () -> {
-                SafeFiles.forceExisting(file);
+                SafeFiles.forceExisting(file, e -> unrecorded(file));
                 return null;
             });
         }

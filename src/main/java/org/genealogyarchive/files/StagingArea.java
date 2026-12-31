@@ -103,16 +103,12 @@ public final class StagingArea {
     /**
      * Deletes an operation's staged file if present. A file that cannot be examined is an error, never "gone".
      *
+     * @param failed as for {@link SafeFiles#withSharingRetry}
      * @return true if it is gone afterwards
      */
-    public boolean delete(UUID operationId) throws IOException {
-        return delete(operationId, e -> { });
-    }
-
-    /** @param unexplained as for {@link SafeFiles#withSharingRetry(SafeFiles.IoAction, Consumer)} */
-    public boolean delete(UUID operationId, Consumer<IOException> unexplained) throws IOException {
+    public boolean delete(UUID operationId, Consumer<IOException> failed) throws IOException {
         Path file = fileFor(operationId);
-        SafeFiles.withSharingRetry(() -> Files.deleteIfExists(file), unexplained);
+        SafeFiles.withSharingRetry(() -> Files.deleteIfExists(file), failed);
         try {
             Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes.class, java.nio.file.LinkOption.NOFOLLOW_LINKS);
             return false;
