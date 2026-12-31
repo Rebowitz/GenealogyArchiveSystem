@@ -175,7 +175,11 @@ public final class PreservationFixture implements AutoCloseable {
 
     /** Services whose volume root is configured elsewhere (simulates a disconnected or wrong mount). */
     public CoreServices servicesWithRoot(Path root) {
-        return assemble(Map.of(volumeId, root));
+        try {
+            return assemble(Map.of(volumeId, root.getParent().toRealPath().resolve(root.getFileName()))); // as in the constructor
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
     }
 
     /** Services with several configured volume roots (the fixture volume plus others). */
