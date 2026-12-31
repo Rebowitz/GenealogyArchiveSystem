@@ -385,8 +385,9 @@ Limits and details: `PHASE-4-GATE-C-CORRECTIONS.md`, Assignment 96 (94-01, 94-02
 | | |
 |---|---|
 | Release | D4-46 Assignment 99 (`PHASE-4-DECISIONS.md`, 2026-12-30) |
-| Executable | `b6295c3f97792c6d7c4dd1dc9ebdae8af30fd3d9` on `phase-4` |
-| Status | Development candidate, awaiting one consolidated independent review. No operational use of any kind |
+| Reviewed executable (Assignment 100) | `b6295c3f97792c6d7c4dd1dc9ebdae8af30fd3d9` on `phase-4` |
+| Corrected executable (Assignment 101) | `0759a7737c9e43a2226fde5d71051e1219fc0ff0` on `phase-4` |
+| Status | Development candidate. Assignment 100: CORRECTIONS REQUIRED. Corrected (below), awaiting focused independent confirmation. No operational use of any kind |
 
 1. **Implemented,** in test sources only (`src/test/java/.../candidate`, `boot/CandidateProcesses`, `platform/installation/CandidateMechanisms`):
    - *Runtime* (`CandidateRuntime`): shared fence before the first database connection, own process identity, host ID, installation state and
@@ -437,3 +438,49 @@ Limits and details: `PHASE-4-GATE-C-CORRECTIONS.md`, Assignment 96 (94-01, 94-02
 8. **Unresolved specification questions.** For activation: which returned storage errors and unconfirmed effects may count as settled (GAS-P4-045).
    For 53-01: accept the measured envelope with its limit, or give the renewal a connection of its own.
 9. **Deviations.** None from the contract.
+
+#### C14 corrections (D4-46 Assignment 101)
+
+Items 1 to 9 above describe the reviewed executable. What follows replaces them where they differ. Findings and responses:
+`PHASE-4-GATE-C-CORRECTIONS.md`, Assignment 100; issues: GAS-P4-045 and GAS-P4-046 in `issues.md`. **All stay OPEN** until the owner disposes.
+
+1. **Implemented.**
+   - *100-01* (candidate): an interrupted exit is taken up only with a value kept outside the attempt record, renewed at every end of an exit.
+   - *100-02* (candidate): before anything is changed, the database, both roles, every directory, the application and the installed services are shown to
+     be of one disposable installation; repeated before each change on the host.
+   - *100-03* (candidate): the running package identifies itself; the target has to be the same bytes.
+   - *100-04* (candidate): uploads and repairs together get the pool's connections less four; below five connections none is accepted.
+   - *53-01* (**ordinary product** and candidate): one further connection for each process that receives uploads, for renewals only, opened when first needed.
+   - *GAS-P4-045* (candidate): a refusal by the host that changed nothing, and a COMMIT that the server itself decides, are settled. All else keeps ownership.
+2. **Schema/migration changes.** None. No privilege was added.
+3. **File/storage behavior.** Ordinary product: unchanged. Its only behavioral change is the renewal connection.
+4. **Results.** CI run `52850417627` (attempt 1, `0759a77`): success on Linux and Windows × PostgreSQL 16 and 18, **2,045 tests per cell (811 unit, 1,234
+   integration)**, 0 failures, 0 skipped. Against 2,007: 39 added, the same in every cell, and one replaced: `RenewalLoadIT.reportedForASaturatedPool` only
+   reported the gap; the same load is now among the asserted ones. Installed-service tests pass in all four cells. Local (Windows 10): 811 unit tests
+   and the new and most directly affected integration suites pass; `C14CandidateIT` had four connection timeouts on the overloaded machine and passed when
+   repeated. The remaining integration suites ran in CI only.
+5. **Renewal gaps** (largest over the four CI cells, grace 60 s):
+
+   | Load | Largest gap |
+   |---|---|
+   | 20 competitors for 10 connections without a pause ("saturated pool"; 75.01 to 75.07 s before) | 5.04 s |
+   | every ordinary connection held for the whole 72 s, 8 stalled receivers, 4 rows held 30 s | 10.08 s; 34.73 s for the held rows |
+   | 30 receivers on 10 connections | 5.64 s |
+   | 4 rows held 30 s, mixed receiving and reading | 10.12 s; 35.06 s for the held rows |
+
+   In the second load the reviewed product reached 76.14 s (local). A receiver renewed over the ordinary connections in the same run was not renewed for
+   72 s and was abandoned by the unchanged rule.
+6. **What the measurements do not promise.** While the database cannot be reached nothing is renewed; after it returns, receivers within their grace go
+   on and others are abandoned. Rows held by others still add up: 1.25 s each at the shortest timeout, so about 44 held rows make a minute. A
+   process that is not scheduled renews nothing.
+7. **Faults found on the way.** Three CI runs failed first. (a) A control upload without a renewal time, and (b) a service-test check that expected the runtime
+   role to be open, were faults of the new tests. (c) The new check of the installed services expected the command `web`, while the web service runs
+   `serve`, and so refused every healthy installation: a defect of this correction, found by the installed-service test and corrected on both platforms.
+8. **Changed expectations of existing tests.** `UncertainCommitCandidateIT` (a COMMIT the server decides now goes on) and
+   `DestructionCandidateIT` (now the accepted retry of `DestructionIT.tx007_...`) follow the released GAS-P4-045 correction.
+9. **Known limitations.** Items 7 above, except that a refused storage call and a decided COMMIT no longer block, and that the renewal no longer waits for ordinary
+   connections. In addition: setting back the attempt record *and* its counterpart together is not seen; after restoring a whole server full maintenance
+   stays mandatory. The marks and role comments are for disposable fixtures; activation needs its own evidence in their place. A file in use is
+   recognised only on an English Windows. Windows cells took 61 and 66 of 75 minutes.
+10. **Unresolved specification questions.** None new. Which of the GAS-P4-045 dispositions activation may rely on stays with the owner.
+11. **Deviations.** None from the contract.
