@@ -62,7 +62,7 @@ final class CandidateFixture implements AutoCloseable {
         storage = Files.createDirectories(dir.resolve("storage"));
         staging = storage.resolve("staging"); // made by the product itself, closed to other accounts
         config = etc.resolve("installation.yml");
-        application = Files.writeString(Files.createDirectories(dir.resolve("app")).resolve("application.jar"), "the application as it was before");
+        application = Files.writeString(Files.createDirectories(dir.resolve("app")).resolve(InstalledMaintenanceHost.APPLICATION), "the application as it was before");
         // The package that the processes really run from.
         target = Files.copy(PACKAGE, admin.resolve("target.jar"));
         fence = Files.createFile(etc.resolve("installation.fence"));

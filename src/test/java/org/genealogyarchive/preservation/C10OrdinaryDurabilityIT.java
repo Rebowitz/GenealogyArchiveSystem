@@ -144,6 +144,11 @@ class C10OrdinaryDurabilityIT {
             }
 
             @Override
+            public <T> T storage(Path from, Path to, SafeFiles.IoAction<T> action) throws IOException {
+                return storage(to, action);
+            }
+
+            @Override
             public void force(Path file, FileChannel channel) throws IOException {
                 before.at(id, file);
                 work.force(file, channel);

@@ -135,13 +135,15 @@ public interface OperationEffects {
         boolean applyWith(String what, Collection<UUID> others, BooleanSupplier change);
 
         /**
-         * Creates, writes or deletes the object at {@code subject}. Unless the action returns, what is there is unsettled
-         * (contract s.5.5 C-1) until a later action on the same path returns. Only an exclusive create that finds something
-         * there is known to have done nothing.
-         *
-         * <p>That a later action can settle the path does not excuse a failed force or flush: see {@link #force}.
+         * Creates, writes or deletes the object at {@code subject}. Unless the action returns, what it asked for is unsettled
+         * (contract s.5.5 C-1), and no later action settles it, at the same path or elsewhere (GAS-P4-045). Only an exclusive
+         * create that finds something there ({@link SafeFiles.NothingCreatedException}) is known to have done nothing. An
+         * action therefore returns, and does not throw, if something other than storage ends it.
          */
         <T> T storage(Path subject, SafeFiles.IoAction<T> action) throws IOException;
+
+        /** As {@link #storage(Path, SafeFiles.IoAction)}, for a move: it changes what is at both places. */
+        <T> T storage(Path from, Path to, SafeFiles.IoAction<T> action) throws IOException;
 
         /**
          * Forces what was written to {@code file} to storage. If this, {@link #flushNames} or {@link #settleContent} does not
@@ -157,7 +159,10 @@ public interface OperationEffects {
         /** Forces the bytes of a finished copy that this work may not have written itself ({@link SafeFiles#forceExisting}). */
         void settleContent(Path file) throws IOException;
 
-        /** What was done at {@code subject} could not be recorded: ownership is not given up at the end of the work. */
+        /**
+         * What was done at {@code subject} could not be recorded, or what an earlier request did there is not known although a
+         * repetition returned: ownership is not given up at the end of the work.
+         */
         void unrecorded(Path subject);
 
         /**

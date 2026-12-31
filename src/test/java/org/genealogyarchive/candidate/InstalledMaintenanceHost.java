@@ -48,10 +48,15 @@ import java.util.regex.Pattern;
 public final class InstalledMaintenanceHost implements MaintenanceHost {
 
     public static final String FILE_NAME = "maintenance.properties";
+    /** The one file that the installed services start, and that {@link HostActions} set aside and put back; the installers use no other. */
+    static final String APPLICATION = "genealogy-archive.jar";
     private static final Set<String> KEYS = Set.of("admin.role", "admin.passwordFile", "runtime.role", "runtime.passwordFile", "service.passwordFile",
             "application", "target", "checkpoint", "exclusion.statement");
+    private static final List<String> PATHS = List.of("admin.passwordFile", "runtime.passwordFile", "service.passwordFile", "application", "target", "checkpoint");
     private static final Pattern USERNAME = Pattern.compile("(?m)^([ \\t]+username:[ \\t]*)(\\S.*?)[ \\t]*$");
     private static final Pattern PASSWORD_FILE = Pattern.compile("(?m)^[ \\t]+passwordFile:[ \\t]*(\\S.*?)[ \\t]*$");
+    /** The product's loader shortens such a path by its text alone, so what the file says would not be what is examined. */
+    private static final Pattern WAY_BACK = Pattern.compile("(?m)[\\\\/]\\.\\.?(?:[\\\\/'\"\\s]|$)");
 
     private final Path configFile;
     private final Path directory;
@@ -72,14 +77,19 @@ public final class InstalledMaintenanceHost implements MaintenanceHost {
     InstalledMaintenanceHost(Path configFile, Path directory, CandidateMechanisms mechanisms, RunningExecutable running,
                              BiFunction<Path, Path, HostActions> actions) {
         this.running = running;
-        this.configFile = configFile.toAbsolutePath();
-        this.directory = directory;
+        this.configFile = DisposableFixture.exact("installation file", configFile);
+        this.directory = DisposableFixture.exact("directory of the attempt record", directory);
         this.mechanisms = mechanisms;
         requirePrivate(directory);
         Path file = directory.resolve(FILE_NAME);
         requirePrivate(file);
         this.settings = CandidateInstallation.properties(file, KEYS);
-        this.application = path("application").toAbsolutePath();
+        PATHS.forEach(this::path); // also those that are used only later
+        this.application = path("application");
+        if (!application.getFileName().toString().equals(APPLICATION)) {
+            throw new MaintenanceRefused("The application " + application + " is not what the installed services run; that is always named "
+                    + APPLICATION);
+        }
         // Looked at before anything is touched: an application that others could replace is not installed at the end either.
         try {
             mechanisms.requireProtected(application.getParent());
@@ -106,6 +116,9 @@ public final class InstalledMaintenanceHost implements MaintenanceHost {
         boolean established = false;
         try {
             requireTargets(i);
+            if (!Files.isRegularFile(installedApplication(), LinkOption.NOFOLLOW_LINKS)) {
+                throw new MaintenanceRefused(application + " is not a file");
+            }
             actions.observeTargets();
             executable();
             established = true;
@@ -121,10 +134,10 @@ public final class InstalledMaintenanceHost implements MaintenanceHost {
     private Map<String, Path> directories(CandidateInstallation i) {
         Map<String, Path> all = new HashMap<>(DisposableFixture.directories(i.config()));
         all.put("directory of the installation's settings", configFile.getParent());
-        all.put("directory of the fence", i.fence().toAbsolutePath().getParent());
-        all.put("directory of the attempt record", directory.toAbsolutePath());
+        all.put("directory of the fence", DisposableFixture.exact("fence", i.fence()).getParent());
+        all.put("directory of the attempt record", directory);
         all.put("directory of the application", application.getParent());
-        all.put("directory of the services' password", path("service.passwordFile").toAbsolutePath().getParent());
+        all.put("directory of the services' password", path("service.passwordFile").getParent());
         return all;
     }
 
@@ -132,13 +145,16 @@ public final class InstalledMaintenanceHost implements MaintenanceHost {
         if (admitted == null) {
             throw new MaintenanceRefused("What is to be maintained was not established to be disposable");
         }
+        if (WAY_BACK.matcher(read(configFile)).find()) {
+            throw new CandidateRefused("A path in " + configFile + " is not a canonical absolute path ('.' or '..')");
+        }
         if (!i.config().database().jdbcUrl().equals(admitted.url)
                 || !DisposableFixture.requireMarked(admitted.database, directories(i)).equals(admitted.directories)) {
             throw new MaintenanceRefused("The installation is no longer configured for what was established to be disposable");
         }
         for (Path file : List.of(configFile, i.file(), i.fence(), application, frozenApplication(), path("service.passwordFile"),
-                directory.resolve(AttemptRecord.FILE_NAME))) {
-            DisposableFixture.requireNoLink(file);
+                directory.resolve(AttemptRecord.FILE_NAME), configFile.resolveSibling(ExitWitness.FILE_NAME))) {
+            DisposableFixture.exact("file", file);
         }
     }
 
@@ -160,7 +176,7 @@ public final class InstalledMaintenanceHost implements MaintenanceHost {
     }
 
     private Path path(String key) {
-        return Path.of(setting(key));
+        return DisposableFixture.exact(key, Path.of(setting(key)));
     }
 
     String adminRole() {

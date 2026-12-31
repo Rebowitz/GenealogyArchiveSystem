@@ -11,7 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @ExtendWith(CandidateServices.class)
 class IngestionCandidateIT extends IngestionIT {
 
-    /** And its ownership ends: removing the staged part settles what was written to it. */
+    /** And its ownership ends: the upload failed, not storage, which had done all it was asked. */
     @Override
     @Test
     void anUploadThatEndsEarlyIsAbandonedAndNothingIsArchived() throws Exception {

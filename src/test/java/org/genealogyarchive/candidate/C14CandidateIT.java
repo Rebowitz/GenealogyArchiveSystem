@@ -316,7 +316,7 @@ class C14CandidateIT {
         assertThat(c.application).doesNotExist();
         List<String> ready = c.receipts();
         // Somebody changed the application meanwhile: what was done before no longer holds.
-        Path aside = c.application.resolveSibling("application.jar.frozen");
+        Path aside = c.application.resolveSibling(InstalledMaintenanceHost.APPLICATION + ".frozen");
         Files.writeString(aside, "something else");
         assertThat(c.run(c.maintain("--request=reopen")).said()).contains("REFUSED", "the launch artifacts");
         assertThat(c.application).doesNotExist();

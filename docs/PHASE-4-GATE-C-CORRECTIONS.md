@@ -847,3 +847,63 @@ is subject to the same admission as every other connection. See the measurements
 `EstablishedOutcomeIT`, `UncertainCommitCandidateIT` and `DestructionCandidateIT`.
 
 **Status.** All three OPEN pending focused independent confirmation and owner disposition.
+
+## Assignment 102: focused independent confirmation of the C14 corrections
+
+Report: `Gate-C-D4-46-Assignment-102-Focused-Independent-C14-Correction-Confirmation.md` (12,095 bytes, SHA-256
+`a387174c57add57792f99cef270a72c6ae25e990a77b41918ce4b25b320d578b`), at `0759a7737c9e43a2226fde5d71051e1219fc0ff0`. Verdict: **OWNER
+DISPOSITION REQUIRED — MATERIAL BLOCKER REMAINS**. Owner disposition (D4-46 Assignment 103, 2026-12-30): accepted as completed confirmation work.
+**100-01, 100-04, 53-01: CLOSED** within their established scopes; **GAS-P4-046: CLOSED** within the integrated development scope. 100-02, what remains of
+100-03, and GAS-P4-045 stay OPEN; one bounded correction released. The finding text is the auditor's and is never altered.
+
+### 100-02 and 100-03, residual
+
+**Finding (verbatim, Assignment 102):**
+
+**100-02 — partial, major blocker. 100-03 — package comparison supported, installed-service agreement still blocked by the same dependency.** Candidate.maintain admits before holdRecord. DisposableFixture checks database name, OID, cluster identifier, token and both role comments. The administrative wrapper compares actual checkouts. Marked directories cover roots, staging, cache, settings, fence, record, application and service password. Private administrator inputs, file link checks, repeated configuration checks and service observations materially improve isolation. RunningExecutable independently locates and hashes the protected package, refuses unavailable or changed identity, and compares the target. ProtectedFiles checks streamed bytes before replacement and the host rechecks installed content.
+
+- **Windows counterexample.** HostActions.Scripted passes only application.getParent() as AppDir. maintenance-host.ps1 constructs genealogy-archive.jar there, checks WinSW against that name and freezes/restores that file. InstalledMaintenanceHost.installedApplication instead selects the configured filename or its frozen sibling. An existing other.jar alongside the service JAR passes the directory check with otherwise valid settings. Java can replace and verify other.jar while the script restores the old service JAR. Even a missing sibling allows consequential entry before the discrepancy surfaces. This violates the exact launch-artifact and D4-51D target boundary without any administrative race.
+- **Path resolution.** DisposableFixture.real normalizes away parent traversals before resolving links. On Linux a linked intermediate directory followed by .. can resolve elsewhere when the original path is used. For example, the administrator directory is retained as supplied and AttemptRecord.hold opens beneath it. A final-component no-link check does not establish equivalent traversal. Require an identical effective path for checks and use, or refuse ambiguous paths.
+- Require exact service executable/configuration agreement before record access and through freeze, installation and reopening. Reject same-directory wrong names and ambiguous resolution without mutation. A refusal is sufficient. No broader deployment redesign required. Existing systemd and WinSW controls exercise foreign marks, role, service and target changes with application, record, witness, freeze and role checks. Linux compares the full JAR path. Neither a foreign directory nor different package bytes exercises the Windows sibling case.
+
+**Builder response (Assignment 103).** `InstalledMaintenanceHost`, `DisposableFixture.exact`, `HostActions.Scripted`, `maintenance-host.ps1`, `maintenance-host.sh`.
+- **One application file.** The application has to be named `genealogy-archive.jar`, the only name that the installers write, the services start and the host
+  scripts set aside and put back. Any other name is refused when the settings are read, before the database is asked and before the attempt record.
+  The file has to be there, in place or set aside, but not both.
+- **The host is given the whole path.** The Windows script got only the directory; it now gets the application's full path and refuses unless that is exactly the
+  file it freezes and restores. The Linux script compares the text of the path, no longer what both resolve to. Both repeat this before every action.
+- **The whole command of the service.** Its arguments have to be exactly what the installer writes. Before, only the end was compared, so an earlier
+  `-jar` or class would have been what runs. `startarguments`, which WinSW uses instead, are refused.
+- **One path for check and use.** Nothing is normalized for a check any more. Every path (settings file, administrators' directory, application, target,
+  checkpoint, passwords, fence, storage, staging, cache, attempt record, exit witness) has to be the canonical absolute path already, without links, `..` or
+  another spelling, and is then used as it is. Otherwise it is refused.
+
+**On the example.** The administrators' directory itself was already refused by the protection check, which also needs a canonical path. The gap was real for
+the paths that this check does not see, such as the services' password file, the fence, the settings file and the storage directories.
+
+**Limit.** As before: between a check and the change after it, somebody with administrative rights could still replace something.
+
+**Evidence.** `MaintenanceTargetsIT.targets_onlyTheFileThatTheServicesStartIsTheApplication` and `targets_aPathWithAWayBackIsRefused`; new refusals in both
+installed-service tests, each followed by a check that application, attempt record, witness, freeze note and role were not touched. Results:
+`PHASE-4-COMPLETION.md`.
+
+**Status.** OPEN pending focused independent confirmation and owner disposition.
+
+### GAS-P4-045, residual
+
+**Finding (verbatim, Assignment 102):**
+
+**GAS-P4-045 — partial, major blocker**
+
+Contract §§5.1(a–c), 5.5 and T-4 require every effect settled before exact-token release. Recommend these individual dispositions.
+
+- **Host refusal:** allow only a positively established no-effect refusal with no outstanding earlier work. Refuse blanket reliance on OwnedWork.storage. Its exception filter and file key/times/size/type snapshot cannot identify which step of a compound callback failed. QuarantineMoves observes only the destination of a two-path move. Equal metadata or two absences do not prove settlement of all requests.
+- **Other storage errors, changed or unreadable objects:** retain. The implementation can lose that distinction. A staging write throwing a device IOException leaves the path in unsettled. IngestionService.abandon calls StagedUploads.remove using that same path. A successful delete or already-absent result plus directory flush returns normally and storage unconditionally removes the earlier entry. With no failed force or other kept reason, close can release. Namespace cleanup alone does not establish that the earlier request cannot still act. This contradicts the stated retention rule. Preserve unresolved attempts independently of later same-path success or establish explicit settlement. Conservative retention suffices. Check failed write followed by successful cleanup and a genuinely refused single operation separately.
+- **Required force/flush failure:** retain. durable records failure separately in kept, so later success cannot erase it. Preserve adverse evidence. Process loss also retains ownership.
+- **Confirmed abort:** accept as database rollback only. OwnTransactions obtains the transaction's own full ID before commit. An authoritative aborted response permits ordinary checked release only after independent physical settlement. UncertainCommitCandidateIT checks the interrupted archival transaction remains PROMOTED and retry completes once.
+- **Confirmed commit:** accept within the same authoritative database and transaction context. EffectTransactions requires committed status for the captured xid8 and matching xmin or xmax across all locked operations. The latter can reflect locking and is corroboration only. Neither substitutes for physical settlement. Preserve exact ownership and OD-4 ordering.
+- **Unknown, forgotten, contradictory, missing or still pending:** retain and stop affected intervals. The polling budget is not a hard bound on blocked database calls. No speculative release or stale execution. EstablishedOutcomeIT supports the separate branches. DestructionCandidateIT restores the retry assertion for a refused deletion, without establishing safety for arbitrary compound failures. Require supervised exclusion and outcome resolution for residual uncertainty. No automatic reclaim.
+
+**Builder response (Assignment 103).** See GAS-P4-045 in `issues.md`.
+
+**Status.** OPEN pending focused independent confirmation and owner disposition.

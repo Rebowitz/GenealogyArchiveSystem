@@ -278,8 +278,12 @@ public final class IngestionService {
         }
     }
 
-    /** What was written to staging. */
-    private record Received(long size, String sha256) {
+    /**
+     * What was written to staging.
+     *
+     * @param ended why receiving ended early, if that was not storage: every request to storage had returned; else null
+     */
+    private record Received(long size, String sha256, Exception ended) {
     }
 
     private boolean receive(OperationEffects.Work work, UUID operationId, StagingArea staging, long declaredLength,
@@ -288,6 +292,12 @@ public final class IngestionService {
         try {
             received = work.storage(staging.fileFor(operationId),
                     () -> write(work, operationId, staging, declaredLength, body, max));
+            if (received.ended() instanceof IOException e) {
+                throw e;
+            }
+            if (received.ended() instanceof RuntimeException e) {
+                throw e;
+            }
         } catch (UploadTooLargeException e) {
             abandon(work, operationId, staging, "The upload exceeded the limit of " + max + " bytes and was discarded.");
             throw e;
@@ -322,36 +332,41 @@ public final class IngestionService {
         try (FileChannel out = staging.create(operationId)) {
             byte[] buffer = new byte[ContentIo.CHUNK];
             long lastBeat = System.nanoTime();
-            int n;
-            while ((n = body.read(buffer)) >= 0) {
-                if (n == 0) {
-                    continue;
-                }
-                received += n;
-                if (received > max) {
-                    throw new UploadTooLargeException(max);
+            while (true) {
+                int n;
+                try {
+                    if ((System.nanoTime() - lastBeat) / 1_000_000 >= HEARTBEAT_MILLIS) {
+                        lastBeat = System.nanoTime();
+                        long soFar = received;
+                        if (!work.apply("the progress of operation " + operationId,
+                                () -> ctx.operations().heartbeat(operationId, soFar))) {
+                            throw new IOException("the upload is no longer being received (it was abandoned)");
+                        }
+                    }
+                    n = body.read(buffer);
+                    if (n < 0) {
+                        if (declaredLength >= 0 && received != declaredLength) {
+                            throw new IOException("the upload ended after " + received + " of " + declaredLength + " bytes");
+                        }
+                        break;
+                    }
+                    received += n;
+                    if (received > max) {
+                        throw new UploadTooLargeException(max);
+                    }
+                } catch (IOException | RuntimeException e) {
+                    return new Received(received, null, e); // not from storage, which has done all it was asked
                 }
                 digest.update(buffer, 0, n);
                 ByteBuffer bb = ByteBuffer.wrap(buffer, 0, n);
                 while (bb.hasRemaining()) {
                     out.write(bb);
                 }
-                if ((System.nanoTime() - lastBeat) / 1_000_000 >= HEARTBEAT_MILLIS) {
-                    lastBeat = System.nanoTime();
-                    long soFar = received;
-                    if (!work.apply("the progress of operation " + operationId,
-                            () -> ctx.operations().heartbeat(operationId, soFar))) {
-                        throw new IOException("the upload is no longer being received (it was abandoned)");
-                    }
-                }
-            }
-            if (declaredLength >= 0 && received != declaredLength) {
-                throw new IOException("the upload ended after " + received + " of " + declaredLength + " bytes");
             }
             work.force(staging.fileFor(operationId), out);
         }
         work.flushNames(staging.fileFor(operationId).getParent());
-        return new Received(received, Sha256.hex(digest.digest()));
+        return new Received(received, Sha256.hex(digest.digest()), null);
     }
 
     /** The live-request timeout: the server stopped waiting for a client that sent nothing. */

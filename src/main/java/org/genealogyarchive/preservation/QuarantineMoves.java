@@ -473,8 +473,12 @@ final class QuarantineMoves {
 
     /** Moves an object and makes both ends of the move durable. {@code moved[0]} tells whether the move itself returned. */
     private static void rename(Work work, Path from, Path to, boolean[] moved) throws IOException {
-        work.storage(to, () -> {
-            SafeFiles.withSharingRetry(() -> Files.move(from, to, LinkOption.NOFOLLOW_LINKS));
+        // Of both places, because a request that did not return could still act on either.
+        work.storage(from, to, () -> {
+            SafeFiles.withSharingRetry(() -> Files.move(from, to, LinkOption.NOFOLLOW_LINKS), e -> {
+                work.unrecorded(from);
+                work.unrecorded(to);
+            });
             moved[0] = true;
             work.flushNames(to.getParent());
             work.flushNames(from.getParent());

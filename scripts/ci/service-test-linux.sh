@@ -305,6 +305,41 @@ sed -i "s|^target=.*|target=$ADMIN/other.jar|" "$ADMIN/maintenance.properties"
 says "maintained only by the package it is maintained to" maintain --request=transition --archive="$ARCHIVE"
 untouched "another target"
 sed -i "s|^target=.*|target=$CANDIDATE|" "$ADMIN/maintenance.properties"
+# Assignment 102: a file beside the application that the units do not start, missing and then there.
+OTHER=/opt/genealogy-archive/other.jar
+sed -i "s|^application=.*|application=$OTHER|" "$ADMIN/maintenance.properties"
+says "not what the installed services run" maintain --request=transition --archive="$ARCHIVE"
+untouched "a missing file beside the application"
+install -m 0644 "$APP" "$OTHER"
+says "not what the installed services run" maintain --request=transition --archive="$ARCHIVE"
+untouched "a file beside the application"
+cmp -s "$APP" "$OTHER" || fail "a file beside the application was changed"
+says "is not the one of this host's units" bash "$HOST" observe-targets "$OTHER" "$ETC/installation.yml"
+says "is not the one of this host's units" bash "$HOST" freeze "$OTHER" "$ETC/installation.yml"
+untouched "the host's freeze for another file"
+bash "$HOST" observe-targets "$APP" "$ETC/installation.yml" >/dev/null || fail "the installed application is not recognised"
+rm "$OTHER"
+sed -i "s|^application=.*|application=$APP|" "$ADMIN/maintenance.properties"
+# A unit whose command names the application, but runs another class before it.
+install -d /etc/systemd/system/genealogy-archive-worker.service.d
+printf '[Service]\nExecStart=\nExecStart=%s -cp /opt/other.jar other.Main -jar %s worker\n' "$JAVA" "$APP" \
+  > /etc/systemd/system/genealogy-archive-worker.service.d/other.conf
+systemctl daemon-reload
+says "genealogy-archive-worker does not run" maintain --request=transition --archive="$ARCHIVE"
+untouched "a unit that runs something else"
+rm -r /etc/systemd/system/genealogy-archive-worker.service.d
+systemctl daemon-reload
+# Behind a link, ".." leads elsewhere than its text says: here to a file that no mark covers.
+install -d -m 0755 /etc/gas-elsewhere/deep
+printf 'unrelated\n' > /etc/gas-elsewhere/db-password
+ln -s /etc/gas-elsewhere/deep "$ETC/way"
+[ "$(cat "$ETC/way/../db-password")" = unrelated ] || fail "the way back does not lead elsewhere"
+sed -i "s|^service.passwordFile=.*|service.passwordFile=$ETC/way/../db-password|" "$ADMIN/maintenance.properties"
+says "is not a canonical absolute path" maintain --request=transition --archive="$ARCHIVE"
+untouched "a path with a way back"
+[ "$(cat /etc/gas-elsewhere/db-password)" = unrelated ] || fail "an unrelated file was changed"
+sed -i "s|^service.passwordFile=.*|service.passwordFile=$ETC/db-password|" "$ADMIN/maintenance.properties"
+rm -r "$ETC/way" /etc/gas-elsewhere
 echo "ok: targets that are not this disposable installation's are refused before anything is changed"
 
 sudo -u genealogy-archive sleep 300 &

@@ -629,7 +629,7 @@ Windows directory-flush limitation, and real storage qualification. Both compone
 |---|---|
 | Found | 2026-12-30, D4-46 Assignment 99 (builder, integrating C9 to C12 into the C14 candidate) |
 | Phase | Gate C candidate assembly (`OwnedOperationEffects`, test sources). The ordinary product is **not** affected |
-| Status | **OPEN**. Corrected in the candidate (D4-46 Assignment 101, below), pending independent confirmation and owner disposition |
+| Status | **OPEN**. Corrected in the candidate (D4-46 Assignments 101 and 103, below), pending independent confirmation and owner disposition |
 
 **Condition.** A deletion, write or move ends with an error, for example because another program has the file open on Windows, a directory is not
 writable, or the disk is full. The accepted rule counts every such call as unsettled, so the operation keeps its token. An upload that ends early
@@ -677,6 +677,31 @@ reachable and that transaction ended. In a Windows of another language than Engl
 **Tests.** `EstablishedOutcomeIT`, `UncertainCommitCandidateIT`, `DestructionCandidateIT` (now with the accepted retry of `DestructionIT.tx007_...`);
 unchanged: the retained cases of `C9IngestRepairIT`, `C11QuarantineAdministrationIT`, `C12DestructionIT`, `RecoveryCandidateIT`.
 
+**Assignment 102 (independent): partial.** The transaction outcomes are supported. The first row of the table above is not: the kind of an exception and an
+unchanged path do not show that every request is settled, and a later success at the same path erased an earlier failure. Text:
+`PHASE-4-GATE-C-CORRECTIONS.md`. The owner's rules: `PHASE-4-DECISIONS.md`, Assignment 103.
+
+**Correction (Assignment 103).** The first two rows of the table no longer apply; the rest does. `OwnedOperationEffects`:
+- **Each request is remembered by itself,** not by its path. One that did not return stays open until the work ends, and the work then keeps all its
+  tokens. A later write, deletion, look or flush, at that path or elsewhere, changes nothing about it.
+- **No error from storage gives a release any more,** whatever its kind and whatever is there afterwards. The comparison of the object before and after is gone.
+- **The one exception** is an exclusive creation, a single request, that found something at that name (`SafeFiles.NothingCreatedException`, which only
+  `createExclusive` throws). It settles only itself. The same answer to a move counts for nothing.
+- **A move counts for both its places.**
+- **A repetition does not hide a failure.** On Windows a deletion or move is repeated if it fails. If the earlier attempt failed other than by "in use by another
+  process", which Windows finds before it does anything, ownership stays although the repetition succeeds. In another language than English that is not
+  recognised, and ownership stays.
+- **A failed change of protection** also keeps ownership; before, it was not noted at all.
+- **An upload that its sender ends** (too short, too large, broken off) is no failure of storage: every request had returned. `IngestionService.write` now
+  says so by returning instead of throwing through the storage call. So such uploads are removed and released as before; one whose write or close
+  failed is removed too, but stays owned.
+
+**Consequence, accepted by the owner for the development scope.** A file in use on Windows, or a directory without write access, again blocks the operation
+until supervised offline resolution, which needs storage exclusion and is not qualified. This is not an operational recovery route.
+
+**Tests.** `EstablishedOutcomeIT` (the schedules), `SafeFilesTest`. **Changed expectations:** `EstablishedOutcomeIT.p045_aRefusal...` and
+`DestructionCandidateIT.tx007_...` expect ownership to stay, the latter as before Assignment 101.
+
 ---
 
 ## GAS-P4-046: MAJOR. With durable ownership, uploads could take every database connection of the web process (candidate only)
@@ -685,7 +710,7 @@ unchanged: the retained cases of `C9IngestRepairIT`, `C11QuarantineAdministratio
 |---|---|
 | Found | 2026-12-30, D4-46 Assignment 99 (builder, measuring renewals for 53-01 over the C14 candidate) |
 | Phase | Gate C candidate assembly. The ordinary product is **not** affected: a receiving upload keeps no connection there |
-| Status | **OPEN**. Corrected in the candidate by a limit (below), completed for small pools (finding 100-04), pending independent confirmation and owner disposition |
+| Status | **CLOSED** within the integrated development scope (owner, D4-46 Assignment 103, 2026-12-30), at `0759a77`. Corrected in the candidate by a limit (below), completed for small pools (finding 100-04) |
 
 **Condition.** The ownership of a new upload is taken in the database session of its advisory lock, and `OwnedOperationEffects.beginReceiving` keeps that
 session until the upload ends. Each receiving upload, slow and stalled ones included, therefore occupies one pooled connection.

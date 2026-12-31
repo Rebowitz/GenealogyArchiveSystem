@@ -102,6 +102,8 @@ public final class PreservationFixture implements AutoCloseable {
     }
 
     private PreservationFixture(TestDatabase db, Path dir, int poolSize) throws IOException {
+        // The candidate accepts only the real name of a directory, and Windows may give the temporary one a short name.
+        dir = Files.createDirectories(dir).toRealPath();
         this.dir = dir;
         this.db = db;
         HikariDataSource opened = null;

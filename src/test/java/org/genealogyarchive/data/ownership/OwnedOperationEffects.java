@@ -12,7 +12,6 @@ import org.genealogyarchive.data.ownership.EffectOwnership.Released;
 import org.genealogyarchive.data.ownership.EffectTransactions.EffectOutcomeUnknownException;
 import org.genealogyarchive.data.ownership.EffectTransactions.LateOperationException;
 import org.genealogyarchive.data.ownership.EffectTransactions.LockedOperations;
-import org.genealogyarchive.platform.HostPlatform;
 import org.genealogyarchive.platform.SafeFiles;
 import org.genealogyarchive.preservation.OperationEffects;
 import org.slf4j.Logger;
@@ -22,15 +21,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import javax.sql.DataSource;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
-import java.nio.file.AccessDeniedException;
-import java.nio.file.DirectoryNotEmptyException;
-import java.nio.file.FileAlreadyExistsException;
-import java.nio.file.FileSystemException;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -40,6 +32,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -73,6 +66,23 @@ public final class OwnedOperationEffects implements OperationEffects {
     static final class EffectRefusedException extends IllegalStateException {
         private EffectRefusedException(String message) {
             super(message);
+        }
+    }
+
+    /**
+     * One request to change something in storage, and where. That a later one at the same place returned says nothing about this one, so it is
+     * remembered by itself (GAS-P4-045).
+     */
+    private static final class Request {
+        private final List<Path> places;
+
+        private Request(Path... places) {
+            this.places = List.of(places);
+        }
+
+        @Override
+        public String toString() {
+            return places.toString();
         }
     }
 
@@ -248,18 +258,19 @@ public final class OwnedOperationEffects implements OperationEffects {
         Set<UUID> unfinished = new HashSet<>(concerned);
         unfinished.addAll(openOn(contentId));
         List<EffectInterval> joined = join(effects.session(), unfinished);
+        AtomicBoolean unsettled = new AtomicBoolean();
         try {
             if (!joined.isEmpty()) {
                 return transaction(what, joined, operations -> {
                     requireNoOtherInterval(contentId, unfinished);
-                    return change.test(new ContentScope(operations));
+                    return change.test(new ContentScope(operations, unsettled));
                 });
             }
             try (EffectLifecycle.Registration registration = lifecycle.start(what)) {
                 return contentTransactions.<Boolean>execute(what, status -> {
                     requireReady();
                     requireNoOtherInterval(contentId, unfinished);
-                    if (!change.test(new ContentScope(null))) {
+                    if (!change.test(new ContentScope(null, unsettled))) {
                         throw new NotApplied();
                     }
                     return true;
@@ -272,7 +283,13 @@ public final class OwnedOperationEffects implements OperationEffects {
         } catch (LateOperationException e) {
             throw new ChangedException(e.getMessage());
         } finally {
-            giveUp(joined);
+            if (unsettled.get()) {
+                LOG.warn("Operations {} keep their tokens for recovery: a change of protection on content {} did not return",
+                        joined.stream().map(EffectInterval::operationId).toList(), contentId);
+                joined.forEach(effects::withdraw);
+            } else {
+                giveUp(joined);
+            }
         }
     }
 
@@ -301,9 +318,11 @@ public final class OwnedOperationEffects implements OperationEffects {
     private final class ContentScope implements Scope {
         /** Null if no operation takes part. */
         private final LockedOperations locked;
+        private final AtomicBoolean unsettled;
 
-        private ContentScope(LockedOperations locked) {
+        private ContentScope(LockedOperations locked, AtomicBoolean unsettled) {
             this.locked = locked;
+            this.unsettled = unsettled;
         }
 
         @Override
@@ -321,7 +340,15 @@ public final class OwnedOperationEffects implements OperationEffects {
             if (lifecycle.stopped()) {
                 throw new EffectRefusedException("Refused: the identity of this process is no longer admitted");
             }
-            action.run();
+            boolean returned = false;
+            try {
+                action.run();
+                returned = true;
+            } finally {
+                if (!returned) {
+                    unsettled.set(true);
+                }
+            }
         }
     }
 
@@ -331,9 +358,9 @@ public final class OwnedOperationEffects implements OperationEffects {
         private final LockingSession session;
         private final EffectInterval interval;
         private final Map<UUID, EffectInterval> held = new LinkedHashMap<>();
-        /** Physical effects that did not return; a later one at the same path settles them. */
-        private final Set<Path> unsettled = new HashSet<>();
-        /** Failed durability and unrecorded effects; nothing settles them within this interval. */
+        /** Those that have not returned. Nothing settles them within this interval. */
+        private final List<Request> unsettled = new ArrayList<>();
+        /** Failed durability, failed changes of protection, and effects not recorded or not known; nothing settles them within this interval. */
         private final List<String> kept = new ArrayList<>();
         private LockedOperations locked;
 
@@ -421,56 +448,39 @@ public final class OwnedOperationEffects implements OperationEffects {
 
         @Override
         public <T> T storage(Path subject, SafeFiles.IoAction<T> action) throws IOException {
-            return storage(interval.operationId(), subject, action);
+            return storage(interval.operationId(), subject, new Request(subject), action);
         }
 
-        private <T> T storage(UUID operationId, Path subject, SafeFiles.IoAction<T> action) throws IOException {
+        @Override
+        public <T> T storage(Path from, Path to, SafeFiles.IoAction<T> action) throws IOException {
+            return storage(interval.operationId(), to, new Request(from, to), action);
+        }
+
+        /**
+         * GAS-P4-045: an error that storage returned does not show that nothing was done or will still be done, whatever its kind and
+         * whatever is seen at the path. The one exception is a single request that says so itself: an exclusive creation of this very
+         * object that found something there. It settles nothing but itself.
+         */
+        private <T> T storage(UUID operationId, Path subject, Request request, SafeFiles.IoAction<T> action) throws IOException {
             requireAuthority();
-            boolean before = !unsettled.add(subject);
-            String present = present(subject);
+            unsettled.add(request);
             try {
                 beforeStorage.at(operationId, subject);
                 T result = action.run();
-                unsettled.remove(subject);
-                return result;
-            } catch (FileAlreadyExistsException e) {
-                if (!before) {
-                    unsettled.remove(subject);
+                unsettled.remove(request);
+                if (forgetsFailedDurability) {
+                    unsettled.removeIf(r -> r.places.contains(subject));
                 }
-                throw e;
-            } catch (IOException e) {
-                if (!before && refused(e) && present != null && present.equals(present(subject))) {
-                    LOG.info("Nothing was changed at {}: the host refused it ({})", subject, e.toString());
-                    unsettled.remove(subject);
+                return result;
+            } catch (SafeFiles.NothingCreatedException e) {
+                if (subject.toString().equals(e.getFile())) {
+                    unsettled.remove(request);
                 }
                 throw e;
             } finally {
                 if (forgetsFailedDurability && Files.isDirectory(subject)) {
-                    unsettled.remove(subject);
+                    unsettled.remove(request);
                 }
-            }
-        }
-
-        /**
-         * GAS-P4-045: the host answered, and the answer was no. A device error, an interrupted or partial transfer and a full volume are
-         * no such answer. This alone settles nothing: what is there must be unchanged too.
-         */
-        private static boolean refused(IOException e) {
-            return e instanceof AccessDeniedException || e instanceof NoSuchFileException || e instanceof DirectoryNotEmptyException
-                    // ERROR_SHARING_VIOLATION has no type of its own. In a Windows of another language it is not recognised, and ownership stays.
-                    || e.getClass() == FileSystemException.class && SafeFiles.host() == HostPlatform.WINDOWS
-                    && String.valueOf(((FileSystemException) e).getReason()).contains("being used by another process");
-        }
-
-        /** What is at the path, without following a link; null if that cannot be told. */
-        private static String present(Path subject) {
-            try {
-                BasicFileAttributes a = Files.readAttributes(subject, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-                return a.fileKey() + " " + a.creationTime() + " " + a.lastModifiedTime() + " " + a.size() + " " + a.isRegularFile() + a.isDirectory();
-            } catch (NoSuchFileException e) {
-                return "nothing";
-            } catch (IOException e) {
-                return null;
             }
         }
 
@@ -526,7 +536,15 @@ public final class OwnedOperationEffects implements OperationEffects {
         @Override
         public void protection(SafeFiles.IoAction<?> action) throws IOException {
             requireAuthority();
-            action.run();
+            boolean returned = false;
+            try {
+                action.run();
+                returned = true;
+            } finally {
+                if (!returned) {
+                    kept.add("a change of protection did not return");
+                }
+            }
         }
 
         private void requireAuthority() {
@@ -538,7 +556,7 @@ public final class OwnedOperationEffects implements OperationEffects {
 
         @Override
         public void unrecorded(Path subject) {
-            kept.add("not recorded: " + subject);
+            kept.add("not recorded or not known: " + subject);
         }
 
         /** All or none: what is unsettled may concern any of the operations. */
@@ -593,7 +611,12 @@ public final class OwnedOperationEffects implements OperationEffects {
 
         @Override
         public <T> T storage(Path subject, SafeFiles.IoAction<T> action) throws IOException {
-            return whole.storage(operationId, subject, action);
+            return whole.storage(operationId, subject, new Request(subject), action);
+        }
+
+        @Override
+        public <T> T storage(Path from, Path to, SafeFiles.IoAction<T> action) throws IOException {
+            return whole.storage(operationId, to, new Request(from, to), action);
         }
 
         @Override

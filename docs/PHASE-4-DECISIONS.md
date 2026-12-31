@@ -1828,6 +1828,53 @@ AUTHORIZED. WP2: HOLD. All D4-50B and D4-50D fail-closed routes remain in force.
 
 ---
 
+## Owner disposition (2026-12-30, D4-46 Assignment 103): Assignment 102 accepted as confirmation work, and one residual C14 correction
+
+The owner accepted Assignment 102 as completed independent confirmation work and retains its verdict, **OWNER DISPOSITION REQUIRED — MATERIAL BLOCKER
+REMAINS**: `Gate-C-D4-46-Assignment-102-Focused-Independent-C14-Correction-Confirmation.md` (12,095 bytes, SHA-256
+`a387174c57add57792f99cef270a72c6ae25e990a77b41918ce4b25b320d578b`), of the executable `0759a7737c9e43a2226fde5d71051e1219fc0ff0`.
+**C14 acceptance stays withheld.**
+
+| Item | Disposition |
+|---|---|
+| 100-01, 100-04, 53-01 | **CLOSED** within the scopes that Assignment 102 established independently |
+| GAS-P4-046 | **CLOSED** within the integrated development scope |
+| 100-03 | The identification of the running package is preserved as resolved. The rest, agreement with what the installed services run, stays **OPEN** with 100-02 |
+| 100-02 | **OPEN** |
+| GAS-P4-045 | **OPEN** |
+
+- **Released: one narrowly bounded correction** of the two remaining boundaries: exact agreement of the maintenance target with the installed services, and
+  unresolved physical effects that nothing later erases. The owner prefers conservative refusal to further recovery or deployment architecture; support
+  for links, junctions or ambiguous aliases is not required.
+- **Rules for failures (GAS-P4-045):**
+  1. A refusal positively established before any physical effect, or another independently established absence of effect: normal checked release, only if no
+     earlier request or effect is unresolved.
+  2. A changed or unreadable object, an ambiguous failure of a callback, or any other unsettled effect: ownership stays.
+  3. A failure of required durability: ownership stays.
+  4. A confirmed rollback counts for the database only and does not show that storage is settled.
+  5. A confirmed commit counts within the authoritative database and transaction, not in place of physical settlement.
+  6. An unknown, forgotten, contradictory or pending outcome: ownership stays, and the uncertainty is contained.
+  7. The process ends: ownership stays.
+
+  A returned storage exception, an unchanged path or unchanged metadata is not sufficient evidence. Where the kind of an exception cannot establish that
+  nothing was done, it gives no release. That operations therefore stay blocked is accepted within C14's isolated development scope; it is **not** an
+  operational recovery route. Supervised offline resolution remains the way, where storage exclusion and the outcome can be established.
+- **Mandatory full maintenance.** After a whole server was restored, or if the attempt record and the exit witness may have been set back together, complete
+  maintenance is mandatory: the runtime stays excluded, and any pending exit is invalidated before the full maintenance and validation. No protection
+  against a coordinated rollback by a privileged person is claimed.
+- **Preserved:** the measured envelope of the renewal with its limits (53-01), the upload policy "pool capacity less four" (GAS-P4-046), the acceptance of C1 to
+  C13 in their exact scopes, and all earlier closures. **GAS-P4-004 and GAS-P4-005 stay OPEN.**
+
+**Not released:** relaxation of a governing requirement, privilege expansion, reopening of C1 to C13 or of resolved C14 findings, an active control-schema
+migration of the ordinary product, maintenance or conversion of a real archive, historical admission, operational deployment or activation,
+automatic reclaim, a new recovery subsystem or further storage-exclusion machinery, formal Gate B execution, persistent preparation, empirical
+qualification, further expenditure, a comprehensive C14 rereview, or an automatic further correction cycle.
+
+**Holds after this entry:** C1 to C13 ACCEPTED (exact scopes). C14, WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED. AU-9: NOT
+AUTHORIZED. WP2: HOLD. All D4-50B and D4-50D fail-closed routes remain in force.
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 

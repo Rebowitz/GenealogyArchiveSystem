@@ -11,8 +11,9 @@
     Freeze           no service or command of the application can start, also after a restart (M-2)
     ObserveFrozen    changes nothing; refuses unless the freeze is in force and the application is not in use
     Unfreeze         restores exactly what Freeze found (X-3 d)
-    ObserveTargets   changes nothing; refuses unless the services, as Windows would start them now, run the application in AppDir
-                     with the configuration Config. Given Config, every other action checks it first
+    ObserveTargets   changes nothing; refuses unless the services, as Windows would start them now, run exactly the file
+                     Application, which is the one that Freeze sets aside, with the configuration Config. Given Config, every
+                     other action checks it first
 
   Every action can be repeated after an interruption, and reports success only for what it then observes. It neither touches the
   database nor shows that processes elsewhere have ended. FenceDir must be on a local disk where only SYSTEM and
@@ -22,6 +23,7 @@ param(
     [Parameter(Mandatory = $true)][ValidateSet('ProvisionFence', 'Freeze', 'ObserveFrozen', 'Unfreeze', 'ObserveTargets')][string]$Action,
     [string]$AppDir = "$env:ProgramFiles\GenealogyArchive",
     [string]$FenceDir = "$env:ProgramData\GenealogyArchiveFence",
+    [string]$Application = '',
     [string]$Config = ''
 )
 $ErrorActionPreference = 'Stop'
@@ -40,15 +42,21 @@ function Get-StartMode([string]$Id) {
 
 # The actions below concern fixed services. That they are those of the maintained installation is asked of Windows and their wrapper.
 function Show-Targets {
-    if (-not $Config) { throw 'Refused: ObserveTargets needs Config' }
+    if (-not $Config -or -not $Application) { throw 'Refused: an application and a configuration belong together' }
+    if ($Application -cne $Jar) { throw "Refused: the application $Application is not the one of this host's services, $Jar" }
+    foreach ($path in $Application, $Config, $FenceDir) {
+        if ([IO.Path]::GetFullPath($path) -cne $path) { throw "Refused: $path is not a canonical absolute path" }
+    }
     foreach ($id in $Services) {
         $command = (Get-StartMode $id).PathName.Trim('"')
         $wrapper = [IO.Path]::GetFullPath($command)
-        if ([IO.Path]::GetDirectoryName($wrapper) -ne [IO.Path]::GetFullPath($AppDir).TrimEnd('\')) { throw "Refused: $id runs $command, not from $AppDir" }
+        if ($wrapper -ne $command -or [IO.Path]::GetDirectoryName($wrapper) -ne [IO.Path]::GetDirectoryName($Jar)) { throw "Refused: $id runs $command, not from $AppDir" }
         [xml]$xml = Get-Content -LiteralPath ([IO.Path]::ChangeExtension($wrapper, '.xml')) -Raw
-        $arguments = "$($xml.service.arguments) "
+        $arguments = "$($xml.service.arguments)"
         $kind = if ($id -eq 'GenealogyArchiveWeb') { 'serve' } else { 'worker' }
-        if ($xml.service.id -ne $id -or -not $arguments.EndsWith(" -jar `"$Jar`" $kind --config=`"$Config`" ", [StringComparison]::OrdinalIgnoreCase)) {
+        # Completely, as the installer writes it: an earlier class or -jar would be what runs, and startarguments replace arguments.
+        $expected = '^-Djava\.io\.tmpdir="[^"]*" ' + [regex]::Escape("-jar `"$Jar`" $kind --config=`"$Config`"") + '$'
+        if ($xml.service.id -ne $id -or $xml.SelectSingleNode('/service/startarguments') -or $arguments -notmatch $expected) {
             throw "Refused: $id does not run $Jar with $Config`: $arguments"
         }
     }
@@ -152,7 +160,7 @@ function Restore-Application {
     Write-Output 'unfrozen: start modes as before'
 }
 
-if ($Config) { Show-Targets | Out-Null }
+if ($Config -or $Application) { Show-Targets | Out-Null }
 switch ($Action) {
     'ObserveTargets' { Show-Targets }
     'ProvisionFence' { New-Fence }

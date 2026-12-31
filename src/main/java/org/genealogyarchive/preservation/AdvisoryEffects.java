@@ -140,6 +140,11 @@ public final class AdvisoryEffects implements OperationEffects {
         }
 
         @Override
+        public <T> T storage(Path from, Path to, SafeFiles.IoAction<T> action) throws IOException {
+            return action.run();
+        }
+
+        @Override
         public void force(Path file, FileChannel channel) throws IOException {
             channel.force(true);
         }

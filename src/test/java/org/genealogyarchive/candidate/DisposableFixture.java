@@ -1,7 +1,6 @@
 package org.genealogyarchive.candidate;
 
 import org.genealogyarchive.config.InstallationConfig;
-import org.genealogyarchive.platform.SafeFiles;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
@@ -23,7 +22,7 @@ import java.util.TreeMap;
  * D4-51D, Assignment 99 s.6, finding 100-02: the candidate works only on what a test set up to be thrown away. That is shown by the things
  * themselves, not by a setting: the database has the test prefix in its name and, as its comment, a token that only its DBA can write; both
  * roles have it as their comment; and beside each directory in which something is changed lies a file with the same token. A directory
- * is looked at where it really is, whatever links lead there, and none covers another. The candidate creates none of these marks, and has
+ * counts only if it is named by where it really is ({@link #exact}), and none covers another. The candidate creates none of these marks, and has
  * no option to do without them. An archive made by the installers has none.
  */
 public final class DisposableFixture {
@@ -83,11 +82,11 @@ public final class DisposableFixture {
         }
     }
 
-    /** @return where each directory really is */
+    /** @return the directories, each of which is where its name says */
     static Map<String, Path> requireMarked(Database of, Map<String, Path> directories) {
         Map<String, Path> real = new TreeMap<>();
         directories.forEach((what, directory) -> {
-            Path found = real(what, directory);
+            Path found = exact(what, directory);
             Path witness = witness(found);
             try {
                 if (!Files.isRegularFile(witness, LinkOption.NOFOLLOW_LINKS)
@@ -102,26 +101,27 @@ public final class DisposableFixture {
         return real;
     }
 
-    /** One that does not exist yet is where it would be made. */
-    private static Path real(String what, Path directory) {
-        Path absolute = directory.toAbsolutePath().normalize();
+    /**
+     * What is checked has to be what is used later. The system resolves a link before a {@code ..} that follows it, and {@link Path#normalize}
+     * does not; so nothing is resolved here for the check alone. A path that is not already the canonical one, without links, {@code .}, {@code ..}
+     * or another spelling, is refused, and the same path is used from then on (finding 100-02).
+     *
+     * @param path of a file or directory; if it does not exist yet, its directory does
+     * @return the same path
+     */
+    static Path exact(String what, Path path) {
+        Path real;
         try {
-            return Files.exists(absolute, LinkOption.NOFOLLOW_LINKS) ? absolute.toRealPath()
-                    : absolute.getParent().toRealPath().resolve(absolute.getFileName());
+            real = !path.isAbsolute() || path.getFileName() == null ? null : Files.exists(path, LinkOption.NOFOLLOW_LINKS) ? path.toRealPath()
+                    : path.getParent().toRealPath().resolve(path.getFileName());
         } catch (IOException | RuntimeException e) {
-            throw new CandidateRefused("Where the " + what + ", " + directory + ", really is cannot be established", e);
+            throw new CandidateRefused("Where the " + what + ", " + path + ", really is cannot be established", e);
         }
-    }
-
-    /** A link would lead a change of the file somewhere else than its directory. */
-    static void requireNoLink(Path file) {
-        try {
-            if (Files.exists(file, LinkOption.NOFOLLOW_LINKS) && SafeFiles.isLinkOrReparsePoint(file)) {
-                throw new CandidateRefused(file + " is a link; what it leads to is not established as disposable");
-            }
-        } catch (IOException e) {
-            throw new CandidateRefused(file + " cannot be examined", e);
+        if (real == null || !real.toString().equals(path.toString()) || !path.equals(path.normalize())) {
+            throw new CandidateRefused("The " + what + ", " + path + ", is not a canonical absolute path (link, '..' or alias)"
+                    + (real == null ? "" : "; it leads to " + real));
         }
+        return path;
     }
 
     /** Connections to exactly the database that was examined: each is asked before it is given out, whatever the address leads to by then. */

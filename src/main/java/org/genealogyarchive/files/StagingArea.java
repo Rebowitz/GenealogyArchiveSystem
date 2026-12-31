@@ -13,6 +13,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /**
  * The installation-local staging directory where uploads are received before the worker promotes
@@ -105,8 +106,13 @@ public final class StagingArea {
      * @return true if it is gone afterwards
      */
     public boolean delete(UUID operationId) throws IOException {
+        return delete(operationId, e -> { });
+    }
+
+    /** @param unexplained as for {@link SafeFiles#withSharingRetry(SafeFiles.IoAction, Consumer)} */
+    public boolean delete(UUID operationId, Consumer<IOException> unexplained) throws IOException {
         Path file = fileFor(operationId);
-        SafeFiles.withSharingRetry(() -> Files.deleteIfExists(file));
+        SafeFiles.withSharingRetry(() -> Files.deleteIfExists(file), unexplained);
         try {
             Files.readAttributes(file, java.nio.file.attribute.BasicFileAttributes.class, java.nio.file.LinkOption.NOFOLLOW_LINKS);
             return false;

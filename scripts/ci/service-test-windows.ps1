@@ -384,6 +384,47 @@ Invoke-Checked icacls "$Admin\other.jar" /setowner '*S-1-5-32-544'
 [IO.File]::WriteAllText("$Admin\maintenance.properties", $settings.Replace("target=$candidate", "target=$Admin\other.jar"))
 Assert-MaintenanceRefused 'maintained only by the package it is maintained to' '--request=transition' "--archive=$archive"
 Assert-Untouched 'another target'
+# Assignment 102: a file beside the application that the services do not start, missing and then there.
+$other = "$AppDir\other.jar"
+[IO.File]::WriteAllText("$Admin\maintenance.properties", $settings.Replace("application=$App", "application=$other"))
+Assert-MaintenanceRefused 'not what the installed services run' '--request=transition' "--archive=$archive"
+Assert-Untouched 'a missing file beside the application'
+Copy-Item -LiteralPath $App -Destination $other
+Invoke-Checked icacls $other /setowner '*S-1-5-32-544'
+$before = (Get-FileHash -LiteralPath $App).Hash
+Assert-MaintenanceRefused 'not what the installed services run' '--request=transition' "--archive=$archive"
+Assert-Untouched 'a file beside the application'
+function Assert-HostRefused([string]$Expected, [scriptblock]$Action) {
+    $said = ''
+    try { & $Action | Out-Null } catch { $said = "$_" }
+    if (-not $said.Contains($Expected)) { Fail "expected the host's refusal '$Expected', got '$said'" }
+}
+foreach ($action in 'ObserveTargets', 'Freeze') {
+    Assert-HostRefused "is not the one of this host's services" { & $HostScript -Action $action -AppDir $AppDir -Application $other -Config $Config -FenceDir $FenceDir }
+    Assert-Untouched "the host's $action for another file"
+}
+& $HostScript -Action ObserveTargets -AppDir $AppDir -Application $App -Config $Config -FenceDir $FenceDir
+foreach ($f in $App, $other) { if ((Get-FileHash -LiteralPath $f).Hash -ne $before) { Fail "$f was changed" } }
+Remove-Item -LiteralPath $other
+# A wrapper that names the application, but runs another file: an earlier -jar, and arguments used only when the service starts.
+foreach ($changed in $xml.Replace(' -jar "', ' -jar "C:\other.jar" -jar "'), $xml.Replace('</arguments>', '</arguments><startarguments>-jar "C:\other.jar"</startarguments>')) {
+    if ($changed -eq $xml) { Fail 'the wrapper is not written as expected' }
+    [IO.File]::WriteAllText($wrapper, $changed)
+    Assert-MaintenanceRefused 'GenealogyArchiveWorker does not run' '--request=transition' "--archive=$archive"
+    Assert-Untouched 'a service that runs something else'
+}
+[IO.File]::WriteAllText($wrapper, $xml)
+# A path through a junction and back again.
+$elsewhere = Join-Path $env:ProgramData 'GasElsewhere'
+New-Item -ItemType Directory -Force -Path "$elsewhere\deep" | Out-Null
+New-Item -ItemType Junction -Path "$DataDir\way" -Target "$elsewhere\deep" | Out-Null
+foreach ($path in "$DataDir\way\..\secrets\db-password", "$DataDir\secrets\..\secrets\db-password") {
+    [IO.File]::WriteAllText("$Admin\maintenance.properties", $settings.Replace("service.passwordFile=$DataDir\secrets\db-password", "service.passwordFile=$path"))
+    Assert-MaintenanceRefused 'is not a canonical absolute path' '--request=transition' "--archive=$archive"
+    Assert-Untouched 'a path with a way back'
+}
+[IO.Directory]::Delete("$DataDir\way") # the junction only
+Remove-Item -Recurse -Force $elsewhere
 [IO.File]::WriteAllText("$Admin\maintenance.properties", $settings)
 Write-Output "ok: targets that are not this disposable installation's are refused before anything is changed"
 # A process that still uses the application keeps maintenance out, and the installation closed.

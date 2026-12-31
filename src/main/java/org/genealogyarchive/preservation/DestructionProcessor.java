@@ -845,7 +845,7 @@ public final class DestructionProcessor {
             SafeFiles.withSharingRetry(() -> {
                 Files.delete(p);
                 return null;
-            });
+            }, e -> work.unrecorded(p));
             work.flushNames(p.getParent());
             return null;
         });

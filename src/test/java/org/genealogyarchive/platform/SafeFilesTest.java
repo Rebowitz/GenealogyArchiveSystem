@@ -164,4 +164,29 @@ class SafeFilesTest {
         })).isInstanceOf(java.nio.file.NoSuchFileException.class);
         assertThat(calls[0]).isEqualTo(1);
     }
+
+    /** GAS-P4-045: only the exclusive creation says that it did nothing; and a repetition does not hide what it cannot explain. */
+    @Test
+    void whatIsKnownOfAFailedRequestIsSaid() throws IOException {
+        Path existing = Files.writeString(temp.resolve("there"), "x");
+        assertThatThrownBy(() -> SafeFiles.createExclusive(existing)).isInstanceOfSatisfying(SafeFiles.NothingCreatedException.class,
+                e -> assertThat(e.getFile()).isEqualTo(existing.toString()));
+        for (String reason : new String[] {"it is being used by another process", "I/O device error"}) {
+            java.util.List<IOException> told = new java.util.ArrayList<>();
+            int[] calls = {0};
+            SafeFiles.IoAction<String> second = () -> {
+                if (calls[0]++ == 0) {
+                    throw new java.nio.file.FileSystemException("f", null, reason);
+                }
+                return "done";
+            };
+            if (SafeFiles.host() == HostPlatform.WINDOWS) {
+                assertThat(SafeFiles.withSharingRetry(second, told::add)).isEqualTo("done");
+                assertThat(told).hasSize(reason.startsWith("I/O") ? 1 : 0);
+            } else {
+                assertThatThrownBy(() -> SafeFiles.withSharingRetry(second, told::add)).isInstanceOf(java.nio.file.FileSystemException.class);
+                assertThat(told).isEmpty();
+            }
+        }
+    }
 }

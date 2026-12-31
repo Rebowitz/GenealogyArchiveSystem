@@ -24,6 +24,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * Operating-system-aware primitives for archival file storage (Phase 2, ADR-0009). Everything that
@@ -61,15 +62,32 @@ public final class SafeFiles {
      * Creates {@code file}, failing with {@link FileAlreadyExistsException} if anything exists at
      * that name, and returns a channel open for writing. Never follows a link at the final name.
      * On POSIX hosts the file is created owner read/write only.
+     *
+     * @throws NothingCreatedException if something exists there
      */
     public static FileChannel createExclusive(Path file) throws IOException {
         Set<OpenOption> options = Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
-        if (posix(file)) {
-            FileAttribute<Set<PosixFilePermission>> ownerOnly =
-                    PosixFilePermissions.asFileAttribute(EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
-            return FileChannel.open(file, options, ownerOnly);
+        try {
+            if (posix(file)) {
+                FileAttribute<Set<PosixFilePermission>> ownerOnly =
+                        PosixFilePermissions.asFileAttribute(EnumSet.of(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE));
+                return FileChannel.open(file, options, ownerOnly);
+            }
+            return FileChannel.open(file, options);
+        } catch (FileAlreadyExistsException e) {
+            throw new NothingCreatedException(file, e);
         }
-        return FileChannel.open(file, options);
+    }
+
+    /**
+     * The single request of {@link #createExclusive} was refused because something exists at that name, so it had no effect. Only that
+     * method throws it: the same answer to a move, or to a repeated request, does not show as much.
+     */
+    public static final class NothingCreatedException extends FileAlreadyExistsException {
+        private NothingCreatedException(Path file, FileAlreadyExistsException refusal) {
+            super(file.toString());
+            initCause(refusal);
+        }
     }
 
     /** Opens an existing regular file for reading without following a link at the final name. */
@@ -266,6 +284,17 @@ public final class SafeFiles {
      * are never retried. On other hosts the action runs once.
      */
     public static <T> T withSharingRetry(IoAction<T> action) throws IOException {
+        return withSharingRetry(action, e -> { });
+    }
+
+    /**
+     * As {@link #withSharingRetry(IoAction)}.
+     *
+     * @param unexplained is told of each failure after which the action is run again, unless Windows says that another process has the file
+     *                    open, which it finds before it does anything. A later success does not show what such an earlier request may
+     *                    still do. (In a Windows of another language that answer is not recognised either.)
+     */
+    public static <T> T withSharingRetry(IoAction<T> action, Consumer<IOException> unexplained) throws IOException {
         IOException last = null;
         int attempts = HOST == HostPlatform.WINDOWS ? RETRIES : 1;
         for (int i = 0; i < attempts; i++) {
@@ -276,6 +305,9 @@ public final class SafeFiles {
             } catch (FileSystemException e) {
                 last = e;
                 if (i + 1 < attempts) {
+                    if (!String.valueOf(e.getReason()).contains("being used by another process")) {
+                        unexplained.accept(e);
+                    }
                     sleep(100L << i);
                 }
             }

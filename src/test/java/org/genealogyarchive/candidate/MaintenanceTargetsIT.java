@@ -98,28 +98,104 @@ class MaintenanceTargetsIT {
                 "directory of the fence");
     }
 
+    private static Path link(Path link, Path to) throws Exception {
+        if (SafeFiles.host() == HostPlatform.WINDOWS) {
+            // A junction, which needs no privilege.
+            assertThat(new ProcessBuilder("cmd", "/c", "mklink", "/J", link.toString(), to.toString()).inheritIO().start().waitFor()).isZero();
+        } else {
+            Files.createSymbolicLink(link, to);
+        }
+        return link;
+    }
+
     /** The mark beside a link says nothing about where the link leads. */
     @Test
     void targets_aLinkIsLookedAtWhereItLeads() throws Exception {
         Path unrelated = Files.createDirectories(temp.resolve("unrelated"));
-        Files.writeString(unrelated.resolve("application.jar"), "an unrelated application");
-        Path link = temp.resolve("link");
-        if (SafeFiles.host() == HostPlatform.WINDOWS) {
-            // A junction, which needs no privilege.
-            assertThat(new ProcessBuilder("cmd", "/c", "mklink", "/J", link.toString(), unrelated.toString()).inheritIO().start().waitFor()).isZero();
-        } else {
-            Files.createSymbolicLink(link, unrelated);
-        }
+        Files.writeString(unrelated.resolve(InstalledMaintenanceHost.APPLICATION), "an unrelated application");
+        Path link = link(temp.resolve("link"), unrelated);
         try {
             c.mark(link);
             Path settings = c.admin.resolve(InstalledMaintenanceHost.FILE_NAME);
-            refusedWith(settings, Files.readString(settings).replace("application=" + c.application, "application=" + link.resolve("application.jar")),
+            refusedWith(settings, Files.readString(settings).replace("application=" + c.application, "application=" + link.resolve(InstalledMaintenanceHost.APPLICATION)),
                     "not a canonical absolute path");
             refusedWith(c.config, Files.readString(c.config).replace(c.staging.resolveSibling("cache").toString(), link.toString()),
-                    "cache directory, " + unrelated);
+                    "it leads to " + unrelated);
         } finally {
             Files.delete(link);
         }
+    }
+
+    /** Assignment 102: the services start, and the host sets aside, one certain file. Another one beside it, there or not, is not maintained. */
+    @Test
+    void targets_onlyTheFileThatTheServicesStartIsTheApplication() throws Exception {
+        Path settings = c.admin.resolve(InstalledMaintenanceHost.FILE_NAME);
+        Path other = c.application.resolveSibling("other.jar");
+        String changed = Files.readString(settings).replace("application=" + c.application, "application=" + other);
+        refusedWith(settings, changed, "not what the installed services run");
+        Files.writeString(other, "another application");
+        try {
+            refusedWith(settings, changed, "not what the installed services run");
+            refusedWith(settings, Files.readString(settings).replace("application=" + c.application, "application="
+                    + c.application.resolveSibling(InstalledMaintenanceHost.APPLICATION.toUpperCase(java.util.Locale.ROOT))), "");
+        } finally {
+            Files.delete(other);
+        }
+        // Neither in place nor set aside, or both, or not a file: seen before anything is begun.
+        Path elsewhere = temp.resolve("moved-away.jar");
+        Files.move(c.application, elsewhere);
+        try {
+            refused("is missing");
+            Files.createDirectory(c.application);
+            refused("is not a file");
+            Files.delete(c.application);
+        } finally {
+            Files.move(elsewhere, c.application);
+        }
+        Path aside = Files.writeString(c.application.resolveSibling(InstalledMaintenanceHost.APPLICATION + ".frozen"), "x");
+        try {
+            refused("both ");
+        } finally {
+            Files.delete(aside);
+        }
+        admitted();
+    }
+
+    /**
+     * Assignment 102: behind a link, {@code ..} leads elsewhere than its text says (on Linux). The marks at the place named by the text
+     * would admit what is then changed at the other.
+     */
+    @Test
+    void targets_aPathWithAWayBackIsRefused() throws Exception {
+        Path unrelated = Files.createDirectories(temp.resolve("elsewhere").resolve("deep"));
+        Path link = link(c.etc.getParent().resolve("way"), unrelated);
+        try {
+            String identity = Files.readString(c.etc.resolve(CandidateInstallation.FILE_NAME));
+            Path back = link.resolve("..");
+            if (SafeFiles.host() != HostPlatform.WINDOWS) {
+                assertThat(back.toRealPath()).as("not what its text says").isNotEqualTo(back.normalize());
+            }
+            for (Path way : new Path[] {back, c.etc.resolve("..")}) {
+                refusedWith(c.config, Files.readString(c.config).replace(c.staging.resolveSibling("cache").toString(),
+                        way.resolve("storage").resolve("cache").toString()), "is not a canonical absolute path");
+                refusedWith(c.etc.resolve(CandidateInstallation.FILE_NAME), identity.replace("fence=" + c.fence,
+                        "fence=" + way.resolve("etc").resolve("installation.fence")), "fence");
+                Path settings = c.admin.resolve(InstalledMaintenanceHost.FILE_NAME);
+                for (String key : new String[] {"service.passwordFile", "target", "checkpoint", "application", "admin.passwordFile"}) {
+                    String now = Files.readString(settings);
+                    String value = now.lines().filter(l -> l.startsWith(key + "=")).findFirst().orElseThrow().substring(key.length() + 1);
+                    refusedWith(settings, now.replace(key + "=" + value, key + "=" + way.resolve(c.etc.getParent().relativize(Path.of(value)))), key);
+                }
+                for (Path[] p : new Path[][] {{way.resolve("etc").resolve(c.config.getFileName()), c.admin}, {c.config, way.resolve("admin")},
+                        {Path.of("installation.yml"), c.admin}}) {
+                    assertThatThrownBy(() -> new InstalledMaintenanceHost(p[0], p[1], FixtureMechanisms.FIXTURE, running, FixtureActions::new))
+                            .isInstanceOf(CandidateRefused.class);
+                }
+            }
+        } finally {
+            Files.delete(link);
+        }
+        admitted();
     }
 
     @Test

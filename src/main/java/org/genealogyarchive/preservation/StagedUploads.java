@@ -29,7 +29,7 @@ final class StagedUploads {
         Path staged = staging.fileFor(operationId);
         try {
             work.storage(staged, () -> {
-                if (!staging.delete(operationId)) {
+                if (!staging.delete(operationId, e -> work.unrecorded(staged))) {
                     throw new IOException("it is still there");
                 }
                 work.flushNames(staged.getParent());

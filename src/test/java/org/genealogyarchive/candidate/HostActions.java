@@ -64,7 +64,7 @@ public interface HostActions {
             ProcessBuilder b = new ProcessBuilder(onWindows
                     ? List.of(System.getenv("SystemRoot") + "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "-NoProfile", "-NonInteractive",
                             "-ExecutionPolicy", "Bypass", "-File", script.toString(), "-Action", windows, "-AppDir", application.getParent().toString(),
-                            "-Config", config.toString(), "-FenceDir", fence.toString())
+                            "-Application", application.toString(), "-Config", config.toString(), "-FenceDir", fence.toString())
                     : List.of("/bin/bash", script.toString(), linux, application.toString(), config.toString())).redirectErrorStream(true);
             // Set by a newer PowerShell above this process, it would keep this one from finding its own modules.
             b.environment().remove("PSModulePath");
