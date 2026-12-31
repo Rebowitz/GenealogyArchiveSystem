@@ -399,9 +399,9 @@ function Assert-HostRefused([string]$Expected, [scriptblock]$Action) {
     try { & $Action | Out-Null } catch { $said = "$_" }
     if (-not $said.Contains($Expected)) { Fail "expected the host's refusal '$Expected', got '$said'" }
 }
-foreach ($action in 'ObserveTargets', 'Freeze') {
-    Assert-HostRefused "is not the one of this host's services" { & $HostScript -Action $action -AppDir $AppDir -Application $other -Config $Config -FenceDir $FenceDir }
-    Assert-Untouched "the host's $action for another file"
+foreach ($step in 'ObserveTargets', 'Freeze') {
+    Assert-HostRefused "is not the one of this host's services" { & $HostScript -Action $step -AppDir $AppDir -Application $other -Config $Config -FenceDir $FenceDir }
+    Assert-Untouched "the host's $step for another file"
 }
 & $HostScript -Action ObserveTargets -AppDir $AppDir -Application $App -Config $Config -FenceDir $FenceDir
 foreach ($f in $App, $other) { if ((Get-FileHash -LiteralPath $f).Hash -ne $before) { Fail "$f was changed" } }
