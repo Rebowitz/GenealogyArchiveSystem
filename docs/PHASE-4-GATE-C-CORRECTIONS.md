@@ -62,7 +62,8 @@ about production throughput and no Gate B qualification.
 **For the owner.** Either accept the envelope with its limit, or release a small change that gives the renewal a connection of its own. The builder
 recommends the latter; it was not made, because it changes accepted product behaviour outside this release.
 
-**Status after this response.** OPEN, pending independent confirmation and owner disposition.
+**Status after this response.** *Earlier:* OPEN, pending independent confirmation and owner disposition. **CLOSED** by the owner (D4-46 Assignment 103), after the correction of
+Assignment 101, within the measured envelope and its limits.
 
 ## Assignment 55: independent C2 implementation review
 
@@ -757,7 +758,8 @@ maintenance after such a restoration.
 interrupted after the freeze and before the login is closed, record set back) ends with "DONE reopened". Interrupted only after the login was closed, the
 reviewed code refused too.
 
-**Status.** OPEN pending focused independent confirmation and owner disposition.
+**Status.** *Earlier:* OPEN pending focused independent confirmation and owner disposition. **CLOSED** by the owner (D4-46 Assignment 103), within the
+scope that Assignment 102 established.
 
 ### 100-02
 
@@ -782,7 +784,8 @@ fixtures; what stands in its place for a real installation is part of activation
 **Evidence.** `C14CorrectionsIT.c14_11_...`, `MaintenanceTargetsIT`, and refusals in both installed-service tests, each followed by a check that nothing was changed. The
 reviewed code maintained an installation whose administrative directory carried another fixture's mark.
 
-**Status.** OPEN pending focused independent confirmation and owner disposition.
+**Status.** *Earlier:* OPEN pending focused independent confirmation and owner disposition. **CLOSED** by the owner (D4-46 Assignment 105), within the
+isolated C14 development scope.
 
 ### 100-03
 
@@ -801,7 +804,8 @@ reviewed code maintained an installation whose administrative directory carried 
 **Evidence.** `C14CorrectionsIT.c14_12_...`, `RunningExecutableTest`, `MaintenanceTargetsIT`, and a different target in both installed-service tests. The reviewed code
 installed a target that was not the running package.
 
-**Status.** OPEN pending focused independent confirmation and owner disposition.
+**Status.** *Earlier:* OPEN pending focused independent confirmation and owner disposition. **CLOSED** by the owner (D4-46 Assignment 105), within the
+isolated C14 development scope.
 
 ### 100-04
 
@@ -822,7 +826,8 @@ work can wait for a second connection too, as in the ordinary product.
 than there are places, and one that has to keep its ownership. The reviewed code admitted an upload with four connections, and with one ran into a
 connection timeout.
 
-**Status.** OPEN pending focused independent confirmation and owner disposition.
+**Status.** *Earlier:* OPEN pending focused independent confirmation and owner disposition. **CLOSED** by the owner (D4-46 Assignment 103), within the
+scope that Assignment 102 established.
 
 ### 53-01, GAS-P4-045 and GAS-P4-046 in Assignment 100
 
@@ -846,7 +851,8 @@ is subject to the same admission as every other connection. See the measurements
 **Evidence.** `RenewalLoadIT` and `RenewalLoadCandidateIT`, `renewalsDoNotWaitForTheOrdinaryConnections` and `renewalsGoOnAfterTheDatabaseWasUnavailable`; for GAS-P4-045
 `EstablishedOutcomeIT`, `UncertainCommitCandidateIT` and `DestructionCandidateIT`.
 
-**Status.** All three OPEN pending focused independent confirmation and owner disposition.
+**Status.** *Earlier:* all three OPEN pending focused independent confirmation and owner disposition. **CLOSED** by the owner in their scopes: 53-01 and GAS-P4-046
+(D4-46 Assignment 103), GAS-P4-045 (D4-46 Assignment 107).
 
 ## Assignment 102: focused independent confirmation of the C14 corrections
 
@@ -906,7 +912,8 @@ Contract §§5.1(a–c), 5.5 and T-4 require every effect settled before exact-t
 
 **Builder response (Assignment 103).** See GAS-P4-045 in `issues.md`.
 
-**Status.** OPEN pending focused independent confirmation and owner disposition.
+**Status.** *Earlier:* OPEN pending focused independent confirmation and owner disposition. **CLOSED** by the owner (D4-46 Assignment 107), after the
+further correction of Assignment 105.
 
 ---
 
@@ -954,4 +961,15 @@ Actual installed controls cover missing and present siblings, direct script obse
 
 **Evidence.** `RetriedStorageIT`, `SafeFilesTest`, `EstablishedOutcomeIT.p045_aRepetitionDoesNotHideAnEarlierRequest`. Results: `PHASE-4-COMPLETION.md`.
 
-**Status.** OPEN pending focused independent confirmation and owner disposition.
+**Status.** *Earlier:* OPEN pending focused independent confirmation and owner disposition. **CLOSED** by the owner (D4-46 Assignment 107), within the
+isolated C14 development scope; see Assignment 106.
+
+---
+
+## Assignment 106: focused independent confirmation of GAS-P4-045
+
+Report: `Gate-C-D4-46-Assignment-106-Focused-Independent-GAS-P4-045-Closure-Confirmation.md` (7,183 bytes, SHA-256
+`1d88349d889ecc7de97fe3c324f333e62518edb03a5e709f027c29b022b28ca8`), at
+`66b83d5f9a55adc3595c56fecdbd76dd18092a02`. Verdict: **ACCEPT — READY FOR OWNER C14 ACCEPTANCE CONSIDERATION**. No new finding. Owner disposition (D4-46 Assignment 107, 2026-12-31):
+accepted; **GAS-P4-045 CLOSED** and **C14 ACCEPTED** at that commit, within the isolated development scope. All earlier closures are preserved. The limits of the evidence are in
+`PHASE-4-DECISIONS.md`, Assignment 107.

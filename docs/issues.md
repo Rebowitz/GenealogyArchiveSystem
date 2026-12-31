@@ -278,6 +278,8 @@ operations only (`candidate/GasP4004CandidateIT`, control case):
 
 Status: **still OPEN**.
 
+**[2026-12-31, D4-46 Assignment 107]** C14 is accepted in its isolated development scope. The three remaining points above are unchanged. Status: **still OPEN**.
+
 ## GAS-P4-005: MINOR. An older web process keeps writing against a newer schema (accepted Phase 1–2 code)
 
 | | |
@@ -332,6 +334,8 @@ by Rule C-08 and remains open proof obligation 1 (`PHASE-4-DECISIONS.md`, D4-31)
 **[Gate C increment C14, 2026-12-30, D4-46 Assignment 99]** In the integrated candidate no process writes unless its own migrations, installation and
 Archive ID agree with the database; a mismatch found while running ends it (`candidate/C14CandidateIT`, `c14_04`, `c14_06`). A process of the older
 build is kept out by the closed former role and the frozen application (`candidate/C14ExistingArchiveIT`). The ordinary product is unchanged. Status: OPEN.
+
+**[2026-12-31, D4-46 Assignment 107]** C14 is accepted in its isolated development scope. Status unchanged: OPEN.
 
 ## GAS-P4-037: MAJOR. By default Flyway commits a migration and its history row in separate transactions
 
@@ -629,7 +633,7 @@ Windows directory-flush limitation, and real storage qualification. Both compone
 |---|---|
 | Found | 2026-12-30, D4-46 Assignment 99 (builder, integrating C9 to C12 into the C14 candidate) |
 | Phase | Gate C candidate assembly (`OwnedOperationEffects`, test sources). The ordinary product is **not** affected |
-| Status | **OPEN**. Corrected in the candidate (D4-46 Assignments 101, 103 and 105, below), pending independent confirmation and owner disposition |
+| Status | **CLOSED** within the isolated C14 development scope (owner, D4-46 Assignment 107, 2026-12-31, on the Assignment 106 confirmation), at `66b83d5`. Corrected in the candidate (Assignments 101, 103 and 105, below) |
 
 **Condition.** A deletion, write or move ends with an error, for example because another program has the file open on Windows, a directory is not
 writable, or the disk is full. The accepted rule counts every such call as unsettled, so the operation keeps its token. An upload that ends early
@@ -729,6 +733,9 @@ supervised offline route, which is not qualified.
 **Tests.** `RetriedStorageIT` lets each of these requests, as the product makes it, fail once below the product's own call (`FaultyFiles`) with that message, with and without an
 effect. On the reviewed executable ownership was given up in each of them. Linux repeats nothing; there the failure itself keeps ownership.
 
+**Owner disposition (Assignment 107, 2026-12-31).** CLOSED, on the Assignment 106 confirmation of `66b83d5`. Keeping ownership after an unresolved storage failure is accepted as a
+development behaviour. Before activation, supervised resolution with storage exclusion still has to be qualified.
+
 ---
 
 ## GAS-P4-046: MAJOR. With durable ownership, uploads could take every database connection of the web process (candidate only)
@@ -773,3 +780,5 @@ the server's session may last a moment longer. The script then refuses, as it sh
 **Effect.** Now and then `c13_31_...` or another test of the class fails on a slow machine. The same Java code had passed in the same cell at the commit before.
 
 **Proposal.** Let the test wait, for a bounded time, until the role has no session. The script's refusal must stay.
+
+**[2026-12-31, D4-46 Assignment 107]** C14 is accepted. Not corrected; status unchanged: OPEN.

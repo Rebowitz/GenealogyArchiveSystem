@@ -1908,6 +1908,37 @@ AUTHORIZED. WP2: HOLD. All D4-50B and D4-50D fail-closed routes remain in force.
 
 ---
 
+## Owner acceptance (2026-12-31, D4-46 Assignment 107): Gate C increment C14, and GAS-P4-045 closed
+
+The owner accepted Assignment 106 and its verdict, **ACCEPT — READY FOR OWNER C14 ACCEPTANCE CONSIDERATION**:
+`Gate-C-D4-46-Assignment-106-Focused-Independent-GAS-P4-045-Closure-Confirmation.md` (7,183 bytes, SHA-256
+`1d88349d889ecc7de97fe3c324f333e62518edb03a5e709f027c29b022b28ca8`).
+
+- **C14: ACCEPTED** at exactly `66b83d5f9a55adc3595c56fecdbd76dd18092a02`, within its isolated development scope. The C14 development review is
+  concluded: no further correction, comprehensive review or regression is required on the established evidence.
+- **GAS-P4-045: CLOSED** within that scope. Conservative retention of ownership after an unresolved storage failure is accepted as a development
+  behaviour. It is not an operational recovery route.
+- **Preserved:** the acceptance of C1 to C13 in their exact scopes, and the closures of 100-01 to 100-04, 53-01 and GAS-P4-046 in theirs.
+- **The development sequence C1 to C14 is complete.** That accepts neither Gate C nor WP1.
+- **OPEN:** GAS-P4-004, GAS-P4-005 and GAS-P4-047.
+
+**Evidence and its limits (Assignment 106).** CI run `52994461978`, attempt 1: 2,086 tests in each of four cells (813 unit, 1,273 integration), 0 failures, 0 skipped.
+The counts rest on retained reports and extracts; the reviewer did not recount the XML and ran nothing. The failures are controlled injections: no device or operating
+system is qualified. Linux shows a terminal failure, not a repetition. Observers that record nothing remain possible and are used only for maintenance files that no
+operation owns. A separate local run had 70 of 73, with three database connection errors; the affected groups passed when repeated. The full integration suite was not run locally.
+
+**Still in force.** The structural isolation of the candidate (D4-51D); mandatory full maintenance after a whole server was restored or a joint rollback is suspected
+(Assignments 97 and 103); no automatic reclaim. Not qualified or not done: storage exclusion, supervised resolution, the installed fence, host and process identity, evidence from a
+real installation, historical admission, and approval of a production corpus. Activation needs its own decision (D4-51F).
+
+**Not released:** further C14 work, new tests or hosted qualification, a control-schema migration of the product, access to a real archive, operational activation, formal
+Gate B execution, persistent preparation, or expenditure.
+
+**Holds after this entry:** C1 to C14 ACCEPTED (exact scopes). WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED. AU-9: NOT AUTHORIZED. WP2: HOLD, pending
+owner disposition. All D4-50B and D4-50D fail-closed routes remain in force.
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 

@@ -380,7 +380,7 @@ Limits and details: `PHASE-4-GATE-C-CORRECTIONS.md`, Assignment 96 (94-01, 94-02
 
 **Acceptance (Assignment 99, 2026-12-30).** The two correction paragraphs above give the state before it. GAS-P4-004 stays OPEN.
 
-### Increment C14: integrated product candidate (IMPLEMENTED for development, NOT ACCEPTED)
+### Increment C14: integrated product candidate (ACCEPTED, isolated development scope)
 
 | | |
 |---|---|
@@ -388,8 +388,10 @@ Limits and details: `PHASE-4-GATE-C-CORRECTIONS.md`, Assignment 96 (94-01, 94-02
 | Reviewed executable (Assignment 100) | `b6295c3f97792c6d7c4dd1dc9ebdae8af30fd3d9` on `phase-4` |
 | Corrected executable (Assignment 101, confirmed in part by Assignment 102) | `0759a7737c9e43a2226fde5d71051e1219fc0ff0` on `phase-4` |
 | Corrected executable (Assignment 103) | `005ebc418096b955c1cbd1cf1fd2784573160c0a` on `phase-4` |
-| Corrected executable (Assignment 105) | `66b83d5f9a55adc3595c56fecdbd76dd18092a02` on `phase-4` |
-| Status | Development candidate. 100-01 to 100-04, 53-01 and GAS-P4-046 CLOSED in their scopes (owner, Assignments 103 and 105). GAS-P4-045 OPEN: corrected (below), awaiting focused independent confirmation. No operational use of any kind |
+| **Accepted executable** (corrected, Assignment 105) | `66b83d5f9a55adc3595c56fecdbd76dd18092a02` on `phase-4` |
+| Owner disposition | **ACCEPTED** within its isolated development scope (D4-46 Assignment 107, 2026-12-31; `PHASE-4-DECISIONS.md`). No operational use of any kind is released |
+| Independent reviews | Assignments 100, 102, 104 and 106 (identities in `PHASE-4-GATE-C-CORRECTIONS.md`) |
+| Findings | 100-01 to 100-04, 53-01, GAS-P4-045 and GAS-P4-046 CLOSED in their scopes. GAS-P4-004, GAS-P4-005 and GAS-P4-047 OPEN. Statements below that a finding stays open describe the state when they were written |
 
 1. **Implemented,** in test sources only (`src/test/java/.../candidate`, `boot/CandidateProcesses`, `platform/installation/CandidateMechanisms`):
    - *Runtime* (`CandidateRuntime`): shared fence before the first database connection, own process identity, host ID, installation state and
@@ -544,3 +546,9 @@ This replaces the above where it differs, above all the one repetition that was 
    resolves that, and it is not qualified. Linux repeats nothing, so there only the failure itself is shown. The other limits above apply.
 8. **Unresolved specification questions.** None new.
 9. **Deviations.** None from the contract.
+
+### C1 to C14: state of the development sequence (2026-12-31, D4-46 Assignment 107)
+
+All fourteen increments are accepted, each at its exact commit and in its exact scope. **This accepts neither Gate C nor WP1,** and it is not the Phase 4 completion report.
+Durable ownership, the control schema, maintenance and the integrated candidate stay structurally isolated from the ordinary product (D4-51D). The owner's disposition, the limits of the
+evidence and what stays open are in `PHASE-4-DECISIONS.md`, Assignment 107.
