@@ -630,6 +630,11 @@ Released for development by D4-52. **Not accepted**: it awaits its independent i
    | Future privileges | `PeoplePrivilegesIT`, `AdoptedGrantsTest` |
 
    **CI gate.** A test that is listed in neither inventory now fails **Complete regression**, and so does a listed new test that did not run. This closes, for listed tests, the limit noted in Assignment 109.
+   **Changed expectations of accepted tests.** Names and purposes are unchanged.
+   - `RecordsIT.rolesArePartiesAsWritten` expected that no table `person` exists. It now expects that a party as written creates no Person and no relationship.
+   - `FriendlyIdIT.unregisteredTypeFailsVisibly` used `person` as its unregistered type; now an invented one.
+   - `AccessPolicyTest` and `ArchitectureTest` know the new permission and package. `AdoptedGrantsTest` expects exactly the proposed additions to be missing from the adopted allocation.
+   - Tests that name the control migration or the product's last version use the new numbers.
 5. **Results.** See below.
 6. **Known limitations.**
    - No page or service sets a Person to restricted; that is WP5. Every read already treats a restricted Person as absent for Editors and Viewers.

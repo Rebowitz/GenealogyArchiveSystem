@@ -310,7 +310,7 @@ class C13CorrectionsIT {
         h = own;
         h.run(new Bootstrap("Test Archive"));
         h.run(new Maintain(), LATER);
-        String later = "INSERT INTO gas.flyway_schema_history SELECT (jsonb_populate_record(f, jsonb_build_object('version', '0028', 'installed_rank',"
+        String later = "INSERT INTO gas.flyway_schema_history SELECT (jsonb_populate_record(f, jsonb_build_object('version', '0029', 'installed_rank',"
                 + " f.installed_rank + 1))).* FROM gas.flyway_schema_history f WHERE version = '0028'";
         tamper(later, receiptLike("kind = 'MIGRATED'", "'attempt_id', " + FIRST + ", 'start_version', '0028', 'final_version', '0029'"));
         Map<String, String> state = MaintenanceEvidence.texts(h.sql.sql("SELECT mode, installation_id, host_id, maintenance_attempt_id, ready_report_digest"

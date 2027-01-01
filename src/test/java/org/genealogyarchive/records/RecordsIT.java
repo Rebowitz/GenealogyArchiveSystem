@@ -178,7 +178,7 @@ class RecordsIT {
 
     /** D3-01: Roles keep the party as written (or none, if unreadable) and create no Persons. */
     @Test
-    void rolesArePartiesAsWritten() {
+    void rolesArePartiesAsWritten() throws java.sql.SQLException {
         ArchivalRecord r = newRecord("DEED");
         RecordRole grantor = records().addRole(rx.editor, r.recordId(), r.version(), "grantor", "Jno. Smith", null);
         r = current(r);
@@ -189,8 +189,14 @@ class RecordsIT {
         ArchivalRecord c = current(r);
         assertThatThrownBy(() -> records().addRole(rx.editor, c.recordId(), c.version(), "NO_SUCH_ROLE", "x", null))
                 .isInstanceOf(RuntimeException.class);
-        assertThat(JdbcClient.create(rx.fx.ds).sql("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'gas' "
-                + "AND table_name IN ('person', 'person_relationship', 'event')").query(Long.class).single()).isZero();
+        // The tables of People exist since V0026 (Phase 4 WP2); a party as written still makes no Person and no relationship.
+        try (java.sql.Connection dba = rx.fx.db.connectAsDba()) {
+            JdbcClient sql = JdbcClient.create(new org.springframework.jdbc.datasource.SingleConnectionDataSource(dba, true));
+            assertThat(sql.sql("SELECT (SELECT count(*) FROM gas.person) + (SELECT count(*) FROM gas.person_relationship)")
+                    .query(Long.class).single()).isZero();
+            assertThat(sql.sql("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'gas' AND table_name = 'event'")
+                    .query(Long.class).single()).isZero();
+        }
     }
 
     /** D3-08: retired terms stay valid where used but are not offered; codes are never reused. */

@@ -85,6 +85,11 @@ public final class CandidateProcesses {
         }
 
         @Bean
+        org.genealogyarchive.people.PeopleServices peopleServices(CoreServices core) {
+            return product.peopleServices(core);
+        }
+
+        @Bean
         PreservationServices preservationServices(CoreServices core) {
             return product.preservationServices(core);
         }

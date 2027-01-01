@@ -96,7 +96,7 @@ class FriendlyIdIT {
 
     @Test
     void unregisteredTypeFailsVisibly() {
-        assertThatThrownBy(() -> series.allocate("person")).isInstanceOf(IllegalStateException.class)
+        assertThatThrownBy(() -> series.allocate("no_such_type")).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("No friendly identifier series");
     }
 
