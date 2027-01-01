@@ -76,9 +76,15 @@ public final class DateWords {
         return p.day() != null ? "day" : p.month() != null ? "month" : "year";
     }
 
-    /** The days that the interpretation can denote (its envelope), in the Gregorian calendar; null if it has none. */
+    /**
+     * The days that the interpretation can denote (its envelope), in the Gregorian calendar; null if it has none. "About"
+     * and "?" never move the envelope (ADR-0012 s.2), so that is said: its ends are no limits of an approximate date.
+     */
     public static String coverage(DateInterpretation d) {
-        return coverage(DateEnvelopes.of(d));
+        DateEnvelope e = DateEnvelopes.of(d);
+        String days = coverage(e);
+        return days == null || !(e.approximate() || e.uncertain()) ? days
+                : days + "; the date is only " + (e.approximate() ? "approximate" : "uncertain") + " and may lie outside these days";
     }
 
     private static String coverage(DateEnvelope e) {

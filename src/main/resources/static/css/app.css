@@ -49,3 +49,4 @@ textarea.long { min-height: 12rem; }
 /* Phase 4 */
 fieldset { border: 1px solid var(--rule); display: grid; gap: .4rem; }
 summary { cursor: pointer; }
+dl.facts dd ul { word-break: normal; overflow-wrap: anywhere; }

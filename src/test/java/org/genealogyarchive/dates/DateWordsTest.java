@@ -60,4 +60,14 @@ class DateWordsTest {
         assertThat(DateWords.coverage(DateInterpretation.UNKNOWN)).isNull();
         assertThat(DateWords.ifConventionsWereStated(DateInterpretation.UNKNOWN)).isEmpty();
     }
+
+    /** D-002: the envelope ignores "about" and "?", so its ends must not read as limits of such a date. */
+    @Test
+    void d002_theDaysOfAnApproximateOrUncertainDateAreNotItsLimits() {
+        String outside = " and may lie outside these days";
+        assertThat(DateWords.coverage(DateExpressionParser.propose("abt 1847").orElseThrow())).endsWith("the date is only approximate" + outside);
+        assertThat(DateWords.coverage(DateExpressionParser.propose("bet abt 1845 and 1849").orElseThrow())).endsWith("approximate" + outside);
+        assertThat(DateWords.coverage(DateExpressionParser.propose("1847?").orElseThrow())).endsWith("the date is only uncertain" + outside);
+        assertThat(DateWords.coverage(DateExpressionParser.propose("1847").orElseThrow())).doesNotContain(outside);
+    }
 }

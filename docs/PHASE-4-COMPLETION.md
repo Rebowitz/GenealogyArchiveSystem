@@ -611,12 +611,12 @@ Released for development by D4-52. **Not accepted**: it awaits its independent i
    - Relationships with a type, a direction, a parentage qualifier, a period and provenance. They are corrected or withdrawn, never removed.
    - Identity decisions about a pair: proposed, resolved, rejected. Only an Editor resolves. Nothing is merged. Links through other decisions, and contradictions, are shown as such.
    - Historical Dates in their first consumers: the expression is kept as written; the page proposes a reading; only a confirmation stores one; a corrected expression marks the reading as made against the earlier
-     wording; a reading can be cleared. The page shows the days covered and what a stated calendar or beginning of the year would change.
+     wording; a reading can be cleared. The page shows the days covered (and, for "about" or "?", that the date may lie outside them) and what a stated calendar or beginning of the year would change.
    - Pages: People list with search by any Name, Person, date, and the two vocabularies for Administrators.
 2. **Schema and migrations.** V0026 adds `person`, `person_name`, `person_relationship`, `person_identity_proposal`, the sequence and series of Person numbers, and their constraints and triggers. No applied
    migration changed. The isolated control migration is now V0027 (provisional), the synthetic later migration V0028; neither is in the product.
 3. **Files and storage.** Not affected.
-4. **Acceptance tests** (98 new, listed by name in `scripts/ci/added-tests.txt`).
+4. **Acceptance tests** (99 new, listed by name in `scripts/ci/added-tests.txt`).
 
    | Requirement | Tests |
    |---|---|

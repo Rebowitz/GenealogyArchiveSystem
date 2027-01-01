@@ -179,7 +179,7 @@ class PeopleWebIT {
         String date = at + "/names/" + n.personNameId() + "/dates/VALID_FROM";
         assertThat(text(page(editor, at))).contains("abt March 1847", "interpret").doesNotContain("read as");
         assertThat(text(page(editor, date))).contains("Proposed reading about March 1847 (month precision, calendar not stated, start of the year not stated)",
-                "not stored until you confirm it", "Days it covers from", "Julian calendar, year beginning 25 March: from");
+                "not stored until you confirm it", "Days it covers from", "the date is only approximate and may lie outside these days", "Julian calendar, year beginning 25 March: from");
         assertThat(stored(p).interpretation()).as("showing a proposal stores nothing").isEqualTo(DateInterpretation.NOT_INTERPRETED);
 
         Map<String, String> form = new HashMap<>(Map.of("version", "1", "action", "confirm", "proposed", "true", "form", "POINT", "calendar",
