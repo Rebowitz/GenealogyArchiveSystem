@@ -616,7 +616,7 @@ Released for development by D4-52. **Not accepted**: it awaits its independent i
 2. **Schema and migrations.** V0026 adds `person`, `person_name`, `person_relationship`, `person_identity_proposal`, the sequence and series of Person numbers, and their constraints and triggers. No applied
    migration changed. The isolated control migration is now V0027 (provisional), the synthetic later migration V0028; neither is in the product.
 3. **Files and storage.** Not affected.
-4. **Acceptance tests** (99 new, listed by name in `scripts/ci/added-tests.txt`).
+4. **Acceptance tests** (100 new, listed by name in `scripts/ci/added-tests.txt`).
 
    | Requirement | Tests |
    |---|---|
