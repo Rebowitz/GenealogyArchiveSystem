@@ -664,7 +664,9 @@ confirmation and owner disposition.
 2. **Schema and migrations.** None. Locks and privileges unchanged.
 3. **Files and storage.** Not affected.
 4. **Acceptance tests.** Eight new, in `PeopleLockOrderIT` (4), `PeopleAuthorizationIT` (2) and `PeopleWebIT` (2); `scripts/ci/added-tests.txt` now lists 108. No existing test was changed.
-5. **Results.** Recorded after the CI run.
+5. **Results.** Executable `eeac1ba2235105b4fd03d08fe866ab73f533ae3a`, CI run `53147863765`, attempt 1: success in all eight jobs and in **Complete regression**. In each of the four environments 2,205 tests: 821 unit,
+   1,384 integration; 0 failures, 0 skipped. All 2,197 tests of the reviewed executable ran in each, and the eight new ones, checked by name. Product 1,488, candidate 717. Smoke and installed-service tests passed on both
+   systems and both PostgreSQL versions. Longest job 49 minutes. Local, Windows 10: all People suites passed; the full suite was not run locally.
 6. **Known limitations.** Two limits stated above under "Known limitations" are superseded: the "already open" answer about a restricted decision, and the error page after two simultaneous proposals. What remains: an Editor can
    conclude from the refusal that something stands in the way of the pair; removing that signal belongs to WP5. The other limits stand.
 7. **Unresolved specification questions.** None.
