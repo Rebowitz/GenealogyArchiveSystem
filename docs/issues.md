@@ -280,6 +280,16 @@ Status: **still OPEN**.
 
 **[2026-12-31, D4-46 Assignment 107]** C14 is accepted in its isolated development scope. The three remaining points above are unchanged. Status: **still OPEN**.
 
+**[2026-12-31, D4-46 Assignment 108] Corrected in the ordinary product** (WP1 closing increment, owner release). Both places in `OperationProcessor` that plan a
+copy, `planRepair` and the new plan after a partial copy, now always lock the content row and take a number above every number stored or planned for that content.
+This is the rule accepted in C9 and C11, no longer limited to durable ownership. No later repair gets the location that an older move has emptied, so its settlement finds no foreign claim there.
+- **Lock order:** content row, then the own operation row: the accepted sequence of a shared publication. Analysis: `PHASE-4-WP1-IMPLICIT-LOCK-AUDIT.md` §4.1.
+- **No change** to schema, privileges, ownership, settlement or the candidate. The ordinary creation of a copy has no re-check (Wh2); only the numbering is corrected.
+- **Evidence:** `GasP4004OrdinaryIT`, `GasP4004CandidateIT`, `C9IngestRepairIT`. The former rule exists only in the tests (`FormerGenerationRule`) and still shows the defect there.
+- **Remaining:** overlaps that an earlier build left in a real archive, and activation (contract §8; D4-51F).
+
+Status: **OPEN**, pending the consolidated independent review.
+
 ## GAS-P4-005: MINOR. An older web process keeps writing against a newer schema (accepted Phase 1–2 code)
 
 | | |
@@ -782,3 +792,14 @@ the server's session may last a moment longer. The script then refuses, as it sh
 **Proposal.** Let the test wait, for a bounded time, until the role has no session. The script's refusal must stay.
 
 **[2026-12-31, D4-46 Assignment 107]** C14 is accepted. Not corrected; status unchanged: OPEN.
+
+**[2026-12-31, D4-46 Assignment 108] Corrected, and the cause above was incomplete.** The bounded wait alone ran into its limit of 30 seconds in two tests of a local run.
+- **Cause found:** the test fixture has a second connection pool, which renews the leases of uploads. It connects only if an upload takes long enough for a renewal, as
+  on a slow machine, and `fx.ds.close()` does not close it. That session stays until the fixture ends, and the script refuses it correctly. The short delay after a close, described above,
+  is real too, but explains only part. Which of the two occurred in run `52928977336` cannot be told from its logs.
+- **Correction (tests only):** `PreservationFixture.closeConnections` closes every pool of the fixture; `TestDatabase.awaitNoSession` then waits for at most 30 seconds and otherwise fails,
+  naming the sessions. `C13ExistingArchiveIT` and `C14ExistingArchiveIT`, which had the same gap, use both. The script and its refusal are unchanged, and no assertion was removed.
+- **Evidence:** `p047_theConnectionThatRenewsUploadsIsClosedForTheTransfer` produces the lasting session at will and shows the refusal;
+  `p047_theTransferWaitsForTheLastSessionAndTheScriptRefusesUntilThen` does so for the delayed end.
+
+Status: **OPEN**, pending independent confirmation.

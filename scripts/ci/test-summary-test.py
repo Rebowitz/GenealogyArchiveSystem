@@ -8,7 +8,7 @@ import tempfile
 import unittest
 SCRIPT = Path(__file__).with_name("test-summary.py").resolve()
 class SummaryGuardTest(unittest.TestCase):
-    def run_guard(self, reports):
+    def run_guard(self, reports, *required):
         with tempfile.TemporaryDirectory() as folder:
             for name, xml in reports.items():
                 target = Path(folder) / "target" / name
@@ -16,7 +16,7 @@ class SummaryGuardTest(unittest.TestCase):
                 target.write_text(xml, encoding="utf-8")
             env = dict(os.environ)
             env.pop("GITHUB_STEP_SUMMARY", None)
-            return subprocess.run([sys.executable, str(SCRIPT), "guard regression"],
+            return subprocess.run([sys.executable, str(SCRIPT), "guard regression", *required],
                                   cwd=folder, env=env, stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE, universal_newlines=True)
     def xml(self, status=""):
@@ -32,5 +32,12 @@ class SummaryGuardTest(unittest.TestCase):
             with self.subTest(reports=reports):
                 self.assertNotEqual(self.run_guard(reports).returncode, 0)
         self.assertEqual(self.run_guard({unit:self.xml(),integration:self.xml()}).returncode, 0)
+    def test_a_part_needs_only_its_own_suite(self):
+        unit = "surefire-reports/TEST-probe.xml"
+        integration = "failsafe-reports/TEST-probe.xml"
+        self.assertEqual(self.run_guard({integration:self.xml()}, "integration").returncode, 0)
+        for reports in ({}, {unit:self.xml()}, {integration:self.xml("<skipped/>")}):
+            with self.subTest(reports=reports):
+                self.assertNotEqual(self.run_guard(reports, "integration").returncode, 0)
 if __name__ == "__main__":
     unittest.main()

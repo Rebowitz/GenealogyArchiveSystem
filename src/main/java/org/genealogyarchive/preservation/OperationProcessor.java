@@ -125,9 +125,7 @@ public final class OperationProcessor {
     private boolean planRepair(Work work, FileOperation op, StagingArea staging) {
         String[] rejection = new String[1];
         boolean planned = work.apply("the planning of repair " + op.operationId(), () -> {
-            Optional<FileContent> known = ctx.effects().owned() ? ctx.contents().lock(op.contentId())
-                    : ctx.contents().find(op.contentId());
-            FileContent content = known.orElseThrow();
+            FileContent content = ctx.contents().lock(op.contentId()).orElseThrow();
             if (content.state() != ContentState.MISSING && content.state() != ContentState.DAMAGED) {
                 rejection[0] = "The content no longer needs repair (state " + content.state() + ").";
                 return false;
@@ -157,13 +155,13 @@ public final class OperationProcessor {
     private static final int NO_GENERATION = -1;
 
     /**
-     * The generation a new copy of the operation's content gets. With durable ownership no number that any operation ever
-     * planned is used again (contract s.4.2 B-4, GAS-P4-004): the caller's transaction holds the content row, if there is one.
+     * The generation a new copy of the operation's content gets. No number that was ever stored, or that any operation
+     * ever planned, is used again (contract s.4.2 B-4, GAS-P4-004), so a copy never gets a location that an older move has
+     * emptied. The caller's transaction holds the content row, if there is one, which orders all planners.
      */
     private int nextGeneration(FileOperation op) {
         int own = op.targetGeneration() == null ? 0 : op.targetGeneration();
-        int highest = Math.max(own, ctx.effects().owned() ? ctx.contents().highestReservedGeneration(op.contentId())
-                : ctx.contents().maxGeneration(op.contentId()));
+        int highest = Math.max(own, ctx.contents().highestReservedGeneration(op.contentId()));
         return highest == Integer.MAX_VALUE ? NO_GENERATION : highest + 1;
     }
 
@@ -474,14 +472,12 @@ public final class OperationProcessor {
             return ioProblem(work, op, e);
         }
         return work.apply("the new plan of operation " + op.operationId(), () -> {
-            if (ctx.effects().owned()) {
-                ContentState state = ctx.contents().lock(op.contentId()).map(FileContent::state).orElse(null);
-                if (state == null && op.kind() == OperationKind.REPAIR) {
-                    throw new IllegalStateException("content " + op.contentId() + " of repair " + op.operationId() + " does not exist");
-                }
-                if (state == ContentState.DESTROY_PENDING || state == ContentState.DESTROYED) {
-                    return false; // as promote: nothing more is written for it
-                }
+            ContentState state = ctx.contents().lock(op.contentId()).map(FileContent::state).orElse(null);
+            if (state == null && op.kind() == OperationKind.REPAIR) {
+                throw new IllegalStateException("content " + op.contentId() + " of repair " + op.operationId() + " does not exist");
+            }
+            if (state == ContentState.DESTROY_PENDING || state == ContentState.DESTROYED) {
+                return false; // as promote: nothing more is written for it
             }
             int next = nextGeneration(op);
             if (next == NO_GENERATION) {

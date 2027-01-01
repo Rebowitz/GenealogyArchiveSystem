@@ -255,14 +255,22 @@ public final class PreservationFixture implements AutoCloseable {
         return content.currentPath().toNative(volumeRoot);
     }
 
+    /**
+     * Ends the use of the database by this fixture and leaves the database. {@link #ds} alone is not enough: the connection that
+     * renews uploads is opened only if one takes long enough, and then stays (GAS-P4-047).
+     */
+    public void closeConnections() {
+        renewals.close();
+        serviceDs.close();
+        ds.close();
+    }
+
     @Override
     public void close() {
         if (deployment != null && !ds.isClosed()) {
             deployment.atEnd().accept(ds);
         }
-        renewals.close();
-        serviceDs.close();
-        ds.close();
+        closeConnections();
         db.close();
     }
 }

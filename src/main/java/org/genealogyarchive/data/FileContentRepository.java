@@ -152,11 +152,6 @@ public final class FileContentRepository {
                 """).param("id", contentId).query(GENERATION).list();
     }
 
-    public int maxGeneration(UUID contentId) {
-        return jdbc.sql("SELECT coalesce(max(generation), 0) FROM gas.file_content_generation WHERE content_id = :id")
-                .param("id", contentId).query(Integer.class).single();
-    }
-
     /**
      * The highest generation number ever stored or planned for this content, over operations in every state (contract s.4.2:
      * a number is never used again). To be read in its own statement after {@link #lock}, which orders all planners.

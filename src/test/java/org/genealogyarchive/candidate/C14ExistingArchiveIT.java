@@ -45,7 +45,8 @@ class C14ExistingArchiveIT {
         fx.faults.crashAt(Point.DURING_COPY);
         assertThatThrownBy(() -> fx.process(partial)).isInstanceOf(SimulatedCrash.class);
         UUID staged = fx.receive(fx.editor, "waiting.tif", new byte[] {1, 2, 3}).operationId();
-        fx.ds.close(); // the former role has no session left; the database goes on
+        fx.closeConnections(); // the database goes on
+        db.awaitNoSession();
 
         TestDatabase.Roles roles = db.provisionExisting();
         try (CandidateFixture c = new CandidateFixture(Files.createDirectory(temp.resolve("installation")), db, roles)) {

@@ -11,6 +11,8 @@ import sys
 import xml.etree.ElementTree as ET
 
 label = sys.argv[1] if len(sys.argv) > 1 else "tests"
+# The suites that must have run: both, unless the job runs only a part (see complete-regression.py).
+required = sys.argv[2].split(",") if len(sys.argv) > 2 else ["unit", "integration"]
 totals = {"tests": 0, "failures": 0, "errors": 0, "skipped": 0}
 problems = []
 skipped = []
@@ -54,7 +56,7 @@ for name, kind, detail in problems:
     print(f"::error title={escape(label + ' ' + kind + ': ' + name)}::{escape(detail[:3000])}")
 print(f"::notice title={escape(label + ' test totals')}::tests={totals['tests']} failures={totals['failures']} "
       f"errors={totals['errors']} skipped={totals['skipped']}")
-missing_suites = [name for name, count in suite_counts.items() if count == 0]
+missing_suites = [name for name, count in suite_counts.items() if count == 0 and name in required]
 if missing_suites:
     print(f"::error title={escape(label)}::Missing required test evidence: {', '.join(missing_suites)}")
     sys.exit(1)

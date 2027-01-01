@@ -227,7 +227,9 @@ worker and downloaded again, log checks) against an empty database named by `GAS
 **Continuous integration** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same
 procedures on native `windows-2025` and `ubuntu-24.04` runners against PostgreSQL 16 and 18: Phase-Gate
 suite, packaged smoke test, and a real service-manager test (systemd units on Linux, WinSW Windows
-services on Windows).
+services on Windows). Each environment runs the suite as two parallel jobs (Maven profiles `product-tests` and
+`candidate-tests`; without a profile everything runs). Only the job **Complete regression** says that the whole suite passed:
+it fails if a job failed or is missing, or if a test of `scripts/ci/accepted-tests.txt` did not run in every environment.
 
 ## 7. Installing as a service
 

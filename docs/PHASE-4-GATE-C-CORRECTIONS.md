@@ -973,3 +973,16 @@ Report: `Gate-C-D4-46-Assignment-106-Focused-Independent-GAS-P4-045-Closure-Conf
 `66b83d5f9a55adc3595c56fecdbd76dd18092a02`. Verdict: **ACCEPT — READY FOR OWNER C14 ACCEPTANCE CONSIDERATION**. No new finding. Owner disposition (D4-46 Assignment 107, 2026-12-31):
 accepted; **GAS-P4-045 CLOSED** and **C14 ACCEPTED** at that commit, within the isolated development scope. All earlier closures are preserved. The limits of the evidence are in
 `PHASE-4-DECISIONS.md`, Assignment 107.
+
+---
+
+## WP1 closing increment (D4-46 Assignment 108, 2026-12-31)
+
+Not a response to a new review. It supplies what the consolidated independent closing review of WP1 needs. Nothing here closes a finding.
+
+| Item | Builder response | Status |
+|---|---|---|
+| WP1-R1, WP1-R2, WP1-R3, F5-4 | No new code. Mapping to accepted evidence: `PHASE-4-COMPLETION.md`, WP1 closing increment | OPEN or pending independent verification, as before |
+| Implicit-lock audit (D4-50G, contract B-1, §5.4.2) | `PHASE-4-WP1-IMPLICIT-LOCK-AUDIT.md`; no material defect found | Pending independent review |
+| GAS-P4-004, ordinary product | Corrected in both planning places; `issues.md` | OPEN |
+| GAS-P4-047 | Corrected in the tests; the recorded cause was incomplete; `issues.md` | OPEN |

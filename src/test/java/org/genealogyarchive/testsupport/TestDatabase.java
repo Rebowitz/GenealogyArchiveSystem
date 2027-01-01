@@ -100,6 +100,28 @@ public final class TestDatabase implements AutoCloseable {
         return provision("provision-existing.sql");
     }
 
+    /** Until this database's own role has no session: closing a connection ends it at the client first (GAS-P4-047). Bounded. */
+    public void awaitNoSession() throws SQLException, InterruptedException {
+        long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(30);
+        try (Connection c = connectAsDba(); var s = c.prepareStatement("SELECT string_agg(application_name, ', ') FROM pg_stat_activity WHERE usename = ?")) {
+            s.setString(1, user);
+            while (true) {
+                String sessions;
+                try (var rs = s.executeQuery()) {
+                    rs.next();
+                    sessions = rs.getString(1);
+                }
+                if (sessions == null) {
+                    return;
+                }
+                if (System.nanoTime() > deadline) {
+                    throw new IllegalStateException("role " + user + " still has a session after 30 seconds: " + sessions);
+                }
+                Thread.sleep(50);
+            }
+        }
+    }
+
     private Roles provision(String script) {
         hasRoles = true;
         String admin = name + "_admin";

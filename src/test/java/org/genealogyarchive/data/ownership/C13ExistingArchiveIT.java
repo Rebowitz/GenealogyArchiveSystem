@@ -39,6 +39,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -116,8 +118,9 @@ class C13ExistingArchiveIT {
         }
     }
 
-    private void transfer() throws IOException {
-        fx.ds.close();
+    private void transfer() throws Exception {
+        fx.closeConnections();
+        fx.db.awaitNoSession();
         h = C13Harness.existing(fx.db);
         h.host.markers = Map.of(fx.volumeId, VolumeMarker.readFrom(fx.volumeRoot).archiveId());
     }
@@ -365,6 +368,54 @@ class C13ExistingArchiveIT {
                 .param("o", unfinished).query(Long.class).single();
     }
 
+    /**
+     * GAS-P4-047: a closed session may last a moment longer on the server. The script refuses while it is there, and the test waits for its end;
+     * here it ends only after the wait has begun.
+     */
+    @Test
+    void p047_theTransferWaitsForTheLastSessionAndTheScriptRefusesUntilThen() throws Exception {
+        Connection last = fx.db.connect();
+        fx.closeConnections();
+        assertThatThrownBy(() -> fx.db.provisionExisting()).as("the script itself does not wait").hasMessageContaining("still has a session");
+        CompletableFuture<Void> end = CompletableFuture.runAsync(() -> {
+            try {
+                last.close();
+            } catch (SQLException e) {
+                throw new IllegalStateException(e);
+            }
+        }, CompletableFuture.delayedExecutor(1, TimeUnit.SECONDS));
+        transfer();
+        assertThat(end).as("it waited").isCompleted();
+        h.run(new Transition(archive));
+    }
+
+    /** GAS-P4-047: what closing the test's own pool leaves behind once an upload has been renewed, and no waiting would end. */
+    @Test
+    void p047_theConnectionThatRenewsUploadsIsClosedForTheTransfer() throws Exception {
+        fx.preservation().context().operations().renewReceiver(UUID.randomUUID(), java.time.Duration.ofSeconds(1));
+        fx.ds.close();
+        try (Connection dba = fx.db.connectAsDba(); var s = dba.prepareStatement("SELECT count(*) FILTER (WHERE application_name LIKE '%renewal'),"
+                + " count(*) FILTER (WHERE application_name NOT LIKE '%renewal') FROM pg_stat_activity WHERE usename = ?")) {
+            s.setString(1, fx.db.user());
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            long renewing;
+            long others;
+            do {
+                Thread.sleep(50);
+                try (var rs = s.executeQuery()) {
+                    rs.next();
+                    renewing = rs.getLong(1);
+                    others = rs.getLong(2);
+                }
+            } while (others > 0 && System.nanoTime() < deadline);
+            assertThat(others).as("the pool that was closed").isZero();
+            assertThat(renewing).as("the one that was not").isEqualTo(1);
+        }
+        assertThatThrownBy(() -> fx.db.provisionExisting()).hasMessageContaining("still has a session");
+        transfer();
+        h.run(new Transition(archive));
+    }
+
     /** The transfer affects this installation only, and refuses, changing nothing, where it might affect more. */
     @Test
     void c13_33_theTransferRefusesARoleThatIsUsedForAnythingElse() throws Exception {
@@ -374,10 +425,10 @@ class C13ExistingArchiveIT {
             assertThatThrownBy(() -> fx.db.provisionExisting()).hasMessageContaining("still has a session");
             assertThat(busy.isValid(5)).isTrue();
         }
-        fx.ds.close();
+        fx.closeConnections();
         try (TestDatabase other = TestDatabase.createFresh(); Connection dba = fx.db.connectAsDba(); var s = dba.createStatement();
              Connection there = DriverManager.getConnection(other.url(), other.user(), other.password()); var t = there.createStatement()) {
-            awaitNoSession(former);
+            fx.db.awaitNoSession();
             Map<String, String> obstacles = new LinkedHashMap<>();
             obstacles.put("ALTER ROLE " + former + " SUPERUSER", "ALTER ROLE " + former + " NOSUPERUSER");
             obstacles.put("CREATE TABLE public.x (a int); ALTER TABLE public.x OWNER TO " + former, "DROP TABLE public.x");
@@ -402,20 +453,5 @@ class C13ExistingArchiveIT {
         }
         transfer();
         h.run(new Transition(archive));
-    }
-
-    private void awaitNoSession(String role) throws Exception {
-        try (Connection c = fx.db.connectAsDba(); var s = c.createStatement()) {
-            for (int i = 0; ; i++) {
-                try (var rs = s.executeQuery("SELECT count(*) FROM pg_stat_activity WHERE usename = '" + role + "'")) {
-                    rs.next();
-                    if (rs.getInt(1) == 0) {
-                        return;
-                    }
-                }
-                assertThat(i).isLessThan(200);
-                Thread.sleep(50);
-            }
-        }
     }
 }

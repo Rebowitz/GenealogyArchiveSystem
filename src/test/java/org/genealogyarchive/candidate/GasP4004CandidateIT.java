@@ -6,8 +6,10 @@ import org.genealogyarchive.preservation.ArchivalFile;
 import org.genealogyarchive.preservation.FaultPoints.Point;
 import org.genealogyarchive.preservation.OperationState;
 import org.genealogyarchive.security.PasswordHasher;
+import org.genealogyarchive.testsupport.FormerGenerationRule;
 import org.genealogyarchive.testsupport.PreservationFixture;
 import org.genealogyarchive.testsupport.ScriptedFaults.SimulatedCrash;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -32,10 +34,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Gate C increment C14, GAS-P4-004 through ordinary operations only: the attested move of an object that a cancelled repair left is
- * interrupted before its settlement, and then a newer repair of the same content begins. With the accepted product, as a control, the
- * newer repair plans the location just emptied. Since C11 a settlement looks again whether the location is empty; if the copy is made after
- * that look, the settlement still takes away the claim on it. In the candidate it has a
- * location of its own, and its claim stays.
+ * interrupted before its settlement, and then a newer repair of the same content begins. With the numbering that the
+ * product had before the WP1 closing increment, as a control ({@link FormerGenerationRule}), the newer repair plans the location just emptied.
+ * Since C11 a settlement looks again whether the location is empty; if the copy is made after that look, the settlement still takes away the claim
+ * on it. In the product and in the candidate the newer repair has a location of its own, and its claim stays.
  */
 @ExtendWith(CandidateServices.class)
 class GasP4004CandidateIT {
@@ -46,6 +48,16 @@ class GasP4004CandidateIT {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void c14_g4_aLateSettlementCannotReleaseANewerRepairsClaim(boolean candidate) throws Exception {
+        lateSettlement(candidate, false);
+    }
+
+    /** Control: with the former numbering the settlement takes away the claim of the newer repair. */
+    @Test
+    void p004_control_theFormerRuleLosesTheClaim() throws Exception {
+        lateSettlement(false, true);
+    }
+
+    private void lateSettlement(boolean candidate, boolean formerRule) throws Exception {
         try (PreservationFixture fx = PreservationFixture.create(temp)) {
             CoreServices product = CoreServices.create(fx.ds, new VolumeRoots(Map.of(fx.volumeId, fx.volumeRoot)),
                     Clock.systemUTC(), new PasswordHasher(4), fx.settings(), fx.faults);
@@ -75,6 +87,9 @@ class GasP4004CandidateIT {
             assertThatThrownBy(() -> s.preservation().unresolved().quarantineAttested(unresolved)).isInstanceOf(SimulatedCrash.class);
             assertThat(fx.volumeRoot.resolve(location)).as("moved, and not settled").doesNotExist();
             UUID newer = repair(s, fx, f, bytes);
+            if (formerRule) {
+                FormerGenerationRule.install(fx.ds);
+            }
             // The worker's next attempt settles the move. Between its last look at the emptied location and the release of the claims there,
             // the newer repair makes its copy; the held row only makes sure of that order.
             CompletableFuture<Void> settlement;
@@ -91,11 +106,11 @@ class GasP4004CandidateIT {
             }
             settlement.get(60, TimeUnit.SECONDS);
             repair.get(60, TimeUnit.SECONDS);
-            assertThat(fx.operation(newer).targetPath().equals(location)).as("planned at the same location").isEqualTo(!candidate);
+            assertThat(fx.operation(newer).targetPath().equals(location)).as("planned at the same location").isEqualTo(formerRule);
             assertThat(fx.volumeRoot.resolve(fx.operation(newer).targetPath())).exists();
             assertThat(fx.operation(newer).state()).isEqualTo(OperationState.PROMOTING);
-            assertThat(fx.operation(newer).targetCreated()).as("the newer repair's claim on its copy").isEqualTo(candidate);
-            if (candidate) {
+            assertThat(fx.operation(newer).targetCreated()).as("the newer repair's claim on its copy").isEqualTo(!formerRule);
+            if (!formerRule) {
                 assertThat(fx.process(newer).state()).isEqualTo(OperationState.COMPLETED);
                 assertThat(Files.readAllBytes(fx.storedPath(f))).as("repaired").isEqualTo(bytes);
             }

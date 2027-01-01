@@ -25,8 +25,9 @@ import java.util.function.Supplier;
 public interface OperationEffects {
 
     /**
-     * Whether work rests on durable ownership. The windows that Architecture C changes (generation reservation, the checks
-     * before a repair creates its copy) follow the contract only then; otherwise they are as accepted in Phase 2.
+     * Whether work rests on durable ownership. The windows that only Architecture C changes (for instance
+     * the checks before a repair creates its copy) follow the contract only then; otherwise they are as accepted in Phase 2.
+     * The reservation of generations is the same in both (GAS-P4-004).
      */
     boolean owned();
 

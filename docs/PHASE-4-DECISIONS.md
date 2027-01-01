@@ -1939,6 +1939,43 @@ owner disposition. All D4-50B and D4-50D fail-closed routes remain in force.
 
 ---
 
+## Owner decision and release (2026-12-31, D4-46 Assignment 108): WP1 closing increment, its review plan and the migration numbers
+
+The owner accepted Assignment 107 (record of 17,729 bytes, SHA-256 `97ba65cd2c678a58ed146da625830e0732e917174bbac5cb76931662293a2a46`), released the **WP1
+closing increment** described there (section 6) from `e979d4476ad3fe1c135d95014cf57012ed9060a7`, approved its consolidated independent review plan, and adopted the
+migration-number decision.
+
+**Migration numbers (owner's text).**
+
+> WP2 through WP4 retain the product migration numbers assigned by the development plan. The first Architecture C control migration shall take the next
+> available migration number after the last product migration when its incorporation into the product corpus is approved. The reference to V0001–V0025 in
+> Architecture C Boundary Contract §7.5 B-3 shall mean the complete preceding approved product migration corpus at that time. Mechanical renumbering of the
+> isolated development migration and its corresponding version and checksum references does not require reopening accepted increments. No previously applied
+> migration shall be renumbered or rewritten. This decision does not authorize incorporation of the control migration into the product corpus. Defer the
+> mechanical renumbering of the isolated development copy until necessary for WP2 compatibility.
+
+**Released:** GAS-P4-004 in the ordinary product, without a schema, privilege or ownership change; the implicit-lock audit; the GAS-P4-047 test correction; the
+parallel CI structure with an unchanged accepted population; tests, records, and publication on `phase-4` with ordinary CI.
+
+**Review plan (EDI §10A.1).**
+
+| | |
+|---|---|
+| Artifact and gate | The exact commit; Gate C and WP1, development scope only |
+| Critical scope | WP1-R1, WP1-R2, WP1-R3 and F5-4 disposed of by name; the Historical Date model against plan §10; GAS-P4-004 in the ordinary product; the completeness of the implicit-lock audit |
+| Evidence | Retained CI and accepted reviews; C1 to C14 are not reviewed again |
+| Blocking | BLOCKING and MAJOR defects in that scope |
+| Budget | One review, at most one consolidated correction (separately released by the owner), then confirmation of the corrected points only |
+| Reserved to the owner | Every acceptance, and any further round |
+
+**Not released:** WP2; reopening C1 to C14; a product control-schema migration; integration or activation of Architecture C; access to a real archive; automatic reclaim;
+formal Gate B execution; persistent preparation or operational qualification; expenditure.
+
+**Holds after this entry:** C1 to C14 ACCEPTED (exact scopes). GAS-P4-004, GAS-P4-005 and GAS-P4-047: OPEN. WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED. AU-9: NOT
+AUTHORIZED. WP2: HOLD. All D4-50B and D4-50D fail-closed routes remain in force.
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 

@@ -27,6 +27,7 @@ import org.genealogyarchive.preservation.OperationProcessor.FileOperationFailedE
 import org.genealogyarchive.preservation.OperationState;
 import org.genealogyarchive.preservation.RecoveryService;
 import org.genealogyarchive.preservation.Restriction;
+import org.genealogyarchive.testsupport.FormerGenerationRule;
 import org.genealogyarchive.testsupport.PreservationFixture;
 import org.genealogyarchive.testsupport.ScriptedFaults.SimulatedCrash;
 import org.junit.jupiter.api.Test;
@@ -707,9 +708,22 @@ class C9IngestRepairIT extends IsolatedPreservationHarness {
                 .hasSize(3).allSatisfy(t -> assertThat(t).containsExactly(Level.O_OPERATION, Level.L1_CONTENT));
     }
 
-    /** GAS-P4-004: a planned number is never planned again. The accepted planner, as a control, does plan it again. */
+    /** GAS-P4-004: a planned number is never planned again, by the ordinary product or with durable ownership. */
     @Test
     void c9_gen_aPlannedGenerationIsNeverPlannedAgain() throws IOException {
+        planThreeTimes(false);
+    }
+
+    /** Control: the numbering accepted in Phase 2 plans it again. */
+    @Test
+    void p004_control_theFormerRulePlansItAgain() throws IOException {
+        planThreeTimes(true);
+    }
+
+    private void planThreeTimes(boolean formerRule) throws IOException {
+        if (formerRule) {
+            FormerGenerationRule.install(ds);
+        }
         byte[] bytes = b("parish register");
         ArchivalFile f = missing(bytes);
         fx.faults.armSticky(Point.BEFORE_TARGET_CREATE, operation -> {
@@ -726,14 +740,14 @@ class C9IngestRepairIT extends IsolatedPreservationHarness {
             return null;
         });
         assertThat(op(accepted[0]).targetGeneration()).isEqualTo(2);
-        assertThat(op(accepted[1]).targetGeneration()).as("control: the same number again").isEqualTo(2);
+        assertThat(op(accepted[1]).targetGeneration()).isEqualTo(formerRule ? 2 : 3);
         // Whatever becomes of the operation that planned it.
         for (UUID id : accepted) {
             outside("UPDATE gas.file_operation SET state = 'CANCELLED', completed_at = clock_timestamp() WHERE operation_id = :id", id);
         }
         UUID id = receiveRepair(f, bytes).operationId();
         assertThatThrownBy(() -> process(id)).isInstanceOf(SimulatedCrash.class);
-        assertThat(op(id).targetGeneration()).isEqualTo(3);
+        assertThat(op(id).targetGeneration()).isEqualTo(formerRule ? 2 : 4);
     }
 
     @Test
