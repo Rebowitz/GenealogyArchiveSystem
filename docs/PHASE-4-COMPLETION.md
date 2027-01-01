@@ -552,3 +552,43 @@ This replaces the above where it differs, above all the one repetition that was 
 All fourteen increments are accepted, each at its exact commit and in its exact scope. **This accepts neither Gate C nor WP1,** and it is not the Phase 4 completion report.
 Durable ownership, the control schema, maintenance and the integrated candidate stay structurally isolated from the ordinary product (D4-51D). The owner's disposition, the limits of the
 evidence and what stays open are in `PHASE-4-DECISIONS.md`, Assignment 107.
+
+### WP1 closing increment (2026-12-31, D4-46 Assignment 108)
+
+Released by the owner after Assignment 107; decision, scope and review plan: `PHASE-4-DECISIONS.md`, Assignment 108. It accepts neither WP1 nor Gate C.
+
+| | |
+|---|---|
+| Start | `e979d4476ad3fe1c135d95014cf57012ed9060a7` |
+| Executable | `91d83e1896b18953561121646da008e072b25e54` on `phase-4` |
+| Owner disposition | Pending the consolidated independent WP1 closing review |
+
+1. **Implemented.**
+   - **GAS-P4-004, ordinary product.** `OperationProcessor.planRepair` and the new plan after a partial copy lock the content row and take a number above every number stored or planned for that
+     content. It is the rule accepted in C9 and C11, now without the condition on durable ownership. The former query is removed. On this path ordinary work, like the candidate, also plans no new copy for
+     content whose destruction has begun.
+   - **Implicit-lock audit.** `PHASE-4-WP1-IMPLICIT-LOCK-AUDIT.md`: 78 foreign keys, all unique keys, all triggers, other sources. No material defect found.
+   - **GAS-P4-047.** The cause on record was incomplete: a second connection pool of the test fixture stayed open. The tests close every pool and then wait, for a bounded time.
+   - **CI.** Each environment runs the suite as two parallel jobs, `product` and `candidate`. The job **Complete regression** alone states that a regression is complete.
+2. **Schema and migrations.** None. Privileges and ownership unchanged.
+3. **Files and storage.** A repair's copy may get a higher generation number than before (`….g3` instead of a second `….g2`). Gaps in the numbers are normal. Nothing stored is renamed.
+4. **Acceptance tests.** `GasP4004OrdinaryIT` (7), `GasP4004CandidateIT` (3, one new), `C9IngestRepairIT` (one new), `C13ExistingArchiveIT` (two new). Controls: `FormerGenerationRule` reproduces the former numbering
+   in a test database. `complete-regression-test.py` has 9 tests of the CI gate.
+5. **Results.** CI run `53068368483`, attempt 1, success in all eight jobs and in **Complete regression**. In each of the four environments 2,097 tests: 813 unit, 1,284 integration; 0 failures, 0 skipped. All
+   2,086 accepted tests (run `52994461978`) ran in each, plus the 11 above. Product 1,382, candidate 715. Smoke and installed-service tests passed on both systems and both PostgreSQL versions. Longest job 43
+   minutes, before 79. Local, Windows 10: unit suite 813 of 813; affected integration suites on PostgreSQL 16 and 18 passed after the corrections. Two C13 tests and one new test had failed
+   before: the second pool (GAS-P4-047), and a test pool that was too small. The full integration suite was not run locally.
+6. **Known limitations.** Existing overlaps in a real archive are not examined or repaired. Ordinary operation still lacks the other protections of durable ownership. The audit is an analysis.
+7. **Unresolved specification questions.** None.
+8. **Deviations.** None.
+
+**Evidence for the closing review.** All tests named here ran in the run above.
+
+| Finding or obligation | Evidence | Not covered |
+|---|---|---|
+| **WP1-R1** (BLOCKING), locking protocol | Order: contract §4.1. Records domain: C6, C7 (GAS-P4-002 closed, Assignment 75). Administrators: C3 (GAS-P4-003 closed, Assignment 60). Preservation windows with durable ownership: C9 to C12. Ordinary planning: this increment. Implicit locks: the audit | Ordinary settlement, release, integrity decisions and completion of a destruction get the protocol with activation |
+| **WP1-R2** (BLOCKING), date constraints | V0025; `HistoricalDateTest` 94, `HistoricalDateIT` 7, `Phase4SchemaIT` 11, among them the seven `wp1r2_` tests. Date code, migrations and their tests are unchanged since `c9dcdf9` | The parts of plan §10 that the owner moved to WP2 to WP6 |
+| **WP1-R3** (MAJOR), lock guard | `LockSequenceTest` 23, `LockSequenceIT` 3, among them the eight `wp1r3_` tests. The guard was changed in C3, C4 and C6 (Assignment 74) | The guard sees announced locks only; the audit covers the others |
+| **F5-4** (BLOCKING), historical admission | Contract §8, D4-32; `HistoricalAdmission`, `Maintenance`; `C13ExistingArchiveIT`, `C14ExistingArchiveIT`, finding 94-03 (`PHASE-4-GATE-C-CORRECTIONS.md`) | Examination of a real archive; it is not part of the ordinary product |
+| **Implicit-lock inventory** (D4-50G) | The audit | New tables need new rows |
+| **Other D4-50G obligations** | Outermost rule C1, C4; B-9 C2; operation-row writers and effects C14; privileges and inherited state C13, C14; renewal load 53-01; regression: the run above | Track P, AU-7 and storage topologies stay deferred |

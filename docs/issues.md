@@ -287,6 +287,7 @@ This is the rule accepted in C9 and C11, no longer limited to durable ownership.
 - **No change** to schema, privileges, ownership, settlement or the candidate. The ordinary creation of a copy has no re-check (Wh2); only the numbering is corrected.
 - **Evidence:** `GasP4004OrdinaryIT`, `GasP4004CandidateIT`, `C9IngestRepairIT`. The former rule exists only in the tests (`FormerGenerationRule`) and still shows the defect there.
 - **Remaining:** overlaps that an earlier build left in a real archive, and activation (contract §8; D4-51F).
+- **Results:** executable `91d83e1`, CI run `53068368483`, all four environments.
 
 Status: **OPEN**, pending the consolidated independent review.
 
@@ -801,5 +802,6 @@ the server's session may last a moment longer. The script then refuses, as it sh
   naming the sessions. `C13ExistingArchiveIT` and `C14ExistingArchiveIT`, which had the same gap, use both. The script and its refusal are unchanged, and no assertion was removed.
 - **Evidence:** `p047_theConnectionThatRenewsUploadsIsClosedForTheTransfer` produces the lasting session at will and shows the refusal;
   `p047_theTransferWaitsForTheLastSessionAndTheScriptRefusesUntilThen` does so for the delayed end.
+- **Results:** executable `91d83e1`, CI run `53068368483`, all four environments.
 
 Status: **OPEN**, pending independent confirmation.
