@@ -653,3 +653,19 @@ Released for development by D4-52. **Not accepted**: it awaits its independent i
    - Persons and type of a relationship do not change; a wrong one is withdrawn and entered again.
    - Changes of a Name stand in its Person's history.
    - Removing a date's expression detaches the date; its row stays.
+
+### WP2 correction of 111-01 and 111-02 (2027-01-01, D4-46 Assignment 112)
+
+On the Assignment 111 independent review. Findings, responses and the tests for each requirement: [`PHASE-4-WP2-CORRECTIONS.md`](PHASE-4-WP2-CORRECTIONS.md). **WP2 is not accepted**, and both findings stay OPEN until independent
+confirmation and owner disposition.
+
+1. **Implemented.** The preferred Name is decided by its row, and the history tells rows of one wording apart. A new identity decision discloses nothing of a decision that the actor may not see, and is refused beside one.
+   A rejection that arrives during the insert is explained instead of ending in an error page.
+2. **Schema and migrations.** None. Locks and privileges unchanged.
+3. **Files and storage.** Not affected.
+4. **Acceptance tests.** Eight new, in `PeopleLockOrderIT` (4), `PeopleAuthorizationIT` (2) and `PeopleWebIT` (2); `scripts/ci/added-tests.txt` now lists 108. No existing test was changed.
+5. **Results.** Recorded after the CI run.
+6. **Known limitations.** Two limits stated above under "Known limitations" are superseded: the "already open" answer about a restricted decision, and the error page after two simultaneous proposals. What remains: an Editor can
+   conclude from the refusal that something stands in the way of the pair; removing that signal belongs to WP5. The other limits stand.
+7. **Unresolved specification questions.** None.
+8. **Deviations.** None. Choice: an Editor cannot decide about a pair that has a hidden decision, not even with a rationale; an Administrator can.

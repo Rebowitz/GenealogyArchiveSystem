@@ -28,18 +28,21 @@ Before initiating an independent review, read and apply **§10A of `docs/ENGINEE
 
 These rules supplement, and do not weaken, the convergence triggers and review-integrity requirements above and below.
 
-## Current Phase 4 WP1 status
+## Current Phase 4 status
 **WP1 direction: Architecture C (decision D4-31 in `docs/PHASE-4-DECISIONS.md`, 2026-11-17).** The RECONSIDER comparison required by `docs/ENGINEERING-DESIGN-INSTRUCTIONS.md` produced this decision; the governance rules, including reconsideration after repeated structural nonconvergence, remain in force.
 - **Gate A:** the Architecture C boundary contract is ACCEPTED (D4-33, 2026-11-18).
 - **Gate B plan:** `docs/PHASE-4-WP1-GATE-B-PLAN.md` Revision 6 is ACCEPTED as the governing planning baseline (D4-36, 2026-11-19). Independent Codex disposition: ACCEPT CORRECTIONS; GB-P1, GB-N1 and GB-N2 CLOSED. **D4-36 is the authoritative plan-acceptance record**, notwithstanding the accepted plan's unchanged DRAFT header.
 - **D4-35** governs the F-R monotonic-clock (`System.nanoTime()`) measurement convention.
 - **Gate B execution preparation:** AUTHORIZED by **D4-37** (2026-11-26) on branch `phase-4-gate-b-feasibility` (AU-3 to AU-7, AU-10, OD-R5, OD-R10). **AU-9 proof execution is NOT AUTHORIZED.** Nothing from that branch is merged into `phase-4`, `main` or an accepted tag.
 - **Gate B preparation continued:** D4-38 (2026-12-01, non-evidentiary hosted shakedowns, never Gate B evidence), D4-39 (2026-12-04, consolidated corrective work) and D4-40 (2026-12-07, consolidated final preparation; conditional feasibility-branch approvals D-1…D-9) are recorded in `docs/PHASE-4-DECISIONS.md` (administrative transcription under D4-41G, 2026-12-09). Proposed governing amendments remain PROPOSED.
-- **Gate B:** feasibility proofs NOT EXECUTED; Gate B NOT ACCEPTED.
-- **Gate C:** implementation NOT AUTHORIZED. Existing WP1 implementation remains unaccepted.
-- **WP1 unaccepted. WP2 HOLD.**
+- **Gate B:** PARTIALLY ACCEPTED (D4-50, 2026-12-23): only the cell-local observations of D4-50A. Every unaccepted population keeps its fail-closed route.
+- **Gate C:** ACCEPTED IN PART, in development scope only (D4-52, 2026-12-31): C1 to C14 and the WP1 closing increment. Complete Gate C is not accepted.
+- **WP1:** ACCEPTED within its development scope (D4-52).
+- **WP2 (People):** RELEASED for development on `phase-4`, against disposable databases only (D4-52). NOT ACCEPTED; acceptance is pending.
+- **WP3 and later work packages:** NOT AUTHORIZED.
+- **Operational activation:** every restriction stays in force. No product integration or activation of Architecture C (D4-51F), and no real archive may use Phase 4 builds without separate owner authorization.
 
-The prior locking-protocol proposal (revision 3.9) is superseded as the intended direction and retained as historical evidence; do not treat it as approved or initiate implementation, migrations, merge, tagging, or WP2 work absent explicit owner authorization. Preserve accepted Phase 0–3 behavior and the findings from the eleventh independent architectural assessment.
+The prior locking-protocol proposal (revision 3.9) is superseded as the intended direction and retained as historical evidence; do not treat it as approved or initiate implementation, migrations, merge, tagging, or work-package work beyond an explicit owner release. Preserve accepted Phase 0–3 behavior and the findings from the eleventh independent architectural assessment.
 
 ## Review integrity
 Remain independent of the builder's assertions. Verify source and operative contracts, cite exact files and commits, distinguish design from executed test evidence, and report limitations. Do not edit auditor findings to make corrections appear closed. Do not weaken accepted archival or security requirements for simplicity.

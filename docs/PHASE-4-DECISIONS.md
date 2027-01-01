@@ -2057,6 +2057,20 @@ ACCEPTED. Gate B: PARTIALLY ACCEPTED. AU-9: NOT AUTHORIZED. GAS-P4-004 (existing
 
 ---
 
+## Owner release (2027-01-01, D4-46 Assignment 112): bounded WP2 correction of 111-01 and 111-02
+
+The owner accepted Assignment 111 as completed independent review work and retained its verdict, **CORRECTIONS REQUIRED**. Findings and responses: [`PHASE-4-WP2-CORRECTIONS.md`](PHASE-4-WP2-CORRECTIONS.md).
+
+**Released:** one correction of 111-01 (the preferred Name is a row) and 111-02 (confidentiality of restricted identity decisions) with the directly related error handling; their tests; agreement of `CLAUDE.md` and
+`AGENTS.md` with D4-52; publication on `phase-4` with ordinary CI. **Review plan (EDI §10A.1):** one focused independent confirmation of the two findings and their direct dependencies.
+
+**Not released:** WP3 or later work; changes of product or control migrations; reopening WP1 or C1 to C14; changes of OD-6; integration or activation of Architecture C; access to a real archive; formal Gate B
+execution; operational qualification; expenditure; a comprehensive WP2 review or a further correction cycle.
+
+**Holds:** unchanged from D4-52. WP2: NOT ACCEPTED. 111-01 and 111-02: OPEN until independent confirmation and owner disposition.
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 

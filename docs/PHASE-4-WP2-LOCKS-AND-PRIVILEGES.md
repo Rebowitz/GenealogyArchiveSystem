@@ -27,6 +27,8 @@ WP2 is the first user of two levels that `LockSequence` already defined: **L2 (P
 | Name types and relationship types | None | One row |
 
 Each ends with its history entry. No writer changes a Person's row after taking it only Sh, so there is no upgrade from Sh to FU.
+Since D4-46 Assignment 112 a new identity decision also reads the pair again, without a lock, after its insert. If the rationale trigger refused the insert, the writer
+starts once more in a new transaction, with the same locks in the same order.
 Tests: `PeopleLockOrderIT` (sequence, UUID order and modes of each writer; concurrent writers in opposite argument order).
 
 ### 1.2 Foreign keys
