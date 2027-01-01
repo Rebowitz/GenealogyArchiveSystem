@@ -561,7 +561,7 @@ Released by the owner after Assignment 107; decision, scope and review plan: `PH
 |---|---|
 | Start | `e979d4476ad3fe1c135d95014cf57012ed9060a7` |
 | Executable | `91d83e1896b18953561121646da008e072b25e54` on `phase-4` |
-| Owner disposition | Pending the consolidated independent WP1 closing review |
+| Owner disposition | **ACCEPTED** within its development scope (D4-52, 2026-12-31, D4-46 Assignment 110, on the Assignment 109 review) |
 
 1. **Implemented.**
    - **GAS-P4-004, ordinary product.** `OperationProcessor.planRepair` and the new plan after a partial copy lock the content row and take a number above every number stored or planned for that
@@ -592,3 +592,6 @@ Released by the owner after Assignment 107; decision, scope and review plan: `PH
 | **F5-4** (BLOCKING), historical admission | Contract §8, D4-32; `HistoricalAdmission`, `Maintenance`; `C13ExistingArchiveIT`, `C14ExistingArchiveIT`, finding 94-03 (`PHASE-4-GATE-C-CORRECTIONS.md`) | Examination of a real archive; it is not part of the ordinary product |
 | **Implicit-lock inventory** (D4-50G) | The audit | New tables need new rows |
 | **Other D4-50G obligations** | Outermost rule C1, C4; B-9 C2; operation-row writers and effects C14; privileges and inherited state C13, C14; renewal load 53-01; regression: the run above | Track P, AU-7 and storage topologies stay deferred |
+
+**Acceptance (2026-12-31, D4-46 Assignment 110, D4-52).** WP1 and the closing increment are accepted within their development scopes, and Gate C in part. Dispositions, limits of the evidence and the complete list of
+outstanding operational obligations: `PHASE-4-DECISIONS.md`, Assignment 110. This is not the Phase 4 completion report.

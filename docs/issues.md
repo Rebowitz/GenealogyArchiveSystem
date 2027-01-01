@@ -191,7 +191,7 @@ not a fix** (proposal §11.7). Keeping the current design is an explicit risk de
 |---|---|
 | Found | 2026-11-16, analysing fourth-assessment finding F4-1 |
 | Phase | Defect in accepted Phase 2 code; found during Phase 4 WP1 |
-| Status | **OPEN; source-derived, not executed.** **[3.4] Severity raised from MINOR to MAJOR,** as independently recommended. Not fixed; no production code changed. Proposed fix: P2-8g (Wh1a, Wh1b, Wh2) plus fail-closed admission of pre-existing overlaps (proposal §5.4; **[3.5]** global fail-closed activation, §5.6, replacing 3.4's §5.5 isolation), part of decision D-LP-8. P2-8g is proposed, not implemented or accepted. |
+| Status | **Ordinary-product development correction ACCEPTED** at `91d83e1` (owner, D4-52, D4-46 Assignment 110, 2026-12-31). **OPEN:** overlaps that already exist in an archive, and the activation obligations. *Earlier status:* **OPEN; source-derived, not executed.** **[3.4] Severity raised from MINOR to MAJOR,** as independently recommended. Not fixed; no production code changed. Proposed fix: P2-8g (Wh1a, Wh1b, Wh2) plus fail-closed admission of pre-existing overlaps (proposal §5.4; **[3.5]** global fail-closed activation, §5.6, replacing 3.4's §5.5 isolation), part of decision D-LP-8. P2-8g is proposed, not implemented or accepted. |
 | Related | Fourth assessment F4-1; `PHASE-4-WP1-AUDIT-CORRECTIONS.md` F4-1; proposal §5.4, LP-15(a) |
 
 **Cause.**
@@ -291,13 +291,16 @@ This is the rule accepted in C9 and C11, no longer limited to durable ownership.
 
 Status: **OPEN**, pending the consolidated independent review.
 
+**[2026-12-31, D4-46 Assignment 110] Ordinary-product development correction ACCEPTED** by the owner (D4-52, on the Assignment 109 review). Status: **OPEN** for overlaps that already exist in an archive
+and for the activation obligations.
+
 ## GAS-P4-005: MINOR. An older web process keeps writing against a newer schema (accepted Phase 1–2 code)
 
 | | |
 |---|---|
 | Found | 2026-11-16, feasibility analysis for lock-protocol revision 3.5 (proposal §5.6.1) |
 | Phase | Defect in accepted code (web process); found during Phase 4 WP1 |
-| Status | **OPEN; source-derived, not executed against the application.** Not fixed; no production code changed. Proposed remedy: layer A of the activation write gate (proposal §5.6.2, part of decision D-LP-8 (v)). |
+| Status | **OPEN for activation** (owner, D4-52, 2026-12-31). *Earlier status:* **OPEN; source-derived, not executed against the application.** Not fixed; no production code changed. Proposed remedy: layer A of the activation write gate (proposal §5.6.2, part of decision D-LP-8 (v)). |
 | Related | Sixth assessment §7 A (`PHASE-4-WP1-AUDIT-CORRECTIONS.md`, sixth-assessment section); proposal §5.6.1, LP-17 AA-3 and AA-13 |
 
 **Cause.**
@@ -783,7 +786,7 @@ connections nothing is received; before, one upload was still admitted (100-04 i
 |---|---|
 | Found | 2026-12-31, D4-46 Assignment 103 (builder, CI run `52928977336`, attempt 1, Windows with PostgreSQL 18) |
 | Phase | Tests of Gate C increment C13. No product or candidate code is affected |
-| Status | **OPEN**. Not corrected: C13 is accepted and outside Assignment 103 |
+| Status | **CLOSED** (owner, D4-52, D4-46 Assignment 110, 2026-12-31, on the Assignment 109 review), corrected at `91d83e1`. *Earlier status:* **OPEN**. Not corrected: C13 is accepted and outside Assignment 103 |
 
 **Condition.** `C13ExistingArchiveIT.transfer` closes its connection pool and at once runs `provision-existing.sql`. Closing ends the connection at the client;
 the server's session may last a moment longer. The script then refuses, as it should: "... still has a session".
@@ -805,3 +808,5 @@ the server's session may last a moment longer. The script then refuses, as it sh
 - **Results:** executable `91d83e1`, CI run `53068368483`, all four environments.
 
 Status: **OPEN**, pending independent confirmation.
+
+**[2026-12-31, D4-46 Assignment 110] CLOSED** by the owner (D4-52) as a defect of the test fixture. Which of the two causes occurred in run `52928977336` stays undetermined.

@@ -8,6 +8,7 @@
 | Direction | Claude Code Direction Sheet: Phase 4 WP1 Audit Corrections |
 | Correction head | `c9dcdf9` (WP1-R2 and WP1-R3 code and tests); documentation in the following commit |
 | Status of every item | **builder-corrected or builder-proposed, pending independent verification.** Only the reviewer can close a finding. Only the owner can authorize the WP1-R1 protocol change, accept WP1 or release WP2. |
+| Owner dispositions, 2026-12-31 (D4-52, D4-46 Assignment 110, on the Assignment 109 independent review) | **WP1-R1:** satisfied within development scope. **WP1-R2:** CLOSED. **WP1-R3:** CLOSED. **F5-4:** satisfied within development scope. The texts below are preserved as written at their time. |
 
 The audit report itself was not available to the builder. Each finding below is therefore quoted from the owner's
 direction sheet, unaltered. The audit's own text remains the authority.
@@ -993,7 +994,7 @@ Approved wording:
 
 **Status:** **approved by the owner.** The staged gate wording above was previously approved by the owner and is
 not awaiting another decision (recorded under the Stage A revision direction, §11). Plan §10's WP1 gate text is
-to be updated to this wording in a documentation commit when WP1 acceptance is recorded.
+to be updated to this wording in a documentation commit when WP1 acceptance is recorded. **Done on 2026-12-31 (D4-46 Assignment 110).**
 
 ---
 

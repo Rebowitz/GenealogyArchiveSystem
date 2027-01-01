@@ -568,7 +568,7 @@ Names, Persons, Places, resolutions) and that no Change History entry of a forbi
 | WP | Content | Gate |
 |---|---|---|
 | WP0 | Decisions and U-1…U-3 approved (2026-11-15). [ADR-0012](architecture/ADR-0012-people-dates-places.md) and its data-dictionary drafts are written. Run the prefix compatibility check in WP1. | **Final independent architectural review: SATISFIED** (accepted 2026-11-15; PR4-R1…PR4-R5 closed; GAS-P4-PLAN-001 resolved). **Remaining: a separate owner implementation authorization.** |
-| WP1 | Historical Date model, JDN calendar algorithms, envelope, parser and validation (unit-heavy); the `LockSequence` helper with the Phase 3 locks registered at L1 (LO-1…LO-3); V0024 | `HistoricalDateTest` HD-1…HD-7 green; LO-1…LO-3 for Phase 3 paths; prohibited-inference items 10, 11, 18 |
+| WP1 | Historical Date model, JDN calendar algorithms, envelope, parser and validation (unit-heavy); the `LockSequence` helper with the Phase 3 locks registered at L1 (LO-1…LO-3); V0024 | `HistoricalDateTest` HD-1…HD-6 and the model-and-parser part of HD-7 green; LO-1…LO-3 for Phase 3 paths; prohibited-inference items 10 and 11, and the model-and-parser part of item 18. The persisted parts of HD-7 and item 18 are verified as their consumers arrive (WP2–WP4) and are **mandatory at the final integration gate (WP6)**. |
 | WP2 | People: Person, Names, relationships, identity proposals; V0026 | P-001…P-007, P-009, P-010; prohibited-inference items 1–5, 8, 12, 13, 20 |
 | WP3 | Places: Place, Names, jurisdiction links (kind, basis); V0027; no formation links | L-001…L-003; `PlaceIT` D4-18 scenarios; `countyFormationExpressedByContainmentAndNote`; items 15, 19 |
 | WP4 | Mentions, Candidate Resolution, collective references, Record Role links, **Record Role withdrawal and restoration** (GAS-P4-PLAN-001 C), Record date interpretation, restriction tables and deferred invariant triggers; V0028 | C-001…C-006, A-006, P-008; CR-1…CR-7, RP-1…RP-8, RW-1…RW-10; items 6, 7, 9, 14, 16, 17 |
@@ -582,7 +582,7 @@ without a separate owner instruction.**
 
 The WP1 locking and maintenance protocol (WP1-R1, GAS-P4-002) is governed by owner decision **D4-31**:
 Architecture C (hybrid, with explicit offline maintenance and recovery) and Rules C-01…C-12 in
-[`PHASE-4-DECISIONS.md`](PHASE-4-DECISIONS.md). The WP1 gate in the table above is unchanged.
+[`PHASE-4-DECISIONS.md`](PHASE-4-DECISIONS.md). The WP1 gate in the table above was unchanged by it.
 
 | Item | Status |
 |---|---|
@@ -590,10 +590,13 @@ Architecture C (hybrid, with explicit offline maintenance and recovery) and Rule
 | Replacement WP1 architectural contract | **ACCEPTED** at Gate A, 2026-11-18 (D4-33): [`PHASE-4-WP1-ARCHITECTURE-C-BOUNDARY-CONTRACT.md`](PHASE-4-WP1-ARCHITECTURE-C-BOUNDARY-CONTRACT.md) Draft 7 at `5cfb0b4` |
 | Gate B feasibility plan | **ACCEPTED**, 2026-11-19 (D4-36): [`PHASE-4-WP1-GATE-B-PLAN.md`](PHASE-4-WP1-GATE-B-PLAN.md) Revision 6 at `709da2c`; Codex ACCEPT CORRECTIONS; GB-P1, GB-N1, GB-N2 CLOSED |
 | Gate B execution preparation | **AUTHORIZED**, 2026-11-26 (D4-37): AU-3 to AU-7, AU-10 on `phase-4-gate-b-feasibility`; AU-9 (proof execution) NOT AUTHORIZED |
-| Feasibility verification (Gate B proofs) | **NOT EXECUTED**. Gate B NOT ACCEPTED. |
-| WP1 implementation (of the Architecture C replacement design) | Not authorized |
-| WP1 acceptance | Pending |
-| WP2 | HOLD |
+| Feasibility verification (Gate B proofs) | Gate B **PARTIALLY ACCEPTED**, 2026-12-23 (D4-50) |
+| WP1 implementation (of the Architecture C replacement design) | Gate C **ACCEPTED IN PART**: C1–C14 and the WP1 closing increment, development scopes only (D4-52, 2026-12-31) |
+| WP1 acceptance | **ACCEPTED within its development scope** at `91d83e1` (D4-52). The operational obligations are carried to an activation work package |
+| WP2 | **RELEASED for development** (D4-52), against disposable databases only. Not accepted |
+
+The WP1 gate text in the table of §10 was changed to the staged wording that the owner had approved (`PHASE-4-WP1-AUDIT-CORRECTIONS.md`, HD-7 and
+prohibited-inference item 18), when WP1 acceptance was recorded.
 
 [`PHASE-4-WP1-LOCK-PROTOCOL-PROPOSAL.md`](PHASE-4-WP1-LOCK-PROTOCOL-PROPOSAL.md) revision 3.9 is superseded as the
 intended architectural direction by the owner's Architecture C decision and retained as historical design and review

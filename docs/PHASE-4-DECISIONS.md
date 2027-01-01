@@ -104,6 +104,9 @@ implementation review), at `4daf3d5`, within its ordinary-product durability sco
 GAS-P4-044 is raised to MAJOR. The same assignment records **OD-2 for administrative retry and closure** and the outcome of a
 **superseded repair** (GAS-P4-042), and releases bounded increment **C11** (the remaining Group 3 preservation windows,
 isolated development only). See the entry below. C11, WP1 and Gate C remain NOT ACCEPTED.
+**D4-52** (WP1 development acceptance and WP2 release) was **ADOPTED** by the owner on 2026-12-31 (D4-46 Assignment 110, on the
+Assignment 109 independent closing review). Gate C is accepted in part, WP1 within its development scope, and WP2 (People) is
+released for development. The entries for C12 to C14 and the WP1 closing increment are below, by assignment.
 
 Approval of the decisions does **not** authorize implementation. Phase 4 coding still requires a separate owner
 instruction. See [`PHASE-4-PLAN.md`](PHASE-4-PLAN.md).
@@ -1973,6 +1976,84 @@ formal Gate B execution; persistent preparation or operational qualification; ex
 
 **Holds after this entry:** C1 to C14 ACCEPTED (exact scopes). GAS-P4-004, GAS-P4-005 and GAS-P4-047: OPEN. WP1 and Gate C: NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED. AU-9: NOT
 AUTHORIZED. WP2: HOLD. All D4-50B and D4-50D fail-closed routes remain in force.
+
+---
+
+## Owner acceptance and release (2026-12-31, D4-46 Assignment 110): D4-52, WP1 accepted in its development scope, WP2 released
+
+The owner accepted Assignment 109 and its verdict: `D4-46-Assignment-109-Consolidated-Independent-WP1-Closing-Review.md` (14,726 bytes, SHA-256
+`f952f4c951e8de4f6c9f1e9d2a164071bbe200fe982e6ce9be1654b4ee36ac63`). The reviewed record is that of Assignment 108 (15,508 bytes, SHA-256
+`eeebfee136ba9d4519b8ce7b645ed770b5d33909f39e33e5224d51bf8a3d413c`).
+
+### D4-52 (owner's text)
+
+> **A. Gate C** is accepted in part: C1–C14 at their accepted commits and the WP1 closing increment at `91d83e1896b18953561121646da008e072b25e54`, within their established development scopes.
+>
+> Complete Gate C is not accepted.
+>
+> **B. Operational obligations** remain outstanding and are carried forward to a consolidated Architecture C activation work package.
+>
+> **C. WP1** is accepted within its development scope, including the Historical Date model, locking protocol and ordinary-product corrections.
+>
+> **D. WP2 — People** is released for development on `phase-4`, under the adopted Phase 4 Plan §4.2 and §10, against disposable databases only.
+>
+> **E. Existing operational restrictions** remain effective. Gate B remains partially accepted. AU-9 remains unauthorized. No real archive may use Phase 4 builds without separate owner authorization.
+>
+> No further WP1 development correction or independent review is required.
+
+### Finding dispositions (owner)
+
+| Finding | Disposition |
+|---|---|
+| WP1-R1 | Satisfied within development scope |
+| WP1-R2 | CLOSED |
+| WP1-R3 | CLOSED |
+| F5-4 | Satisfied within development scope |
+| Implicit-lock audit | Satisfied within the audited development scope |
+| GAS-P4-004 | Ordinary-product development correction accepted; existing overlap and activation obligations remain OPEN |
+| GAS-P4-047 | CLOSED |
+| GAS-P4-005 | Remains OPEN for activation |
+
+All previously accepted C1 to C14 scopes and established closures are preserved.
+
+### Limits of the independent evidence (Assignment 109)
+
+- The reviewer ran nothing. The totals (2,097 tests in each of four environments, CI run `53068368483`, attempt 1) rest on retained reports and job metadata, without a fresh count of the raw XML.
+- Whether GitHub's branch protection requires **Complete regression** is unverified (HTTP 401). Until that is established, a successful result stays a directly supervised acceptance requirement.
+- The list of accepted tests is a floor: a new test that is missing in every environment, in a class that otherwise reports, is not noticed by it.
+- Which of the two causes of GAS-P4-047 occurred in the older CI run cannot be determined.
+- No real archive was examined, and no billing total was available.
+
+### Outstanding operational obligations (complete; carried to one Architecture C activation work package)
+
+| # | Obligation | Governing text |
+|---|---|---|
+| 1 | GAS-P4-004: overlaps that already exist in a real archive, and the protections that come only with activation | Contract B-4, B-5 |
+| 2 | GAS-P4-005: exclusion of older builds in a real installation | Contract §7.7 |
+| 3 | Product assembly of Architecture C: runtime, maintenance host, attempt record, command-line and installer wiring, protected directories | Contract §6, §7, §10; D4-51D, F |
+| 4 | The control migration in the product corpus: final number, content and the owner's approval of the corpus | Contract §7.1, §7.5; D4-51C; numbering decision, Assignment 108 |
+| 5 | Qualification of the installed fence, host identity (OD-8) and process identity; Windows P1(5), W18 1(g) and L16 have no credit | Contract §6.3, §10.2; D4-34; D4-51B |
+| 6 | Storage exclusion; automatic reclaim stays refused until then | Contract §5.5, P3 |
+| 7 | Supervised resolution of retained operations, a condition of activation | Contract §5.7, §10.4 |
+| 8 | The rest of formal Gate B: Windows P1, 28 dependent records per Windows cell, L16, V-H (5) and (6), P3, NAS, Track P, AU-7 | D4-50B, D, G |
+| 9 | Historical admission of a real archive, after a read-only examination | Contract §8; D4-32 |
+| 10 | A real installation: authorization and evidence | D4-51A, F |
+| 11 | Runtime privileges for the tables of WP2 and later work packages: proposals are collected, OD-6 is unchanged | OD-6; contract §6.4 |
+| 12 | The decision on integration and activation, naming mechanism, platforms and evidence | D4-51F |
+
+Row 11 is new: it follows from the release of WP2 (Assignment 110 §8). Every fail-closed route of D4-50B and D4-50D stays in force, as does mandatory full maintenance after a whole server was
+restored or a joint rollback is suspected (Assignments 97 and 103).
+
+### Release of WP2 — People
+
+**Released:** WP2 as in plan §4.2 and §10 and ADR-0012, with its interfaces, tests and documents; V0026 against disposable databases; the mechanical renumbering of the isolated control migration to the
+next number; additions to the lock inventories; a **proposal** of the runtime privileges; publication on `phase-4` with ordinary CI; one consolidated independent implementation review.
+
+**Not released:** WP3 or later work; reopening C1 to C14 or WP1; product assembly or activation of Architecture C; a control-schema migration in the ordinary product; access to a real archive; automatic
+reclaim; formal Gate B execution; persistent preparation or operational qualification; expenditure.
+
+**Holds after this entry:** C1 to C14 and the WP1 closing increment ACCEPTED (exact scopes). Gate C: ACCEPTED IN PART. WP1: ACCEPTED within its development scope. WP2: RELEASED for development, NOT
+ACCEPTED. Gate B: PARTIALLY ACCEPTED. AU-9: NOT AUTHORIZED. GAS-P4-004 (existing overlaps, activation) and GAS-P4-005: OPEN. WP3 and later: not released.
 
 ---
 

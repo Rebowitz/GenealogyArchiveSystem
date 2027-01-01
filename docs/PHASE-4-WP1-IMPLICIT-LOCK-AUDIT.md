@@ -6,7 +6,7 @@
 | Examined | The product source of the WP1 closing increment, and the live catalog of V0001–V0025 on PostgreSQL 18 |
 | Earlier analyses reused | `PHASE-4-WP1-LOCK-PROTOCOL-PROPOSAL.md` §2.2, §2.4, §2.5, §5 (made at `d2c96f2`, rechecked here against the current source); the analyses of increments C3, C6, C7, C9, C10, C11 and C12 in `PHASE-4-COMPLETION.md` |
 | Kind of evidence | Analysis of source and catalog, plus one probe of PostgreSQL's row-lock behaviour on 16 and 18 (section 2). `LockSequence` sees announced locks only, so it confirms nothing here |
-| Result | **No cycle and no violation of the accepted order was found among implicit locks.** No locking was redesigned. Awaiting independent review; this document closes no finding |
+| Result | **No cycle and no violation of the accepted order was found among implicit locks.** No locking was redesigned. **Satisfied within the audited development scope** (D4-52, 2026-12-31, on the Assignment 109 independent review) |
 
 ## 1. Notation
 

@@ -986,3 +986,7 @@ Not a response to a new review. It supplies what the consolidated independent cl
 | Implicit-lock audit (D4-50G, contract B-1, §5.4.2) | `PHASE-4-WP1-IMPLICIT-LOCK-AUDIT.md`; no material defect found | Pending independent review |
 | GAS-P4-004, ordinary product | Corrected in both planning places; `issues.md` | OPEN |
 | GAS-P4-047 | Corrected in the tests; the recorded cause was incomplete; `issues.md` | OPEN |
+
+**Owner dispositions (2026-12-31, D4-46 Assignment 110, D4-52, on the independent review of Assignment 109).** The statuses in the table above are those at submission. WP1-R1 and F5-4: satisfied within
+development scope. WP1-R2, WP1-R3 and GAS-P4-047: CLOSED. Implicit-lock audit: satisfied within the audited development scope. GAS-P4-004: the ordinary-product development correction is accepted; existing
+overlaps and activation remain OPEN. Record: `PHASE-4-DECISIONS.md`, Assignment 110.
