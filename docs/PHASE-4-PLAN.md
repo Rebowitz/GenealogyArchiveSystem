@@ -593,7 +593,7 @@ Architecture C (hybrid, with explicit offline maintenance and recovery) and Rule
 | Feasibility verification (Gate B proofs) | Gate B **PARTIALLY ACCEPTED**, 2026-12-23 (D4-50) |
 | WP1 implementation (of the Architecture C replacement design) | Gate C **ACCEPTED IN PART**: C1–C14 and the WP1 closing increment, development scopes only (D4-52, 2026-12-31) |
 | WP1 acceptance | **ACCEPTED within its development scope** at `91d83e1` (D4-52). The operational obligations are carried to an activation work package |
-| WP2 | **RELEASED for development** (D4-52), against disposable databases only. Not accepted |
+| WP2 | **RELEASED for development** (D4-52), against disposable databases only. Implemented at `205aa60`, awaiting independent review. Not accepted |
 
 The WP1 gate text in the table of §10 was changed to the staged wording that the owner had approved (`PHASE-4-WP1-AUDIT-CORRECTIONS.md`, HD-7 and
 prohibited-inference item 18), when WP1 acceptance was recorded.

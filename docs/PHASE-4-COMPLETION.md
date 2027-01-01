@@ -603,7 +603,7 @@ Released for development by D4-52. **Not accepted**: it awaits its independent i
 | | |
 |---|---|
 | Start | `6f7b7d001ea372c8655044d9b494c81e1d83904f`; accepted WP1 executable `91d83e1896b18953561121646da008e072b25e54` |
-| Executable | recorded with the results below |
+| Executable | `205aa6065d6f8bdfe5a7146f3d29564f5ebfda90` on `phase-4` |
 
 1. **Implemented** (plan §4.2, §5, §7 items 1 to 3, 7 and 8, as far as they concern People; ADR-0012).
    - Persons with a permanent number `P…`, living status and note; a Person needs nothing, not even a Name.
@@ -635,7 +635,10 @@ Released for development by D4-52. **Not accepted**: it awaits its independent i
    - `FriendlyIdIT.unregisteredTypeFailsVisibly` used `person` as its unregistered type; now an invented one.
    - `AccessPolicyTest` and `ArchitectureTest` know the new permission and package. `AdoptedGrantsTest` expects exactly the proposed additions to be missing from the adopted allocation.
    - Tests that name the control migration or the product's last version use the new numbers.
-5. **Results.** See below.
+5. **Results.** CI run `53119719818`, attempt 1, success in all eight jobs and in **Complete regression**. In each of the four environments 2,197 tests: 821 unit, 1,376 integration; 0 failures, 0 skipped. All 2,097
+   accepted tests (run `53068368483`) ran in each, and all 100 additions, checked by name. Product 1,480, candidate 717. Smoke and installed-service tests passed on both systems and both PostgreSQL versions. Longest
+   job 53 minutes. Earlier runs of this assignment found omissions in tests and in the candidate's test wiring, which were corrected; run `53114519056` (`f9f0106`) passed every test and was refused because one new case
+   was not listed. Local, Windows 10: the People suites and the affected older suites passed. The full suite was not run locally.
 6. **Known limitations.**
    - No page or service sets a Person to restricted; that is WP5. Every read already treats a restricted Person as absent for Editors and Viewers.
      One leftover: a restricted decision about a pair that is itself visible is noticed by an Editor who proposes that pair ("already open"). Nothing can create one before WP5.
