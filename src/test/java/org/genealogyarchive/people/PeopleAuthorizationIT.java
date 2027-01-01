@@ -11,7 +11,9 @@ import org.genealogyarchive.people.PersonService.NameDate;
 import org.genealogyarchive.people.PersonService.NameInput;
 import org.genealogyarchive.people.RelationshipService.Details;
 import org.genealogyarchive.people.RelationshipService.PeriodDate;
+import org.genealogyarchive.service.ConflictException;
 import org.genealogyarchive.service.NotFoundException;
+import org.genealogyarchive.service.RuleViolationException;
 import org.genealogyarchive.testsupport.PeopleFixture;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -191,6 +193,84 @@ class PeopleAuthorizationIT {
         sameRefusal("reject", () -> f.identity().reject(f.editor, i.proposalId(), 2, null), () -> f.identity().reject(f.editor, UUID.randomUUID(), 2, null));
         assertThat(f.history().recent(f.editor, 200)).noneMatch(c -> c.objectId().equals(i.proposalId()));
         assertThat(f.identity().ofPerson(f.admin, a.personId()).decisions()).hasSize(1);
+    }
+
+    private static final String SECRET = "Zyzzogeton";
+
+    /** A decision by the Administrator, with a rationale at each step, that only Administrators may see. */
+    private IdentityProposal hiddenDecision(Person a, Person b, IdentityState state) {
+        IdentityProposal i = f.identity().propose(f.admin, a.personId(), b.personId(), SECRET + " proposed");
+        if (state != IdentityState.PROPOSED) {
+            i = f.identity().resolve(f.admin, i.proposalId(), i.version(), SECRET + " resolved");
+        }
+        if (state == IdentityState.REJECTED) {
+            i = f.identity().reject(f.admin, i.proposalId(), i.version(), SECRET + " rejected");
+        }
+        f.sql.sql("UPDATE gas.person_identity_proposal SET restriction = 'RESTRICTED', row_version = row_version + 1 WHERE proposal_id = :p")
+                .param("p", i.proposalId()).update();
+        return f.identity().get(f.admin, i.proposalId());
+    }
+
+    private void decide(Actor actor, Person a, Person b, boolean propose, String rationale) {
+        if (propose) {
+            f.identity().propose(actor, a.personId(), b.personId(), rationale);
+        } else {
+            f.identity().decideSame(actor, a.personId(), b.personId(), rationale);
+        }
+    }
+
+    /** 111-02: whoever decides about the pair again learns nothing of the hidden decision, changes nothing and adds nothing beside it. */
+    @Test
+    void sec004_decidingAboutAPairDoesNotDiscloseItsRestrictedDecision() {
+        for (IdentityState state : IdentityState.values()) {
+            Person a = f.person("Unaware A");
+            Person b = f.person("Unaware B");
+            IdentityProposal hidden = hiddenDecision(a, b, state);
+            Map<String, List<String>> rows = f.rows("person_identity_proposal", "person", "change_history");
+            for (boolean propose : new boolean[] {true, false}) {
+                for (boolean swapped : new boolean[] {false, true}) {
+                    for (String rationale : new String[] {null, "  ", "a second deed"}) {
+                        String what = state + (propose ? " propose " : " same ") + swapped + " " + rationale;
+                        Throwable t = catchThrowable(() -> decide(f.editor, swapped ? b : a, swapped ? a : b, propose, rationale));
+                        // The same words in every case, so that they do not tell one state from another either.
+                        assertThat(t).as(what).isInstanceOf(AccessDeniedException.class).hasMessage("You do not have permission for this operation.")
+                                .hasNoCause();
+                        assertThat(t.getSuppressed()).as(what).isEmpty();
+                    }
+                }
+            }
+            assertThat(f.rows("person_identity_proposal", "person", "change_history")).as(state + ": nothing changed, nothing added").isEqualTo(rows);
+            assertThat(f.identity().ofPerson(f.editor, a.personId()).decisions()).isEmpty();
+
+            // The Administrator sees it, and the rules for the pair are the ordinary ones.
+            if (hidden.open()) {
+                for (String rationale : new String[] {null, "a second deed"}) {
+                    assertThatThrownBy(() -> decide(f.admin, b, a, true, rationale)).isInstanceOf(ConflictException.class).hasMessageContaining("already have an open");
+                }
+            } else {
+                assertThatThrownBy(() -> decide(f.admin, b, a, false, null)).isInstanceOf(RuleViolationException.class)
+                        .hasMessageContaining("admin1").hasMessageContaining(SECRET + " rejected");
+                decide(f.admin, b, a, true, "a second deed");
+                assertThat(f.identity().ofPerson(f.admin, a.personId()).decisions()).hasSize(2).first()
+                        .satisfies(d -> assertThat(d.proposal()).isEqualTo(hidden));
+            }
+        }
+    }
+
+    /** Beside a hidden rejection, a visible rejection is not explained with advice that would not help, and a visible open decision is. */
+    @Test
+    void sec004_visibleDecisionsOfAPairThatHasAHiddenOne() {
+        Person a = f.person("Both Kinds A");
+        Person b = f.person("Both Kinds B");
+        hiddenDecision(a, b, IdentityState.REJECTED);
+        IdentityProposal open = f.identity().propose(f.admin, a.personId(), b.personId(), "open to all");
+        assertThat(f.added(() -> assertThatThrownBy(() -> decide(f.editor, a, b, false, "x")).isInstanceOf(ConflictException.class)
+                .hasMessageContaining("already have an open").hasMessageNotContaining(SECRET))).isEmpty();
+        f.identity().reject(f.editor, open.proposalId(), open.version(), "closed for all to see");
+        for (String rationale : new String[] {null, "x"}) {
+            assertThat(f.added(() -> assertThatThrownBy(() -> decide(f.editor, a, b, true, rationale)).isInstanceOf(AccessDeniedException.class)
+                    .hasMessage("You do not have permission for this operation."))).isEmpty();
+        }
     }
 
     private static void sameRefusal(String what, Runnable hidden, Runnable absent) {

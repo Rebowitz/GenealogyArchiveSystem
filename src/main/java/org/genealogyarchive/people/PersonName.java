@@ -13,4 +13,17 @@ public record PersonName(UUID personNameId, UUID personId, String nameAsWritten,
     public boolean deleted() {
         return lifecycle == PersonLifecycle.DELETED;
     }
+
+    /** Names this row in Change History; see {@link #rowLabel}. */
+    String rowLabel() {
+        return rowLabel(personNameId, sequenceNumber);
+    }
+
+    /**
+     * The place in the list, which Names added at the same moment may share, and the last 12 digits of the row's identity,
+     * which they do not. Not the whole UUID: history withholds a UUID that names no object of its own.
+     */
+    static String rowLabel(UUID nameId, int sequenceNumber) {
+        return "Name " + sequenceNumber + " [n" + nameId.toString().substring(24) + "]";
+    }
 }

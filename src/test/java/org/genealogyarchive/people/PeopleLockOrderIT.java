@@ -1,10 +1,13 @@
 package org.genealogyarchive.people;
 
+import org.genealogyarchive.access.AccessDeniedException;
+import org.genealogyarchive.access.Actor;
 import org.genealogyarchive.data.LockSequence;
 import org.genealogyarchive.data.LockSequence.Acquisition;
 import org.genealogyarchive.data.LockSequence.Level;
 import org.genealogyarchive.data.LockSequence.Mode;
 import org.genealogyarchive.data.LockSequence.Outcome;
+import org.genealogyarchive.history.ChangeRecord;
 import org.genealogyarchive.people.PersonService.NameInput;
 import org.genealogyarchive.people.RelationshipService.Details;
 import org.genealogyarchive.preservation.Restriction;
@@ -19,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.dao.DataIntegrityViolationException;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -39,6 +43,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 /**
  * The lock sequences of the People writers (clarifications s.5.5.3, W6 to W9; LO-1, the WP2 part) and their races on real
@@ -189,6 +194,104 @@ class PeopleLockOrderIT {
                 + " AND field_changes::text LIKE :p").param("p", "%" + a.friendlyId() + "%").query(Long.class).single()).as("the loser left nothing").isEqualTo(1);
     }
 
+    /** How a decision ended that another researcher made, and closed, while a new one about the pair was waiting. */
+    private Object decideWhileAnotherIsMade(Actor actor, Person a, Person b, boolean propose, String rationale, String end)
+            throws Exception {
+        Connection other = hold("INSERT INTO gas.person_identity_proposal (proposal_id, person_low_id, person_high_id, state, proposed_at, created_at)"
+                + " SELECT gen_random_uuid(), least(:1, :2), greatest(:1, :2), 'PROPOSED', now(), now()", a.personId(), b.personId());
+        // The service has read the pair, without this decision, and waits at the unique index.
+        var mine = async(() -> propose ? f.identity().propose(actor, b.personId(), a.personId(), rationale)
+                : f.identity().decideSame(actor, a.personId(), b.personId(), rationale));
+        awaitWaitersOn(pid(other), 1);
+        try (Statement st = other.createStatement()) {
+            st.execute("UPDATE gas.person_identity_proposal SET " + end + " WHERE person_low_id = least('" + a.personId() + "'::uuid, '" + b.personId()
+                    + "'::uuid) AND person_high_id = greatest('" + a.personId() + "'::uuid, '" + b.personId() + "'::uuid)");
+        }
+        other.commit();
+        try {
+            return mine.get(WAIT_SECONDS, TimeUnit.SECONDS);
+        } catch (ExecutionException e) {
+            return e.getCause();
+        }
+    }
+
+    private static final String REJECT = "state = 'REJECTED', closed_at = now(), closing_rationale = 'two graves'";
+    private static final String HIDE = "restriction = 'RESTRICTED'";
+
+    private List<String> decisionsAbout(Person a) {
+        return f.sql.sql("SELECT state || ' ' || restriction || ' ' || coalesce(closing_rationale, '-') || ' ' || row_version"
+                + " FROM gas.person_identity_proposal WHERE :p IN (person_low_id, person_high_id) ORDER BY created_at, proposal_id")
+                .param("p", a.personId()).query(String.class).list();
+    }
+
+    private long decisionEntriesNaming(Person a) {
+        return f.sql.sql("SELECT count(*) FROM gas.change_history WHERE object_type = 'person_identity_proposal' AND field_changes::text LIKE :p")
+                .param("p", "%" + a.friendlyId() + "%").query(Long.class).single();
+    }
+
+    /** D4-29, and the error handling reported with 111-02: the rejection that arrives during the insert is explained like any other. */
+    @Test
+    void d429_aRejectionThatArrivesMeanwhileIsExplained() throws Exception {
+        for (boolean propose : new boolean[] {true, false}) {
+            Person a = f.person("Meanwhile A");
+            Person b = f.person("Meanwhile B");
+            assertThat(decideWhileAnotherIsMade(f.editor, a, b, propose, null, REJECT)).isInstanceOf(RuleViolationException.class).asString()
+                    .contains("were decided not to be the same individual", "two graves", "with a rationale");
+            assertThat(decisionsAbout(a)).containsExactly("REJECTED NORMAL two graves 1");
+            assertThat(decisionEntriesNaming(a)).isZero();
+
+            Person c = f.person("Meanwhile C");
+            assertThat(decideWhileAnotherIsMade(f.editor, a, c, propose, "a second deed", REJECT)).as("a rationale is enough")
+                    .isInstanceOf(IdentityProposal.class);
+            assertThat(decisionsAbout(c)).containsExactly("REJECTED NORMAL two graves 1", (propose ? "PROPOSED" : "RESOLVED") + " NORMAL - 1");
+        }
+    }
+
+    /** 111-02: nor does a hidden decision that arrives during the insert show itself, or let a second one in beside it. */
+    @Test
+    void sec004_aHiddenDecisionThatArrivesMeanwhileIsNotDisclosed() throws Exception {
+        for (boolean propose : new boolean[] {true, false}) {
+            for (String rationale : new String[] {null, "my reasons"}) {
+                for (String end : List.of(HIDE, HIDE + ", state = 'RESOLVED', resolved_at = now(), resolution_rationale = 'one hand'", HIDE + ", " + REJECT)) {
+                    Person a = f.person("Unseen A");
+                    Person b = f.person("Unseen B");
+                    Object refused = decideWhileAnotherIsMade(f.editor, a, b, propose, rationale, end);
+                    assertThat(refused).as(end).isInstanceOf(AccessDeniedException.class)
+                            .hasToString("org.genealogyarchive.access.AccessDeniedException: You do not have permission for this operation.");
+                    assertThat(((Throwable) refused).getCause()).isNull();
+                    assertThat(decisionsAbout(a)).as("only the hidden one, as it was").singleElement().asString().contains(" RESTRICTED ").endsWith(" 1");
+                    assertThat(decisionEntriesNaming(a)).isZero();
+                }
+            }
+        }
+        // The Administrator is told what happened.
+        Person a = f.person("Seen A");
+        assertThat(decideWhileAnotherIsMade(f.admin, a, f.person("Seen B"), true, null, HIDE + ", " + REJECT)).isInstanceOf(RuleViolationException.class)
+                .asString().contains("two graves");
+    }
+
+    /** Only the one refusal is translated. Another error of the same insert, with the same SQLSTATE, stays an error. */
+    @Test
+    void anUnrelatedErrorOfTheInsertIsNotTranslated() {
+        Person a = f.person("Unrelated A");
+        Person b = f.person("Unrelated B");
+        f.sql.sql("CREATE FUNCTION gas.test_unrelated() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN"
+                + " RAISE EXCEPTION 'This pair was rejected before; an unrelated rule' USING ERRCODE = 'integrity_constraint_violation'; END $$").update();
+        try {
+            f.sql.sql("CREATE TRIGGER test_unrelated AFTER INSERT ON gas.person_identity_proposal FOR EACH ROW EXECUTE FUNCTION gas.test_unrelated()").update();
+            for (String rationale : new String[] {null, "my reasons"}) {
+                sequences.clear();
+                assertThat(catchThrowable(() -> f.identity().propose(f.editor, a.personId(), b.personId(), rationale)))
+                        .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("an unrelated rule");
+                assertThat(sequences).as("not tried again").hasSize(1);
+            }
+            assertThat(decisionsAbout(a)).isEmpty();
+        } finally {
+            f.sql.sql("DROP TRIGGER IF EXISTS test_unrelated ON gas.person_identity_proposal").update();
+            f.sql.sql("DROP FUNCTION gas.test_unrelated()").update();
+        }
+    }
+
     /** SEC-008: two researchers decide one proposal at the same moment; the second is told. */
     @Test
     void twoStepsOfOneProposalHaveOneWinner() throws Exception {
@@ -291,6 +394,83 @@ class PeopleLockOrderIT {
         }
         assertThat(f.names(p)).extracting(PersonName::nameAsWritten).hasSize(5).contains("Name 0", "Name 1", "Name 2", "Name 3");
         assertThat(f.names(p)).as("the same order each time").isEqualTo(f.names(p));
+    }
+
+    /**
+     * 111-01. Two Names with one wording, added at the same moment, get one place in the list. Each can still be preferred,
+     * and the history says which: the row decides, neither the wording nor the place.
+     */
+    @Test
+    void p001_twoNamesWithOneWordingAndOnePlaceAreToldApartByTheirRows() throws Exception {
+        Person p = f.person("First Wording");
+        ArchivalRecord deed = f.record(Restriction.NORMAL);
+        // Both writers have read the highest place before either row can be completed: each then waits for its Name type.
+        Connection gate = hold("SELECT 1 FROM gas.person_name_type WHERE code IN ('BIRTH', 'MARRIED') FOR UPDATE");
+        var birth = async(() -> f.persons().addName(f.editor, p.personId(), new NameInput("Twin Wording", null, null, null, null, "BIRTH", null, null,
+                new ProvenanceInput(deed.friendlyId(), null, null))));
+        var married = async(() -> f.persons().addName(f.admin, p.personId(), new NameInput("Twin Wording", null, null, null, null, "MARRIED", null, null,
+                new ProvenanceInput(null, null, "the family Bible"))));
+        awaitWaitersOn(pid(gate), 2);
+        gate.rollback();
+        PersonName one = (PersonName) outcome(birth);
+        PersonName two = (PersonName) outcome(married);
+        assertThat(one.sequenceNumber()).as("the places collide").isEqualTo(two.sequenceNumber()).isEqualTo(2);
+        List<PersonName> names = f.names(p);
+        assertThat(names).hasSize(3);
+        assertThat(one.provenance().recordId()).isEqualTo(deed.recordId());
+        assertThat(two.provenance().note()).isEqualTo("the family Bible");
+
+        Person now = p;
+        PersonName before = one;
+        now = f.persons().prefer(f.editor, p.personId(), now.version(), one.personNameId(), null);
+        assertThat(preferredRow(p)).isEqualTo(one.personNameId());
+        for (PersonName chosen : List.of(two, one, two)) {
+            Person opened = now;
+            Actor actor = chosen == two ? f.rx.otherEditor() : f.editor;
+            now = f.persons().prefer(actor, p.personId(), opened.version(), chosen.personNameId(), "the other source");
+            assertThat(preferredRow(p)).as("the stored row").isEqualTo(chosen.personNameId()).isEqualTo(now.displayNameId());
+            assertThat(now.version()).isEqualTo(opened.version() + 1);
+            assertThat(f.sql.sql("SELECT row_version FROM gas.person WHERE person_id = :p").param("p", p.personId()).query(Long.class).single())
+                    .isEqualTo(now.version());
+            PersonName from = before;
+            for (Actor reader : List.of(f.admin, f.editor, f.viewer)) {
+                assertThat(f.persons().history(reader, p.personId(), f.history())).last().satisfies(c -> {
+                    assertThat(c.actorUserId()).isEqualTo(actor.userId());
+                    assertThat(c.changeKind()).isEqualTo("CORRECTED");
+                    assertThat(c.reason()).isEqualTo("the other source");
+                    assertThat(c.fieldChanges()).singleElement().satisfies(x -> {
+                        assertThat(x.field()).isEqualTo("preferred_name");
+                        assertThat(x.before()).isEqualTo("Twin Wording (" + row(from) + ")");
+                        assertThat(x.after()).isEqualTo("Twin Wording (" + row(chosen) + ")");
+                    });
+                });
+            }
+            // A page opened before the change, and the same choice once more.
+            assertThat(outcome(async(() -> f.persons().prefer(f.editor, p.personId(), opened.version(), from.personNameId(), null))))
+                    .as("a stale save").isInstanceOf(ConflictException.class);
+            Person current = now;
+            assertThat(f.added(() -> assertThat(f.persons().prefer(f.editor, p.personId(), current.version(), chosen.personNameId(), "again"))
+                    .isEqualTo(current))).as("the same row: nothing changes").isEmpty();
+            assertThat(preferredRow(p)).isEqualTo(chosen.personNameId());
+            assertThat(f.again(p)).isEqualTo(current);
+            before = chosen;
+        }
+        assertThat(f.names(p)).as("no Name and no provenance changed").isEqualTo(names);
+        // The entries about the Names themselves name the same rows, so the history tells which source is which.
+        PersonName corrected = f.persons().correctName(f.editor, p.personId(), one.personNameId(), one.version(),
+                new NameInput("Twin Wording", "Twin", null, null, null, "BIRTH", null, null, new ProvenanceInput(deed.friendlyId(), null, null)), "a part");
+        assertThat(corrected.given()).isEqualTo("Twin");
+        assertThat(f.historyOf(p)).extracting(ChangeRecord::reason)
+                .contains(row(one), row(two), row(one) + ": a part");
+    }
+
+    private UUID preferredRow(Person p) {
+        return f.sql.sql("SELECT display_name_id FROM gas.person WHERE person_id = :p").param("p", p.personId())
+                .query((rs, n) -> rs.getObject(1, UUID.class)).single();
+    }
+
+    private static String row(PersonName n) {
+        return "Name " + n.sequenceNumber() + " [n" + n.personNameId().toString().substring(24) + "]";
     }
 
     /** Preferring a Name and deleting it at once leaves no Person who prefers a deleted Name. */

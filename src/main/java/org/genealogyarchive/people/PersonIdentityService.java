@@ -1,5 +1,6 @@
 package org.genealogyarchive.people;
 
+import org.genealogyarchive.access.AccessDeniedException;
 import org.genealogyarchive.access.AccessPolicy;
 import org.genealogyarchive.access.Actor;
 import org.genealogyarchive.access.Permission;
@@ -34,6 +35,9 @@ import java.util.UUID;
  *
  * <p>Locks (W6): both Persons FOR SHARE in UUID order, then the proposal. Two proposals for one pair meet at the unique
  * index; the later one is a conflict.
+ *
+ * <p>A decision that the actor may not see stands in the way of a new one about the same pair, whatever its state and
+ * whatever rationale is given. The refusal is always the same and says nothing about it (SEC-004, D4-15).
  */
 public final class PersonIdentityService {
 
@@ -149,6 +153,16 @@ public final class PersonIdentityService {
     private IdentityProposal open(Actor actor, UUID personA, UUID personB, String rationale, IdentityState state) {
         AccessPolicy.require(actor, Permission.EDIT_RECORDS);
         String why = Texts.optional(rationale, "The rationale", MAX_RATIONALE, true);
+        try {
+            return insert(actor, personA, personB, why, state);
+        } catch (IdentityProposalRepository.RationaleNeededException e) {
+            // Without a rationale, and the pair was rejected after it was read. That rejection is final and is now read:
+            // the actor gets the refusal that fits what they may see, and again nothing is stored.
+            return insert(actor, personA, personB, why, state);
+        }
+    }
+
+    private IdentityProposal insert(Actor actor, UUID personA, UUID personB, String why, IdentityState state) {
         return ctx.tx().execute(s -> {
             if (personA.equals(personB)) {
                 PeopleAccess.lockShared(ctx, actor, personA);
@@ -159,19 +173,15 @@ public final class PersonIdentityService {
             boolean ordered = LockSequence.compareUnsigned(personA, personB) < 0;
             UUID low = ordered ? personA : personB;
             UUID high = ordered ? personB : personA;
-            List<IdentityProposal> earlier = ctx.proposals().ofPair(low, high);
-            if (earlier.stream().anyMatch(IdentityProposal::open)) {
-                throw alreadyOpen();
-            }
-            if (why == null) {
-                earlier.stream().reduce((a, b) -> b).ifPresent(p -> {
-                    throw new RuleViolationException(rejected(persons, p));
-                });
-            }
+            requirePossible(actor, persons, ctx.proposals().ofPair(low, high), why);
             UUID id = GlobalIds.newId();
             if (!ctx.proposals().insert(id, low, high, state, why, ctx.clock().instant(), actor.userId())) {
-                throw alreadyOpen();
+                // Another transaction has decided about the pair meanwhile.
+                requirePossible(actor, persons, ctx.proposals().ofPair(low, high), why);
+                throw new ConflictException(DECISION);
             }
+            // The insert may have waited for a decision that is closed now. From here on no other can arise for the pair.
+            requireAllVisible(actor, persons, ctx.proposals().ofPair(low, high));
             ctx.recorder().record(actor, IdentityProposalRepository.OBJECT_TYPE, id,
                     state == IdentityState.PROPOSED ? ChangeKinds.PROPOSED : ChangeKinds.RESOLVED, List.of(
                             FieldChange.set("person_low", FieldClass.IMMUTABLE, persons.get(low).friendlyId()),
@@ -181,9 +191,23 @@ public final class PersonIdentityService {
         });
     }
 
-    private static ConflictException alreadyOpen() {
-        return ConflictException.withMessage("These two Persons already have an open identity decision. Nothing was saved; "
-                + "reload the Person's page to see it.");
+    /** Refuses a new decision because of the pair's earlier ones. Only visible ones are described. */
+    private static void requirePossible(Actor actor, Map<UUID, Person> persons, List<IdentityProposal> earlier, String why) {
+        if (earlier.stream().anyMatch(p -> p.open() && PeopleAccess.canSee(actor, p, persons))) {
+            throw ConflictException.withMessage("These two Persons already have an open identity decision. Nothing was saved; "
+                    + "reload the Person's page to see it.");
+        }
+        requireAllVisible(actor, persons, earlier);
+        if (why == null && !earlier.isEmpty()) {
+            throw new RuleViolationException(rejected(persons, earlier.get(earlier.size() - 1)));
+        }
+    }
+
+    /** The general refusal, without a word about why: even the state of a hidden decision is not to be told. */
+    private static void requireAllVisible(Actor actor, Map<UUID, Person> persons, List<IdentityProposal> decisions) {
+        if (!decisions.stream().allMatch(p -> PeopleAccess.canSee(actor, p, persons))) {
+            throw new AccessDeniedException(Permission.VIEW_RESTRICTED_PEOPLE);
+        }
     }
 
     private static String rejected(Map<UUID, Person> persons, IdentityProposal p) {

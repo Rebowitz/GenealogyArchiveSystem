@@ -25,6 +25,7 @@ import org.genealogyarchive.service.RuleViolationException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -161,24 +162,29 @@ public final class PersonService {
             if (name != null && name.deleted()) {
                 throw new RuleViolationException("The Name is deleted.");
             }
-            return update(actor, p, nameId, p.livingStatus(), p.note(), List.of(preferredChange(p, name)), reason);
+            return update(actor, p, nameId, p.livingStatus(), p.note(), List.of(preferredChange(p, nameId)), reason);
         });
     }
 
-    private FieldChange preferredChange(Person p, PersonName name) {
-        String before = p.displayNameId() == null ? null : name(p.personId(), p.displayNameId()).nameAsWritten();
-        if (name != null && p.displayNameId() != null && !p.displayNameId().equals(name.personNameId())
-                && name.nameAsWritten().equals(before)) {
-            // Two Names with one wording: their places in the list tell them apart.
-            return FieldChange.of("preferred_name", FieldClass.CORRECTABLE, before + " (Name "
-                    + name(p.personId(), p.displayNameId()).sequenceNumber() + ")", before + " (Name " + name.sequenceNumber() + ")");
+    /** The wording for the reader of the history. Which Name is preferred is decided by its row, in {@link #update}. */
+    private FieldChange preferredChange(Person p, UUID nameId) {
+        List<PersonName> all = ctx.persons().names(List.of(p.personId()), true);
+        return FieldChange.of("preferred_name", FieldClass.CORRECTABLE, described(all, p.displayNameId()), described(all, nameId));
+    }
+
+    /** The Name as written, and which row it is if the Person has another Name with the same wording. */
+    private static String described(List<PersonName> all, UUID nameId) {
+        if (nameId == null) {
+            return null;
         }
-        return FieldChange.of("preferred_name", FieldClass.CORRECTABLE, before, name == null ? null : name.nameAsWritten());
+        PersonName name = all.stream().filter(n -> n.personNameId().equals(nameId)).findFirst().orElseThrow();
+        boolean alone = all.stream().filter(n -> n.nameAsWritten().equals(name.nameAsWritten())).count() == 1;
+        return name.nameAsWritten() + (alone ? "" : " (" + name.rowLabel() + ")");
     }
 
     private Person update(Actor actor, Person p, UUID displayNameId, LivingStatus living, String note,
                           List<FieldChange> changes, String reason) {
-        if (changes.stream().noneMatch(FieldChange::changed)) {
+        if (Objects.equals(displayNameId, p.displayNameId()) && changes.stream().noneMatch(FieldChange::changed)) {
             return p;
         }
         if (!ctx.persons().update(p.personId(), p.version(), displayNameId, living, note)) {
@@ -344,13 +350,13 @@ public final class PersonService {
                 FieldChange.set("valid_to", FieldClass.CORRECTABLE, to)));
         provenances.changes(changes, Provenance.NONE, f.provenance());
         ctx.recorder().record(actor, PersonRepository.OBJECT_TYPE, personId, ChangeKinds.CREATED, changes,
-                "Name " + sequence + (mark == null ? "" : " " + mark));
+                PersonName.rowLabel(id, sequence) + (mark == null ? "" : " " + mark));
         return id;
     }
 
     private PersonName recorded(Actor actor, PersonName n, String kind, List<FieldChange> changes, String reason) {
         ctx.recorder().record(actor, PersonRepository.OBJECT_TYPE, n.personId(), kind, changes,
-                "Name " + n.sequenceNumber() + (reason == null || reason.isBlank() ? "" : ": " + reason.strip()));
+                n.rowLabel() + (reason == null || reason.isBlank() ? "" : ": " + reason.strip()));
         return ctx.persons().name(n.personNameId()).orElseThrow();
     }
 

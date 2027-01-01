@@ -305,6 +305,80 @@ class PeopleWebIT {
         assertThat(text(page(signedIn("admin1"), "/people/" + hidden.personId()))).contains("Hidden Webperson", "Restricted");
     }
 
+    /** 111-02 over HTTP: the same page for every state, entry, order and rationale, with nothing of the hidden decision in it. */
+    @Test
+    void sec004_aRestrictedDecisionIsNotDisclosedOverHttp() {
+        WebSession editor = signedIn("editor1");
+        WebSession admin = signedIn("admin1");
+        String refusal = null;
+        for (IdentityState state : IdentityState.values()) {
+            Person a = f.person("Webdecided A");
+            Person b = f.person("Webdecided B");
+            IdentityProposal i = f.identity().propose(f.admin, a.personId(), b.personId(), "Qwyjibo one");
+            if (state != IdentityState.PROPOSED) {
+                i = f.identity().resolve(f.admin, i.proposalId(), i.version(), "Qwyjibo two");
+            }
+            if (state == IdentityState.REJECTED) {
+                i = f.identity().reject(f.admin, i.proposalId(), i.version(), "Qwyjibo three");
+            }
+            f.sql.sql("UPDATE gas.person_identity_proposal SET restriction = 'RESTRICTED', row_version = row_version + 1 WHERE proposal_id = :p")
+                    .param("p", i.proposalId()).update();
+            Map<String, List<String>> rows = f.rows("person_identity_proposal", "change_history");
+            for (Person from : List.of(a, b)) {
+                String at = "/people/" + from.personId();
+                String other = (from == a ? b : a).friendlyId();
+                for (String decision : List.of("propose", "same")) {
+                    for (String rationale : List.of("", "a second deed")) {
+                        HttpResponse<String> r = editor.submit(at, at + "/identity", Map.of("other", other, "decision", decision, "rationale", rationale));
+                        String what = state + " " + decision + " '" + rationale + "'\n" + r.body();
+                        assertThat(r.statusCode()).as(what).isEqualTo(403);
+                        assertThat(text(r.body())).as(what).contains("Not permitted", "You do not have permission for this operation.")
+                                .doesNotContain("Qwyjibo", "admin1", i.createdAt().toString().substring(0, 10), "rejected", "open identity decision", "decided");
+                        refusal = refusal == null ? stable(r.body()) : refusal;
+                        assertThat(stable(r.body())).as(what).isEqualTo(refusal);
+                    }
+                }
+                assertThat(page(editor, at)).doesNotContain("Qwyjibo", "the same individual as");
+                assertThat(text(page(admin, at))).contains("Qwyjibo one");
+            }
+            assertThat(f.rows("person_identity_proposal", "change_history")).as("nothing changed, nothing added").isEqualTo(rows);
+            String at = "/people/" + a.personId();
+            HttpResponse<String> told = admin.submit(at, at + "/identity", Map.of("other", b.friendlyId(), "decision", "propose", "rationale", ""));
+            assertThat(told.statusCode()).isEqualTo(state == IdentityState.REJECTED ? 400 : 409);
+            assertThat(text(told.body())).contains(state == IdentityState.REJECTED ? "Qwyjibo three" : "already have an open identity decision");
+        }
+        // D4-29: a rejection that the Editor may see is shown, and a rationale is enough.
+        Person a = f.person("Webvisible A");
+        Person b = f.person("Webvisible B");
+        IdentityProposal i = f.identity().propose(f.admin, a.personId(), b.personId(), null);
+        f.identity().reject(f.admin, i.proposalId(), i.version(), "ages differ");
+        String at = "/people/" + a.personId();
+        HttpResponse<String> told = editor.submit(at, at + "/identity", Map.of("other", b.friendlyId(), "decision", "same", "rationale", ""));
+        assertThat(told.statusCode()).isEqualTo(400);
+        assertThat(text(told.body())).contains("ages differ", "admin1", "They can be proposed again with a rationale.");
+        saved(editor.submit(at, at + "/identity", Map.of("other", b.friendlyId(), "decision", "propose", "rationale", "a second deed")));
+    }
+
+    /** 111-01 over HTTP: "Prefer" prefers the row it stands in, also if another Name has its wording and its place. */
+    @Test
+    void p001_thePreferredNameIsTheRowThatWasChosen() {
+        Person p = f.persons().create(f.editor, null, null, NameInput.of("Rowwise Example", "BIRTH"));
+        f.persons().addName(f.editor, p.personId(), new NameInput("Rowwise Example", null, null, null, null, "MARRIED", null, null,
+                new ProvenanceInput(null, null, "the second register")));
+        f.sql.sql("UPDATE gas.person_name SET sequence_number = 1 WHERE person_id = :p").param("p", p.personId()).update();
+        List<PersonName> names = f.names(p);
+        WebSession editor = signedIn("editor1");
+        String at = "/people/" + p.personId();
+        for (PersonName n : List.of(names.get(1), names.get(0))) {
+            String version = String.valueOf(f.again(p).version());
+            saved(editor.submit(at, at + "/names/" + n.personNameId() + "/prefer", Map.of("version", version)));
+            assertThat(f.column("person", "person_id", p.personId(), "display_name_id")).isEqualTo(n.personNameId().toString());
+            assertThat(f.again(p).version()).isEqualTo(Long.parseLong(version) + 1);
+            assertThat(text(page(editor, at))).contains("Rowwise Example (Name 1 [n" + n.personNameId().toString().substring(24) + "])");
+            assertThat(editor.submit(at, at + "/names/" + n.personNameId() + "/prefer", Map.of("version", version)).statusCode()).as("stale").isEqualTo(409);
+        }
+    }
+
     /** The token and any error reference differ from page to page. */
     private static String stable(String html) {
         return html.replaceAll("(name=\"_csrf\" value=\")[^\"]*", "$1").replaceAll("(value=\")[^\"]*(\" name=\"_csrf\")", "$1$2");

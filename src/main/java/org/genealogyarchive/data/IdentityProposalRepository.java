@@ -4,6 +4,8 @@ import org.genealogyarchive.people.IdentityProposal;
 import org.genealogyarchive.people.IdentityProposal.Step;
 import org.genealogyarchive.people.IdentityState;
 import org.genealogyarchive.preservation.Restriction;
+import org.postgresql.util.PSQLException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -39,6 +41,17 @@ public final class IdentityProposalRepository {
     private static Step step(ResultSet rs, String at, String label, String rationale) throws SQLException {
         Instant when = Rows.instant(rs, at);
         return when == null ? null : new Step(when, rs.getString(label), rs.getString(rationale));
+    }
+
+    /** The trigger of V0026 that refuses a new row without a rationale for a pair that was rejected before (D4-29). */
+    private static final String RATIONALE_TRIGGER = "person_identity_reproposal_has_rationale()";
+    private static final String INTEGRITY_CONSTRAINT_VIOLATION = "23000";
+
+    /** The pair has a rejected proposal, so a new one needs a rationale (D4-29). The transaction is no longer usable. */
+    public static final class RationaleNeededException extends RuntimeException {
+        private RationaleNeededException(Throwable cause) {
+            super("The pair was rejected before; a new decision needs a rationale", cause);
+        }
     }
 
     private final JdbcClient jdbc;
@@ -78,12 +91,15 @@ public final class IdentityProposalRepository {
      * A new proposal, or a decision made directly. An insert for the same pair in another transaction is waited for.
      *
      * @return false if the pair has an open proposal
+     * @throws RationaleNeededException if the pair was rejected before and there is no rationale; any other error is left as it is
      */
     public boolean insert(UUID id, UUID low, UUID high, IdentityState state, String rationale, Instant at, UUID by) {
         LockSequence.Attempt lock = LockSequence.acquire(LockSequence.Level.L5_IDENTITY_PROPOSAL, OBJECT_TYPE, id,
                 LockSequence.Mode.UPDATE);
         boolean proposed = state == IdentityState.PROPOSED;
-        boolean inserted = jdbc.sql("""
+        boolean inserted;
+        try {
+            inserted = jdbc.sql("""
                 INSERT INTO gas.person_identity_proposal (proposal_id, person_low_id, person_high_id, state, proposed_at, proposed_by,
                     proposal_rationale, resolved_at, resolved_by, resolution_rationale, created_at, created_by)
                 VALUES (:id, :l, :h, :state, :pat, :pby, :pwhy, :rat, :rby, :rwhy, :at, :by)
@@ -93,8 +109,18 @@ public final class IdentityProposalRepository {
                 .param("pwhy", proposed ? rationale : null).param("rat", proposed ? null : Rows.param(at))
                 .param("rby", proposed ? null : by).param("rwhy", proposed ? null : rationale)
                 .param("at", Rows.param(at)).param("by", by).update() == 1;
+        } catch (DataAccessException e) {
+            throw rationaleNeeded(e) ? new RationaleNeededException(e) : e;
+        }
         lock.result(inserted);
         return inserted;
+    }
+
+    /** By SQLSTATE and the raising function: other rules of the table use the same SQLSTATE. */
+    private static boolean rationaleNeeded(DataAccessException e) {
+        return e.getMostSpecificCause() instanceof PSQLException p && INTEGRITY_CONSTRAINT_VIOLATION.equals(p.getSQLState())
+                && p.getServerErrorMessage() != null && p.getServerErrorMessage().getWhere() != null
+                && p.getServerErrorMessage().getWhere().contains(RATIONALE_TRIGGER);
     }
 
     /** @return false if the version or state changed meanwhile */
