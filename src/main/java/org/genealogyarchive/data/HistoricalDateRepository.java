@@ -38,15 +38,40 @@ public final class HistoricalDateRepository {
     }
 
     public void insert(StoredHistoricalDate d) {
-        DateInterpretation i = d.interpretation();
-        DatePoint p1 = i.first();
-        DatePoint p2 = i.second();
-        jdbc.sql("INSERT INTO gas.historical_date (" + COLUMNS + """
+        bindInterpretation(jdbc.sql("INSERT INTO gas.historical_date (" + COLUMNS + """
                 ) VALUES (:id, :expression, :interpreted, :form, :calendar, :yearStart,
                           :p1y, :p1m, :p1d, :p1mod, :p1u, :p1dual, :p2y, :p2m, :p2d, :p2mod, :p2u, :p2dual,
                           :origin, :confirmedBy, :confirmedAt, :earliest, :latest, :approximate, :uncertain,
-                          :createdAt, :createdBy, :version)""")
-                .param("id", d.id()).param("expression", d.expression()).param("interpreted", d.interpretedExpression())
+                          :createdAt, :createdBy, :version)"""), d)
+                .param("id", d.id())
+                .param("createdAt", Rows.param(d.createdAt())).param("createdBy", d.createdBy())
+                .param("version", d.version())
+                .update();
+    }
+
+    /**
+     * Replaces the expression and the interpretation of a date by {@code d}'s. Who created it and when stays (Phase 4 WP2).
+     *
+     * @return false if the version changed meanwhile
+     */
+    public boolean update(StoredHistoricalDate d, long expectedVersion) {
+        return bindInterpretation(jdbc.sql("""
+                UPDATE gas.historical_date SET expression = :expression, interpreted_expression = :interpreted, form = :form,
+                       calendar = :calendar, year_start = :yearStart, p1_year = :p1y, p1_month = :p1m, p1_day = :p1d,
+                       p1_modifier = :p1mod, p1_uncertain = :p1u, p1_dual_year = :p1dual, p2_year = :p2y, p2_month = :p2m,
+                       p2_day = :p2d, p2_modifier = :p2mod, p2_uncertain = :p2u, p2_dual_year = :p2dual,
+                       interpretation_origin = :origin, confirmed_by = :confirmedBy, confirmed_at = :confirmedAt,
+                       earliest_jdn = :earliest, latest_jdn = :latest, approximate = :approximate, uncertain_any = :uncertain,
+                       row_version = row_version + 1
+                 WHERE historical_date_id = :id AND row_version = :v
+                """), d).param("id", d.id()).param("v", expectedVersion).update() == 1;
+    }
+
+    private static JdbcClient.StatementSpec bindInterpretation(JdbcClient.StatementSpec statement, StoredHistoricalDate d) {
+        DateInterpretation i = d.interpretation();
+        DatePoint p1 = i.first();
+        DatePoint p2 = i.second();
+        return statement.param("expression", d.expression()).param("interpreted", d.interpretedExpression())
                 .param("form", i.form().name()).param("calendar", i.calendar().name())
                 .param("yearStart", i.yearStart().name())
                 .param("p1y", p1 == null ? null : p1.year()).param("p1m", p1 == null ? null : p1.month())
@@ -61,10 +86,16 @@ public final class HistoricalDateRepository {
                 .param("confirmedBy", d.confirmedBy())
                 .param("confirmedAt", Rows.param(d.confirmedAt()))
                 .param("earliest", d.envelope().earliestJdn()).param("latest", d.envelope().latestJdn())
-                .param("approximate", d.envelope().approximate()).param("uncertain", d.envelope().uncertain())
-                .param("createdAt", Rows.param(d.createdAt())).param("createdBy", d.createdBy())
-                .param("version", d.version())
-                .update();
+                .param("approximate", d.envelope().approximate()).param("uncertain", d.envelope().uncertain());
+    }
+
+    public java.util.Map<UUID, StoredHistoricalDate> findAll(java.util.Collection<UUID> ids) {
+        if (ids.isEmpty()) {
+            return java.util.Map.of();
+        }
+        return jdbc.sql("SELECT " + COLUMNS + " FROM gas.historical_date WHERE historical_date_id IN (:ids)")
+                .param("ids", List.copyOf(ids)).query(DATE).list().stream()
+                .collect(java.util.stream.Collectors.toMap(StoredHistoricalDate::id, java.util.function.Function.identity()));
     }
 
     public Optional<StoredHistoricalDate> find(UUID id) {

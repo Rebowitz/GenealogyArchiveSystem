@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('People')}"></head>
+<body>
+<header th:replace="~{fragments :: nav}"></header>
+<main>
+    <h1>People</h1>
+    <p>
+        <a th:if="${canEdit and !showingDeleted}" th:href="@{/people(deleted=true, name=${name})}">Include deleted Persons</a>
+        <a th:if="${showingDeleted}" th:href="@{/people(name=${name})}">Hide deleted Persons</a>
+    </p>
+    <form th:action="@{/people/find}" method="get" class="inline">
+        <label>Go to Person ID <input type="text" name="id" placeholder="P00001" maxlength="20"></label>
+        <button type="submit">Open</button>
+    </form>
+    <form th:action="@{/people}" method="get" class="inline">
+        <input type="hidden" name="deleted" th:value="${showingDeleted}">
+        <label>Any documented Name contains <input type="text" name="name" maxlength="500" th:value="${name}"></label>
+        <button type="submit">Find</button>
+    </form>
+    <p class="muted" th:if="${#lists.isEmpty(people)}">No Persons.</p>
+    <p class="muted" th:if="${#lists.size(people) == 500}">The first 500 are shown. Enter part of a Name to see fewer.</p>
+    <table class="list" th:unless="${#lists.isEmpty(people)}">
+        <thead><tr><th>Person</th><th>Name</th><th>Also documented as</th><th>Status</th></tr></thead>
+        <tbody>
+        <tr th:each="s : ${people}" th:with="p=${s.person()}">
+            <td><a th:href="@{/people/{id}(id=${p.personId()})}" th:text="${p.friendlyId()}">P00001</a></td>
+            <td th:text="${p.displayName() ?: '(name not known)'}">Name</td>
+            <td th:text="${#strings.listJoin(s.otherNames(), '; ')}">other Names</td>
+            <td><span th:if="${p.livingStatus().name() != 'UNKNOWN'}" th:text="${p.livingStatus().name() == 'LIVING' ? 'Living' : 'Deceased'}">Deceased</span>
+                <strong th:if="${p.deleted()}">Deleted</strong> <strong th:if="${p.restricted()}">Restricted</strong></td>
+        </tr>
+        </tbody>
+    </table>
+    <section th:if="${canEdit}">
+        <h2>New Person</h2>
+        <p class="muted">Everything is optional; a Person whose Name is not known is valid. Nothing is added or assumed from the Name.</p>
+        <form th:action="@{/people}" method="post" class="form">
+            <div th:replace="~{peopleFragments :: nameFields(${null}, ${activeNameTypes}, ${null}, false)}"></div>
+            <div th:replace="~{peopleFragments :: personFields(${null})}"></div>
+            <button type="submit">Create</button>
+        </form>
+    </section>
+</main>
+</body>
+</html>

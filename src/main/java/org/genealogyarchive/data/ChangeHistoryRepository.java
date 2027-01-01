@@ -62,6 +62,30 @@ public final class ChangeHistoryRepository {
      * Files still gets a full page and learns nothing from gaps (Phase 2, P2-H/B2, GAS-P2-003).
      */
     public List<ChangeRecord> recent(int limit, boolean excludeRestrictedFiles) {
+        List<ChangeRecord> found = recent(limit, excludeRestrictedFiles, "");
+        // Phase 4 (D4-15): the same for restricted Persons. Without an entry about Persons there is none to leave out.
+        return excludeRestrictedFiles && found.stream().anyMatch(r -> PEOPLE_TYPES.contains(r.objectType()))
+                ? recent(limit, true, " AND NOT c.object_id IN (" + RESTRICTED_PEOPLE_OBJECTS + ")") : found;
+    }
+
+    /** Objects whose entries are about Persons (V0026). */
+    public static final java.util.Set<String> PEOPLE_TYPES = java.util.Set.of("person", "person_relationship", "person_identity_proposal");
+
+    private static final String RESTRICTED_PEOPLE_OBJECTS = """
+            SELECT p.person_id FROM gas.person p WHERE p.restriction = 'RESTRICTED'
+            UNION ALL SELECT r.relationship_id FROM gas.person_relationship r JOIN gas.person p
+                ON p.person_id IN (r.person_a_id, r.person_b_id) AND p.restriction = 'RESTRICTED'
+            UNION ALL SELECT i.proposal_id FROM gas.person_identity_proposal i JOIN gas.person p
+                ON p.person_id IN (i.person_low_id, i.person_high_id) AND 'RESTRICTED' IN (p.restriction, i.restriction)""";
+
+    /** Of the given ids: restricted Persons and identity proposals, and relationships and proposals that name a restricted Person. */
+    public java.util.Set<UUID> restrictedPeopleObjects(java.util.Collection<UUID> ids) {
+        return ids.isEmpty() ? java.util.Set.of() : new java.util.HashSet<>(jdbc.sql("SELECT x.person_id FROM ("
+                + RESTRICTED_PEOPLE_OBJECTS + ") x WHERE x.person_id IN (:ids)").param("ids", List.copyOf(ids))
+                .query((rs, n) -> Rows.uuid(rs, "person_id")).list());
+    }
+
+    private List<ChangeRecord> recent(int limit, boolean excludeRestrictedFiles, String andAlso) {
         // Phase 3 (D3-04): entries about restricted Archival Records and Citations of them are left out the same way.
         String filter = excludeRestrictedFiles ? """
                  WHERE NOT (c.object_type = 'archival_file' AND EXISTS (
@@ -74,7 +98,7 @@ public final class ChangeHistoryRepository {
                 """ : "";
         return group(jdbc.sql(SELECT + """
                  WHERE h.change_id IN (SELECT c.change_id FROM gas.change_history c
-                """ + filter + """
+                """ + filter + andAlso + """
                   ORDER BY c.occurred_at DESC, c.change_id DESC LIMIT :limit)
                  ORDER BY h.occurred_at DESC, h.change_id DESC, f.ord
                 """).param("limit", limit).query((rs, n) -> row(rs)).list());

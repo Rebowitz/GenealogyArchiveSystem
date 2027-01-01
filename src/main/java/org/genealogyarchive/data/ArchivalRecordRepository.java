@@ -109,6 +109,16 @@ public final class ArchivalRecordRepository {
         return locked;
     }
 
+    /** For a change elsewhere that names the Record and depends on its state (Phase 4 WP2: provenance). */
+    public Optional<ArchivalRecord> lockShared(UUID id) {
+        LockSequence.Attempt lock = LockSequence.acquire(LockSequence.Level.L1_RECORD, "archival_record", id,
+                LockSequence.Mode.SHARE);
+        Optional<ArchivalRecord> locked = jdbc.sql(RECORD_SELECT + " WHERE r.record_id = :id FOR SHARE OF r")
+                .param("id", id).query(RECORD).optional();
+        lock.result(locked.isPresent());
+        return locked;
+    }
+
     public Optional<ArchivalRecord> findByNumber(long number) {
         return jdbc.sql(RECORD_SELECT + " WHERE r.friendly_number = :n").param("n", number).query(RECORD).optional();
     }
@@ -291,6 +301,11 @@ public final class ArchivalRecordRepository {
 
     public Optional<Citation> citation(UUID id) {
         return jdbc.sql("SELECT " + CITATION_COLUMNS + " FROM gas.citation WHERE citation_id = :id").param("id", id)
+                .query(CITATION).optional();
+    }
+
+    public Optional<Citation> citationByNumber(long number) {
+        return jdbc.sql("SELECT " + CITATION_COLUMNS + " FROM gas.citation WHERE friendly_number = :n").param("n", number)
                 .query(CITATION).optional();
     }
 

@@ -58,12 +58,18 @@ public final class VocabularyService {
         return s.isEmpty() ? null : s;
     }
 
-    public VocabularyTerm add(Actor actor, Vocabulary vocabulary, String code, String label, String description) {
-        AccessPolicy.require(actor, Permission.MANAGE_VOCABULARIES);
+    /** The normalized code of a new term. */
+    public static String requireCode(String code) {
         String c = normalizeCode(code);
         if (c == null || !CODE.matcher(c).matches()) {
             throw new RuleViolationException("A code is 1 to 32 letters, digits or underscores, starting with a letter.");
         }
+        return c;
+    }
+
+    public VocabularyTerm add(Actor actor, Vocabulary vocabulary, String code, String label, String description) {
+        AccessPolicy.require(actor, Permission.MANAGE_VOCABULARIES);
+        String c = requireCode(code);
         String l = Texts.required(label, "The label", 100);
         String d = Texts.optional(description, "The description", 2000, true);
         return ctx.tx().execute(status -> {
@@ -107,18 +113,18 @@ public final class VocabularyService {
      * Checks a code chosen for a new or changed value: it must exist, and - unless it is the value already held -
      * must not be retired. Returns the normalized code, or null for "none".
      */
-    String requireUsable(Vocabulary vocabulary, String code, String current) {
+    public String requireUsable(Vocabulary vocabulary, String code, String current) {
         String c = normalizeCode(code);
         if (c == null) {
             return null;
         }
         Optional<VocabularyTerm> term = ctx.vocabularies().find(vocabulary, c);
         if (term.isEmpty()) {
-            throw new RuleViolationException("Unknown " + (vocabulary == Vocabulary.CLASSIFICATION ? "classification" : "role")
+            throw new RuleViolationException("Unknown " + vocabulary.singular()
                     + " " + c + ".");
         }
         if (term.get().retired() && !c.equals(current)) {
-            throw new RuleViolationException("The " + (vocabulary == Vocabulary.CLASSIFICATION ? "classification" : "role")
+            throw new RuleViolationException("The " + vocabulary.singular()
                     + " " + c + " is retired and is not used for new entries.");
         }
         return c;
@@ -129,10 +135,14 @@ public final class VocabularyService {
     }
 
     private void record(Actor actor, Vocabulary vocabulary, String code, String kind, List<FieldChange> changes) {
+        record(actor, vocabulary.title() + " " + code, kind, changes);
+    }
+
+    /** Records a change of a term in the Archive's Change History, within the caller's transaction. */
+    public void record(Actor actor, String term, String kind, List<FieldChange> changes) {
         UUID archiveId = ctx.archive().find().orElseThrow(() -> new IllegalStateException("The archive is not initialized"))
                 .archiveId();
-        ctx.recorder().record(actor, ArchiveService.OBJECT_TYPE, archiveId, kind, changes,
-                (vocabulary == Vocabulary.CLASSIFICATION ? "Record classification " : "Record role ") + code);
+        ctx.recorder().record(actor, ArchiveService.OBJECT_TYPE, archiveId, kind, changes, term);
     }
 
     private static String field(Vocabulary vocabulary, String code, String attribute) {

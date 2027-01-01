@@ -12,6 +12,14 @@ public final class ChangeKinds {
     public static final String DESTROYED = "DESTROYED";
     public static final String REPAIRED = "REPAIRED";
     public static final String INITIALIZED = "INITIALIZED";
+    /** Phase 4: a researcher confirmed or cleared the interpretation of a Historical Date (D4-06). */
+    public static final String INTERPRETED = "INTERPRETED";
+    /** Phase 4: a mistaken Person Relationship was withdrawn (D4-08). */
+    public static final String WITHDRAWN = "WITHDRAWN";
+    /** Phase 4: the steps of a Person-identity proposal (D4-09). */
+    public static final String PROPOSED = "PROPOSED";
+    public static final String RESOLVED = "RESOLVED";
+    public static final String REJECTED = "REJECTED";
 
     private ChangeKinds() {
     }

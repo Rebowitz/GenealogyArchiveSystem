@@ -256,6 +256,104 @@ class Phase4SchemaIT {
         assertThat(query("SELECT max(version) FROM gas.flyway_schema_history WHERE success")).containsExactly("0024");
     }
 
+    // ---- WP2: People (V0026) -----------------------------------------------------------------------
+
+    private static final String P1 = "a1000000-0000-4000-8000-000000000001";
+    private static final String P2 = "a2000000-0000-4000-8000-000000000002";
+
+    /** UP-004, UP-006: the accepted tables keep every byte; only the identifier series gains Persons. */
+    @Test
+    void wp2_aPopulatedDatabaseUpgradesAndNoPersonIsMadeFromExistingText() throws Exception {
+        SchemaMigrator.upTo(ds, "0023").migrate();
+        seedPhase3();
+        SchemaMigrator.upTo(ds, "0025").migrate();
+        execute("INSERT INTO historical_date (historical_date_id, expression, form, created_at) VALUES ('" + ROW + "', '1847', 'NOT_INTERPRETED', now())");
+        List<String> accepted = new ArrayList<>(query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'gas'"
+                + " AND table_type = 'BASE TABLE' AND table_name <> 'flyway_schema_history' ORDER BY 1"));
+        Map<String, List<String>> before = snapshot(accepted);
+
+        SchemaMigrator to26 = SchemaMigrator.upTo(ds, "0026");
+        SchemaMigrator.MigrationReport report = to26.migrate();
+        assertThat(report.fromVersion()).isEqualTo("0025");
+        assertThat(report.migrationsApplied()).isEqualTo(1);
+        assertThat(new PostMigrationValidator(ds, to26).validate()).isEmpty();
+
+        Map<String, List<String>> after = snapshot(accepted);
+        List<String> series = new ArrayList<>(after.get("friendly_id_series"));
+        series.removeAll(before.get("friendly_id_series"));
+        assertThat(series).singleElement().asString().startsWith("person|P|5|friendly_id_seq_person");
+        assertThat(after.get("friendly_id_series")).containsAll(before.get("friendly_id_series"));
+        before.remove("friendly_id_series");
+        after.remove("friendly_id_series");
+        assertThat(after).as("every other accepted table is byte-identical").isEqualTo(before);
+        List<String> added = new ArrayList<>(query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'gas' ORDER BY 1"));
+        added.removeAll(accepted);
+        added.remove("flyway_schema_history");
+        assertThat(added).containsExactly("person", "person_identity_proposal", "person_name", "person_relationship");
+        for (String t : added) {
+            assertThat(query("SELECT count(*) FROM gas." + t)).as(t).containsExactly("0");
+        }
+        assertThat(query("SELECT cycle FROM pg_sequences WHERE schemaname = 'gas' AND sequencename = 'friendly_id_seq_person'")).containsExactly("f");
+    }
+
+    /** What a Person does not have: sex (D4-22), a birth or death date (D4-07), a merged state (D4-09). */
+    @Test
+    void wp2_aPersonHasNoFieldThatTheArchiveWouldHaveToGuess() throws Exception {
+        SchemaMigrator.upTo(ds, "0026").migrate();
+        assertThat(query("SELECT column_name FROM information_schema.columns WHERE table_schema = 'gas' AND table_name = 'person' ORDER BY ordinal_position"))
+                .containsExactly("person_id", "friendly_number", "display_name_id", "living_status", "note", "restriction", "lifecycle", "deleted_at",
+                        "deleted_by", "created_at", "created_by", "row_version");
+        execute("INSERT INTO person (person_id, friendly_number, created_at) VALUES ('" + P1 + "', 1, now())");
+        assertThat(query("SELECT living_status, restriction, lifecycle FROM gas.person")).containsExactly("UNKNOWN|NORMAL|ACTIVE");
+        assertThat(failure("UPDATE person SET lifecycle = 'MERGED_INTO'")).contains("person_lifecycle_check");
+    }
+
+    @Test
+    void wp2_theDatabaseRefusesWhatTheRulesExclude() throws Exception {
+        SchemaMigrator.upTo(ds, "0026").migrate();
+        execute("INSERT INTO person (person_id, friendly_number, created_at) VALUES ('" + P1 + "', 1, now()), ('" + P2 + "', 2, now())");
+        execute("INSERT INTO person_name (person_name_id, person_id, name_as_written, sequence_number, created_at) VALUES ('" + ROW + "', '" + P1
+                + "', 'Ann Example', 1, now())");
+        assertThat(failure("UPDATE person SET display_name_id = '" + ROW + "' WHERE person_id = '" + P2 + "'")).contains("person_display_name_is_own");
+        assertThat(failure("UPDATE person SET lifecycle = 'DELETED'")).contains("check");
+        assertThat(failure("UPDATE person SET friendly_number = 9 WHERE person_id = '" + P1 + "'")).contains("Immutable");
+        assertThat(failure("UPDATE person_name SET person_id = '" + P2 + "'")).contains("Immutable");
+        assertThat(failure("UPDATE person_name SET name_as_written = ' '")).contains("name_as_written");
+        String relate = "INSERT INTO person_relationship (relationship_id, relationship_type, person_a_id, person_b_id, parentage_qualifier, created_at)"
+                + " VALUES (gen_random_uuid(), ";
+        assertThat(failure(relate + "'SPOUSE', '" + P1 + "', '" + P1 + "', NULL, now())")).contains("person_relationship_not_to_self");
+        assertThat(failure(relate + "'SPOUSE', '" + P1 + "', '" + P2 + "', 'STEP', now())")).contains("only for parentage");
+        assertThat(failure(relate + "'PARENT_CHILD', '" + P1 + "', '" + P2 + "', NULL, now())")).contains("only for parentage");
+        execute(relate + "'PARENT_CHILD', '" + P1 + "', '" + P2 + "', 'UNSPECIFIED', now())");
+        execute(relate + "'PARENT_CHILD', '" + P1 + "', '" + P2 + "', 'UNSPECIFIED', now())");
+        assertThat(failure("UPDATE person_relationship SET relationship_type = 'SPOUSE', parentage_qualifier = NULL")).contains("Immutable");
+        String decide = "INSERT INTO person_identity_proposal (proposal_id, person_low_id, person_high_id, state, proposed_at, created_at)"
+                + " VALUES (gen_random_uuid(), ";
+        assertThat(failure(decide + "'" + P2 + "', '" + P1 + "', 'PROPOSED', now(), now())")).contains("person_identity_pair_order");
+        assertThat(failure(decide + "'" + P1 + "', '" + P2 + "', 'RESOLVED', now(), now())")).contains("person_identity_state_attribution");
+        assertThat(failure(decide + "'" + P1 + "', '" + P2 + "', 'REJECTED', now(), now())")).contains("begins as PROPOSED or RESOLVED");
+        execute(decide + "'" + P1 + "', '" + P2 + "', 'PROPOSED', now(), now())");
+        assertThat(failure(decide + "'" + P1 + "', '" + P2 + "', 'PROPOSED', now(), now())")).contains("person_identity_one_open_per_pair");
+        for (String t : List.of("person", "person_name", "person_relationship", "person_identity_proposal")) {
+            assertThat(failure("DELETE FROM " + t)).as(t).contains("cannot be removed");
+            assertThat(failure("TRUNCATE " + t + " CASCADE")).as(t).contains("cannot be removed");
+        }
+    }
+
+    /** ADR-0009: a migration that fails leaves the database as it was, and can be run again. */
+    @Test
+    void wp2_aFailedUpgradeChangesNothing() throws Exception {
+        SchemaMigrator.upTo(ds, "0025").migrate();
+        execute("CREATE TABLE person_identity_proposal (in_the_way integer)");
+        assertThat(catchThrowable(() -> SchemaMigrator.upTo(ds, "0026").migrate())).isNotNull();
+        assertThat(query("SELECT to_regclass('gas.person') IS NULL, to_regclass('gas.friendly_id_seq_person') IS NULL,"
+                + " (SELECT count(*) FROM gas.friendly_id_series WHERE object_type = 'person')")).containsExactly("t|t|0");
+        assertThat(query("SELECT max(version) FROM gas.flyway_schema_history WHERE success")).containsExactly("0025");
+        execute("DROP TABLE person_identity_proposal");
+        SchemaMigrator.upTo(ds, "0026").migrate();
+        assertThat(query("SELECT max(version) FROM gas.flyway_schema_history WHERE success")).containsExactly("0026");
+    }
+
     // ---- helpers ---------------------------------------------------------------------------------
 
     /** points: "p1_year, p1_month, p1_day, p1_modifier"; second: p2_year or NULL; bounds: "earliest, latest". */

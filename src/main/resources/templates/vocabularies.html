@@ -4,11 +4,11 @@
 <body>
 <header th:replace="~{fragments :: nav}"></header>
 <main>
-    <h1>Record vocabularies</h1>
+    <h1>Vocabularies</h1>
     <p class="muted">Codes are permanent: they are never deleted or reused. Retiring a term stops it being offered for new use;
-        Records and Roles that already use it keep it.</p>
-    <section th:each="v : ${ {'CLASSIFICATION', 'ROLE_TYPE'} }" th:with="terms=${v == 'CLASSIFICATION' ? classifications : roles}">
-        <h2 th:text="${v == 'CLASSIFICATION' ? 'Record classifications' : 'Record role types'}">Classifications</h2>
+        Records, Roles, Names and relationships that already use it keep it.</p>
+    <section th:each="v : ${ {'CLASSIFICATION', 'ROLE_TYPE', 'PERSON_NAME_TYPE'} }" th:with="terms=${v == 'CLASSIFICATION' ? classifications : (v == 'ROLE_TYPE' ? roles : nameTypes)}">
+        <h2 th:text="${v == 'CLASSIFICATION' ? 'Record classifications' : (v == 'ROLE_TYPE' ? 'Record role types' : 'Person name types')}">Classifications</h2>
         <table class="list">
             <thead><tr><th>Code</th><th>Label, description and status</th></tr></thead>
             <tbody>
@@ -27,6 +27,35 @@
         <form th:action="@{/vocabularies/{v}(v=${v})}" method="post" class="inline">
             <label>New code <input type="text" name="code" maxlength="32" required placeholder="WILL"></label>
             <label>Label <input type="text" name="label" maxlength="100" required></label>
+            <label>Description <input type="text" name="description" maxlength="2000"></label>
+            <button type="submit">Add</button>
+        </form>
+    </section>
+    <section>
+        <h2>Relationship types</h2>
+        <p class="muted">The label is the role of the first Person, the other label that of the second. Direction and category are permanent.</p>
+        <table class="list">
+            <thead><tr><th>Code</th><th>Labels, description and status</th></tr></thead>
+            <tbody>
+            <tr th:each="t : ${relationshipTypes}">
+                <td><code th:text="${t.code()}">PARENT_CHILD</code><br><span class="label-note" th:text="${#strings.toLowerCase(t.category())}">parentage</span></td>
+                <td><form th:action="@{/relationship-types/{c}(c=${t.code()})}" method="post" class="inline">
+                    <input type="hidden" name="version" th:value="${t.version()}">
+                    <input type="text" name="label" maxlength="100" th:value="${t.label()}" required>
+                    <input type="text" name="inverseLabel" maxlength="100" th:if="${t.directed()}" th:value="${t.inverseLabel()}" required>
+                    <input type="text" name="description" maxlength="2000" th:value="${t.description()}" placeholder="description">
+                    <label><input type="checkbox" name="retired" value="true" th:checked="${t.retired()}"> retired</label>
+                    <button type="submit">Save</button>
+                </form></td>
+            </tr>
+            </tbody>
+        </table>
+        <form th:action="@{/relationship-types}" method="post" class="inline">
+            <label>New code <input type="text" name="code" maxlength="32" required placeholder="GODPARENT"></label>
+            <label>Label <input type="text" name="label" maxlength="100" required></label>
+            <label><input type="checkbox" name="directed" value="true"> the two roles differ</label>
+            <label>Other role <input type="text" name="inverseLabel" maxlength="100"></label>
+            <label>Category <select name="category"><option th:each="c : ${categories}" th:value="${c.name()}" th:text="${#strings.toLowerCase(c.name())}">social</option></select></label>
             <label>Description <input type="text" name="description" maxlength="2000"></label>
             <button type="submit">Add</button>
         </form>

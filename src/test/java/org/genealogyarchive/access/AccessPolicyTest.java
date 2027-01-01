@@ -66,7 +66,8 @@ class AccessPolicyTest {
         java.util.Set<Permission> all = java.util.EnumSet.allOf(Permission.class);
         all.removeAll(phase2);
         all.removeAll(PHASE_3_PERMISSIONS);
-        assertThat(PHASE_1_PERMISSIONS).as("no permission escapes the Phase 1, Phase 2 and Phase 3 checks")
+        all.remove(Permission.VIEW_RESTRICTED_PEOPLE);
+        assertThat(PHASE_1_PERMISSIONS).as("no permission escapes the Phase 1, Phase 2, Phase 3 and Phase 4 checks")
                 .containsExactlyInAnyOrderElementsOf(all);
     }
 
@@ -105,5 +106,13 @@ class AccessPolicyTest {
         for (Permission p : PHASE_3_PERMISSIONS) {
             assertThat(AccessPolicy.allows(as(Role.VIEWER), p)).as("SEC-003 " + p).isFalse();
         }
+    }
+
+    /** SEC-001 to SEC-004 for Phase 4 (D4-15): only Administrators see restricted Persons. */
+    @Test
+    void phase4RestrictedPeopleAreForAdministratorsOnly() {
+        assertThat(AccessPolicy.allows(as(Role.ADMINISTRATOR), Permission.VIEW_RESTRICTED_PEOPLE)).isTrue();
+        assertThat(AccessPolicy.allows(as(Role.EDITOR), Permission.VIEW_RESTRICTED_PEOPLE)).isFalse();
+        assertThat(AccessPolicy.allows(as(Role.VIEWER), Permission.VIEW_RESTRICTED_PEOPLE)).isFalse();
     }
 }

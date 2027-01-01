@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('Date')}"></head>
+<body>
+<header th:replace="~{fragments :: nav}"></header>
+<main>
+    <h1>Reading of a date</h1>
+    <p class="subtitle"><a th:href="@{/people/{id}(id=${p.personId()})}" th:text="${p.label()}">P00001</a>: <span th:text="${title}">Name</span></p>
+    <dl class="facts">
+        <dt>As written</dt><dd th:text="${d.expression()}">abt 1847</dd>
+        <dt>Confirmed reading</dt><dd><span th:text="${d.words() ?: 'none'}">none</span>
+            <strong th:if="${d.stale()}" th:text="'(confirmed against earlier wording: ' + ${d.interpretedExpression()} + ')'">stale</strong></dd>
+        <dt th:if="${proposal != null}">Proposed reading</dt><dd th:if="${proposal != null}"><span th:text="${proposal}">about 1847</span> <span class="muted">(not stored until you confirm it)</span></dd>
+        <dt th:if="${coverage != null}">Days it covers</dt><dd th:if="${coverage != null}"><span th:text="${coverage}">from 1 January 1847</span>
+            <ul class="fields muted" th:unless="${#maps.isEmpty(narrower)}"><li th:each="e : ${narrower}" th:text="${e.key} + ': ' + ${e.value}">if the calendar were stated</li></ul></dd>
+    </dl>
+    <p class="muted">The date as written stays the authority. Leave out what is not stated: a missing month or day is never filled in.</p>
+    <form th:action="@{${d.path()}}" method="post" class="form">
+        <input type="hidden" name="version" th:value="${version}">
+        <input type="hidden" name="proposed" th:value="${proposal != null}">
+        <label>Form
+            <select name="form" required>
+                <option value="">(choose)</option>
+                <option th:each="f : ${ {{'POINT','a date'},{'BEFORE','before'},{'AFTER','after'},{'BETWEEN','at some time between two dates'},{'FROM_TO','a period from one date to another'},{'FROM','a period from, end not stated'},{'TO','a period until, start not stated'},{'UNKNOWN','the source states that it is unknown'}} }"
+                        th:value="${f[0]}" th:text="${f[1]}" th:selected="${i.form().name() == f[0]}">a date</option>
+            </select></label>
+        <fieldset th:each="pt : ${ {1, 2} }" th:with="v=${pt == 1 ? first : second}">
+            <legend th:text="${pt == 1 ? 'Date' : 'Second date (between, or a period with an end)'}">Date</legend>
+            <label>Year <input type="number" min="1" max="9999" th:name="'year' + ${pt}" th:value="${v.year()}"></label>
+            <label>Second year of a dual year (1720/21) <input type="number" min="1" max="9999" th:name="'dual' + ${pt}" th:value="${v.dualYear()}"></label>
+            <label>Month <input type="number" min="1" max="12" th:name="'month' + ${pt}" th:value="${v.month()}"></label>
+            <label>Day <input type="number" min="1" max="31" th:name="'day' + ${pt}" th:value="${v.day()}"></label>
+            <label>Qualifier <select th:name="'modifier' + ${pt}"><option th:each="m : ${ {{'EXACT','as stated'},{'ABOUT','about'},{'ESTIMATED','estimated'},{'CALCULATED','calculated'}} }"
+                    th:value="${m[0]}" th:text="${m[1]}" th:selected="${v.modifier().name() == m[0]}">as stated</option></select></label>
+            <label><span><input type="checkbox" value="true" th:name="'uncertain' + ${pt}" th:checked="${v.uncertain()}"> uncertain ("1847?")</span></label>
+        </fieldset>
+        <label>Calendar <select name="calendar"><option th:each="c : ${ {{'UNSPECIFIED','not stated'},{'GREGORIAN','Gregorian'},{'JULIAN','Julian'}} }"
+                th:value="${c[0]}" th:text="${c[1]}" th:selected="${i.calendar().name() == c[0]}">not stated</option></select></label>
+        <label>The year begins on <select name="yearStart"><option th:each="y : ${ {{'UNSPECIFIED','not stated'},{'JANUARY_1','1 January'},{'MARCH_25','25 March (Old Style)'}} }"
+                th:value="${y[0]}" th:text="${y[1]}" th:selected="${i.yearStart().name() == y[0]}">not stated</option></select></label>
+        <span><button type="submit" name="action" value="confirm">Confirm this reading</button>
+            <button type="submit" name="action" value="clear" formnovalidate th:if="${d.words() != null}">Clear the confirmed reading</button></span>
+    </form>
+</main>
+</body>
+</html>

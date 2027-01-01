@@ -25,6 +25,17 @@ class AdoptedGrantsTest {
     /** What only offline maintenance does: an archive is created there, and the installation state is changed there. */
     private static final Set<String> ADMINISTRATIVE = Set.of("INSERT archive_instance", "LOCK archive_instance", "UPDATE installation_state",
             "SELECT maintenance_receipt", "INSERT maintenance_receipt", "LOCK installation_state");
+    /**
+     * What the People statements of Phase 4 WP2 (V0026) would need beyond the adopted allocation. A proposal for the owner's
+     * later decision (docs/PHASE-4-WP2-LOCKS-AND-PRIVILEGES.md): nothing here is adopted. Statements that name their table only when
+     * they run are not seen here (row locks of People, person_name_type); PeoplePrivilegesIT executes all of them.
+     */
+    private static final Set<String> PROPOSED_FOR_WP2 = Set.of(
+            "SELECT person", "INSERT person", "UPDATE person",
+            "SELECT person_name", "INSERT person_name", "UPDATE person_name",
+            "SELECT person_relationship", "INSERT person_relationship", "UPDATE person_relationship",
+            "SELECT person_identity_proposal", "INSERT person_identity_proposal", "UPDATE person_identity_proposal",
+            "UPDATE historical_date", "INSERT relationship_type", "UPDATE relationship_type");
     private static final Pattern VERB = Pattern.compile("\\b(INSERT INTO|UPDATE|DELETE FROM|FROM|JOIN|LOCK TABLE|TRUNCATE) gas\\.([a-z_]+)");
     private static final Pattern ROW_LOCK = Pattern.compile("\\bFROM gas\\.([a-z_]+)[^;]{0,400}?\\bFOR (?:NO KEY UPDATE|UPDATE|SHARE|KEY SHARE)\\b", Pattern.DOTALL);
 
@@ -77,6 +88,8 @@ class AdoptedGrantsTest {
                 missing.add(n);
             }
         }
-        assertThat(missing).isEmpty();
+        assertThat(missing).as("exactly the proposal for WP2, which the adopted allocation does not contain")
+                .containsExactlyInAnyOrderElementsOf(PROPOSED_FOR_WP2);
+        assertThat(AdoptedGrants.TABLES).doesNotContainKeys("person", "person_name", "person_relationship", "person_identity_proposal");
     }
 }

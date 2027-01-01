@@ -37,4 +37,18 @@ class FriendlyPrefixTest {
         assertThat(FileIdentifiers.referencesIn("see RP0001 and CS0002", "R").friendlyNumbers()).isEmpty();
         assertThat(FileIdentifiers.referencesIn("see R00003, RP0001", "R").friendlyNumbers()).containsExactly(3L);
     }
+
+    /** D4-02: P (Person) beside the accepted RP and the planned PL (Place), M and MC. */
+    @Test
+    void phase4PersonPrefixParsesUnambiguously() {
+        assertThat(FriendlyId.parse("P00127").prefix()).isEqualTo("P");
+        assertThat(FriendlyId.parse("PL0001").prefix()).isEqualTo("PL");
+        assertThat(new FriendlyId("P", 127, 5).value()).isEqualTo("P00127");
+        assertThat(RecordAccess.friendlyNumber(" p00127 ", "P")).hasValue(127);
+        assertThat(RecordAccess.friendlyNumber("P127", "P")).hasValue(127);
+        for (String other : new String[] {"PL0001", "RP0001", "R00001", "M00001", "P", "P-1", "00127"}) {
+            assertThat(RecordAccess.friendlyNumber(other, "P")).as(other).isEmpty();
+        }
+        assertThat(FileIdentifiers.referencesIn("see RP0001, PL0002 and P00003", "P").friendlyNumbers()).containsExactly(3L);
+    }
 }

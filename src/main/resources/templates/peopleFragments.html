@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<div th:fragment="personFields(p)" class="form">
+    <label>Living or deceased, if known
+        <select name="livingStatus">
+            <option value="UNKNOWN" th:selected="${p == null or p.livingStatus().name() == 'UNKNOWN'}">Not known</option>
+            <option value="LIVING" th:selected="${p != null and p.livingStatus().name() == 'LIVING'}">Living</option>
+            <option value="DECEASED" th:selected="${p != null and p.livingStatus().name() == 'DECEASED'}">Deceased</option>
+        </select></label>
+    <label>Note about the Person <textarea name="note" maxlength="8000" th:text="${p?.note()}"></textarea></label>
+</div>
+
+<!--/* v: PersonService.NameView or null */-->
+<div th:fragment="nameFields(v, types, labels, required)" class="form" th:with="n=${v?.name()}">
+    <label>Name as written <input type="text" name="nameAsWritten" maxlength="500" th:value="${n?.nameAsWritten()}" th:required="${required}"></label>
+    <label>Kind of Name
+        <select name="nameType">
+            <option value="">(not stated)</option>
+            <option th:if="${n != null and n.nameType() != null}" th:value="${n?.nameType()}" th:text="${labels == null ? '' : labels[n.nameType()]}" selected>current</option>
+            <option th:each="t : ${types}" th:if="${n == null or t.code() != n.nameType()}" th:value="${t.code()}" th:text="${t.label()}">Birth</option>
+        </select></label>
+    <details th:open="${n != null}"><summary>Parts of the Name, dates and where it was found (optional)</summary>
+        <div class="form">
+            <label>Prefix <input type="text" name="prefix" maxlength="100" th:value="${n?.prefix()}"></label>
+            <label>Given name <input type="text" name="given" maxlength="200" th:value="${n?.given()}"></label>
+            <label>Surname <input type="text" name="surname" maxlength="200" th:value="${n?.surname()}"></label>
+            <label>Suffix <input type="text" name="suffix" maxlength="100" th:value="${n?.suffix()}"></label>
+            <label>Used from, as written <input type="text" name="validFrom" maxlength="500" th:value="${n?.validFrom()?.expression()}" placeholder="abt 1847"></label>
+            <label>Used until, as written <input type="text" name="validTo" maxlength="500" th:value="${n?.validTo()?.expression()}"></label>
+            <div th:replace="~{peopleFragments :: provenanceFields(${v?.provenance()}, 'nameNote')}"></div>
+        </div>
+    </details>
+</div>
+
+<div th:fragment="provenanceFields(x, noteField)" class="form">
+    <label>Found in Record <input type="text" name="record" maxlength="20" placeholder="R00001" th:value="${x?.record()?.friendlyId()}"></label>
+    <label>Citation <input type="text" name="citation" maxlength="20" placeholder="CT00001" th:value="${x?.citation()?.friendlyId()}"></label>
+    <label>Note <textarea th:name="${noteField}" maxlength="2000" th:text="${x?.note()}"></textarea></label>
+</div>
+
+<span th:fragment="provenance(x)">
+    <a th:if="${x.record() != null}" th:href="@{/records/{id}(id=${x.record().recordId()})}" th:text="${x.record().friendlyId()}">R00001</a>
+    <a th:if="${x.citation() != null}" th:href="@{/citations/{id}(id=${x.citation().citationId()})}" th:text="${x.citation().friendlyId()}">CT00001</a>
+    <span th:if="${x.note() != null}" th:text="${x.note()}">note</span>
+</span>
+
+<span th:fragment="date(d, canEdit)">
+    <span th:text="${d.expression()}">abt 1847</span>
+    <span class="label-note" th:if="${d.words() != null}" th:text="'read as ' + ${d.words()}">about 1847</span>
+    <strong class="label-note" th:if="${d.stale()}" th:text="'(confirmed against earlier wording: ' + ${d.interpretedExpression()} + ')'">stale</strong>
+    <a class="label-note" th:if="${canEdit}" th:href="@{${d.path()}}" th:text="${d.words() == null ? 'interpret' : 'change reading'}">interpret</a>
+</span>
+</body>
+</html>

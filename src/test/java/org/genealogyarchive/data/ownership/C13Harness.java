@@ -61,7 +61,7 @@ final class C13Harness implements AutoCloseable {
             try {
                 h.faults = c -> Fault.NONE;
                 h.host.reset();
-                if (h.sql.sql("SELECT EXISTS (SELECT 1 FROM gas.flyway_schema_history WHERE version = '0027')").query(Boolean.class).single()) {
+                if (h.sql.sql("SELECT EXISTS (SELECT 1 FROM gas.flyway_schema_history WHERE version = '0028')").query(Boolean.class).single()) {
                     throw new IllegalStateException("migrated further by a test");
                 }
                 if (!h.mode().equals("READY") || !h.runtimeOpen()) {

@@ -32,7 +32,14 @@ import org.genealogyarchive.preservation.RestrictedFileHistory;
 import org.genealogyarchive.data.ArchivalRecordRepository;
 import org.genealogyarchive.data.CaptureSessionRepository;
 import org.genealogyarchive.data.CatalogRepository;
+import org.genealogyarchive.data.HistoricalDateRepository;
+import org.genealogyarchive.data.IdentityProposalRepository;
+import org.genealogyarchive.data.PersonRelationshipRepository;
+import org.genealogyarchive.data.PersonRepository;
 import org.genealogyarchive.data.VocabularyRepository;
+import org.genealogyarchive.people.PeopleContext;
+import org.genealogyarchive.people.PeopleHistoryVisibility;
+import org.genealogyarchive.people.PeopleServices;
 import org.genealogyarchive.records.RecordsContext;
 import org.genealogyarchive.records.RecordsHistoryVisibility;
 import org.genealogyarchive.records.RecordsServices;
@@ -64,7 +71,8 @@ public record CoreServices(
         PasswordHasher passwordHasher,
         Clock clock,
         PreservationServices preservation,
-        RecordsServices records) {
+        RecordsServices records,
+        PeopleServices people) {
 
     public static CoreServices create(DataSource dataSource, InstallationConfig config, Clock clock) {
         return create(dataSource, new VolumeRoots(config.storageRoots()), clock, new PasswordHasher(), config.files(),
@@ -93,9 +101,9 @@ public record CoreServices(
         ArchivalFileRepository archivalFiles = new ArchivalFileRepository(dataSource);
         ArchivalRecordRepository archivalRecords = new ArchivalRecordRepository(dataSource);
         // Restricted Files never appear in Change History for readers who may not see them (GAS-P2-003, FV02),
-        // and neither do restricted Archival Records (Phase 3, D3-04).
-        HistoryService history = new HistoryService(historyRepository, new RecordsHistoryVisibility(
-                new RestrictedFileHistory(archivalFiles, historyRepository), archivalRecords));
+        // and neither do restricted Archival Records (Phase 3, D3-04) or Persons (Phase 4, D4-15).
+        HistoryService history = new HistoryService(historyRepository, new PeopleHistoryVisibility(new RecordsHistoryVisibility(
+                new RestrictedFileHistory(archivalFiles, historyRepository), archivalRecords), historyRepository));
         ArchiveInstanceRepository archiveRepository = new ArchiveInstanceRepository(dataSource);
         StorageVolumeRepository volumeRepository = new StorageVolumeRepository(dataSource);
         FriendlyIdSeriesRepository friendlyIds = new FriendlyIdSeriesRepository(dataSource);
@@ -114,6 +122,11 @@ public record CoreServices(
                 new org.genealogyarchive.data.UnresolvedObjectRepository(dataSource), archiveRepository, volumeRepository, friendlyIds,
                 operationLocks, tx, recorder, jobs, roots, fileSettings, clock, faults,
                 new AdvisoryEffects(operationLocks, tx, operations));
+        RecordsServices records = RecordsServices.create(new RecordsContext(new CatalogRepository(dataSource),
+                new CaptureSessionRepository(dataSource), archivalRecords, new VocabularyRepository(dataSource),
+                new GroupingRunRepository(dataSource), archivalFiles, archiveRepository, friendlyIds, tx,
+                recorder, new OperationLocks(dataSource), clock));
+        HistoricalDateRepository dates = new HistoricalDateRepository(dataSource);
         return new CoreServices(
                 systemStatus,
                 new OperationalStatusService(volumes, jobs, presence, clock),
@@ -128,9 +141,9 @@ public record CoreServices(
                 hasher,
                 clock,
                 PreservationServices.create(preservationContext),
-                RecordsServices.create(new RecordsContext(new CatalogRepository(dataSource),
-                        new CaptureSessionRepository(dataSource), archivalRecords, new VocabularyRepository(dataSource),
-                        new GroupingRunRepository(dataSource), archivalFiles, archiveRepository, friendlyIds, tx,
-                        recorder, new OperationLocks(dataSource), clock)));
+                records,
+                PeopleServices.create(new PeopleContext(new PersonRepository(dataSource, dates),
+                        new PersonRelationshipRepository(dataSource, dates), new IdentityProposalRepository(dataSource), dates,
+                        archivalRecords, records.vocabularies(), friendlyIds, tx, recorder, clock)));
     }
 }

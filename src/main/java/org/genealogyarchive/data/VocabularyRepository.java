@@ -21,6 +21,7 @@ public final class VocabularyRepository {
         return switch (v) {
             case CLASSIFICATION -> "gas.record_classification";
             case ROLE_TYPE -> "gas.record_role_type";
+            case PERSON_NAME_TYPE -> "gas.person_name_type";
         };
     }
 

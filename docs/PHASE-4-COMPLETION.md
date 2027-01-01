@@ -595,3 +595,53 @@ Released by the owner after Assignment 107; decision, scope and review plan: `PH
 
 **Acceptance (2026-12-31, D4-46 Assignment 110, D4-52).** WP1 and the closing increment are accepted within their development scopes, and Gate C in part. Dispositions, limits of the evidence and the complete list of
 outstanding operational obligations: `PHASE-4-DECISIONS.md`, Assignment 110. This is not the Phase 4 completion report.
+
+## WP2: People (2027-01-01, D4-46 Assignment 110)
+
+Released for development by D4-52. **Not accepted**: it awaits its independent implementation review.
+
+| | |
+|---|---|
+| Start | `6f7b7d001ea372c8655044d9b494c81e1d83904f`; accepted WP1 executable `91d83e1896b18953561121646da008e072b25e54` |
+| Executable | recorded with the results below |
+
+1. **Implemented** (plan §4.2, §5, §7 items 1 to 3, 7 and 8, as far as they concern People; ADR-0012).
+   - Persons with a permanent number `P…`, living status and note; a Person needs nothing, not even a Name.
+   - Names, as many as documented, each with type, parts, dates and provenance. The preferred Name is chosen or follows the order of entry; choosing changes no Name.
+   - Relationships with a type, a direction, a parentage qualifier, a period and provenance. They are corrected or withdrawn, never removed.
+   - Identity decisions about a pair: proposed, resolved, rejected. Only an Editor resolves. Nothing is merged. Links through other decisions, and contradictions, are shown as such.
+   - Historical Dates in their first consumers: the expression is kept as written; the page proposes a reading; only a confirmation stores one; a corrected expression marks the reading as made against the earlier
+     wording; a reading can be cleared. The page shows the days covered and what a stated calendar or beginning of the year would change.
+   - Pages: People list with search by any Name, Person, date, and the two vocabularies for Administrators.
+2. **Schema and migrations.** V0026 adds `person`, `person_name`, `person_relationship`, `person_identity_proposal`, the sequence and series of Person numbers, and their constraints and triggers. No applied
+   migration changed. The isolated control migration is now V0027 (provisional), the synthetic later migration V0028; neither is in the product.
+3. **Files and storage.** Not affected.
+4. **Acceptance tests** (98 new, listed by name in `scripts/ci/added-tests.txt`).
+
+   | Requirement | Tests |
+   |---|---|
+   | P-001 to P-007, P-009, P-010 | `PersonIT`, `RelationshipIT`, `PersonIdentityIT` |
+   | Prohibited inference, items 1 to 5, 8, 12, 13, 20 | `ProhibitedInferenceIT`: every row and history entry an action adds is counted |
+   | HD-7 and item 18, persisted parts for People | `PeopleDatesIT`, `PeopleWebIT`, `DateWordsTest` |
+   | SEC-001 to SEC-004 for People | `PeopleAuthorizationIT`, `PeopleWebIT`, `AccessPolicyTest` |
+   | Lock order LO-1 (W6 to W9) and concurrent writers | `PeopleLockOrderIT` |
+   | Upgrade, constraints, failed migration | `Phase4SchemaIT` (`wp2_…`) |
+   | Interfaces | `PeopleWebIT` |
+   | Future privileges | `PeoplePrivilegesIT`, `AdoptedGrantsTest` |
+
+   **CI gate.** A test that is listed in neither inventory now fails **Complete regression**, and so does a listed new test that did not run. This closes, for listed tests, the limit noted in Assignment 109.
+5. **Results.** See below.
+6. **Known limitations.**
+   - No page or service sets a Person to restricted; that is WP5. Every read already treats a restricted Person as absent for Editors and Viewers.
+     One leftover: a restricted decision about a pair that is itself visible is noticed by an Editor who proposes that pair ("already open"). Nothing can create one before WP5.
+   - Free text (notes, rationales) is not searched for identifiers of restricted Persons; WP5.
+   - Two proposals of a rejected pair at the same moment, without a rationale, can end in an error page instead of the explanation. The database refuses the row; nothing is stored.
+   - Names carry no reference to a Mention before V0028 (WP4). Mentions, Places and the People section of a Record's page belong to WP3 to WP5.
+   - With a separate runtime role, People needs privileges that OD-6 does not contain: `PHASE-4-WP2-LOCKS-AND-PRIVILEGES.md`, a proposal for the owner.
+   - GAS-P4-005 applies: a build older than V0026 must not run against a newer schema.
+7. **Unresolved specification questions.** None that blocks WP2.
+8. **Deviations.** None from the specification. Choices made in WP2:
+   - Deleting a Name that is preferred clears the preference and chooses no other.
+   - Persons and type of a relationship do not change; a wrong one is withdrawn and entered again.
+   - Changes of a Name stand in its Person's history.
+   - Removing a date's expression detaches the date; its row stays.

@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head(${p.label()})}"></head>
+<body>
+<header th:replace="~{fragments :: nav}"></header>
+<main>
+    <h1 th:text="${p.displayName() ?: '(name not known)'}">Name</h1>
+    <p class="subtitle"><span th:text="${p.friendlyId()}">P00001</span>
+        <strong th:if="${p.deleted()}">Deleted</strong> <strong th:if="${p.restricted()}">Restricted</strong></p>
+
+    <section th:unless="${#lists.isEmpty(identity.decisions())}" id="identity">
+        <h2>Possibly or certainly the same individual</h2>
+        <ul>
+            <li th:each="d : ${identity.decisions()}" th:with="x=${d.proposal()}">
+                <span th:switch="${x.state().name()}">
+                    <strong th:case="'RESOLVED'">Resolved as the same individual as</strong>
+                    <span th:case="'PROPOSED'">Proposed, not decided: the same individual as</span>
+                    <span th:case="'REJECTED'">Decided not to be the same individual as</span>
+                </span>
+                <a th:href="@{/people/{id}(id=${d.other().personId()})}" th:text="${d.other().label()}">P00133</a>
+                <ul class="fields muted">
+                    <li th:if="${x.proposed() != null}">Proposed by <span th:text="${x.proposed().byLabel()}">who</span>, <span th:text="${#strings.substring(x.proposed().at().toString(), 0, 10)}">date</span><span th:if="${x.proposed().rationale() != null}" th:text="': ' + ${x.proposed().rationale()}">why</span></li>
+                    <li th:if="${x.resolved() != null}">Resolved by <span th:text="${x.resolved().byLabel()}">who</span>, <span th:text="${#strings.substring(x.resolved().at().toString(), 0, 10)}">date</span><span th:if="${x.resolved().rationale() != null}" th:text="': ' + ${x.resolved().rationale()}">why</span></li>
+                    <li th:if="${x.closed() != null}">Rejected by <span th:text="${x.closed().byLabel()}">who</span>, <span th:text="${#strings.substring(x.closed().at().toString(), 0, 10)}">date</span><span th:if="${x.closed().rationale() != null}" th:text="': ' + ${x.closed().rationale()}">why</span></li>
+                </ul>
+                <form th:if="${canEdit and x.open()}" th:action="@{/people/{id}/identity/{x}(id=${p.personId()}, x=${x.proposalId()})}" method="post" class="inline">
+                    <input type="hidden" name="version" th:value="${x.version()}">
+                    <label>Rationale <input type="text" name="rationale" maxlength="4000"></label>
+                    <button type="submit" name="decision" value="resolve" th:if="${x.state().name() == 'PROPOSED'}">Same individual</button>
+                    <button type="submit" name="decision" value="reject">Not the same</button>
+                </form>
+            </li>
+        </ul>
+        <p class="muted" th:unless="${#lists.isEmpty(identity.linkedThrough())}">Linked through other decisions (for navigation; not a decision):
+            <span th:each="l : ${identity.linkedThrough()}"><a th:href="@{/people/{id}(id=${l.person().personId()})}" th:text="${l.person().label()}">P00140</a>
+                through <span th:each="t, s : ${l.through()}" th:text="${t.friendlyId()} + (${s.last} ? '. ' : ', ')">P00133</span></span></p>
+        <p th:each="c : ${identity.contradictions()}"><strong>For attention:</strong>
+            <span th:text="${c.one().friendlyId()} + ' and ' + ${c.other().friendlyId()} + ' were decided not to be the same individual, but are linked through other resolved decisions.'">contradiction</span></p>
+    </section>
+
+    <section>
+        <h2>Names</h2>
+        <p class="muted" th:if="${#lists.isEmpty(names)}">No Name is known.</p>
+        <table class="list" th:unless="${#lists.isEmpty(names)}">
+            <thead><tr><th>Name as written</th><th>Kind</th><th>Used</th><th>Found in</th><th th:if="${canEdit}"></th></tr></thead>
+            <tbody>
+            <tr th:each="l : ${names}" th:with="v=${l.view()}, n=${l.view().name()}">
+                <td><span th:text="${n.nameAsWritten()}">Name</span> <strong th:if="${v.preferred()}" class="label-note">preferred</strong> <strong th:if="${n.deleted()}">(deleted)</strong></td>
+                <td th:text="${v.typeLabel()}">Birth</td>
+                <td><span th:if="${l.from() != null}">from <span th:replace="~{peopleFragments :: date(${l.from()}, ${canEdit and !n.deleted()})}"></span></span>
+                    <span th:if="${l.to() != null}">until <span th:replace="~{peopleFragments :: date(${l.to()}, ${canEdit and !n.deleted()})}"></span></span></td>
+                <td><span th:replace="~{peopleFragments :: provenance(${v.provenance()})}"></span></td>
+                <td th:if="${canEdit}">
+                    <form th:if="${!v.preferred() and !n.deleted()}" th:action="@{/people/{id}/names/{n}/prefer(id=${p.personId()}, n=${n.personNameId()})}" method="post" class="inline">
+                        <input type="hidden" name="version" th:value="${p.version()}"><button type="submit">Prefer</button></form>
+                    <form th:if="${n.deleted()}" th:action="@{/people/{id}/names/{n}/restore(id=${p.personId()}, n=${n.personNameId()})}" method="post" class="inline">
+                        <input type="hidden" name="version" th:value="${n.version()}"><button type="submit">Restore</button></form>
+                    <details th:unless="${n.deleted()}"><summary>Correct</summary>
+                        <form th:action="@{/people/{id}/names/{n}(id=${p.personId()}, n=${n.personNameId()})}" method="post" class="form">
+                            <input type="hidden" name="version" th:value="${n.version()}">
+                            <div th:replace="~{peopleFragments :: nameFields(${v}, ${activeNameTypes}, ${nameTypeLabels}, true)}"></div>
+                            <label>Reason <input type="text" name="reason" maxlength="500"></label>
+                            <button type="submit">Save</button>
+                        </form>
+                        <form th:action="@{/people/{id}/names/{n}/delete(id=${p.personId()}, n=${n.personNameId()})}" method="post" class="inline">
+                            <input type="hidden" name="version" th:value="${n.version()}">
+                            <label>Reason <input type="text" name="reason" maxlength="500"></label><button type="submit">Delete Name</button></form>
+                    </details>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+        <details th:if="${canEdit}"><summary>Add a Name</summary>
+            <form th:action="@{/people/{id}/names(id=${p.personId()})}" method="post" class="form">
+                <div th:replace="~{peopleFragments :: nameFields(${null}, ${activeNameTypes}, ${null}, true)}"></div>
+                <button type="submit">Add Name</button>
+            </form>
+        </details>
+    </section>
+
+    <section>
+        <h2>Relationships</h2>
+        <p class="muted" th:if="${#lists.isEmpty(relationships)}">No relationships recorded.</p>
+        <table class="list" th:unless="${#lists.isEmpty(relationships)}">
+            <thead><tr><th>Relationship</th><th>Person</th><th>Period</th><th>Found in</th><th th:if="${canEdit}"></th></tr></thead>
+            <tbody>
+            <tr th:each="l : ${relationships}" th:with="v=${l.view()}, r=${l.view().relationship()}">
+                <td><span th:text="${v.role()}">Parent</span> <span class="label-note" th:if="${v.qualifierLabel() != null and r.parentageQualifier() != 'UNSPECIFIED'}" th:text="${#strings.toLowerCase(v.qualifierLabel())}">biological</span>
+                    <strong th:if="${r.withdrawn()}">(withdrawn)</strong></td>
+                <td><a th:href="@{/people/{id}(id=${v.other().personId()})}" th:text="${v.other().label()}">P00002</a></td>
+                <td><span th:if="${l.start() != null}">from <span th:replace="~{peopleFragments :: date(${l.start()}, ${canEdit and !r.withdrawn()})}"></span></span>
+                    <span th:if="${l.end() != null}">until <span th:replace="~{peopleFragments :: date(${l.end()}, ${canEdit and !r.withdrawn()})}"></span></span></td>
+                <td><span th:replace="~{peopleFragments :: provenance(${v.provenance()})}"></span></td>
+                <td th:if="${canEdit}"><details th:unless="${r.withdrawn()}"><summary>Correct</summary>
+                    <form th:action="@{/people/{id}/relationships/{r}(id=${p.personId()}, r=${r.relationshipId()})}" method="post" class="form">
+                        <input type="hidden" name="version" th:value="${r.version()}">
+                        <label th:if="${r.parentageQualifier() != null}">Kind of parentage
+                            <select name="qualifier"><option th:each="q : ${qualifiers}" th:value="${q.code()}" th:text="${q.label()}" th:selected="${q.code() == r.parentageQualifier()}">Biological</option></select></label>
+                        <label>Period from, as written <input type="text" name="periodStart" maxlength="500" th:value="${r.periodStart()?.expression()}"></label>
+                        <label>Period until, as written <input type="text" name="periodEnd" maxlength="500" th:value="${r.periodEnd()?.expression()}"></label>
+                        <div th:replace="~{peopleFragments :: provenanceFields(${v.provenance()}, 'note')}"></div>
+                        <label>Reason <input type="text" name="reason" maxlength="500"></label>
+                        <button type="submit">Save</button>
+                    </form>
+                    <form th:action="@{/people/{id}/relationships/{r}/withdraw(id=${p.personId()}, r=${r.relationshipId()})}" method="post" class="inline">
+                        <input type="hidden" name="version" th:value="${r.version()}">
+                        <label>Reason <input type="text" name="reason" maxlength="500"></label><button type="submit">Withdraw (final)</button></form>
+                </details></td>
+            </tr>
+            </tbody>
+        </table>
+        <form th:if="${canEdit}" th:action="@{/people/{id}(id=${p.personId()})}" method="get" class="inline">
+            <label>Look up another Person by Name <input type="text" name="find" maxlength="500" th:value="${find}"></label><button type="submit">Look up</button></form>
+        <div th:if="${canEdit and find != null and !#strings.isEmpty(find)}" id="matches">
+            <p class="muted" th:if="${#lists.isEmpty(matches)}">No other Person has that in a documented Name.</p>
+            <ul th:unless="${#lists.isEmpty(matches)}"><li th:each="m : ${matches}"><a th:href="@{/people/{id}(id=${m.personId()})}" th:text="${m.label()}">P00002 Name</a></li></ul>
+        </div>
+        <datalist id="persons"><option th:each="m : ${matches}" th:value="${m.friendlyId()}" th:text="${m.label()}">P00002</option></datalist>
+        <details th:if="${canEdit}" th:open="${!#lists.isEmpty(matches)}"><summary>Add a relationship</summary>
+            <p class="muted">Only this relationship is recorded. Nothing follows from it for anyone else.</p>
+            <form th:action="@{/people/{id}/relationships(id=${p.personId()})}" method="post" class="form">
+                <label>This Person's
+                    <select name="role" required>
+                        <th:block th:each="t : ${relationshipTypes}">
+                            <option th:value="'A:' + ${t.code()}" th:text="${t.label()}">Parent</option>
+                            <option th:if="${t.directed()}" th:value="'B:' + ${t.code()}" th:text="${t.inverseLabel()}">Child</option>
+                        </th:block>
+                    </select></label>
+                <label>is <input type="text" name="other" list="persons" maxlength="20" placeholder="P00002" required></label>
+                <label>Kind of parentage, for a parent or child
+                    <select name="qualifier"><option value="">(not stated)</option><option th:each="q : ${qualifiers}" th:unless="${q.code() == 'UNSPECIFIED'}" th:value="${q.code()}" th:text="${q.label()}">Biological</option></select></label>
+                <label>Period from, as written <input type="text" name="periodStart" maxlength="500"></label>
+                <label>Period until, as written <input type="text" name="periodEnd" maxlength="500"></label>
+                <div th:replace="~{peopleFragments :: provenanceFields(${null}, 'note')}"></div>
+                <button type="submit">Add relationship</button>
+            </form>
+        </details>
+    </section>
+
+    <section>
+        <h2>About the Person</h2>
+        <dl class="facts"><dt>Living or deceased</dt>
+            <dd th:text="${p.livingStatus().name() == 'UNKNOWN' ? 'Not known' : (p.livingStatus().name() == 'LIVING' ? 'Living' : 'Deceased')}">Not known</dd>
+            <dt th:if="${p.note() != null}">Note</dt><dd th:if="${p.note() != null}" th:text="${p.note()}">note</dd></dl>
+        <details th:if="${canEdit}"><summary>Correct</summary>
+            <form th:action="@{/people/{id}(id=${p.personId()})}" method="post" class="form">
+                <input type="hidden" name="version" th:value="${p.version()}">
+                <div th:replace="~{peopleFragments :: personFields(${p})}"></div>
+                <label>Reason <input type="text" name="reason" maxlength="500"></label>
+                <button type="submit">Save</button>
+            </form>
+        </details>
+        <details th:if="${canEdit}"><summary>Same individual as another Person record?</summary>
+            <p class="muted">Both Person records stay as they are, whatever is decided.</p>
+            <form th:action="@{/people/{id}/identity(id=${p.personId()})}" method="post" class="form">
+                <label>Other Person <input type="text" name="other" list="persons" maxlength="20" placeholder="P00133" required></label>
+                <label>Rationale <textarea name="rationale" maxlength="4000"></textarea></label>
+                <span><button type="submit" name="decision" value="propose">Propose</button>
+                    <button type="submit" name="decision" value="same">Record as the same individual</button></span>
+            </form>
+        </details>
+    </section>
+
+    <section th:if="${canLifecycle}">
+        <form th:action="@{/people/{id}/{a}(id=${p.personId()}, a=${p.deleted() ? 'restore' : 'delete'})}" method="post" class="inline">
+            <input type="hidden" name="version" th:value="${p.version()}">
+            <label>Reason <input type="text" name="reason" maxlength="500"></label>
+            <button type="submit" th:text="${p.deleted() ? 'Restore Person' : 'Delete Person (can be restored)'}">Delete</button>
+        </form>
+    </section>
+    <section th:replace="~{fragments :: history(${history})}"></section>
+</main>
+</body>
+</html>

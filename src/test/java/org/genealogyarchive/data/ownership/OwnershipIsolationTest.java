@@ -35,7 +35,7 @@ class OwnershipIsolationTest {
             List<Path> files = files(root);
             assertThat(files).as("only the product migration directory").allMatch(f -> f.getParent().equals(root.resolve("migration")));
             assertThat(files.stream().map(f -> f.getFileName().toString().substring(0, 5)).sorted())
-                    .as("V0001 to V0025 exactly").isEqualTo(IntStream.rangeClosed(1, 25).mapToObj("V%04d"::formatted).toList());
+                    .as("V0001 to V0026 exactly").isEqualTo(IntStream.rangeClosed(1, 26).mapToObj("V%04d"::formatted).toList());
             for (Path f : files) {
                 assertThat(Files.readString(f, StandardCharsets.UTF_8)).as(f.toString()).doesNotContain(DEVELOPMENT_NAMES);
             }
@@ -49,7 +49,7 @@ class OwnershipIsolationTest {
         Path ownership = MAIN.resolve("java/org/genealogyarchive/data/ownership");
         for (Path f : files(MAIN)) {
             String text = Files.readString(f, StandardCharsets.ISO_8859_1);
-            assertThat(text).as(f.toString()).doesNotContain("db/architecture-c", "V9200", "V0026");
+            assertThat(text).as(f.toString()).doesNotContain("db/architecture-c", "V9200", "V0027");
             if (!f.startsWith(ownership)) {
                 assertThat(text).as(f + " must not name the ownership schema").doesNotContain(DEVELOPMENT_NAMES);
             }

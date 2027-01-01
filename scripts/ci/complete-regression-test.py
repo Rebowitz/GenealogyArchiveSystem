@@ -32,6 +32,7 @@ class CompleteRegressionTest(unittest.TestCase):
             self.put(e, "product", "failsafe-reports", "p.BIT", ("b(int)[1]", ""), ("b(int)[2]", ""))
             self.put(e, "candidate", "failsafe-reports", "p.CIT", ("c", ""), ("new", ""))
         (self.dir / "accepted.txt").write_text("unit p.ATest a\nintegration p.BIT b(int)[1]\nintegration p.BIT b(int)[2]\nintegration p.CIT c\n")
+        (self.dir / "added.txt").write_text("integration p.CIT new\nunit ArchTest rule\n")
         src = self.dir / "src" / "p"
         src.mkdir(parents=True)
         for n in ("ATest", "ArchTest", "BIT", "CIT", "Helper"):
@@ -46,7 +47,7 @@ class CompleteRegressionTest(unittest.TestCase):
     def run_gate(self, needs=OK):
         env = dict(os.environ)
         env.pop("GITHUB_STEP_SUMMARY", None)
-        r = subprocess.run([sys.executable, str(SCRIPT), "reports", "accepted.txt", "src"], input=json.dumps(needs), cwd=str(self.dir),
+        r = subprocess.run([sys.executable, str(SCRIPT), "reports", "accepted.txt", "added.txt", "src"], input=json.dumps(needs), cwd=str(self.dir),
                            env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
         return r.returncode, r.stdout + r.stderr
 
@@ -77,6 +78,19 @@ class CompleteRegressionTest(unittest.TestCase):
         for e in gate.ENVIRONMENTS:
             self.put(e, "product", "failsafe-reports", "p.BIT", ("b(int)[1]", ""))
         self.refused("accepted test did not run: integration p.BIT b(int)[2]")
+
+    def test_an_added_test_missing_everywhere(self):
+        for e in gate.ENVIRONMENTS:
+            self.put(e, "candidate", "failsafe-reports", "p.CIT", ("c", ""))
+        self.refused("ubuntu-24.04-pg16: added test did not run: integration p.CIT new")
+
+    def test_a_new_test_that_is_not_listed(self):
+        (self.dir / "added.txt").write_text("unit ArchTest rule\n")
+        self.refused("windows-2025-pg18: ran but is not listed: integration p.CIT new")
+
+    def test_a_test_listed_twice(self):
+        (self.dir / "added.txt").write_text("integration p.CIT new\nintegration p.CIT c\nunit ArchTest rule\n")
+        self.refused("listed more than once: integration p.CIT c")
 
     def test_a_class_that_neither_part_selects(self):
         (self.dir / "src" / "p" / "DIT.java").write_text("package p;\nclass DIT { }\n")

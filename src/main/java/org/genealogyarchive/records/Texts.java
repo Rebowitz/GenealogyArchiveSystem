@@ -6,13 +6,13 @@ import org.genealogyarchive.service.RuleViolationException;
  * Input normalization for researcher-entered text. Blank means "not known" (stored as absent, never as a
  * placeholder, A-003). Limits match the database constraints.
  */
-final class Texts {
+public final class Texts {
 
     private Texts() {
     }
 
     /** Stripped text, or null when blank. Line breaks and tabs are allowed only where {@code multiline}. */
-    static String optional(String value, String what, int max, boolean multiline) {
+    public static String optional(String value, String what, int max, boolean multiline) {
         if (value == null) {
             return null;
         }
@@ -33,11 +33,11 @@ final class Texts {
         return s;
     }
 
-    static String optional(String value, String what, int max) {
+    public static String optional(String value, String what, int max) {
         return optional(value, what, max, false);
     }
 
-    static String required(String value, String what, int max) {
+    public static String required(String value, String what, int max) {
         String s = optional(value, what, max, false);
         if (s == null) {
             throw new RuleViolationException(what + " is needed.");

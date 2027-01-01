@@ -6,11 +6,13 @@ regression by itself. This fails unless
   - every job the workflow needs ended with success (a skipped or cancelled one did not);
   - every part of every environment delivered its reports, and nothing else did;
   - in each environment, every test of accepted-tests.txt ran exactly once over both parts, and nothing failed or was skipped;
+  - in each environment, every test of added-tests.txt ran too, and no test ran that neither file lists;
   - in each environment, every test class in the sources ran;
   - all environments ran the same tests.
-A test that is renamed or removed on purpose is changed in accepted-tests.txt in the same commit. New tests need no entry; they are listed.
+A test that is renamed or removed on purpose is changed in accepted-tests.txt in the same commit. A new test is listed in added-tests.txt in the
+commit that adds it, so that a new test that runs nowhere is noticed; when the work is accepted, its entries move to accepted-tests.txt.
 
-Usage: complete-regression.py REPORTS ACCEPTED SOURCES < JSON of the "needs" context
+Usage: complete-regression.py REPORTS ACCEPTED ADDED SOURCES < JSON of the "needs" context
 """
 import collections
 import glob
@@ -60,7 +62,13 @@ def source_classes(sources):
     return out
 
 
-def check(reports, accepted, sources, needs):
+def listed(path):
+    with open(path, encoding="utf-8") as f:
+        lines = [line.rstrip("\n") for line in f if line.strip()]
+    return set(lines), sorted(x for x, n in collections.Counter(lines).items() if n > 1)
+
+
+def check(reports, accepted, added, sources, needs):
     problems, lines = [], []
     for job in JOBS:
         result = needs.get(job, {}).get("result", "missing")
@@ -70,8 +78,9 @@ def check(reports, accepted, sources, needs):
     present = set(os.listdir(reports)) if os.path.isdir(reports) else set()
     problems += [f"no reports: {x}" for x in sorted(expected - present)]
     problems += [f"unexpected reports: {x}" for x in sorted(present - expected)]
-    with open(accepted, encoding="utf-8") as f:
-        baseline = {line.rstrip("\n") for line in f if line.strip()}
+    baseline, twice = listed(accepted)
+    new, twice_new = listed(added)
+    problems += [f"listed more than once: {x}" for x in twice + twice_new + sorted(baseline & new)]
     if not baseline:
         problems.append("the accepted tests are not listed")
     classes = source_classes(sources)
@@ -89,11 +98,13 @@ def check(reports, accepted, sources, needs):
                 problems.append(f"{e}: no test ran in '{p}'")
             problems += [f"{e}: not passed: {x}" for x in bad]
         problems += [f"{e}: accepted test did not run: {x}" for x in sorted(baseline - set(total))]
+        problems += [f"{e}: added test did not run: {x}" for x in sorted(new - set(total))]
+        problems += [f"{e}: ran but is not listed: {x}" for x in sorted(set(total) - baseline - new)]
         problems += [f"{e}: ran {n} times: {x}" for x, n in sorted(total.items()) if n > 1]
         problems += [f"{e}: test class did not run: {x}" for x in sorted(classes - have)]
         populations[e] = set(total)
         lines.append(f"{e}: {' + '.join(counts)} = {sum(total.values())} tests; accepted {len(baseline)}, "
-                     f"of them run {len(baseline & set(total))}; added {len(set(total) - baseline)}")
+                     f"of them run {len(baseline & set(total))}; added {len(new)}, of them run {len(new & set(total))}")
     first = populations[ENVIRONMENTS[0]]
     for e in ENVIRONMENTS[1:]:
         problems += [f"only in one of {ENVIRONMENTS[0]} and {e}: {x}" for x in sorted(first ^ populations[e])]
@@ -102,7 +113,7 @@ def check(reports, accepted, sources, needs):
 
 
 if __name__ == "__main__":
-    found, said = check(sys.argv[1], sys.argv[2], sys.argv[3], json.load(sys.stdin))
+    found, said = check(sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], json.load(sys.stdin))
     print("\n".join(said))
     for x in found[:200]:
         print("::error title=Incomplete regression::" + x.replace("%", "%25"))

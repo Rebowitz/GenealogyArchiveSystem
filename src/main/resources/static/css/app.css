@@ -46,3 +46,6 @@ textarea.long { min-height: 12rem; }
 .worksheet input[type=text] { width: 7rem; }
 .worksheet td { padding: .2rem .3rem; }
 .label-note { font-size: .9em; color: var(--muted); }
+/* Phase 4 */
+fieldset { border: 1px solid var(--rule); display: grid; gap: .4rem; }
+summary { cursor: pointer; }

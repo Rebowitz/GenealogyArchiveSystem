@@ -146,7 +146,7 @@ jobs:
         with:
           pattern: test-reports-*
           path: all-reports
-      - name: Every required part succeeded and every accepted test ran in every environment
+      - name: Every required part succeeded and every accepted and added test ran in every environment
         env:
           NEEDS: ${{ toJSON(needs) }}
-        run: printf '%s' "$NEEDS" | python3 scripts/ci/complete-regression.py all-reports scripts/ci/accepted-tests.txt src/test/java
+        run: printf '%s' "$NEEDS" | python3 scripts/ci/complete-regression.py all-reports scripts/ci/accepted-tests.txt scripts/ci/added-tests.txt src/test/java

@@ -65,7 +65,7 @@ class C5AdmittedEffectsIT {
     private static final String HOST = "synthetic-test-host";
     private static final String PROCESS = "gas-pid/1;windows;pid=4242;created=134112345678901234";
     private static final Supplier<SchemaStatus> CURRENT =
-            () -> new SchemaStatus(SchemaStatus.State.CURRENT, "0026", List.of(), List.of());
+            () -> new SchemaStatus(SchemaStatus.State.CURRENT, "0027", List.of(), List.of());
 
     @TempDir
     Path temp;

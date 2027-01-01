@@ -229,7 +229,7 @@ procedures on native `windows-2025` and `ubuntu-24.04` runners against PostgreSQ
 suite, packaged smoke test, and a real service-manager test (systemd units on Linux, WinSW Windows
 services on Windows). Each environment runs the suite as two parallel jobs (Maven profiles `product-tests` and
 `candidate-tests`; without a profile everything runs). Only the job **Complete regression** says that the whole suite passed:
-it fails if a job failed or is missing, or if a test of `scripts/ci/accepted-tests.txt` did not run in every environment.
+it fails if a job failed or is missing, or if a test of `scripts/ci/accepted-tests.txt` or `scripts/ci/added-tests.txt` did not run in every environment, or if a test ran that neither lists.
 
 ## 7. Installing as a service
 

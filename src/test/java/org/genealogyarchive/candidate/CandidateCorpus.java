@@ -13,7 +13,7 @@ import java.util.TreeMap;
 import java.util.stream.Collectors;
 
 /**
- * The candidate's migrations: the product's V0001 to V0025 and the control migration, each with exactly the bytes that
+ * The candidate's migrations: the product's V0001 to V0026 and the control migration, each with exactly the bytes that
  * {@code candidate/corpus.sha256} names. That file approves them for development only; the product has no approved corpus.
  */
 public final class CandidateCorpus {

@@ -21,8 +21,8 @@ import java.util.UUID;
 final class CandidateControlMigration {
 
     static final String LOCATION = "classpath:db/architecture-c";
-    static final String FILE = "V0026__architecture_c_control_schema.sql";
-    static final String VERSION = "0026";
+    static final String FILE = "V0027__architecture_c_control_schema.sql";
+    static final String VERSION = "0027";
 
     private CandidateControlMigration() {
     }
@@ -41,7 +41,7 @@ final class CandidateControlMigration {
         s.put("gas_archive_state", archive.isEmpty() ? "PRISTINE" : "LEGACY_INITIALIZED");
         s.put("gas_archive_id", archive);
         s.put("gas_database_identity", databaseIdentity(ds));
-        s.put("gas_start_version", migrated ? "0025" : "none");
+        s.put("gas_start_version", migrated ? "0026" : "none");
         s.put("gas_operator", "test operator O'Brien");
         s.put("gas_freeze_statement", "disposable database; nothing to freeze");
         s.put("gas_exclusion_statement", "disposable database; no producer");

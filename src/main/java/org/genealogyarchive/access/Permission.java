@@ -36,5 +36,10 @@ public enum Permission {
     /** Phase 3: see Restricted Archival Records and set or lower a Record's restriction (Administrators, D3-04). */
     VIEW_RESTRICTED_RECORDS,
     /** Phase 3: add, relabel and retire record classifications and Role types (archive configuration, D3-08). */
-    MANAGE_VOCABULARIES
+    MANAGE_VOCABULARIES,
+    /**
+     * Phase 4: see restricted Persons and restricted Person-identity proposals (Administrators, D4-15). Entering and
+     * correcting Persons is {@link #EDIT_RECORDS}.
+     */
+    VIEW_RESTRICTED_PEOPLE
 }

@@ -32,7 +32,7 @@ public final class CandidatePackage {
             "candidate/DisposableFixture", "candidate/EffectsInProgress", "candidate/ExitWitness", "candidate/HostActions", "candidate/InstalledMaintenanceHost",
             "candidate/ProtectedFiles", "candidate/Proxies", "candidate/RunningExecutable", "boot/CandidateProcesses", "data/ownership/OwnedOperationEffects",
             "platform/installation/CandidateMechanisms");
-    static final List<String> RESOURCES = List.of("candidate/corpus.sha256", "db/architecture-c/V0026__architecture_c_control_schema.sql");
+    static final List<String> RESOURCES = List.of("candidate/corpus.sha256", "db/architecture-c/V0027__architecture_c_control_schema.sql");
 
     private CandidatePackage() {
     }

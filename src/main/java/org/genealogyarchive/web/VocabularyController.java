@@ -3,6 +3,8 @@ package org.genealogyarchive.web;
 import org.genealogyarchive.access.AccessPolicy;
 import org.genealogyarchive.access.Actor;
 import org.genealogyarchive.access.Permission;
+import org.genealogyarchive.people.PeopleServices;
+import org.genealogyarchive.people.RelationshipType;
 import org.genealogyarchive.records.RecordsServices;
 import org.genealogyarchive.records.Vocabulary;
 import org.springframework.security.core.Authentication;
@@ -14,17 +16,19 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
 /**
- * Record classifications and Role types (D3-08): Administrators add, relabel and retire terms. Codes are permanent
+ * Record classifications, Role types, Person name types and relationship types (D3-08, D4-11): Administrators add, relabel and retire terms. Codes are permanent
  * and never deleted or reused; a retired term stays valid where it is used but is not offered for new use.
  */
 @Controller
 public class VocabularyController {
 
     private final RecordsServices records;
+    private final PeopleServices people;
     private final WebActors actors;
 
-    public VocabularyController(RecordsServices records, WebActors actors) {
+    public VocabularyController(RecordsServices records, PeopleServices people, WebActors actors) {
         this.records = records;
+        this.people = people;
         this.actors = actors;
     }
 
@@ -34,6 +38,9 @@ public class VocabularyController {
         AccessPolicy.require(actor, Permission.MANAGE_VOCABULARIES);
         model.addAttribute("classifications", records.vocabularies().terms(actor, Vocabulary.CLASSIFICATION));
         model.addAttribute("roles", records.vocabularies().terms(actor, Vocabulary.ROLE_TYPE));
+        model.addAttribute("nameTypes", records.vocabularies().terms(actor, Vocabulary.PERSON_NAME_TYPE));
+        model.addAttribute("relationshipTypes", people.relationshipTypes().all(actor));
+        model.addAttribute("categories", RelationshipType.Category.values());
         return "vocabularies";
     }
 

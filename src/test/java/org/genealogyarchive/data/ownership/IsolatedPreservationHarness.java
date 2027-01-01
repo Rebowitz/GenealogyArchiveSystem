@@ -136,7 +136,7 @@ abstract class IsolatedPreservationHarness {
     void admit(EffectLifecycle lifecycle, String process) {
         lifecycle.apply(new RuntimeAdmission(
                 new Expected(INSTALLATION, sql.sql("SELECT archive_id FROM gas.archive_instance").query(UUID.class).single()),
-                new SyntheticHost(process), () -> new SchemaStatus(SchemaStatus.State.CURRENT, "0026", List.of(), List.of()),
+                new SyntheticHost(process), () -> new SchemaStatus(SchemaStatus.State.CURRENT, "0027", List.of(), List.of()),
                 new ControlStateReader(fx.serviceDataSource())::read).check());
     }
 
