@@ -6,7 +6,7 @@
 <main>
     <h1>Reading of a date</h1>
     <p class="subtitle"><a th:href="@{/people/{id}(id=${p.personId()})}" th:text="${p.label()}">P00001</a>: <span th:text="${title}">Name</span></p>
-    <dl class="facts">
+    <dl class="facts words">
         <dt>As written</dt><dd th:text="${d.expression()}">abt 1847</dd>
         <dt>Confirmed reading</dt><dd><span th:text="${d.words() ?: 'none'}">none</span>
             <strong th:if="${d.stale()}" th:text="'(confirmed against earlier wording: ' + ${d.interpretedExpression()} + ')'">stale</strong></dd>

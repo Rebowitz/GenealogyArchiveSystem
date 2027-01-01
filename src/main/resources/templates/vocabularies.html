@@ -50,10 +50,10 @@
             </tr>
             </tbody>
         </table>
-        <form th:action="@{/relationship-types}" method="post" class="inline">
+        <form th:action="@{/relationship-types}" method="post" class="form">
             <label>New code <input type="text" name="code" maxlength="32" required placeholder="GODPARENT"></label>
             <label>Label <input type="text" name="label" maxlength="100" required></label>
-            <label><input type="checkbox" name="directed" value="true"> the two roles differ</label>
+            <label><span><input type="checkbox" name="directed" value="true"> the two roles differ</span></label>
             <label>Other role <input type="text" name="inverseLabel" maxlength="100"></label>
             <label>Category <select name="category"><option th:each="c : ${categories}" th:value="${c.name()}" th:text="${#strings.toLowerCase(c.name())}">social</option></select></label>
             <label>Description <input type="text" name="description" maxlength="2000"></label>
