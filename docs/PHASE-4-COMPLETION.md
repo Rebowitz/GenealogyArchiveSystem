@@ -727,3 +727,21 @@ Released for development by Assignment 114, against disposable databases only. *
    - Coordinates are decimal degrees, both or neither, with the digits as entered. A note on precision needs coordinates; a location without them is described in words.
    - Changes of a Name stand in its Place's history; a link has its own, shown on the page of the Place that lies within the other.
    - Dates and provenance of People and Places use the same code; for this, two classes of the People package became public. Their behaviour is unchanged.
+
+### WP3 correction of 115-01, 115-02 and 115-03 (2027-01-02, D4-46 Assignment 116)
+
+Findings, responses and tests: [`PHASE-4-WP3-CORRECTIONS.md`](PHASE-4-WP3-CORRECTIONS.md). Executable `b5a4181defa04633356a18ac370a369d86b67a34`. **Not accepted**: independent confirmation and the owner's disposition are pending.
+
+1. **Implemented.** A correction of a Place's Name or jurisdiction link keeps a Record or Citation that the actor may not see, and refuses an entry in its place. Results of the Place services no longer contain stored
+   references. The page tells an undecided search for cycles apart from a cycle found; one way is followed for at most 200 links. The isolation scan excuses only the two comments of the unchanged V0026.
+2. **Schema and migrations.** None changed.
+3. **Files and storage.** Not affected.
+4. **Acceptance tests.** 15 new (6 integration, 9 unit); `added-tests.txt` now lists 91 for WP3. **Changed expectations:** `PlaceIT.a010_…` and `PlacesAuthorizationIT.sec007_aRestrictedRecordCannotBeNamedOrLostByAnEditor`
+   read the stored reference from the database, because results no longer hold it. `OwnershipIsolationTest.c4_15_noProductFileCarriesOrNamesTheDevelopmentSchema` has the narrower exception. No assertion was dropped.
+5. **Results.** CI run `53273675043`, attempt 1: success in all eight jobs and in **Complete regression**. In each of the four environments 2,296 tests: 831 unit, 1,465 integration; 0 failures, 0 skipped; all 2,281
+   reviewed ones and the 15 new ones, checked by name. Product 1,577, candidate 719. Smoke and installed-service tests passed on both systems and both PostgreSQL versions. Longest job 50 minutes. Local, Windows 10 with
+   PostgreSQL 16.11: the affected suites passed; the full suite was not run locally.
+6. **Known limitations.** An Editor learns from the refusal that something is withheld in a field, not what. If a restriction is lifted while an Editor has the form open, the then visible reference is removed by the empty
+   field, as any visible one. GAS-P4-048 (`issues.md`): accepted People code has the deficiency of 115-01; reported, not changed. The other limits of WP3 stand.
+7. **Unresolved specification questions.** None.
+8. **Deviations.** None. Choice: a way of more than 200 links counts as not fully checked.
