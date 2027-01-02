@@ -160,7 +160,7 @@ class C13ExistingArchiveIT {
         assertThat(h.run(new Transition(archive)).archiveId()).isEqualTo(archive);
         assertThat(h.receipts()).containsExactly("SEED", "READY");
         assertThat(h.sql.sql("SELECT archive_state || start_version || archive_id FROM gas.maintenance_receipt WHERE kind = 'SEED'").query(String.class).single())
-                .isEqualTo("LEGACY_INITIALIZED0026" + archive);
+                .isEqualTo("LEGACY_INITIALIZED0027" + archive);
         assertThat(contents()).isEqualTo(before);
 
         try (HikariDataSource runtime = DataSources.create(h.roles.runtime(), "runtime", 4)) {
