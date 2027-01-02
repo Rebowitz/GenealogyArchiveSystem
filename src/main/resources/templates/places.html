@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('Places')}"></head>
+<body>
+<header th:replace="~{fragments :: nav}"></header>
+<main>
+    <h1>Places</h1>
+    <p>
+        <a th:if="${canEdit and !showingDeleted}" th:href="@{/places(deleted=true, name=${name}, category=${category})}">Include deleted Places</a>
+        <a th:if="${showingDeleted}" th:href="@{/places(name=${name}, category=${category})}">Hide deleted Places</a>
+    </p>
+    <form th:action="@{/places/find}" method="get" class="inline">
+        <label>Go to Place ID <input type="text" name="id" placeholder="PL00001" maxlength="20"></label>
+        <button type="submit">Open</button>
+    </form>
+    <form th:action="@{/places}" method="get" class="inline">
+        <input type="hidden" name="deleted" th:value="${showingDeleted}">
+        <label>Any documented Name contains <input type="text" name="name" maxlength="500" th:value="${name}"></label>
+        <label>Group <select name="category"><option value="">(all)</option>
+            <option th:each="c : ${categories}" th:value="${c.name()}" th:text="${#strings.toLowerCase(c.name())}" th:selected="${c == category}">locality</option></select></label>
+        <button type="submit">Find</button>
+    </form>
+    <p class="muted" th:if="${#lists.isEmpty(places)}">No Places.</p>
+    <p class="muted" th:if="${#lists.size(places) == 500}">The first 500 are shown. Enter part of a Name to see fewer.</p>
+    <table class="list" th:unless="${#lists.isEmpty(places)}">
+        <thead><tr><th>Place</th><th>Name</th><th>Also documented as</th><th>Kind</th><th>Linked as within, at any time</th></tr></thead>
+        <tbody>
+        <tr th:each="s : ${places}" th:with="p=${s.place()}">
+            <td><a th:href="@{/places/{id}(id=${p.placeId()})}" th:text="${p.friendlyId()}">PL00001</a></td>
+            <td><span th:text="${p.displayName() ?: '(name not known)'}">Name</span> <strong th:if="${p.deleted()}">Deleted</strong></td>
+            <td th:text="${#strings.listJoin(s.otherNames(), '; ')}">other Names</td>
+            <td th:text="${s.typeLabel()}">County</td>
+            <td th:text="${#strings.listJoin(s.within(), '; ')}">PL00002 County</td>
+        </tr>
+        </tbody>
+    </table>
+    <section th:if="${canEdit}">
+        <h2>New Place</h2>
+        <p class="muted">Everything is optional. Nothing is looked up, added or assumed from the Name. A Place that only changed its Name or its county is the same Place: add the Name or the link on its page.</p>
+        <form th:action="@{/places}" method="post" class="form">
+            <div th:replace="~{placeFragments :: nameFields(${null}, ${activeNameTypes}, ${null}, false)}"></div>
+            <div th:replace="~{placeFragments :: placeFields(${null}, ${null}, ${activeTypes})}"></div>
+            <button type="submit">Create</button>
+        </form>
+    </section>
+</main>
+</body>
+</html>

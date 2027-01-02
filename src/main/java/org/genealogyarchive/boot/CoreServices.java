@@ -7,6 +7,7 @@ import org.genealogyarchive.data.ArchivalFileRepository;
 import org.genealogyarchive.data.FileContentRepository;
 import org.genealogyarchive.data.FileOperationRepository;
 import org.genealogyarchive.data.IntegrityRepository;
+import org.genealogyarchive.data.JurisdictionLinkRepository;
 import org.genealogyarchive.data.QuarantineRepository;
 import org.genealogyarchive.data.GroupingRunRepository;
 import org.genealogyarchive.data.OperationLocks;
@@ -36,10 +37,13 @@ import org.genealogyarchive.data.HistoricalDateRepository;
 import org.genealogyarchive.data.IdentityProposalRepository;
 import org.genealogyarchive.data.PersonRelationshipRepository;
 import org.genealogyarchive.data.PersonRepository;
+import org.genealogyarchive.data.PlaceRepository;
 import org.genealogyarchive.data.VocabularyRepository;
 import org.genealogyarchive.people.PeopleContext;
 import org.genealogyarchive.people.PeopleHistoryVisibility;
 import org.genealogyarchive.people.PeopleServices;
+import org.genealogyarchive.places.PlaceContext;
+import org.genealogyarchive.places.PlaceServices;
 import org.genealogyarchive.records.RecordsContext;
 import org.genealogyarchive.records.RecordsHistoryVisibility;
 import org.genealogyarchive.records.RecordsServices;
@@ -72,7 +76,8 @@ public record CoreServices(
         Clock clock,
         PreservationServices preservation,
         RecordsServices records,
-        PeopleServices people) {
+        PeopleServices people,
+        PlaceServices places) {
 
     public static CoreServices create(DataSource dataSource, InstallationConfig config, Clock clock) {
         return create(dataSource, new VolumeRoots(config.storageRoots()), clock, new PasswordHasher(), config.files(),
@@ -144,6 +149,9 @@ public record CoreServices(
                 records,
                 PeopleServices.create(new PeopleContext(new PersonRepository(dataSource, dates),
                         new PersonRelationshipRepository(dataSource, dates), new IdentityProposalRepository(dataSource), dates,
-                        archivalRecords, records.vocabularies(), friendlyIds, tx, recorder, clock)));
+                        archivalRecords, records.vocabularies(), friendlyIds, tx, recorder, clock)),
+                PlaceServices.create(new PlaceContext(new PlaceRepository(dataSource, dates),
+                        new JurisdictionLinkRepository(dataSource, dates), dates, archivalRecords, records.vocabularies(),
+                        friendlyIds, tx, recorder, clock)));
     }
 }

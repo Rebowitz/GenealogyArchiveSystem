@@ -47,10 +47,10 @@ class MigrationCorpusTest {
         Map<String, String> approved = new TreeMap<>();
         files.forEach((n, b) -> approved.put(n, MigrationCorpus.sha256(b)));
         MigrationCorpus corpus = MigrationCorpus.admit(approved, files);
-        assertThat(corpus.lastVersion()).isEqualTo("0027");
+        assertThat(corpus.lastVersion()).isEqualTo("0028");
         assertThat(corpus.placeholders()).hasSize(12);
-        assertThat(corpus.versionUsing("gas_receipt_id")).isEqualTo("0027");
-        assertThat(corpus.resources().getResources("V", new String[] {".sql"})).hasSize(27);
+        assertThat(corpus.versionUsing("gas_receipt_id")).isEqualTo("0028");
+        assertThat(corpus.resources().getResources("V", new String[] {".sql"})).hasSize(28);
         assertThat(corpus.resources().getResources("beforeMigrate", new String[] {".sql"})).isEmpty();
     }
 

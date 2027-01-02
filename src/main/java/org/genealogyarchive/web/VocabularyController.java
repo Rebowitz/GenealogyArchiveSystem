@@ -5,6 +5,8 @@ import org.genealogyarchive.access.Actor;
 import org.genealogyarchive.access.Permission;
 import org.genealogyarchive.people.PeopleServices;
 import org.genealogyarchive.people.RelationshipType;
+import org.genealogyarchive.places.PlaceServices;
+import org.genealogyarchive.places.PlaceType;
 import org.genealogyarchive.records.RecordsServices;
 import org.genealogyarchive.records.Vocabulary;
 import org.springframework.security.core.Authentication;
@@ -16,7 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 
 /**
- * Record classifications, Role types, Person name types and relationship types (D3-08, D4-11): Administrators add, relabel and retire terms. Codes are permanent
+ * Record classifications, Role types, Person name types, relationship types, Place name types and place types (D3-08, D4-11, D4-18): Administrators add, relabel and retire terms. Codes are permanent
  * and never deleted or reused; a retired term stays valid where it is used but is not offered for new use.
  */
 @Controller
@@ -24,11 +26,13 @@ public class VocabularyController {
 
     private final RecordsServices records;
     private final PeopleServices people;
+    private final PlaceServices places;
     private final WebActors actors;
 
-    public VocabularyController(RecordsServices records, PeopleServices people, WebActors actors) {
+    public VocabularyController(RecordsServices records, PeopleServices people, PlaceServices places, WebActors actors) {
         this.records = records;
         this.people = people;
+        this.places = places;
         this.actors = actors;
     }
 
@@ -41,6 +45,9 @@ public class VocabularyController {
         model.addAttribute("nameTypes", records.vocabularies().terms(actor, Vocabulary.PERSON_NAME_TYPE));
         model.addAttribute("relationshipTypes", people.relationshipTypes().all(actor));
         model.addAttribute("categories", RelationshipType.Category.values());
+        model.addAttribute("placeNameTypes", records.vocabularies().terms(actor, Vocabulary.PLACE_NAME_TYPE));
+        model.addAttribute("placeTypes", places.placeTypes().all(actor));
+        model.addAttribute("placeCategories", PlaceType.Category.values());
         return "vocabularies";
     }
 

@@ -39,7 +39,7 @@ public enum Permission {
     MANAGE_VOCABULARIES,
     /**
      * Phase 4: see restricted Persons and restricted Person-identity proposals (Administrators, D4-15). Entering and
-     * correcting Persons is {@link #EDIT_RECORDS}.
+     * correcting Persons and Places is {@link #EDIT_RECORDS}. Places themselves are never restricted (D4-16).
      */
     VIEW_RESTRICTED_PEOPLE
 }

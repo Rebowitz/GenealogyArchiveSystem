@@ -7,7 +7,9 @@ public enum Vocabulary {
     /** Record Role type, e.g. GRANTOR, WITNESS. */
     ROLE_TYPE("record_role", "role", "Record role"),
     /** Person name type, e.g. BIRTH, MARRIED (Phase 4, D4-11). */
-    PERSON_NAME_TYPE("person_name_type", "name type", "Person name type");
+    PERSON_NAME_TYPE("person_name_type", "name type", "Person name type"),
+    /** Place name type, e.g. HISTORICAL, CURRENT (Phase 4, U-2). */
+    PLACE_NAME_TYPE("place_name_type", "place name type", "Place name type");
 
     private final String historyPrefix;
     private final String singular;

@@ -59,8 +59,8 @@ public final class RelationshipService {
 
     RelationshipService(PeopleContext ctx) {
         this.ctx = ctx;
-        this.dates = new Dates(ctx);
-        this.provenances = new Provenances(ctx);
+        this.dates = new Dates(ctx.dates(), ctx.clock());
+        this.provenances = new Provenances(ctx.records());
     }
 
     /** A Person's relationships with the Persons the reader may see. The others are not mentioned. */

@@ -36,6 +36,12 @@ class AdoptedGrantsTest {
             "SELECT person_relationship", "INSERT person_relationship", "UPDATE person_relationship",
             "SELECT person_identity_proposal", "INSERT person_identity_proposal", "UPDATE person_identity_proposal",
             "UPDATE historical_date", "INSERT relationship_type", "UPDATE relationship_type");
+    /** The same for the Places statements of WP3 (V0027; docs/PHASE-4-WP3-LOCKS-AND-PRIVILEGES.md, PlacesPrivilegesIT). */
+    private static final Set<String> PROPOSED_FOR_WP3 = Set.of(
+            "SELECT place", "INSERT place", "UPDATE place",
+            "SELECT place_name", "INSERT place_name", "UPDATE place_name",
+            "SELECT jurisdiction_link", "INSERT jurisdiction_link", "UPDATE jurisdiction_link",
+            "INSERT place_type", "UPDATE place_type");
     private static final Pattern VERB = Pattern.compile("\\b(INSERT INTO|UPDATE|DELETE FROM|FROM|JOIN|LOCK TABLE|TRUNCATE) gas\\.([a-z_]+)");
     private static final Pattern ROW_LOCK = Pattern.compile("\\bFROM gas\\.([a-z_]+)[^;]{0,400}?\\bFOR (?:NO KEY UPDATE|UPDATE|SHARE|KEY SHARE)\\b", Pattern.DOTALL);
 
@@ -88,8 +94,9 @@ class AdoptedGrantsTest {
                 missing.add(n);
             }
         }
-        assertThat(missing).as("exactly the proposal for WP2, which the adopted allocation does not contain")
-                .containsExactlyInAnyOrderElementsOf(PROPOSED_FOR_WP2);
-        assertThat(AdoptedGrants.TABLES).doesNotContainKeys("person", "person_name", "person_relationship", "person_identity_proposal");
+        assertThat(missing).as("exactly the proposals for WP2 and WP3, which the adopted allocation does not contain")
+                .containsExactlyInAnyOrderElementsOf(Stream.concat(PROPOSED_FOR_WP2.stream(), PROPOSED_FOR_WP3.stream()).toList());
+        assertThat(AdoptedGrants.TABLES).doesNotContainKeys("person", "person_name", "person_relationship", "person_identity_proposal",
+                "place", "place_name", "jurisdiction_link");
     }
 }

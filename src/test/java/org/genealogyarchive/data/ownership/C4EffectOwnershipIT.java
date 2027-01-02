@@ -1389,7 +1389,7 @@ class C4EffectOwnershipIT {
         try (PreservationFixture product = PreservationFixture.create(temp.resolve("product"))) {
             SchemaStatus status = new SchemaMigrator(product.ds).status();
             assertThat(status.state()).isEqualTo(SchemaStatus.State.CURRENT);
-            assertThat(status.currentVersion()).isEqualTo("0026");
+            assertThat(status.currentVersion()).isEqualTo("0027");
             assertThat(new SchemaCatalog(product.ds).snapshot(DataSources.APPLICATION_SCHEMA)).isNotEmpty()
                     .noneMatch(line -> OwnershipIsolationTest.DEVELOPMENT_NAMES.stream().anyMatch(line::contains));
 
@@ -1432,7 +1432,7 @@ class C4EffectOwnershipIT {
             assertThat(entries).noneMatch(e -> e.contains("architecture-c")
                     || e.contains(OwnershipIsolationTest.DEVELOPMENT_MIGRATION));
             List<String> sqlFiles = entries.stream().filter(e -> e.endsWith(".sql") && e.contains("db/")).toList();
-            assertThat(sqlFiles).hasSize(26).allMatch(e -> e.contains("classes/db/migration/V00"));
+            assertThat(sqlFiles).hasSize(27).allMatch(e -> e.contains("classes/db/migration/V00"));
             for (String e : sqlFiles) {
                 assertThat(new String(jar.getInputStream(jar.getEntry(e)).readAllBytes(), StandardCharsets.UTF_8))
                         .as(e).doesNotContain(OwnershipIsolationTest.DEVELOPMENT_NAMES);

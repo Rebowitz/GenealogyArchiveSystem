@@ -310,9 +310,9 @@ class C13CorrectionsIT {
         h = own;
         h.run(new Bootstrap("Test Archive"));
         h.run(new Maintain(), LATER);
-        String later = "INSERT INTO gas.flyway_schema_history SELECT (jsonb_populate_record(f, jsonb_build_object('version', '0029', 'installed_rank',"
-                + " f.installed_rank + 1))).* FROM gas.flyway_schema_history f WHERE version = '0028'";
-        tamper(later, receiptLike("kind = 'MIGRATED'", "'attempt_id', " + FIRST + ", 'start_version', '0028', 'final_version', '0029'"));
+        String later = "INSERT INTO gas.flyway_schema_history SELECT (jsonb_populate_record(f, jsonb_build_object('version', '0030', 'installed_rank',"
+                + " f.installed_rank + 1))).* FROM gas.flyway_schema_history f WHERE version = '0029'";
+        tamper(later, receiptLike("kind = 'MIGRATED'", "'attempt_id', " + FIRST + ", 'start_version', '0029', 'final_version', '0030'"));
         Map<String, String> state = MaintenanceEvidence.texts(h.sql.sql("SELECT mode, installation_id, host_id, maintenance_attempt_id, ready_report_digest"
                 + " FROM gas.installation_state").query().singleRow());
         assertThat(new MaintenanceEvidence(h.sql).problems(state, java.util.Optional.of(h.host.expectedArchiveId), id -> java.util.Optional.empty()))
@@ -327,7 +327,7 @@ class C13CorrectionsIT {
             "ENTER_OFFLINE       | old_attempt_id        | gen_random_uuid()",
             "READY               | ready_report_digest   | decode(repeat('ab', 32), 'hex')",
             "REBIND              | former_host_statement | 'something else'",
-            "MIGRATED            | start_version         | '0026'",
+            "MIGRATED            | start_version         | '0027'",
             "ARCHIVE_INITIALIZED | operator_principal    | 'someone else'"})
     void a95_02_aReceiptWithOtherValuesUnderTheSameIdIsAContradiction(String kind, String column, String value) {
         boolean initialization = kind.equals("ARCHIVE_INITIALIZED");
@@ -402,18 +402,18 @@ class C13CorrectionsIT {
     void a95_02_aCheckpointAheadOfTheHistoryIsRefusedAndNeverTakenForOne() {
         h = C13Harness.ready();
         String ahead = "INSERT INTO gas.maintenance_receipt (receipt_id, attempt_id, kind, start_version, final_version, reconciled, database_identity,"
-                + " operator_principal, checkpoint_statement, at) SELECT '00000000-0000-4000-8000-000000000095', maintenance_attempt_id, 'MIGRATED', '0027', '%s', false,"
+                + " operator_principal, checkpoint_statement, at) SELECT '00000000-0000-4000-8000-000000000095', maintenance_attempt_id, 'MIGRATED', '0028', '%s', false,"
                 + " 'x', 'x', 'x', now() FROM gas.installation_state";
         String remove = "DELETE FROM gas.maintenance_receipt WHERE receipt_id = '00000000-0000-4000-8000-000000000095'";
-        for (Map.Entry<String, String> damage : Map.of(ahead.formatted("0028"), remove, ahead.formatted("0099"), remove,
-                "UPDATE gas.maintenance_receipt SET final_version = '0028' WHERE kind = 'SEED'",
-                "UPDATE gas.maintenance_receipt SET final_version = '0027' WHERE kind = 'SEED'").entrySet()) {
+        for (Map.Entry<String, String> damage : Map.of(ahead.formatted("0029"), remove, ahead.formatted("0099"), remove,
+                "UPDATE gas.maintenance_receipt SET final_version = '0029' WHERE kind = 'SEED'",
+                "UPDATE gas.maintenance_receipt SET final_version = '0028' WHERE kind = 'SEED'").entrySet()) {
             tamper(damage.getKey());
-            // 0028 is pending: once it is applied, the claim made in advance would look true.
+            // 0029 is pending: once it is applied, the claim made in advance would look true.
             assertThatThrownBy(() -> h.run(new Maintain(), LATER)).as(damage.getKey()).isInstanceOf(MaintenanceRefused.class)
                     .hasMessageContaining("Contradictory evidence");
             assertThat(h.host.calls).as("before any effect").isEmpty();
-            assertThat(h.sql.sql("SELECT count(*) FROM gas.flyway_schema_history WHERE version = '0028'").query(Long.class).single()).isZero();
+            assertThat(h.sql.sql("SELECT count(*) FROM gas.flyway_schema_history WHERE version = '0029'").query(Long.class).single()).isZero();
             tamper(damage.getValue());
         }
         assertThat(h.runtimeOpen()).isTrue();
@@ -437,10 +437,10 @@ class C13CorrectionsIT {
         h.run(new Maintain(), LATER);
         assertThat(h.receipts().subList(3, h.receipts().size())).containsExactly("ENTER_OFFLINE", "MIGRATED", "READY");
         assertThat(h.sql.sql("SELECT start_version || ' ' || final_version || ' ' || reconciled FROM gas.maintenance_receipt WHERE kind = 'MIGRATED'")
-                .query(String.class).single()).isEqualTo("0027 0028 true");
+                .query(String.class).single()).isEqualTo("0028 0029 true");
     }
 
-    /** With 0028 pending the schema is BEHIND, which by itself says nothing about what was applied. */
+    /** With 0029 pending the schema is BEHIND, which by itself says nothing about what was applied. */
     @Test
     void a95_02_aSchemaBehindWhoseAppliedPartIsWrongRefusesBeforeAnyEffect() {
         h = C13Harness.ready();

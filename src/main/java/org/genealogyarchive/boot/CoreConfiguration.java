@@ -10,6 +10,7 @@ import org.genealogyarchive.jobs.JobQueue;
 import org.genealogyarchive.preservation.FaultPoints;
 import org.genealogyarchive.preservation.PreservationServices;
 import org.genealogyarchive.people.PeopleServices;
+import org.genealogyarchive.places.PlaceServices;
 import org.genealogyarchive.records.RecordsServices;
 import org.genealogyarchive.security.AppUserDetailsService;
 import org.genealogyarchive.security.PasswordHasher;
@@ -88,6 +89,11 @@ public class CoreConfiguration {
     @Bean
     PeopleServices peopleServices(CoreServices core) {
         return core.people();
+    }
+
+    @Bean
+    PlaceServices placeServices(CoreServices core) {
+        return core.places();
     }
 
     @Bean

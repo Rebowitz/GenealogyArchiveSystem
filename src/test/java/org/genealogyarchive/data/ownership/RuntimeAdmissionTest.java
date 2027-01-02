@@ -60,7 +60,7 @@ class RuntimeAdmissionTest {
                 return value(process);
             }
         };
-        Supplier<SchemaStatus> status = () -> new SchemaStatus(value(schema), "0027", List.of(), List.of());
+        Supplier<SchemaStatus> status = () -> new SchemaStatus(value(schema), "0028", List.of(), List.of());
         return new RuntimeAdmission(new Expected("synthetic-installation", ARCHIVE), facts, status, () -> value(state)).check();
     }
 

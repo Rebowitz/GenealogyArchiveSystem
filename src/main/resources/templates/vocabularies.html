@@ -6,9 +6,9 @@
 <main>
     <h1>Vocabularies</h1>
     <p class="muted">Codes are permanent: they are never deleted or reused. Retiring a term stops it being offered for new use;
-        Records, Roles, Names and relationships that already use it keep it.</p>
-    <section th:each="v : ${ {'CLASSIFICATION', 'ROLE_TYPE', 'PERSON_NAME_TYPE'} }" th:with="terms=${v == 'CLASSIFICATION' ? classifications : (v == 'ROLE_TYPE' ? roles : nameTypes)}">
-        <h2 th:text="${v == 'CLASSIFICATION' ? 'Record classifications' : (v == 'ROLE_TYPE' ? 'Record role types' : 'Person name types')}">Classifications</h2>
+        whatever already uses it keeps it.</p>
+    <section th:each="v : ${ {'CLASSIFICATION', 'ROLE_TYPE', 'PERSON_NAME_TYPE', 'PLACE_NAME_TYPE'} }" th:with="terms=${v == 'CLASSIFICATION' ? classifications : (v == 'ROLE_TYPE' ? roles : (v == 'PERSON_NAME_TYPE' ? nameTypes : placeNameTypes))}">
+        <h2 th:text="${v == 'CLASSIFICATION' ? 'Record classifications' : (v == 'ROLE_TYPE' ? 'Record role types' : (v == 'PERSON_NAME_TYPE' ? 'Person name types' : 'Place name types'))}">Classifications</h2>
         <table class="list">
             <thead><tr><th>Code</th><th>Label, description and status</th></tr></thead>
             <tbody>
@@ -56,6 +56,32 @@
             <label><span><input type="checkbox" name="directed" value="true"> the two roles differ</span></label>
             <label>Other role <input type="text" name="inverseLabel" maxlength="100"></label>
             <label>Category <select name="category"><option th:each="c : ${categories}" th:value="${c.name()}" th:text="${#strings.toLowerCase(c.name())}">social</option></select></label>
+            <label>Description <input type="text" name="description" maxlength="2000"></label>
+            <button type="submit">Add</button>
+        </form>
+    </section>
+    <section>
+        <h2>Place types</h2>
+        <p class="muted">The category groups and filters lists. Nothing is concluded from it, and it is permanent.</p>
+        <table class="list">
+            <thead><tr><th>Code</th><th>Label, description and status</th></tr></thead>
+            <tbody>
+            <tr th:each="t : ${placeTypes}">
+                <td><code th:text="${t.code()}">COUNTY</code><br><span class="label-note" th:text="${#strings.toLowerCase(t.category())}">jurisdictional</span></td>
+                <td><form th:action="@{/place-types/{c}(c=${t.code()})}" method="post" class="inline">
+                    <input type="hidden" name="version" th:value="${t.version()}">
+                    <input type="text" name="label" maxlength="100" th:value="${t.label()}" required>
+                    <input type="text" name="description" maxlength="2000" th:value="${t.description()}" placeholder="description">
+                    <label><input type="checkbox" name="retired" value="true" th:checked="${t.retired()}"> retired</label>
+                    <button type="submit">Save</button>
+                </form></td>
+            </tr>
+            </tbody>
+        </table>
+        <form th:action="@{/place-types}" method="post" class="form">
+            <label>New code <input type="text" name="code" maxlength="32" required placeholder="TOWN"></label>
+            <label>Label <input type="text" name="label" maxlength="100" required></label>
+            <label>Category <select name="category"><option th:each="c : ${placeCategories}" th:value="${c.name()}" th:text="${#strings.toLowerCase(c.name())}">locality</option></select></label>
             <label>Description <input type="text" name="description" maxlength="2000"></label>
             <button type="submit">Add</button>
         </form>

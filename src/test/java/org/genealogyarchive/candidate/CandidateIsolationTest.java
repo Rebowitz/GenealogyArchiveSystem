@@ -63,7 +63,7 @@ class CandidateIsolationTest {
                 expected.add(MigrationCorpus.sha256(Files.readAllBytes(dir.resolve(f))) + "  " + f);
             }
         }
-        assertThat(expected).hasSize(27);
+        assertThat(expected).hasSize(28);
         assertThat(Files.readAllLines(Path.of("src/test/resources/candidate/corpus.sha256"))).containsExactlyInAnyOrderElementsOf(expected);
     }
 

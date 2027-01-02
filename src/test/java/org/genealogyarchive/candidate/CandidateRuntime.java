@@ -215,7 +215,7 @@ public final class CandidateRuntime implements AutoCloseable {
                 c.archives(), c.volumes(), c.friendlyIds(), new OperationLocks(new Unavailable()), c.tx(), c.recorder(), c.jobs(), c.roots(),
                 c.settings(), c.clock(), c.faults(), new EffectsInProgress(owned, connections.inWork, receivers));
         return new CoreServices(new AdmittedStatus(clock), p.operationalStatus(), p.archives(), p.users(), p.volumes(), p.history(), p.jobs(),
-                p.jobRepository(), p.workerPresence(), p.friendlyIds(), p.passwordHasher(), p.clock(), PreservationServices.create(ctx), p.records(), p.people());
+                p.jobRepository(), p.workerPresence(), p.friendlyIds(), p.passwordHasher(), p.clock(), PreservationServices.create(ctx), p.records(), p.people(), p.places());
     }
 
     @Override

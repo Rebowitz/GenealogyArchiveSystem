@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head(${p.label()})}"></head>
+<body>
+<header th:replace="~{fragments :: nav}"></header>
+<main>
+    <h1 th:text="${p.displayName() ?: '(name not known)'}">Name</h1>
+    <p class="subtitle"><span th:text="${p.friendlyId()}">PL00001</span> <span th:if="${type != null}" th:text="${type.label()}">County</span>
+        <strong th:if="${p.deleted()}">Deleted</strong></p>
+
+    <section th:unless="${#lists.isEmpty(cycles.cycles()) and cycles.complete()}" id="cycles">
+        <h2>For attention</h2>
+        <p>As far as the dates tell, this Place would lie within itself at one time. Nothing was changed or refused. Each line is one such way:</p>
+        <ul>
+            <li th:each="c : ${cycles.cycles()}"><th:block th:each="s, i : ${c.steps()}"><span th:unless="${i.first}">; </span><a th:href="@{/places/{id}(id=${s.place().placeId()})}" th:text="${s.place().label()}">PL00001</a>
+                within <a th:href="@{/places/{id}(id=${s.within().placeId()})}" th:text="${s.within().label()}">PL00002</a>
+                (<span th:replace="~{placeFragments :: kind(${s.link()})}"></span><span th:if="${s.link().validFrom() != null}" th:text="', from ' + ${s.link().validFrom().expression()}">, from 1800</span><span th:if="${s.link().validTo() != null}" th:text="', until ' + ${s.link().validTo().expression()}">, until 1838</span><span th:if="${s.link().validFrom() == null and s.link().validTo() == null}">, no dates</span>)</th:block></li>
+        </ul>
+        <p class="muted" th:unless="${cycles.complete()}">There may be more: the search ended at its limit.</p>
+    </section>
+
+    <section>
+        <h2>Names</h2>
+        <p class="muted" th:if="${#lists.isEmpty(names)}">No Name is known.</p>
+        <table class="list" th:unless="${#lists.isEmpty(names)}">
+            <thead><tr><th>Name as written</th><th>Kind</th><th>Used</th><th>Found in</th><th th:if="${canEdit}"></th></tr></thead>
+            <tbody>
+            <tr th:each="l : ${names}" th:with="v=${l.view()}, n=${l.view().name()}">
+                <td><span th:text="${n.nameAsWritten()}">Name</span> <strong th:if="${v.preferred()}" class="label-note">preferred</strong> <strong th:if="${n.deleted()}">(deleted)</strong></td>
+                <td th:text="${v.typeLabel()}">Historical</td>
+                <td><span th:replace="~{placeFragments :: period(${l.from()}, ${l.to()}, ${canEdit and !n.deleted()})}"></span></td>
+                <td><span th:replace="~{peopleFragments :: provenance(${v.provenance()})}"></span></td>
+                <td th:if="${canEdit}">
+                    <form th:if="${!v.preferred() and !n.deleted()}" th:action="@{/places/{id}/names/{n}/prefer(id=${p.placeId()}, n=${n.placeNameId()})}" method="post" class="inline">
+                        <input type="hidden" name="version" th:value="${p.version()}"><button type="submit">Prefer</button></form>
+                    <form th:if="${n.deleted()}" th:action="@{/places/{id}/names/{n}/restore(id=${p.placeId()}, n=${n.placeNameId()})}" method="post" class="inline">
+                        <input type="hidden" name="version" th:value="${n.version()}"><button type="submit">Restore</button></form>
+                    <details th:unless="${n.deleted()}"><summary>Correct</summary>
+                        <form th:action="@{/places/{id}/names/{n}(id=${p.placeId()}, n=${n.placeNameId()})}" method="post" class="form">
+                            <input type="hidden" name="version" th:value="${n.version()}">
+                            <div th:replace="~{placeFragments :: nameFields(${v}, ${activeNameTypes}, ${nameTypeLabels}, true)}"></div>
+                            <label>Reason <input type="text" name="reason" maxlength="500"></label>
+                            <button type="submit">Save</button>
+                        </form>
+                        <form th:action="@{/places/{id}/names/{n}/delete(id=${p.placeId()}, n=${n.placeNameId()})}" method="post" class="inline">
+                            <input type="hidden" name="version" th:value="${n.version()}">
+                            <label>Reason <input type="text" name="reason" maxlength="500"></label><button type="submit">Delete Name</button></form>
+                    </details>
+                </td>
+            </tr>
+            </tbody>
+        </table>
+        <details th:if="${canEdit}"><summary>Add a Name</summary>
+            <form th:action="@{/places/{id}/names(id=${p.placeId()})}" method="post" class="form">
+                <div th:replace="~{placeFragments :: nameFields(${null}, ${activeNameTypes}, ${null}, true)}"></div>
+                <button type="submit">Add Name</button>
+            </form>
+        </details>
+    </section>
+
+    <section id="within">
+        <h2>Jurisdictions it lay within</h2>
+        <p class="muted" th:if="${#lists.isEmpty(within)}">None recorded.</p>
+        <table class="list" th:unless="${#lists.isEmpty(within)}">
+            <thead><tr><th>Within</th><th>Kind</th><th>Time</th><th>Found in</th><th th:if="${canEdit}"></th></tr></thead>
+            <tbody>
+            <tr th:each="l : ${within}" th:with="v=${l.view()}, k=${l.view().link()}">
+                <td><a th:href="@{/places/{id}(id=${v.other().placeId()})}" th:text="${v.other().label()}">PL00002</a> <strong th:if="${k.withdrawn()}">(withdrawn)</strong></td>
+                <td><span th:replace="~{placeFragments :: kind(${k})}"></span></td>
+                <td><span th:replace="~{placeFragments :: period(${l.from()}, ${l.to()}, ${canEdit and !k.withdrawn()})}"></span></td>
+                <td><span th:replace="~{peopleFragments :: provenance(${v.provenance()})}"></span></td>
+                <td th:if="${canEdit}"><details th:unless="${k.withdrawn()}"><summary>Correct</summary>
+                    <form th:action="@{/places/{id}/jurisdictions/{l}(id=${p.placeId()}, l=${k.linkId()})}" method="post" class="form">
+                        <input type="hidden" name="version" th:value="${k.version()}">
+                        <div th:replace="~{placeFragments :: linkFields(${k}, ${v.provenance()}, ${kinds}, ${bases})}"></div>
+                        <label>Reason <input type="text" name="reason" maxlength="500"></label>
+                        <button type="submit">Save</button>
+                    </form>
+                    <form th:action="@{/places/{id}/jurisdictions/{l}/withdraw(id=${p.placeId()}, l=${k.linkId()})}" method="post" class="inline">
+                        <input type="hidden" name="version" th:value="${k.version()}">
+                        <label>Reason <input type="text" name="reason" maxlength="500"></label><button type="submit">Withdraw (final)</button></form>
+                </details></td>
+            </tr>
+            </tbody>
+        </table>
+        <p class="muted" th:if="${#lists.size(within) > 1}">In the order of the confirmed dates, those without one last. Links that overlap or contradict each other stand side by side.</p>
+        <form th:if="${canEdit}" th:action="@{/places/{id}(id=${p.placeId()})}" method="get" class="inline">
+            <label>Look up another Place by Name <input type="text" name="find" maxlength="500" th:value="${find}"></label><button type="submit">Look up</button></form>
+        <div th:if="${canEdit and find != null and !#strings.isEmpty(find)}" id="matches">
+            <p class="muted" th:if="${#lists.isEmpty(matches)}">No other Place has that in a documented Name.</p>
+            <ul th:unless="${#lists.isEmpty(matches)}"><li th:each="m : ${matches}"><a th:href="@{/places/{id}(id=${m.place().placeId()})}" th:text="${m.place().label()}">PL00002 Name</a> <span class="muted" th:text="${m.typeLabel()}">County</span><span class="muted" th:unless="${#lists.isEmpty(m.within())}" th:text="' within ' + ${#strings.listJoin(m.within(), '; ')}">within</span></li></ul>
+        </div>
+        <datalist id="places"><option th:each="m : ${matches}" th:value="${m.place().friendlyId()}" th:text="${m.place().label()}">PL00002</option></datalist>
+        <details th:if="${canEdit}" th:open="${!#lists.isEmpty(matches)}"><summary>Add a jurisdiction</summary>
+            <p class="muted">A change of county is another link. The Place stays the same, and the earlier link stays.</p>
+            <form th:action="@{/places/{id}/jurisdictions(id=${p.placeId()})}" method="post" class="form">
+                <label>This Place lay within <input type="text" name="other" list="places" maxlength="20" placeholder="PL00002" required></label>
+                <div th:replace="~{placeFragments :: linkFields(${null}, ${null}, ${kinds}, ${bases})}"></div>
+                <button type="submit">Add jurisdiction</button>
+            </form>
+        </details>
+    </section>
+
+    <section id="contains" th:unless="${#lists.isEmpty(contains)}">
+        <h2>Places that lay within it</h2>
+        <table class="list">
+            <thead><tr><th>Place</th><th>Kind</th><th>Time</th></tr></thead>
+            <tbody>
+            <tr th:each="l : ${contains}" th:with="v=${l.view()}, k=${l.view().link()}">
+                <td><a th:href="@{/places/{id}(id=${v.other().placeId()})}" th:text="${v.other().label()}">PL00010</a> <strong th:if="${k.withdrawn()}">(withdrawn)</strong></td>
+                <td><span th:replace="~{placeFragments :: kind(${k})}"></span></td>
+                <td><span th:replace="~{placeFragments :: period(${l.from()}, ${l.to()}, false)}"></span></td>
+            </tr>
+            </tbody>
+        </table>
+    </section>
+
+    <section>
+        <h2>About the Place</h2>
+        <p class="muted" th:if="${p.approximateLocation() == null and p.coordinates() == null and p.note() == null}">Nothing else recorded.</p>
+        <dl class="facts">
+            <dt th:if="${p.approximateLocation() != null}">Approximate location</dt><dd th:if="${p.approximateLocation() != null}" th:text="${p.approximateLocation()}">near</dd>
+            <dt th:if="${p.coordinates() != null}">Latitude, longitude</dt><dd th:if="${p.coordinates() != null}"><span th:text="${p.coordinates()}">39.1, -78.2</span> <span class="muted" th:if="${p.precisionNote() != null}" th:text="'(' + ${p.precisionNote()} + ')'">(within a mile)</span></dd>
+            <dt th:if="${p.note() != null}">Note</dt><dd th:if="${p.note() != null}" th:text="${p.note()}">note</dd></dl>
+        <details th:if="${canEdit}"><summary>Correct</summary>
+            <form th:action="@{/places/{id}(id=${p.placeId()})}" method="post" class="form">
+                <input type="hidden" name="version" th:value="${p.version()}">
+                <div th:replace="~{placeFragments :: placeFields(${p}, ${type}, ${activeTypes})}"></div>
+                <label>Reason <input type="text" name="reason" maxlength="500"></label>
+                <button type="submit">Save</button>
+            </form>
+        </details>
+    </section>
+
+    <section th:if="${canLifecycle}">
+        <form th:action="@{/places/{id}/{a}(id=${p.placeId()}, a=${p.deleted() ? 'restore' : 'delete'})}" method="post" class="inline">
+            <input type="hidden" name="version" th:value="${p.version()}">
+            <label>Reason <input type="text" name="reason" maxlength="500"></label>
+            <button type="submit" th:text="${p.deleted() ? 'Restore Place' : 'Delete Place (can be restored)'}">Delete</button>
+        </form>
+    </section>
+    <section th:replace="~{fragments :: history(${history})}"></section>
+</main>
+</body>
+</html>

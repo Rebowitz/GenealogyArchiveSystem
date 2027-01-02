@@ -78,7 +78,7 @@ class C13ExitEvidenceIT {
         assertThatThrownBy(() -> h.reopen()).isInstanceOf(MaintenanceRefused.class).hasMessageContaining("synthetic executable 2");
         h.host.executable = "synthetic executable 1";
         assertThatThrownBy(() -> h.reopen(C13Harness.PRODUCT, C13Harness.CONTROL, C13Harness.LATER)).isInstanceOf(MaintenanceRefused.class)
-                .hasMessageContaining("0028");
+                .hasMessageContaining("0029");
         String host = h.host.hostId;
         h.host.hostId = "another host";
         assertThatThrownBy(() -> h.reopen()).isInstanceOf(MaintenanceRefused.class);
@@ -150,7 +150,7 @@ class C13ExitEvidenceIT {
         assertThat(ready.attemptId()).isEqualTo(completed.attemptId());
         assertThat(ready.before()).containsEntry("mode", "OFFLINE").doesNotContainKey("ready_report_digest");
         assertThat(ready.after()).containsEntry("mode", "READY").containsEntry("ready_report_digest", ready.receipt().get("ready_report_digest"));
-        assertThat(ready.target()).containsEntry("executable", "synthetic executable 1").containsEntry("schema", "0027").containsKeys("migrations", "database");
+        assertThat(ready.target()).containsEntry("executable", "synthetic executable 1").containsEntry("schema", "0028").containsKeys("migrations", "database");
         assertThat(h.host.reports.get(ready.receipt().get("ready_report_digest"))).contains(ready.target().get("migrations"));
         assertThat(noted.get("ENTER_OFFLINE").before()).containsEntry("mode", "READY");
     }

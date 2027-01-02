@@ -88,7 +88,7 @@ The catalog has 7 functions that write or lock other rows. All other triggers on
 | OT-3 | `FOR UPDATE SKIP LOCKED` (jobs) | Never waits. A job is inserted in the transaction that requests it; the table has no foreign key and no key but its new UUID |
 | OT-4 | Cascading actions, rules, exclusion constraints, partitions | None in the catalog |
 | OT-5 | Advisory locks | Explicit; C3, C4 and contract §4. The ordinary destruction intent takes them by trying, for two seconds, before any row |
-| OT-6 | Development control schema (test resource V0026; V0027 since WP2) | No foreign key. Its unique keys and the `installation_state` row are locked at L0, before every row above (C1, C12). Not in the product |
+| OT-6 | Development control schema (test resource V0026; V0027 since WP2, V0028 since WP3) | No foreign key. Its unique keys and the `installation_state` row are locked at L0, before every row above (C1, C12). Not in the product |
 
 ## 4. Relationships that rest on more than the order
 

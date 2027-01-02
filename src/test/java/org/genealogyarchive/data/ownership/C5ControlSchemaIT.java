@@ -123,7 +123,7 @@ class C5ControlSchemaIT {
         assertThat(sql.sql("""
                 SELECT count(DISTINCT x) FROM (SELECT xmin::text AS x FROM gas.installation_state
                     UNION ALL SELECT xmin::text FROM gas.maintenance_receipt
-                    UNION ALL SELECT xmin::text FROM gas.flyway_schema_history WHERE version = '0027') w
+                    UNION ALL SELECT xmin::text FROM gas.flyway_schema_history WHERE version = '0028') w
                 """).query(Long.class).single()).isEqualTo(1);
     }
 
@@ -144,7 +144,7 @@ class C5ControlSchemaIT {
             assertThat(rows(archive)).isEqualTo(before);
             assertThat(history(archive)).hasSize(chain.size() + 1).startsWith(chain.toArray(String[]::new));
             assertThat(only(archive, "maintenance_receipt")).containsEntry("archive_state", "LEGACY_INITIALIZED")
-                    .containsEntry("archive_id", archiveId).containsEntry("start_version", "0026");
+                    .containsEntry("archive_id", archiveId).containsEntry("start_version", "0027");
             assertThat(archive.sql("SELECT count(*) FROM gas.file_operation WHERE num_nonnulls(" + TOKEN_COLUMNS.replace(' ', ',')
                     + ") > 0").query(Long.class).single()).as("no inherited operation gets an owner").isZero();
             assertOneTransaction(archive);
@@ -174,7 +174,7 @@ class C5ControlSchemaIT {
             "gas_archive_state         | LEGACY_INITIALIZED", "gas_archive_state         | UNKNOWN", "gas_archive_state | ''",
             "gas_archive_id            | 01234567-89ab-7def-8123-456789abcdef",
             "gas_database_identity     | another@1", "gas_database_identity     | ''",
-            "gas_start_version         | 0024x", "gas_start_version         | 0027", "gas_start_version | ''",
+            "gas_start_version         | 0024x", "gas_start_version         | 0028", "gas_start_version | ''",
             "gas_operator              | ''", "gas_freeze_statement      | ' '", "gas_exclusion_statement | ''",
             "gas_checkpoint_statement  | ''"})
     void c5_refusal_anInvalidOrContradictorySeedLeavesTheDatabaseAsItWas(String name, String value) {
@@ -217,7 +217,7 @@ class C5ControlSchemaIT {
     @Test
     void c5_refusal_withoutItsHistoryRowNothingOfTheMigrationRemains() {
         new SchemaMigrator(ds).migrate();
-        sql.sql("ALTER TABLE gas.flyway_schema_history ADD CONSTRAINT test_no_0027 CHECK (version <> '0027')").update();
+        sql.sql("ALTER TABLE gas.flyway_schema_history ADD CONSTRAINT test_no_0028 CHECK (version <> '0028')").update();
         assertRefusedWithoutTrace(() -> CandidateControlMigration.flyway(ds, seed()).migrate());
         assertThat(sql.sql("SELECT to_regclass('gas.maintenance_receipt') IS NULL").query(Boolean.class).single()).isTrue();
     }
@@ -238,7 +238,7 @@ class C5ControlSchemaIT {
     void c5_isolation_theProductMigratorCannotApplyTheCandidate() {
         SchemaMigrator product = new SchemaMigrator(ds);
         product.migrate();
-        assertThat(product.status().currentVersion()).isEqualTo("0026");
+        assertThat(product.status().currentVersion()).isEqualTo("0027");
         assertRefusedWithoutTrace(() ->
                 new SchemaMigrator(ds, SchemaMigrator.DEFAULT_LOCATION, CandidateControlMigration.LOCATION).migrate());
     }
@@ -301,16 +301,16 @@ class C5ControlSchemaIT {
     /** Every field that is not the same for all kinds, with a value valid in itself. */
     private static final Map<String, String> FIELDS = fields("old_mode", "'READY'", "new_mode", "'OFFLINE'",
             "old_attempt_id", "gen_random_uuid()", "old_installation_id", "'i1'", "old_host_id", "'h1'",
-            "new_installation_id", "'i2'", "new_host_id", "'h2'", "ready_report_digest", "sha256('r')", "start_version", "'0026'",
-            "final_version", "'0027'", "reconciled", "false", "archive_state", "'PRISTINE'", "archive_id", "gen_random_uuid()");
+            "new_installation_id", "'i2'", "new_host_id", "'h2'", "ready_report_digest", "sha256('r')", "start_version", "'0027'",
+            "final_version", "'0028'", "reconciled", "false", "archive_state", "'PRISTINE'", "archive_id", "gen_random_uuid()");
     /** Per kind: the required fields, and for the statements which of them are required. */
     private static final Map<String, Map<String, String>> KINDS = Map.of(
-            "SEED", fields("new_mode", "'OFFLINE'", "new_installation_id", "'i2'", "new_host_id", "'h2'", "start_version", "'0026'",
-                    "final_version", "'0027'", "archive_state", "'LEGACY_INITIALIZED'", "archive_id", "gen_random_uuid()",
+            "SEED", fields("new_mode", "'OFFLINE'", "new_installation_id", "'i2'", "new_host_id", "'h2'", "start_version", "'0027'",
+                    "final_version", "'0028'", "archive_state", "'LEGACY_INITIALIZED'", "archive_id", "gen_random_uuid()",
                     "freeze_statement", "'f'", "exclusion_statement", "'e'", "checkpoint_statement", "'c'"),
             "ENTER_OFFLINE", fields("old_mode", "'READY'", "new_mode", "'OFFLINE'", "old_attempt_id", "gen_random_uuid()",
                     "archive_id", "gen_random_uuid()", "freeze_statement", "'f'", "exclusion_statement", "'e'"),
-            "MIGRATED", fields("start_version", "'0026'", "final_version", "'0027'", "reconciled", "false",
+            "MIGRATED", fields("start_version", "'0027'", "final_version", "'0028'", "reconciled", "false",
                     "checkpoint_statement", "'c'"),
             "ARCHIVE_INITIALIZED", fields("archive_id", "gen_random_uuid()", "new_installation_id", "'i2'", "new_host_id", "'h2'"),
             "REBIND", fields("old_installation_id", "'i1'", "old_host_id", "'h1'", "new_installation_id", "'i2'", "new_host_id", "'h2'",
@@ -367,7 +367,7 @@ class C5ControlSchemaIT {
         Map<String, String> migrated = KINDS.get("MIGRATED");
         Map<String, String> rebind = KINDS.get("REBIND");
         sql.sql(receipt("MIGRATED", migrated, ATTEMPT)).update();
-        sql.sql(receipt("MIGRATED", with(migrated, "final_version", "'0028'"), ATTEMPT)).update();
+        sql.sql(receipt("MIGRATED", with(migrated, "final_version", "'0029'"), ATTEMPT)).update();
         assertRefused(receipt("MIGRATED", with(migrated, "reconciled", "true"), ATTEMPT));
         sql.sql(receipt("REBIND", rebind, ATTEMPT)).update();
         sql.sql(receipt("REBIND", with(rebind, "new_host_id", "'h3'"), ATTEMPT)).update();

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--/* p: Place or null; type: its PlaceType or null */-->
+<div th:fragment="placeFields(p, type, types)" class="form">
+    <label>Kind of Place
+        <select name="placeType">
+            <option value="">(not stated)</option>
+            <option th:if="${type != null}" th:value="${type?.code()}" th:text="${type?.label()}" selected>current</option>
+            <option th:each="t : ${types}" th:if="${type == null or t.code() != type.code()}" th:value="${t.code()}" th:text="${t.label()}">County</option>
+        </select></label>
+    <label>Approximate location, in words <textarea name="approximateLocation" maxlength="1000" placeholder="on the creek, about 3 miles above the mill" th:text="${p?.approximateLocation()}"></textarea></label>
+    <label>Latitude, in degrees (south is negative) <input type="text" name="latitude" maxlength="14" inputmode="decimal" th:value="${p?.latitude()?.toPlainString()}"></label>
+    <label>Longitude, in degrees (west is negative) <input type="text" name="longitude" maxlength="14" inputmode="decimal" th:value="${p?.longitude()?.toPlainString()}"></label>
+    <label>How exact the coordinates are <input type="text" name="precisionNote" maxlength="500" th:value="${p?.precisionNote()}"></label>
+    <label>Note about the Place, with its source <textarea name="note" maxlength="8000" th:text="${p?.note()}"></textarea></label>
+</div>
+
+<!--/* v: PlaceService.NameView or null */-->
+<div th:fragment="nameFields(v, types, labels, required)" class="form" th:with="n=${v?.name()}">
+    <label>Name as written <input type="text" name="nameAsWritten" maxlength="500" th:value="${n?.nameAsWritten()}" th:required="${required}"></label>
+    <label>Kind of Name
+        <select name="nameType">
+            <option value="">(not stated)</option>
+            <option th:if="${n != null and n.nameType() != null}" th:value="${n?.nameType()}" th:text="${labels == null ? '' : labels[n.nameType()]}" selected>current</option>
+            <option th:each="t : ${types}" th:if="${n == null or t.code() != n.nameType()}" th:value="${t.code()}" th:text="${t.label()}">Historical</option>
+        </select></label>
+    <details th:open="${n != null}"><summary>Dates and where the Name was found (optional)</summary>
+        <div class="form">
+            <label>Used from, as written <input type="text" name="validFrom" maxlength="500" th:value="${n?.validFrom()?.expression()}" placeholder="abt 1785"></label>
+            <label>Used until, as written <input type="text" name="validTo" maxlength="500" th:value="${n?.validTo()?.expression()}"></label>
+            <div th:replace="~{peopleFragments :: provenanceFields(${v?.provenance()}, 'nameNote')}"></div>
+        </div>
+    </details>
+</div>
+
+<!--/* l: JurisdictionLink or null; x: its ProvenanceView or null */-->
+<div th:fragment="linkFields(l, x, kinds, bases)" class="form">
+    <label>Kind of jurisdiction
+        <select name="kind" required><option th:each="k : ${kinds}" th:value="${k.name()}" th:text="${#strings.toLowerCase(k.name())}" th:selected="${l != null and l.kind() == k}">civil</option></select></label>
+    <label>How it stood
+        <select name="basis"><option th:each="b : ${bases}" th:value="${b.name()}" th:text="${b.name() == 'UNKNOWN' ? 'not known' : #strings.toLowerCase(b.name())}" th:selected="${l == null ? b.name() == 'UNKNOWN' : l.basis() == b}">recognised</option></select></label>
+    <label>From, as written <input type="text" name="validFrom" maxlength="500" th:value="${l?.validFrom()?.expression()}" placeholder="1838"></label>
+    <label>Until, as written <input type="text" name="validTo" maxlength="500" th:value="${l?.validTo()?.expression()}"></label>
+    <div th:replace="~{peopleFragments :: provenanceFields(${x}, 'note')}"></div>
+</div>
+
+<!--/* The kind, and the basis if it is known */-->
+<span th:fragment="kind(l)"><span th:text="${#strings.toLowerCase(l.kind().name())}">civil</span><span th:unless="${l.basis().name() == 'UNKNOWN'}" th:text="', ' + ${#strings.toLowerCase(l.basis().name())}">, disputed</span></span>
+
+<!--/* from, to: DateView or null */-->
+<span th:fragment="period(from, to, canEdit)"><span th:if="${from != null}">from <span th:replace="~{peopleFragments :: date(${from}, ${canEdit})}"></span></span>
+    <span th:if="${to != null}">until <span th:replace="~{peopleFragments :: date(${to}, ${canEdit})}"></span></span></span>
+</body>
+</html>

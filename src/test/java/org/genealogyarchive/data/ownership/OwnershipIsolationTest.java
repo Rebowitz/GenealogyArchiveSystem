@@ -35,7 +35,7 @@ class OwnershipIsolationTest {
             List<Path> files = files(root);
             assertThat(files).as("only the product migration directory").allMatch(f -> f.getParent().equals(root.resolve("migration")));
             assertThat(files.stream().map(f -> f.getFileName().toString().substring(0, 5)).sorted())
-                    .as("V0001 to V0026 exactly").isEqualTo(IntStream.rangeClosed(1, 26).mapToObj("V%04d"::formatted).toList());
+                    .as("V0001 to V0027 exactly").isEqualTo(IntStream.rangeClosed(1, 27).mapToObj("V%04d"::formatted).toList());
             for (Path f : files) {
                 assertThat(Files.readString(f, StandardCharsets.UTF_8)).as(f.toString()).doesNotContain(DEVELOPMENT_NAMES);
             }
@@ -49,7 +49,14 @@ class OwnershipIsolationTest {
         Path ownership = MAIN.resolve("java/org/genealogyarchive/data/ownership");
         for (Path f : files(MAIN)) {
             String text = Files.readString(f, StandardCharsets.ISO_8859_1);
-            assertThat(text).as(f.toString()).doesNotContain("db/architecture-c", "V9200", "V0027");
+            if (f.endsWith("db/migration/V0026__people.sql")) {
+                // This applied migration, whose bytes stay, gives the plan's number of the later Mentions migration, in these two comments only.
+                for (String planned : List.of("provenance (V0028, with the\n", "invariant triggers (V0028, WP5).\n")) {
+                    assertThat(text).containsOnlyOnce(planned);
+                    text = text.replace(planned, "");
+                }
+            }
+            assertThat(text).as(f.toString()).doesNotContain("db/architecture-c", "V9200", "V0028");
             if (!f.startsWith(ownership)) {
                 assertThat(text).as(f + " must not name the ownership schema").doesNotContain(DEVELOPMENT_NAMES);
             }

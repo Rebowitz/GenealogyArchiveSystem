@@ -18,27 +18,27 @@ import java.util.OptionalLong;
 import java.util.UUID;
 
 /**
- * Resolves the provenance of Names and relationships. A Record or Citation that the reader may not see is answered as
- * nonexistent when entered, and is left out when shown.
+ * Resolves the provenance of Names, relationships and jurisdiction links, for People and Places alike. A Record or
+ * Citation that the reader may not see is answered as nonexistent when entered, and is left out when shown.
  */
-final class Provenances {
+public final class Provenances {
 
-    private final PeopleContext ctx;
+    private final ArchivalRecordRepository records;
 
-    Provenances(PeopleContext ctx) {
-        this.ctx = ctx;
+    public Provenances(ArchivalRecordRepository records) {
+        this.records = records;
     }
 
     /**
-     * The stored form of {@code input}. Locks the Record (level 1), so it comes before any Person is locked. A present
+     * The stored form of {@code input}. Locks the Record (level 1), so it comes before any Person or Place is locked. A present
      * reference that the actor may not see is kept when nothing is entered in its place: the form could not show it.
      */
-    Provenance resolve(Actor actor, ProvenanceInput input, Provenance current) {
+    public Provenance resolve(Actor actor, ProvenanceInput input, Provenance current) {
         String note = Texts.optional(input.note(), "The note", 2000, true);
         Optional<Citation> cited = Optional.empty();
         if (!blank(input.citation())) {
             OptionalLong number = RecordAccess.friendlyNumber(input.citation(), ArchivalRecordRepository.CITATION_PREFIX);
-            cited = number.isEmpty() ? Optional.empty() : ctx.records().citationByNumber(number.getAsLong());
+            cited = number.isEmpty() ? Optional.empty() : records.citationByNumber(number.getAsLong());
             Citation c = cited.filter(x -> visible(actor, x)).orElseThrow(() -> new NotFoundException("The Citation"));
             if (c.lifecycle() == RecordLifecycle.DELETED && !c.citationId().equals(current.citationId())) {
                 throw new RuleViolationException("The Citation " + c.friendlyId() + " is deleted.");
@@ -47,9 +47,9 @@ final class Provenances {
         UUID recordId = hiddenRecord(actor, current.recordId()) ? current.recordId() : null;
         if (!blank(input.record())) {
             OptionalLong number = RecordAccess.friendlyNumber(input.record(), ArchivalRecordRepository.PREFIX);
-            Optional<ArchivalRecord> named = number.isEmpty() ? Optional.empty() : ctx.records().findByNumber(number.getAsLong());
+            Optional<ArchivalRecord> named = number.isEmpty() ? Optional.empty() : records.findByNumber(number.getAsLong());
             ArchivalRecord r = named.filter(x -> RecordAccess.canSee(actor, x))
-                    .flatMap(x -> ctx.records().lockShared(x.recordId())).filter(x -> RecordAccess.canSee(actor, x))
+                    .flatMap(x -> records.lockShared(x.recordId())).filter(x -> RecordAccess.canSee(actor, x))
                     .orElseThrow(() -> new NotFoundException("The Record"));
             if (r.lifecycle() == RecordLifecycle.DELETED && !r.recordId().equals(current.recordId())) {
                 throw new RuleViolationException("The Record " + r.friendlyId() + " is deleted.");
@@ -74,15 +74,15 @@ final class Provenances {
     }
 
     private Optional<ArchivalRecord> record(Actor actor, UUID id) {
-        return ctx.records().find(id).filter(r -> RecordAccess.canSee(actor, r));
+        return records.find(id).filter(r -> RecordAccess.canSee(actor, r));
     }
 
     private Optional<Citation> citation(Actor actor, UUID id) {
-        return ctx.records().citation(id).filter(c -> visible(actor, c));
+        return records.citation(id).filter(c -> visible(actor, c));
     }
 
     /** What the reader may see of it. */
-    ProvenanceView view(Actor actor, Provenance p) {
+    public ProvenanceView view(Actor actor, Provenance p) {
         return new ProvenanceView(p.recordId() == null ? null : record(actor, p.recordId()).orElse(null),
                 p.citationId() == null ? null : citation(actor, p.citationId()).orElse(null), p.note());
     }
@@ -91,7 +91,7 @@ final class Provenances {
      * For Change History. A Citation is named together with its Record, so that the filter that withholds values naming a
      * restricted Record withholds it too.
      */
-    void changes(List<FieldChange> changes, Provenance before, Provenance after) {
+    public void changes(List<FieldChange> changes, Provenance before, Provenance after) {
         changes.add(FieldChange.of("provenance_record", FieldClass.CORRECTABLE, recordText(before.recordId()), recordText(after.recordId())));
         changes.add(FieldChange.of("provenance_citation", FieldClass.CORRECTABLE, citationText(before.citationId()),
                 citationText(after.citationId())));
@@ -99,14 +99,14 @@ final class Provenances {
     }
 
     private String recordText(UUID id) {
-        return id == null ? null : ctx.records().find(id).orElseThrow().friendlyId();
+        return id == null ? null : records.find(id).orElseThrow().friendlyId();
     }
 
     private String citationText(UUID id) {
         if (id == null) {
             return null;
         }
-        Citation c = ctx.records().citation(id).orElseThrow();
+        Citation c = records.citation(id).orElseThrow();
         return c.friendlyId() + (c.recordId() == null ? "" : " (of " + recordText(c.recordId()) + ")");
     }
 }

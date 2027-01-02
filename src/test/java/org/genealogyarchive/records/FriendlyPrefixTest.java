@@ -51,4 +51,16 @@ class FriendlyPrefixTest {
         }
         assertThat(FileIdentifiers.referencesIn("see RP0001, PL0002 and P00003", "P").friendlyNumbers()).containsExactly(3L);
     }
+
+    /** D4-02: PL (Place) beside P (Person). */
+    @Test
+    void phase4PlacePrefixParsesUnambiguously() {
+        assertThat(new FriendlyId("PL", 12, 5).value()).isEqualTo("PL00012");
+        assertThat(RecordAccess.friendlyNumber(" pl00012 ", "PL")).hasValue(12);
+        assertThat(RecordAccess.friendlyNumber("PL12", "PL")).hasValue(12);
+        for (String other : new String[] {"P00012", "RP0001", "L00012", "PL", "PL-1", "00012", "PLL0001"}) {
+            assertThat(RecordAccess.friendlyNumber(other, "PL")).as(other).isEmpty();
+        }
+        assertThat(FileIdentifiers.referencesIn("see P00001, PL00002 and RP0003", "PL").friendlyNumbers()).containsExactly(2L);
+    }
 }

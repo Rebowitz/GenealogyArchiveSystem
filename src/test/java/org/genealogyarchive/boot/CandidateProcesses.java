@@ -90,6 +90,11 @@ public final class CandidateProcesses {
         }
 
         @Bean
+        org.genealogyarchive.places.PlaceServices placeServices(CoreServices core) {
+            return product.placeServices(core);
+        }
+
+        @Bean
         PreservationServices preservationServices(CoreServices core) {
             return product.preservationServices(core);
         }

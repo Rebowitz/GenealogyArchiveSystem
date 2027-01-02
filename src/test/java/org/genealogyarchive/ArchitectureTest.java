@@ -83,7 +83,7 @@ class ArchitectureTest {
                     BASE + ".files..", BASE + ".platform..", BASE + ".config..", BASE + ".domain..",
                     BASE + ".identity..", BASE + ".access..", BASE + ".history..", BASE + ".archive..",
                     BASE + ".security..", BASE + ".storage..", BASE + ".jobs..", BASE + ".preservation..",
-                    BASE + ".records..", BASE + ".dates..", BASE + ".people..")
+                    BASE + ".records..", BASE + ".dates..", BASE + ".people..", BASE + ".places..")
             .should().dependOnClassesThat().resideInAnyPackage(
                     BASE + ".web..", BASE + ".ops..", BASE + ".boot..", BASE + ".cli..", BASE + ".worker..");
 

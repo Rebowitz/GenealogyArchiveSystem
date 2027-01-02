@@ -70,7 +70,7 @@ class C13MaintenanceIT {
         assertThat(h.host.reports).containsEntry(digest, c.report());
         assertThat(h.sql.sql("SELECT encode(ready_report_digest, 'hex') FROM gas.installation_state").query(String.class).single()).isEqualTo(digest);
         assertThat(h.sql.sql("SELECT archive_state || ' ' || start_version || ' ' || final_version FROM gas.maintenance_receipt WHERE kind = 'SEED'")
-                .query(String.class).single()).isEqualTo("PRISTINE none 0027");
+                .query(String.class).single()).isEqualTo("PRISTINE none 0028");
         assertThat(h.host.calls).containsExactly("freeze", "excludeProducers", "checkpoint", "checkpoint",
                 "commit ARCHIVE_INITIALIZED", "configureExpectedArchive", "commit granting the adopted privileges", "keepReport",
                 "commit READY", "installLaunchArtifacts", "configureRuntimeCredential", "commit opening the runtime role", "unfreeze");
@@ -174,12 +174,12 @@ class C13MaintenanceIT {
                         version = v.getString(1);
                     }
                 }
-                what = h.host.transition.isEmpty() || "0028".equals(version) && h.receipts().stream().noneMatch("MIGRATED"::equals)
+                what = h.host.transition.isEmpty() || "0029".equals(version) && h.receipts().stream().noneMatch("MIGRATED"::equals)
                         && !h.host.transition.startsWith("MIGRATED") ? "migration " + version : h.host.transition.replaceAll(" (of|to) .*", "");
             } catch (SQLException e) {
                 throw new IllegalStateException(e);
             }
-            return !what.startsWith("migration") || Set.of("migration 0010", "migration 0027", "migration 0028").contains(what)
+            return !what.startsWith("migration") || Set.of("migration 0010", "migration 0028", "migration 0029").contains(what)
                     ? faulted.add(what) ? fault : Fault.NONE : Fault.NONE;
         };
 
@@ -192,14 +192,14 @@ class C13MaintenanceIT {
         h.run(new Maintain(), C13Harness.PRODUCT, C13Harness.CONTROL, C13Harness.LATER);
         assertThat(h.receipts().subList(3, 6)).containsExactly("ENTER_OFFLINE", "MIGRATED", "READY");
         assertThat(h.sql.sql("SELECT start_version || ' ' || final_version || ' ' || reconciled FROM gas.maintenance_receipt WHERE kind = 'MIGRATED'")
-                .query(String.class).single()).as("the history was reconciled, not the run's own word").isEqualTo("0027 0028 true");
+                .query(String.class).single()).as("the history was reconciled, not the run's own word").isEqualTo("0028 0029 true");
 
         h.host.hostId = "synthetic-new-host";
         h.run(new Rebind(h.host.installationId, "synthetic-test-host", "former host is off", "restored together"),
                 C13Harness.PRODUCT, C13Harness.CONTROL, C13Harness.LATER);
         assertThat(h.receipts().subList(6, h.receipts().size())).containsExactly("ENTER_OFFLINE", "REBIND", "READY");
 
-        assertThat(faulted).contains("migration 0010", "migration 0027", "migration 0028", "ARCHIVE_INITIALIZED", "READY", "ENTER_OFFLINE", "MIGRATED",
+        assertThat(faulted).contains("migration 0010", "migration 0028", "migration 0029", "ARCHIVE_INITIALIZED", "READY", "ENTER_OFFLINE", "MIGRATED",
                 "REBIND", "granting the adopted privileges", "opening the runtime role", "closing the runtime role");
         assertThat(h.sql.sql("SELECT archive_id FROM gas.archive_instance").query(UUID.class).single()).isEqualTo(archive);
         assertThat(h.sql.sql("SELECT count(*) FROM gas.change_history WHERE object_id = (SELECT archive_id FROM gas.archive_instance)").query(Long.class).single())
@@ -481,7 +481,7 @@ class C13MaintenanceIT {
         h.run(BOOTSTRAP, C13Harness.PRODUCT, C13Harness.CONTROL, C13Harness.LATER);
         assertThat(h.receipts()).containsExactly("SEED", "MIGRATED", "ARCHIVE_INITIALIZED", "READY");
         assertThat(h.sql.sql("SELECT start_version || ' ' || final_version || ' ' || reconciled FROM gas.maintenance_receipt WHERE kind = 'MIGRATED'")
-                .query(String.class).single()).isEqualTo("0027 0028 false");
+                .query(String.class).single()).isEqualTo("0028 0029 false");
         assertThatThrownBy(() -> h.run(new Maintain())).as("an older tool").isInstanceOf(MaintenanceRefused.class).hasMessageContaining("AHEAD");
     }
 
@@ -491,10 +491,10 @@ class C13MaintenanceIT {
         for (Map.Entry<String, String> damage : Map.of(
                 "UPDATE gas.flyway_schema_history SET checksum = checksum + 1 WHERE version = '0007'",
                 "UPDATE gas.flyway_schema_history SET checksum = checksum - 1 WHERE version = '0007'",
-                "UPDATE gas.flyway_schema_history SET version = '0099' WHERE version = '0027'",
-                "UPDATE gas.flyway_schema_history SET version = '0027' WHERE version = '0099'",
-                "UPDATE gas.flyway_schema_history SET success = false WHERE version = '0027'",
-                "UPDATE gas.flyway_schema_history SET success = true WHERE version = '0027'").entrySet()) {
+                "UPDATE gas.flyway_schema_history SET version = '0099' WHERE version = '0028'",
+                "UPDATE gas.flyway_schema_history SET version = '0028' WHERE version = '0099'",
+                "UPDATE gas.flyway_schema_history SET success = false WHERE version = '0028'",
+                "UPDATE gas.flyway_schema_history SET success = true WHERE version = '0028'").entrySet()) {
             h.sql.sql(damage.getKey()).update();
             assertThatThrownBy(() -> h.run(new Maintain())).as(damage.getKey()).isInstanceOf(MaintenanceRefused.class).hasMessageContaining("schema is");
             h.sql.sql(damage.getValue()).update();

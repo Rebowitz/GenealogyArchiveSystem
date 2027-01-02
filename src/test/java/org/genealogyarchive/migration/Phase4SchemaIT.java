@@ -354,6 +354,98 @@ class Phase4SchemaIT {
         assertThat(query("SELECT max(version) FROM gas.flyway_schema_history WHERE success")).containsExactly("0026");
     }
 
+    // ---- WP3: Places (V0027) -----------------------------------------------------------------------
+
+    /** UP-004, UP-006: People and everything before them keep every byte, and no Place comes from a name or a jurisdiction text. */
+    @Test
+    void wp3_aPopulatedDatabaseUpgradesAndNoPlaceIsMadeFromExistingText() throws Exception {
+        SchemaMigrator.upTo(ds, "0023").migrate();
+        seedPhase3();
+        SchemaMigrator.upTo(ds, "0026").migrate();
+        execute("INSERT INTO historical_date (historical_date_id, expression, form, created_at) VALUES ('" + ROW + "', '1838', 'NOT_INTERPRETED', now())");
+        execute("INSERT INTO person (person_id, friendly_number, note, created_at) VALUES ('" + P1 + "', 1, 'of Frederick County, Virginia', now())");
+        execute("INSERT INTO person_name (person_name_id, person_id, name_as_written, valid_from_date_id, sequence_number, created_at)"
+                + " VALUES (gen_random_uuid(), '" + P1 + "', 'Ann of Millbrook', '" + ROW + "', 1, now())");
+        execute("INSERT INTO place_type (code, label, category) VALUES ('TOWN', 'Town', 'LOCALITY')");
+        List<String> accepted = new ArrayList<>(query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'gas'"
+                + " AND table_type = 'BASE TABLE' AND table_name <> 'flyway_schema_history' ORDER BY 1"));
+        Map<String, List<String>> before = snapshot(accepted);
+
+        SchemaMigrator to27 = SchemaMigrator.upTo(ds, "0027");
+        SchemaMigrator.MigrationReport report = to27.migrate();
+        assertThat(report.fromVersion()).isEqualTo("0026");
+        assertThat(report.migrationsApplied()).isEqualTo(1);
+        assertThat(new PostMigrationValidator(ds, to27).validate()).isEmpty();
+
+        Map<String, List<String>> after = snapshot(accepted);
+        List<String> series = new ArrayList<>(after.get("friendly_id_series"));
+        series.removeAll(before.get("friendly_id_series"));
+        assertThat(series).singleElement().asString().startsWith("place|PL|5|friendly_id_seq_place");
+        assertThat(after.get("friendly_id_series")).containsAll(before.get("friendly_id_series"));
+        before.remove("friendly_id_series");
+        after.remove("friendly_id_series");
+        assertThat(after).as("every other accepted table is byte-identical").isEqualTo(before);
+        assertThat(query("SELECT jurisdiction_text FROM gas.source")).containsExactly("County of Frederick");
+        List<String> added = new ArrayList<>(query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'gas' ORDER BY 1"));
+        added.removeAll(accepted);
+        added.remove("flyway_schema_history");
+        assertThat(added).containsExactly("jurisdiction_link", "place", "place_name");
+        for (String t : added) {
+            assertThat(query("SELECT count(*) FROM gas." + t)).as(t).containsExactly("0");
+        }
+        assertThat(query("SELECT cycle FROM pg_sequences WHERE schemaname = 'gas' AND sequencename = 'friendly_id_seq_place'")).containsExactly("f");
+    }
+
+    @Test
+    void wp3_theDatabaseRefusesWhatTheRulesExclude() throws Exception {
+        SchemaMigrator.upTo(ds, "0027").migrate();
+        execute("INSERT INTO place (place_id, friendly_number, created_at) VALUES ('" + P1 + "', 1, now()), ('" + P2 + "', 2, now())");
+        assertThat(query("SELECT DISTINCT place_type, latitude, note, lifecycle FROM gas.place")).as("nothing is required").containsExactly("null|null|null|ACTIVE");
+        execute("INSERT INTO place_name (place_name_id, place_id, name_as_written, sequence_number, created_at) VALUES ('" + ROW + "', '" + P1
+                + "', 'Millbrook', 1, now())");
+        assertThat(failure("UPDATE place SET display_name_id = '" + ROW + "' WHERE place_id = '" + P2 + "'")).contains("place_display_name_is_own");
+        assertThat(failure("UPDATE place SET latitude = 39.1")).contains("place_coordinates_together");
+        assertThat(failure("UPDATE place SET precision_note = 'exact'")).contains("place_precision_of_coordinates");
+        assertThat(failure("UPDATE place SET latitude = 90.1, longitude = 0")).contains("place_latitude_check");
+        assertThat(failure("UPDATE place SET latitude = 0, longitude = 'NaN'")).contains("place_longitude_check");
+        assertThat(failure("UPDATE place SET place_type = 'NOWHERE'")).contains("place_place_type_fkey");
+        assertThat(failure("UPDATE place SET lifecycle = 'MERGED_INTO'")).contains("place_lifecycle_check");
+        assertThat(failure("UPDATE place SET lifecycle = 'DELETED'")).contains("check");
+        assertThat(failure("UPDATE place SET friendly_number = 9 WHERE place_id = '" + P1 + "'")).contains("Immutable");
+        assertThat(failure("UPDATE place_name SET place_id = '" + P2 + "'")).contains("Immutable");
+        assertThat(failure("UPDATE place_name SET name_as_written = ' '")).contains("name_as_written");
+        String link = "INSERT INTO jurisdiction_link (jurisdiction_link_id, place_id, jurisdiction_place_id, jurisdiction_kind, created_at)"
+                + " VALUES (gen_random_uuid(), ";
+        assertThat(failure(link + "'" + P1 + "', '" + P1 + "', 'CIVIL', now())")).contains("jurisdiction_link_not_to_self");
+        assertThat(failure(link + "'" + P1 + "', '" + P2 + "', 'FORMED_FROM', now())")).contains("jurisdiction_kind_check");
+        execute(link + "'" + P1 + "', '" + P2 + "', 'CIVIL', now())");
+        execute(link + "'" + P1 + "', '" + P2 + "', 'CIVIL', now())");
+        execute(link + "'" + P2 + "', '" + P1 + "', 'CIVIL', now())");
+        assertThat(query("SELECT DISTINCT basis, lifecycle FROM gas.jurisdiction_link")).as("equal links and a cycle are stored").containsExactly("UNKNOWN|ACTIVE");
+        assertThat(failure("UPDATE jurisdiction_link SET jurisdiction_place_id = '" + ROW + "' WHERE place_id = '" + P2 + "'")).contains("Immutable");
+        assertThat(failure("UPDATE jurisdiction_link SET lifecycle = 'WITHDRAWN'")).contains("check");
+        execute("UPDATE jurisdiction_link SET lifecycle = 'WITHDRAWN', withdrawn_at = now() WHERE place_id = '" + P2 + "'");
+        assertThat(failure("UPDATE jurisdiction_link SET lifecycle = 'ACTIVE', withdrawn_at = NULL WHERE place_id = '" + P2 + "'")).contains("no longer changes");
+        for (String t : List.of("place", "place_name", "jurisdiction_link")) {
+            assertThat(failure("DELETE FROM " + t)).as(t).contains("cannot be removed");
+            assertThat(failure("TRUNCATE " + t + " CASCADE")).as(t).contains("cannot be removed");
+        }
+    }
+
+    /** ADR-0009: a migration that fails leaves the database as it was, and can be run again. */
+    @Test
+    void wp3_aFailedUpgradeChangesNothing() throws Exception {
+        SchemaMigrator.upTo(ds, "0026").migrate();
+        execute("CREATE TABLE jurisdiction_link (in_the_way integer)");
+        assertThat(catchThrowable(() -> SchemaMigrator.upTo(ds, "0027").migrate())).isNotNull();
+        assertThat(query("SELECT to_regclass('gas.place') IS NULL, to_regclass('gas.place_name') IS NULL, to_regclass('gas.friendly_id_seq_place') IS NULL,"
+                + " (SELECT count(*) FROM gas.friendly_id_series WHERE object_type = 'place')")).containsExactly("t|t|t|0");
+        assertThat(query("SELECT max(version) FROM gas.flyway_schema_history WHERE success")).containsExactly("0026");
+        execute("DROP TABLE jurisdiction_link");
+        SchemaMigrator.upTo(ds, "0027").migrate();
+        assertThat(query("SELECT max(version) FROM gas.flyway_schema_history WHERE success")).containsExactly("0027");
+    }
+
     // ---- helpers ---------------------------------------------------------------------------------
 
     /** points: "p1_year, p1_month, p1_day, p1_modifier"; second: p2_year or NULL; bounds: "earliest, latest". */

@@ -1,8 +1,8 @@
--- V0027 - CANDIDATE first Architecture C control migration (Gate C increment C5, D4-51, OD-5).
+-- V0028 - CANDIDATE first Architecture C control migration (Gate C increment C5, D4-51, OD-5).
 --
 -- DEVELOPMENT ONLY. This file is a test resource. It is not in the product migration corpus
 -- (src/main/resources/db/migration) and must not be copied there before the maintenance entry safeguards of the
--- boundary contract (s.6.4, s.7.1, s.7.4) exist and the owner has released it. Tests apply it, after V0001 to V0026,
+-- boundary contract (s.6.4, s.7.1, s.7.4) exist and the owner has released it. Tests apply it, after V0001 to V0027,
 -- to throwaway databases only. It grants nothing: the runtime and administrative grants await OD-6.
 --
 -- One transaction (contract s.7.5 B-3, s.9.2): the schema, the OFFLINE installation state, the SEED receipt and
@@ -209,7 +209,7 @@ BEGIN
     INSERT INTO maintenance_receipt (receipt_id, attempt_id, kind, new_mode, new_installation_id, new_host_id,
                                      start_version, final_version, archive_state, archive_id, database_identity,
                                      operator_principal, freeze_statement, exclusion_statement, checkpoint_statement)
-    VALUES (receipt, attempt, 'SEED', 'OFFLINE', installation, host, start_from, '0027', archive_class, actual_archive,
+    VALUES (receipt, attempt, 'SEED', 'OFFLINE', installation, host, start_from, '0028', archive_class, actual_archive,
             actual_identity, principal, freeze_text, exclusion_text, check_text);
 END
 $seed$;

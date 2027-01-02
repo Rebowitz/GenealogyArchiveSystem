@@ -22,6 +22,7 @@ public final class VocabularyRepository {
             case CLASSIFICATION -> "gas.record_classification";
             case ROLE_TYPE -> "gas.record_role_type";
             case PERSON_NAME_TYPE -> "gas.person_name_type";
+            case PLACE_NAME_TYPE -> "gas.place_name_type";
         };
     }
 

@@ -131,7 +131,7 @@ class C13ExistingArchiveIT {
                 + " ('installation_state', 'maintenance_receipt') ORDER BY 1").query(String.class).list()) {
             all.put(t, h.sql.sql(("SELECT coalesce(md5(string_agg(r, '|' ORDER BY r)), '') FROM (SELECT (to_jsonb(t) - 'effect_owner_instance' - 'effect_owner_host'"
                     + " - 'effect_owner_pid' - 'effect_owner_started_at' - 'effect_owner_process_id' - 'effect_interval_id')::text AS r FROM gas.%s t %s) x")
-                    .formatted(t, t.equals("flyway_schema_history") ? "WHERE version <> '0027'" : "")).query(String.class).single());
+                    .formatted(t, t.equals("flyway_schema_history") ? "WHERE version <> '0028'" : "")).query(String.class).single());
         }
         return all;
     }
