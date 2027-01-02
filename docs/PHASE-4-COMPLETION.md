@@ -671,3 +671,59 @@ On the Assignment 111 independent review. Findings, responses and the tests for 
    conclude from the refusal that something stands in the way of the pair; removing that signal belongs to WP5. The other limits stand.
 7. **Unresolved specification questions.** None.
 8. **Deviations.** None. Choice: an Editor cannot decide about a pair that has a hidden decision, not even with a rationale; an Administrator can.
+
+## WP3: Places (2027-01-01, D4-46 Assignment 114)
+
+Released for development by Assignment 114, against disposable databases only. **Not accepted**: independent review and the owner's disposition are pending.
+
+| | |
+|---|---|
+| Start | `4cac6501b1b12be853410a952966dfa4ebf86896`; accepted WP2 executable `eeac1ba2235105b4fd03d08fe866ab73f533ae3a` |
+| Executable | `61af12e16521281500ddd387f932feaeb0209c47` on `phase-4` |
+
+1. **Implemented** (plan §4.3, §5, §7 items 4, 7 and 8 as far as they concern Places; ADR-0012 §4; clarifications §1).
+   - Places with a permanent number `PL…`, optional type, approximate location in words, optional coordinates with a note on their precision, and a note. A Place needs nothing, not even a Name or a type.
+   - Names, as many as documented, each with type, dates and provenance. The preferred Name is a row, as for People (111-01); choosing one changes no Name.
+   - Jurisdiction links: a Place lies within another, by kind and basis, for a time, with provenance. A change of county is another link. Overlapping, disputed and contradictory links stand side by side. Links are
+     corrected or withdrawn, never removed.
+   - Cycles whose periods may overlap are shown on the pages of their Places, with the periods. They are never stored and refuse nothing. A date that is missing, unread, approximate, uncertain or read from earlier
+     wording leaves an overlap possible. The search ends at 20 cycles or 20,000 steps and then says so.
+   - Pages: Places list with search by any Name and by group, Place, date (shared with People), and the two vocabularies for Administrators.
+2. **Schema and migrations.** V0027 adds `place`, `place_name`, `jurisdiction_link`, the sequence and series of Place numbers, and their constraints and triggers. V0001 to V0026 are unchanged, checked by their digests.
+   The isolated control migration is now V0028 (provisional), the synthetic later migration V0029; neither is in the product. V0028 stays the plan's number of the Mentions migration.
+3. **Files and storage.** Not affected.
+4. **Acceptance tests** (76 new, listed by name in `scripts/ci/added-tests.txt`; `accepted-tests.txt` now holds the 2,205 accepted ones).
+
+   | Requirement | Tests |
+   |---|---|
+   | L-001, L-002, L-004; A-001 to A-003, A-010; D4-18 to D4-21, D4-30 | `PlaceIT`, `JurisdictionCyclesIT` |
+   | Prohibited inference, items 15 and 19; D4-19 | `PlacesProhibitedInferenceIT`: every row and history entry an action adds is counted |
+   | HD-7 and item 18, persisted parts for Places | `PlacesDatesIT`, `PlacesProhibitedInferenceIT.item18_…`, `PlacesWebIT` |
+   | SEC-002, SEC-003, SEC-005, SEC-007, SEC-008 for Places | `PlacesAuthorizationIT`, `PlaceIT`, `PlacesWebIT` |
+   | Lock order LO-1 (W13) and concurrent writers | `PlacesLockOrderIT` |
+   | Upgrade, constraints, failed migration | `Phase4SchemaIT` (`wp3_…`) |
+   | Interfaces | `PlacesWebIT` |
+   | Future privileges | `PlacesPrivilegesIT`, `AdoptedGrantsTest` |
+
+   **Changed expectations of accepted tests.** Names and purposes are unchanged.
+   - Tests that name the control migration, the synthetic migration or the product's last version use the new numbers.
+   - `ArchitectureTest` knows the new package. `AdoptedGrantsTest` expects exactly the proposals for People and Places to be missing from the adopted allocation.
+   - `OwnershipIsolationTest.c4_15_noProductFileCarriesOrNamesTheDevelopmentSchema` forbids the number of the control migration in every product file. That number, now V0028, already stands in two comments of the applied
+     migration V0026, as the plan's number for Mentions. The test allows exactly these two comments in this file, once each, and nothing else.
+5. **Results.** CI run `53253860526`, attempt 1: success in all eight jobs and in **Complete regression**. In each of the four environments 2,281 tests: 822 unit, 1,459 integration; 0 failures, 0 skipped. All 2,205
+   accepted tests ran in each, and the 76 new ones, checked by name. Product 1,562, candidate 719. Smoke and installed-service tests passed on both systems and both PostgreSQL versions. Longest job 47 minutes.
+   An earlier run, `53250891969` (`14a2a41`), failed in `C13ExistingArchiveIT.c13_30_…`: one version number was missed in the renumbering. The executable corrects it; that change is in the test only.
+   Local, Windows 10: the Places suites and the suites that hold version numbers passed; the full suite was not run locally.
+6. **Known limitations.**
+   - "Mentioned in" on a Place's page, L-003 and a Name's reference to a Mention belong to WP4.
+   - A Citation marked deleted at the same moment as it is named stays named, as in WP2.
+   - Free text (notes, reasons, descriptions) is not searched for what restricted Records contain; WP5, as for People.
+   - Cycles are shown only on the pages of the Places that take part, and not at the moment of saving.
+   - With a separate runtime role, Places needs privileges that OD-6 does not contain: `PHASE-4-WP3-LOCKS-AND-PRIVILEGES.md`, a proposal to be decided together with that for People.
+   - GAS-P4-005 applies: a build older than V0027 must not run against a newer schema.
+7. **Unresolved specification questions.** None that blocks WP3.
+8. **Deviations.** None from the specification. Choices made in WP3:
+   - The two Places of a link do not change; a wrong link is withdrawn, which is final, and entered again.
+   - Coordinates are decimal degrees, both or neither, with the digits as entered. A note on precision needs coordinates; a location without them is described in words.
+   - Changes of a Name stand in its Place's history; a link has its own, shown on the page of the Place that lies within the other.
+   - Dates and provenance of People and Places use the same code; for this, two classes of the People package became public. Their behaviour is unchanged.
