@@ -2116,6 +2116,20 @@ migration in the ordinary product; access to a real archive; automatic reclaim; 
 
 ---
 
+## Owner release (2027-01-02, D4-46 Assignment 116): bounded WP3 correction of 115-01, 115-02 and 115-03
+
+The owner accepted Assignment 115 as completed independent review work and retained its verdict, **CORRECTIONS REQUIRED**. Findings and responses: [`PHASE-4-WP3-CORRECTIONS.md`](PHASE-4-WP3-CORRECTIONS.md).
+
+**Released:** one correction of 115-01 (restricted provenance), 115-02 (truthful reporting of cycles) and 115-03 (exact isolation exception) with their direct dependencies; their tests; documentation; publication on
+`phase-4` with ordinary CI. **Review plan (EDI §10A.1):** one focused independent confirmation of the three findings.
+
+**Not released:** WP4 or later work; changes of product or control migrations; broader restriction work; changes of OD-6; reopening WP1, WP2 or C1 to C14; integration or activation of Architecture C; access to a real
+archive; formal Gate B execution; operational qualification; expenditure; a comprehensive WP3 review or a further correction cycle.
+
+**Holds:** unchanged from Assignment 114. WP3: NOT ACCEPTED. 115-01, 115-02 and 115-03: OPEN until independent confirmation and owner disposition.
+
+---
+
 ## Decision trail (preserved; superseded where the approved record differs)
 
 

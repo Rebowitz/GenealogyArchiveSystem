@@ -381,7 +381,7 @@ class PlaceIT {
         f.links().create(f.editor, p.placeId(), q.placeId(), civil(JurisdictionBasis.DISPUTED, "1830", "1810", "the other deed"));
         List<JurisdictionLink> links = f.within(p);
         assertThat(links).hasSize(2);
-        assertThat(links.get(0).provenance().recordId()).isEqualTo(deed.recordId());
+        assertThat(f.stored(links.get(0)).recordId()).isEqualTo(deed.recordId());
         assertThat(links.get(1).validTo().expression()).as("no date is held against another").isEqualTo("1810");
     }
 

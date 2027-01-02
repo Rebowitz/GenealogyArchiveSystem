@@ -3,9 +3,11 @@ package org.genealogyarchive.places;
 import org.genealogyarchive.access.AccessPolicy;
 import org.genealogyarchive.access.Actor;
 import org.genealogyarchive.access.Permission;
+import org.genealogyarchive.data.JurisdictionLinkRepository.StoredLink;
 import org.genealogyarchive.data.PlaceRepository;
 import org.genealogyarchive.data.PlaceRepository.NameFields;
 import org.genealogyarchive.data.PlaceRepository.PlaceFields;
+import org.genealogyarchive.data.PlaceRepository.StoredName;
 import org.genealogyarchive.dates.DateInterpretation;
 import org.genealogyarchive.dates.InterpretationOrigin;
 import org.genealogyarchive.dates.StoredHistoricalDate;
@@ -49,7 +51,8 @@ import java.util.stream.Collectors;
  * Place's Change History in the same transaction.
  *
  * <p>Places have no restriction (D4-16). What can be confidential about them is where something was found: a restricted
- * Record or its Citation is absent for those who may not see it, as for People.
+ * Record or its Citation is absent for those who may not see it, and they cannot replace it. The stored references leave this
+ * class only as a {@link ProvenanceView}.
  *
  * <p>Locks (W13, as W8 and W9 for Persons): the Record named as provenance, then the Place: FOR UPDATE when its own row can
  * change, otherwise FOR SHARE.
@@ -128,8 +131,9 @@ public final class PlaceService {
         List<Place> found = ctx.places().list(Texts.optional(name, "The Name to find", 500), category, deleted,
                 Math.max(1, Math.min(limit, 500)));
         List<UUID> ids = found.stream().map(Place::placeId).toList();
-        Map<UUID, List<PlaceName>> names = ctx.places().names(ids, false).stream().collect(Collectors.groupingBy(PlaceName::placeId));
-        Map<UUID, List<JurisdictionLink>> links = ctx.links().ofPlaces(ids).stream().filter(l -> !l.withdrawn())
+        Map<UUID, List<PlaceName>> names = ctx.places().names(ids, false).stream().map(StoredName::name)
+                .collect(Collectors.groupingBy(PlaceName::placeId));
+        Map<UUID, List<JurisdictionLink>> links = ctx.links().ofPlaces(ids).stream().map(StoredLink::link).filter(l -> !l.withdrawn())
                 .collect(Collectors.groupingBy(JurisdictionLink::placeId));
         Set<UUID> jurisdictions = new HashSet<>();
         links.values().forEach(x -> x.forEach(l -> jurisdictions.add(l.jurisdictionPlaceId())));
@@ -147,8 +151,9 @@ public final class PlaceService {
         Place place = get(actor, placeId);
         Map<String, String> labels = ctx.vocabularies().labels(actor, Vocabulary.PLACE_NAME_TYPE);
         return ctx.places().names(List.of(placeId), AccessPolicy.allows(actor, Permission.EDIT_RECORDS)).stream()
-                .map(n -> new NameView(n, n.placeNameId().equals(place.displayNameId()),
-                        n.nameType() == null ? null : labels.get(n.nameType()), provenances.view(actor, n.provenance()))).toList();
+                .map(s -> new NameView(s.name(), s.name().placeNameId().equals(place.displayNameId()),
+                        s.name().nameType() == null ? null : labels.get(s.name().nameType()), provenances.view(actor, s.provenance())))
+                .toList();
     }
 
     public List<ChangeRecord> history(Actor actor, UUID placeId, HistoryService history) {
@@ -203,7 +208,7 @@ public final class PlaceService {
 
     /** The wording for the reader of the history. Which Name is preferred is decided by its row, in {@link #update}. */
     private FieldChange preferredChange(Place p, UUID nameId) {
-        List<PlaceName> all = ctx.places().names(List.of(p.placeId()), true);
+        List<PlaceName> all = ctx.places().names(List.of(p.placeId()), true).stream().map(StoredName::name).toList();
         return FieldChange.of("preferred_name", FieldClass.CORRECTABLE, described(all, p.displayNameId()), described(all, nameId));
     }
 
@@ -333,7 +338,7 @@ public final class PlaceService {
             NameFields fields = checked(actor, input, null);
             lockSharedActive(placeId);
             return ctx.places().name(insertName(actor, placeId, input, fields, ctx.places().nextNameSequence(placeId), null))
-                    .orElseThrow();
+                    .orElseThrow().name();
         });
     }
 
@@ -341,8 +346,9 @@ public final class PlaceService {
         AccessPolicy.require(actor, Permission.EDIT_RECORDS);
         return ctx.tx().execute(s -> {
             // The Name is read before its Place is locked, because the provenance is locked before both. The versions decide.
-            PlaceName n = name(placeId, nameId);
-            NameFields f = checked(actor, input, n);
+            StoredName stored = stored(placeId, nameId);
+            PlaceName n = stored.name();
+            NameFields f = checked(actor, input, stored);
             lockSharedActive(placeId);
             requireCurrent(n, expectedVersion);
             String from = Dates.expression(input.validFrom(), "The first date");
@@ -352,7 +358,7 @@ public final class PlaceService {
                     FieldChange.of("name_type", FieldClass.CORRECTABLE, n.nameType(), f.nameType())));
             Dates.changes(changes, "valid_from", n.validFrom(), from);
             Dates.changes(changes, "valid_to", n.validTo(), to);
-            provenances.changes(changes, n.provenance(), f.provenance());
+            provenances.changes(changes, stored.provenance(), f.provenance());
             if (changes.stream().noneMatch(FieldChange::changed)) {
                 return n;
             }
@@ -367,14 +373,15 @@ public final class PlaceService {
         AccessPolicy.require(actor, Permission.EDIT_RECORDS);
         return ctx.tx().execute(s -> {
             lockSharedActive(placeId);
-            PlaceName n = name(placeId, nameId);
+            StoredName stored = stored(placeId, nameId);
+            PlaceName n = stored.name();
             requireCurrent(n, expectedVersion);
             StoredHistoricalDate d = which == NameDate.VALID_FROM ? n.validFrom() : n.validTo();
             if (d == null) {
                 throw new NotFoundException("The date");
             }
             FieldChange change = dates.interpret(actor, d, reading, origin, which == NameDate.VALID_FROM ? "valid_from" : "valid_to");
-            updateName(n, new NameFields(n.nameAsWritten(), n.nameType(), id(n.validFrom()), id(n.validTo()), n.provenance()));
+            updateName(n, new NameFields(n.nameAsWritten(), n.nameType(), id(n.validFrom()), id(n.validTo()), stored.provenance()));
             return recorded(actor, n, ChangeKinds.INTERPRETED, List.of(change), null);
         });
     }
@@ -438,7 +445,7 @@ public final class PlaceService {
     private PlaceName recorded(Actor actor, PlaceName n, String kind, List<FieldChange> changes, String reason) {
         ctx.recorder().record(actor, PlaceRepository.OBJECT_TYPE, n.placeId(), kind, changes,
                 n.rowLabel() + (reason == null || reason.isBlank() ? "" : ": " + reason.strip()));
-        return ctx.places().name(n.placeNameId()).orElseThrow();
+        return ctx.places().name(n.placeNameId()).orElseThrow().name();
     }
 
     private void updateName(PlaceName n, NameFields f) {
@@ -448,7 +455,12 @@ public final class PlaceService {
     }
 
     private PlaceName name(UUID placeId, UUID nameId) {
-        return ctx.places().name(nameId).filter(n -> n.placeId().equals(placeId)).orElseThrow(() -> new NotFoundException(NAME));
+        return stored(placeId, nameId).name();
+    }
+
+    private StoredName stored(UUID placeId, UUID nameId) {
+        return ctx.places().name(nameId).filter(s -> s.name().placeId().equals(placeId))
+                .orElseThrow(() -> new NotFoundException(NAME));
     }
 
     private static void requireCurrent(PlaceName n, long expectedVersion) {
@@ -461,10 +473,11 @@ public final class PlaceService {
     }
 
     /** Checks the input and resolves (and locks) its provenance. The dates are left open. */
-    private NameFields checked(Actor actor, NameInput i, PlaceName current) {
+    private NameFields checked(Actor actor, NameInput i, StoredName current) {
         return new NameFields(Texts.required(i.nameAsWritten(), "The Name as written", 500),
-                ctx.vocabularies().requireUsable(Vocabulary.PLACE_NAME_TYPE, i.nameType(), current == null ? null : current.nameType()),
-                null, null, provenances.resolve(actor, i.provenance(), current == null ? Provenance.NONE : current.provenance()));
+                ctx.vocabularies().requireUsable(Vocabulary.PLACE_NAME_TYPE, i.nameType(), current == null ? null : current.name().nameType()),
+                null, null, current == null ? provenances.resolve(actor, i.provenance(), Provenance.NONE)
+                        : provenances.correct(actor, i.provenance(), current.provenance()));
     }
 
     private static NameFields withDates(NameFields f, UUID from, UUID to) {

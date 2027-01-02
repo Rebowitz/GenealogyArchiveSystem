@@ -217,6 +217,31 @@ class PlacesLockOrderIT {
         assertThat(f.places().list(f.admin, "half made", null, true, 50)).isEmpty();
     }
 
+    /**
+     * Finding 115-01: what is withheld is judged on the state that is changed. Here the correction waits while the link gets a
+     * restricted source; it carries the number of the version that this makes, as only a guess could.
+     */
+    @Test
+    void aSourceThatIsWithheldMeanwhileIsNotErased() throws Exception {
+        ArchivalRecord hidden = f.people.record(Restriction.RESTRICTED);
+        Place a = f.place("Sourced Meanwhile");
+        Place b = f.place("Sourced Above");
+        JurisdictionLink l = f.link(a, b);
+        Connection naming = hold("SELECT 1 FROM gas.place WHERE place_id IN (:1, :2) FOR UPDATE", a.placeId(), b.placeId());
+        var correction = async(() -> f.links().correct(f.editor, l.linkId(), l.version() + 1, new Details(JurisdictionKind.OTHER, null, null, null,
+                ProvenanceInput.NONE), null));
+        awaitWaitersOn(pid(naming), 1);
+        try (PreparedStatement ps = naming.prepareStatement("UPDATE gas.jurisdiction_link SET record_id = ?, row_version = row_version + 1"
+                + " WHERE jurisdiction_link_id = ?")) {
+            ps.setObject(1, hidden.recordId());
+            ps.setObject(2, l.linkId());
+            assertThat(ps.executeUpdate()).isEqualTo(1);
+        }
+        naming.commit();
+        assertThat(outcome(correction)).isInstanceOf(ConflictException.class);
+        assertThat(f.stored(l).recordId()).isEqualTo(hidden.recordId());
+    }
+
     /** SEC-008: two researchers change one link, or one Place, at the same moment; the second is told. */
     @Test
     void twoChangesOfOneRowHaveOneWinner() throws Exception {

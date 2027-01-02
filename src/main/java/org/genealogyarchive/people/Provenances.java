@@ -1,6 +1,8 @@
 package org.genealogyarchive.people;
 
+import org.genealogyarchive.access.AccessDeniedException;
 import org.genealogyarchive.access.Actor;
+import org.genealogyarchive.access.Permission;
 import org.genealogyarchive.data.ArchivalRecordRepository;
 import org.genealogyarchive.history.FieldChange;
 import org.genealogyarchive.history.FieldClass;
@@ -31,7 +33,8 @@ public final class Provenances {
 
     /**
      * The stored form of {@code input}. Locks the Record (level 1), so it comes before any Person or Place is locked. A present
-     * reference that the actor may not see is kept when nothing is entered in its place: the form could not show it.
+     * reference that the actor may not see is kept when nothing is entered in its place: the form could not show it. An entry
+     * in its place replaces it here; corrections of Places go through {@link #correct}, which refuses that.
      */
     public Provenance resolve(Actor actor, ProvenanceInput input, Provenance current) {
         String note = Texts.optional(input.note(), "The note", 2000, true);
@@ -59,6 +62,22 @@ public final class Provenances {
         UUID citationId = cited.map(Citation::citationId)
                 .orElse(current.citationId() != null && citation(actor, current.citationId()).isEmpty() ? current.citationId() : null);
         return new Provenance(recordId, citationId, note);
+    }
+
+    /**
+     * As {@link #resolve}, but a reference that the actor may not see is never replaced (finding 115-01). Any entry in its place
+     * gets the general refusal before anything is looked up, so that the answer is the same whatever was entered. The Record
+     * and the Citation are judged one by one: each can be corrected while the other is withheld and stays.
+     */
+    public Provenance correct(Actor actor, ProvenanceInput input, Provenance current) {
+        boolean recordWithheld = hiddenRecord(actor, current.recordId());
+        boolean citationWithheld = current.citationId() != null && citation(actor, current.citationId()).isEmpty();
+        if (recordWithheld && !blank(input.record()) || citationWithheld && !blank(input.citation())) {
+            throw new AccessDeniedException(Permission.VIEW_RESTRICTED_RECORDS);
+        }
+        Provenance p = resolve(actor, input, current);
+        return new Provenance(recordWithheld ? current.recordId() : p.recordId(),
+                citationWithheld ? current.citationId() : p.citationId(), p.note());
     }
 
     private static boolean blank(String s) {

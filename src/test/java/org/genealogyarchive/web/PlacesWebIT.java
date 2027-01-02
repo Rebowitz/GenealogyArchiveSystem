@@ -5,6 +5,7 @@ import org.genealogyarchive.config.InstallationConfig;
 import org.genealogyarchive.config.InstallationConfig.FileSettings;
 import org.genealogyarchive.dates.DateInterpretation;
 import org.genealogyarchive.dates.InterpretationOrigin;
+import org.genealogyarchive.people.Provenance;
 import org.genealogyarchive.people.ProvenanceInput;
 import org.genealogyarchive.places.JurisdictionBasis;
 import org.genealogyarchive.places.JurisdictionKind;
@@ -16,6 +17,7 @@ import org.genealogyarchive.places.PlaceService.NameInput;
 import org.genealogyarchive.places.PlaceService.PlaceInput;
 import org.genealogyarchive.preservation.Restriction;
 import org.genealogyarchive.records.ArchivalRecord;
+import org.genealogyarchive.records.Citation;
 import org.genealogyarchive.testsupport.ArchiveFixtures;
 import org.genealogyarchive.testsupport.PlacesFixture;
 import org.genealogyarchive.testsupport.TestDatabase;
@@ -32,10 +34,14 @@ import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -282,6 +288,73 @@ class PlacesWebIT {
             assertThat(page(signedIn(user), at(p))).contains("Websourced Place").doesNotContain(hidden.friendlyId(), hidden.recordId().toString());
         }
         assertThat(page(signedIn("admin1"), at(p))).contains(hidden.friendlyId());
+    }
+
+    /** Finding 115-01 over HTTP: for a Name and a link, in both fields, what is withheld is neither erased nor replaced. */
+    @Test
+    void sec007_aWithheldReferenceSurvivesTheEditorsForm() {
+        ArchivalRecord open = f.people.record(Restriction.NORMAL);
+        ArchivalRecord hidden = f.people.record(Restriction.RESTRICTED);
+        var citations = f.people.rx.records().citations();
+        Citation ofOpen = citations.create(f.admin, null, open.recordId(), "p. 2", null, null);
+        Citation ofHidden = citations.create(f.admin, null, hidden.recordId(), "p. 1", null, null);
+        assertThat(List.of(hidden.friendlyId(), ofHidden.friendlyId())).as("the examples that the forms show").doesNotContain("R00001", "CT00001");
+        ProvenanceInput found = new ProvenanceInput(hidden.friendlyId(), ofHidden.friendlyId(), null);
+        Place p = f.places().create(f.admin, PlaceInput.NONE, new NameInput("Webkept Place", null, null, null, found));
+        PlaceName n = f.names(p).get(0);
+        JurisdictionLink l = f.links().create(f.admin, p.placeId(), f.county("Webkept County").placeId(), new Details(JurisdictionKind.CIVIL, null, null, null, found));
+        Provenance withheld = new Provenance(hidden.recordId(), ofHidden.citationId(), null);
+        WebSession editor = signedIn("editor1");
+        WebSession admin = signedIn("admin1");
+        record Form(String action, Map<String, String> fields, String note, Supplier<Provenance> stored) { }
+        for (Form form : List.of(new Form(at(p) + "/names/" + n.placeNameId(), Map.of("nameAsWritten", "Webkept Place"), "nameNote", () -> f.stored(n)),
+                new Form(at(p) + "/jurisdictions/" + l.linkId(), Map.of("kind", "CIVIL", "basis", "UNKNOWN"), "note", () -> f.stored(l)))) {
+            Function<Map<String, String>, Map<String, String>> with = more -> {
+                Map<String, String> all = new HashMap<>(form.fields());
+                all.putAll(more);
+                return all;
+            };
+            saved(editor.submit(at(p), form.action(), with.apply(Map.of("version", "1", "record", "", "citation", "", form.note(), "a remark"))));
+            Provenance kept = new Provenance(withheld.recordId(), withheld.citationId(), "a remark");
+            assertThat(form.stored().get()).isEqualTo(kept);
+            assertThat(f.people.added(() -> {
+                Set<String> pages = new HashSet<>();
+                for (Map<String, String> entry : List.of(Map.of("record", open.friendlyId()), Map.of("record", hidden.friendlyId()), Map.of("record", "R99998"),
+                        Map.of("citation", ofOpen.friendlyId()), Map.of("citation", ofHidden.friendlyId()), Map.of("citation", "CT99998"),
+                        Map.of("record", open.friendlyId(), "citation", ofOpen.friendlyId()))) {
+                    Map<String, String> fields = new HashMap<>(Map.of("version", "2", "record", "", "citation", "", form.note(), "another"));
+                    fields.putAll(entry);
+                    HttpResponse<String> r = editor.submit(at(p), form.action(), with.apply(fields));
+                    assertThat(r.statusCode()).as(entry.toString()).isEqualTo(403);
+                    pages.add(text(r.body()));
+                }
+                assertThat(pages).as("one page for every entry").singleElement().asString().contains("Not permitted")
+                        .doesNotContain(hidden.friendlyId(), ofHidden.friendlyId(), hidden.recordId().toString(), ofHidden.citationId().toString());
+                assertThat(editor.submit(at(p), form.action(), with.apply(Map.of("version", "1", "record", "", "citation", ""))).statusCode()).as("stale").isEqualTo(409);
+            })).isEmpty();
+            assertThat(form.stored().get()).isEqualTo(kept);
+            assertThat(page(editor, at(p))).contains("a remark").doesNotContain(hidden.friendlyId(), ofHidden.friendlyId(), hidden.recordId().toString(),
+                    ofHidden.citationId().toString());
+
+            saved(admin.submit(at(p), form.action(), with.apply(Map.of("version", "2", "record", open.friendlyId(), "citation", ofOpen.friendlyId()))));
+            assertThat(form.stored().get()).isEqualTo(new Provenance(open.recordId(), ofOpen.citationId(), null));
+            saved(editor.submit(at(p), form.action(), with.apply(Map.of("version", "3", "record", "", "citation", ofOpen.friendlyId()))));
+            assertThat(form.stored().get()).as("what the Editor sees, the Editor corrects").isEqualTo(new Provenance(null, ofOpen.citationId(), null));
+        }
+    }
+
+    /** Finding 115-02 on the page: a complete and an incomplete search, each with and without a cycle. */
+    @Test
+    void whatTheSearchForCyclesFoundIsToldAsItIs() {
+        String claim = "would lie within itself";
+        String more = "There may be more: the search ended at its limit.";
+        String open = "is not known: none was found before the search ended at its limit.";
+        WebSession viewer = signedIn("viewer1");
+        assertThat(text(page(viewer, at(f.manyWays("Weball None", 2, "1800"))))).doesNotContain(claim, more, open, "For attention", "Not fully checked");
+        assertThat(text(page(viewer, at(f.manyWays("Weball Found", 2, "1950"))))).contains("For attention", claim).doesNotContain(more, open, "Not fully checked");
+        assertThat(text(page(viewer, at(f.manyWays("Webpart None", 15, "1800"))))).doesNotContain(claim, more, "For attention")
+                .contains("Not fully checked", open);
+        assertThat(text(page(viewer, at(f.manyWays("Webpart Found", 15, "1950"))))).contains("For attention", claim, more).doesNotContain(open, "Not fully checked");
     }
 
     /** Item 8. */

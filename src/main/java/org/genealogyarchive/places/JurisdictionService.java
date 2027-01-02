@@ -5,6 +5,7 @@ import org.genealogyarchive.access.Actor;
 import org.genealogyarchive.access.Permission;
 import org.genealogyarchive.data.JurisdictionLinkRepository;
 import org.genealogyarchive.data.JurisdictionLinkRepository.LinkFields;
+import org.genealogyarchive.data.JurisdictionLinkRepository.StoredLink;
 import org.genealogyarchive.data.LockSequence;
 import org.genealogyarchive.dates.DateInterpretation;
 import org.genealogyarchive.dates.InterpretationOrigin;
@@ -84,12 +85,12 @@ public final class JurisdictionService {
                 views(actor, placeId, ctx.links().within(placeId)));
     }
 
-    private List<LinkView> views(Actor actor, UUID placeId, List<JurisdictionLink> links) {
+    private List<LinkView> views(Actor actor, UUID placeId, List<StoredLink> links) {
         Set<UUID> others = new HashSet<>();
-        links.forEach(l -> others.add(l.other(placeId)));
+        links.forEach(s -> others.add(s.link().other(placeId)));
         Map<UUID, Place> places = ctx.places().findAll(others);
-        return links.stream().sorted(BY_DATE).map(l -> new LinkView(l, places.get(l.other(placeId)), provenances.view(actor, l.provenance())))
-                .toList();
+        return links.stream().sorted(Comparator.comparing(StoredLink::link, BY_DATE)).map(s -> new LinkView(s.link(),
+                places.get(s.link().other(placeId)), provenances.view(actor, s.provenance()))).toList();
     }
 
     /** By the first day of the start, or without one by that of the end; links without a confirmed date last, as entered. */
@@ -107,6 +108,11 @@ public final class JurisdictionService {
     }
 
     public JurisdictionLink get(Actor actor, UUID linkId) {
+        return stored(actor, linkId).link();
+    }
+
+    /** With the stored references, which do not leave this class. */
+    private StoredLink stored(Actor actor, UUID linkId) {
         AccessPolicy.require(actor, Permission.VIEW_ARCHIVE);
         return ctx.links().find(linkId).orElseThrow(() -> new NotFoundException(LINK));
     }
@@ -160,7 +166,7 @@ public final class JurisdictionService {
                     FieldChange.set("valid_to", FieldClass.CORRECTABLE, to)));
             provenances.changes(changes, Provenance.NONE, provenance);
             ctx.recorder().record(actor, JurisdictionLinkRepository.OBJECT_TYPE, id, ChangeKinds.CREATED, changes, null);
-            return ctx.links().find(id).orElseThrow();
+            return ctx.links().find(id).orElseThrow().link();
         });
     }
 
@@ -168,9 +174,13 @@ public final class JurisdictionService {
         AccessPolicy.require(actor, Permission.EDIT_RECORDS);
         return ctx.tx().execute(s -> {
             requireKind(details);
-            JurisdictionLink l = get(actor, linkId);
-            Provenance provenance = provenances.resolve(actor, details.provenance(), l.provenance());
-            l = lockCurrent(l, expectedVersion);
+            StoredLink before = stored(actor, linkId);
+            Provenance provenance = provenances.correct(actor, details.provenance(), before.provenance());
+            StoredLink stored = lockCurrent(before.link(), expectedVersion);
+            JurisdictionLink l = stored.link();
+            if (before.link().version() != l.version()) {
+                throw new ConflictException(LINK); // what was withheld was judged on an earlier state
+            }
             String from = Dates.expression(details.validFrom(), "The first date");
             String to = Dates.expression(details.validTo(), "The last date");
             List<FieldChange> changes = new ArrayList<>(List.of(
@@ -178,7 +188,7 @@ public final class JurisdictionService {
                     FieldChange.of("basis", FieldClass.INTERPRETIVE, l.basis(), basis(details))));
             Dates.changes(changes, "valid_from", l.validFrom(), from);
             Dates.changes(changes, "valid_to", l.validTo(), to);
-            provenances.changes(changes, l.provenance(), provenance);
+            provenances.changes(changes, stored.provenance(), provenance);
             if (changes.stream().noneMatch(FieldChange::changed)) {
                 return l;
             }
@@ -193,13 +203,14 @@ public final class JurisdictionService {
                                           DateInterpretation reading, InterpretationOrigin origin) {
         AccessPolicy.require(actor, Permission.EDIT_RECORDS);
         return ctx.tx().execute(s -> {
-            JurisdictionLink l = lockCurrent(get(actor, linkId), expectedVersion);
+            StoredLink stored = lockCurrent(get(actor, linkId), expectedVersion);
+            JurisdictionLink l = stored.link();
             StoredHistoricalDate d = which == LinkDate.VALID_FROM ? l.validFrom() : l.validTo();
             if (d == null) {
                 throw new NotFoundException("The date");
             }
             FieldChange change = dates.interpret(actor, d, reading, origin, which == LinkDate.VALID_FROM ? "valid_from" : "valid_to");
-            update(l, new LinkFields(l.kind(), l.basis(), PlaceService.id(l.validFrom()), PlaceService.id(l.validTo()), l.provenance()));
+            update(l, new LinkFields(l.kind(), l.basis(), PlaceService.id(l.validFrom()), PlaceService.id(l.validTo()), stored.provenance()));
             return recorded(actor, l, ChangeKinds.INTERPRETED, List.of(change), null);
         });
     }
@@ -208,7 +219,7 @@ public final class JurisdictionService {
     public JurisdictionLink withdraw(Actor actor, UUID linkId, long expectedVersion, String reason) {
         AccessPolicy.require(actor, Permission.EDIT_RECORDS);
         return ctx.tx().execute(s -> {
-            JurisdictionLink l = lockCurrent(get(actor, linkId), expectedVersion);
+            JurisdictionLink l = lockCurrent(get(actor, linkId), expectedVersion).link();
             if (!ctx.links().withdraw(linkId, expectedVersion, ctx.clock().instant(), actor.userId())) {
                 throw new ConflictException(LINK);
             }
@@ -226,13 +237,13 @@ public final class JurisdictionService {
     }
 
     /** Locks both Places and reads the link again: it can have changed while they were waited for. */
-    private JurisdictionLink lockCurrent(JurisdictionLink l, long expectedVersion) {
+    private StoredLink lockCurrent(JurisdictionLink l, long expectedVersion) {
         lockBoth(l.placeId(), l.jurisdictionPlaceId());
-        JurisdictionLink now = ctx.links().find(l.linkId()).orElseThrow();
-        if (now.version() != expectedVersion) {
+        StoredLink now = ctx.links().find(l.linkId()).orElseThrow();
+        if (now.link().version() != expectedVersion) {
             throw new ConflictException(LINK);
         }
-        if (now.withdrawn()) {
+        if (now.link().withdrawn()) {
             throw new RuleViolationException("The jurisdiction link is withdrawn and no longer changes. Enter the right one as a new link.");
         }
         return now;
@@ -246,7 +257,7 @@ public final class JurisdictionService {
 
     private JurisdictionLink recorded(Actor actor, JurisdictionLink l, String kind, List<FieldChange> changes, String reason) {
         ctx.recorder().record(actor, JurisdictionLinkRepository.OBJECT_TYPE, l.linkId(), kind, changes, reason);
-        return ctx.links().find(l.linkId()).orElseThrow();
+        return ctx.links().find(l.linkId()).orElseThrow().link();
     }
 
     private void requirePlace(Actor actor, UUID placeId) {

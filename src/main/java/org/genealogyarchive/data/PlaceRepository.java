@@ -165,6 +165,10 @@ public final class PlaceRepository {
                              Provenance provenance) {
     }
 
+    /** A Name with its stored references. For the services only: no reader gets the references unfiltered. */
+    public record StoredName(PlaceName name, Provenance provenance) {
+    }
+
     private record NameRow(UUID id, UUID placeId, NameFields f, int sequence, PlaceLifecycle lifecycle, long version) {
     }
 
@@ -175,7 +179,7 @@ public final class PlaceRepository {
             rs.getInt("sequence_number"), PlaceLifecycle.valueOf(rs.getString("lifecycle")), rs.getLong("row_version"));
 
     /** In the order they were entered. */
-    public List<PlaceName> names(Collection<UUID> placeIds, boolean includeDeleted) {
+    public List<StoredName> names(Collection<UUID> placeIds, boolean includeDeleted) {
         if (placeIds.isEmpty()) {
             return List.of();
         }
@@ -185,12 +189,12 @@ public final class PlaceRepository {
                 """).param("p", List.copyOf(placeIds)).param("all", includeDeleted).query(NAME).list());
     }
 
-    public Optional<PlaceName> name(UUID nameId) {
+    public Optional<StoredName> name(UUID nameId) {
         return withDates(jdbc.sql("SELECT " + NAME_COLUMNS + " FROM gas.place_name WHERE place_name_id = :id")
                 .param("id", nameId).query(NAME).list()).stream().findFirst();
     }
 
-    private List<PlaceName> withDates(List<NameRow> rows) {
+    private List<StoredName> withDates(List<NameRow> rows) {
         Set<UUID> ids = new HashSet<>();
         for (NameRow r : rows) {
             ids.add(r.f().validFromDateId());
@@ -198,9 +202,9 @@ public final class PlaceRepository {
         }
         ids.remove(null);
         Map<UUID, StoredHistoricalDate> stored = dates.findAll(ids);
-        return rows.stream().map(r -> new PlaceName(r.id(), r.placeId(), r.f().nameAsWritten(), r.f().nameType(),
+        return rows.stream().map(r -> new StoredName(new PlaceName(r.id(), r.placeId(), r.f().nameAsWritten(), r.f().nameType(),
                 PersonRepository.date(stored, r.f().validFromDateId()), PersonRepository.date(stored, r.f().validToDateId()),
-                r.f().provenance(), r.sequence(), r.lifecycle(), r.version())).toList();
+                r.sequence(), r.lifecycle(), r.version()), r.f().provenance())).toList();
     }
 
     public int nextNameSequence(UUID placeId) {

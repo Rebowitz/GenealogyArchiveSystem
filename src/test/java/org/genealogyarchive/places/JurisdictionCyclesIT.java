@@ -173,4 +173,30 @@ class JurisdictionCyclesIT {
         assertThat(c.cycles()).hasSize(JurisdictionCycles.MOST_CYCLES);
         assertThat(c.complete()).isFalse();
     }
+
+    /**
+     * Finding 115-02: 15 hops of two links each, from 1900 on, and the way back ended in 1800. None of the 32,768 ways can hold at
+     * one time, and there are too many to try them all: no cycle is claimed, and none is excluded.
+     */
+    @Test
+    void aSearchThatEndsWithoutFindingAnythingClaimsNothing() {
+        Place first = f.manyWays("Undecided", 15, "1800");
+        JurisdictionCycles c = f.links().cycles(f.viewer, first.placeId());
+        assertThat(c.cycles()).isEmpty();
+        assertThat(c.complete()).isFalse();
+        assertThat(c.undecided()).isTrue();
+
+        // The same with few enough ways is decided, and with a way back in 1900 it is found.
+        JurisdictionCycles fewer = f.links().cycles(f.viewer, f.manyWays("Decided", 3, "1800").placeId());
+        assertThat(fewer).isEqualTo(new JurisdictionCycles(List.of(), true));
+        assertThat(fewer.undecided()).isFalse();
+        JurisdictionCycles found = f.links().cycles(f.viewer, f.manyWays("Found", 3, "1950").placeId());
+        assertThat(found.cycles()).hasSize(8);
+        assertThat(found.complete()).isTrue();
+        assertThat(found.undecided()).isFalse();
+        JurisdictionCycles some = f.links().cycles(f.viewer, f.manyWays("Some", 15, "1950").placeId());
+        assertThat(some.cycles()).hasSize(JurisdictionCycles.MOST_CYCLES);
+        assertThat(some.complete()).isFalse();
+        assertThat(some.undecided()).isFalse();
+    }
 }

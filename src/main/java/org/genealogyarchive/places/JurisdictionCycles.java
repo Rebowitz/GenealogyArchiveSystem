@@ -13,8 +13,9 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Cycles of jurisdiction links whose periods may overlap (D4-18). {@code complete} is false if there were too many to list
- * or to look through; that is shown too, never left out silently.
+ * Cycles of jurisdiction links whose periods may overlap (D4-18). {@code complete} is false if there were too many to list,
+ * or if the ways were too many or too long to follow them all. Then {@code cycles} holds those found until then; if there are
+ * none, that is neither a cycle nor the absence of one (finding 115-02).
  *
  * <p>Periods are compared by the confirmed readings. What does not exclude an overlap leaves it possible: a missing,
  * unread, approximate or uncertain date, one that was read from an earlier wording, and a period that ends before it begins.
@@ -31,6 +32,13 @@ public record JurisdictionCycles(List<Cycle> cycles, boolean complete) {
 
     static final int MOST_CYCLES = 20;
     static final int MOST_STEPS = 20_000;
+    /** On one way. Far more than any hierarchy of jurisdictions has. */
+    static final int MOST_LINKS = 200;
+
+    /** The search ended before it found anything: whether there is a cycle is not known. */
+    public boolean undecided() {
+        return cycles.isEmpty() && !complete;
+    }
 
     /** A span of days; null for an open end. */
     private record Span(Long from, Long to) {
@@ -74,37 +82,58 @@ public record JurisdictionCycles(List<Cycle> cycles, boolean complete) {
         Map<UUID, List<JurisdictionLink>> up = new HashMap<>();
         links.stream().filter(l -> leadsBack.contains(l.jurisdictionPlaceId()))
                 .forEach(l -> up.computeIfAbsent(l.placeId(), x -> new ArrayList<>()).add(l));
-        int[] steps = {0};
-        return walk(start, start, new Span(null, null), new ArrayList<>(), new HashSet<>(Set.of(start)), up, found, steps);
+        Walk walk = new Walk(start, up, found);
+        walk.from(start, new Span(null, null));
+        return walk.complete;
     }
 
-    private static boolean walk(UUID start, UUID at, Span span, List<JurisdictionLink> path, Set<UUID> visited,
-                                Map<UUID, List<JurisdictionLink>> up, List<List<JurisdictionLink>> found, int[] steps) {
-        for (JurisdictionLink l : up.getOrDefault(at, List.of())) {
-            if (++steps[0] > MOST_STEPS) {
-                return false;
-            }
-            Span both = span.and(Span.of(l));
-            if (both == null) {
-                continue;
-            }
-            UUID next = l.jurisdictionPlaceId();
-            if (next.equals(start)) {
-                if (found.size() == MOST_CYCLES) {
-                    return false;
-                }
-                path.add(l);
-                found.add(List.copyOf(path));
-                path.remove(path.size() - 1);
-            } else if (visited.add(next)) {
-                path.add(l);
-                if (!walk(start, next, both, path, visited, up, found, steps)) {
-                    return false;
-                }
-                path.remove(path.size() - 1);
-                visited.remove(next);
-            }
+    /** The way followed at the moment. Its length is limited, and with it the depth of the recursion. */
+    private static final class Walk {
+        private final UUID start;
+        private final Map<UUID, List<JurisdictionLink>> up;
+        private final List<List<JurisdictionLink>> found;
+        private final List<JurisdictionLink> path = new ArrayList<>();
+        private final Set<UUID> visited = new HashSet<>();
+        private int steps;
+        private boolean complete = true;
+
+        Walk(UUID start, Map<UUID, List<JurisdictionLink>> up, List<List<JurisdictionLink>> found) {
+            this.start = start;
+            this.up = up;
+            this.found = found;
         }
-        return true;
+
+        /** @return false to end the whole search; a way that is too long ends only itself */
+        boolean from(UUID at, Span span) {
+            for (JurisdictionLink l : up.getOrDefault(at, List.of())) {
+                if (++steps > MOST_STEPS) {
+                    return complete = false;
+                }
+                Span both = span.and(Span.of(l));
+                UUID next = l.jurisdictionPlaceId();
+                if (both == null || visited.contains(next)) {
+                    continue;
+                }
+                if (path.size() == MOST_LINKS) {
+                    complete = false;
+                    continue;
+                }
+                path.add(l);
+                if (next.equals(start)) {
+                    if (found.size() == MOST_CYCLES) {
+                        return complete = false;
+                    }
+                    found.add(List.copyOf(path));
+                } else {
+                    visited.add(next);
+                    if (!from(next, both)) {
+                        return false;
+                    }
+                    visited.remove(next);
+                }
+                path.remove(path.size() - 1);
+            }
+            return true;
+        }
     }
 }

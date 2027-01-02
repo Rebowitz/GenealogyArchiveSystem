@@ -8,7 +8,12 @@
     <p class="subtitle"><span th:text="${p.friendlyId()}">PL00001</span> <span th:if="${type != null}" th:text="${type.label()}">County</span>
         <strong th:if="${p.deleted()}">Deleted</strong></p>
 
-    <section th:unless="${#lists.isEmpty(cycles.cycles()) and cycles.complete()}" id="cycles">
+    <section th:if="${cycles.undecided()}" id="cycles-undecided">
+        <h2>Not fully checked</h2>
+        <p>The links above this Place are too many, or the ways along them too long, to follow them all. Whether one of them leads back to this Place at one time is not known: none was found before the search ended at its limit. Nothing was changed or refused.</p>
+    </section>
+
+    <section th:unless="${#lists.isEmpty(cycles.cycles())}" id="cycles">
         <h2>For attention</h2>
         <p>As far as the dates tell, this Place would lie within itself at one time. Nothing was changed or refused. Each line is one such way:</p>
         <ul>

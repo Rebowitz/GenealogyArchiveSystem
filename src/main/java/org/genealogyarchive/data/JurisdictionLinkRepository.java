@@ -33,6 +33,10 @@ public final class JurisdictionLinkRepository {
                              Provenance provenance) {
     }
 
+    /** A link with its stored references. For the services only: no reader gets the references unfiltered. */
+    public record StoredLink(JurisdictionLink link, Provenance provenance) {
+    }
+
     private record Row(UUID id, UUID place, UUID jurisdiction, LinkFields f, LinkLifecycle lifecycle, Instant createdAt,
                        long version) {
     }
@@ -51,7 +55,7 @@ public final class JurisdictionLinkRepository {
         this.dates = dates;
     }
 
-    private List<JurisdictionLink> withDates(List<Row> rows) {
+    private List<StoredLink> withDates(List<Row> rows) {
         Set<UUID> ids = new HashSet<>();
         for (Row r : rows) {
             ids.add(r.f().validFromDateId());
@@ -59,25 +63,25 @@ public final class JurisdictionLinkRepository {
         }
         ids.remove(null);
         Map<UUID, StoredHistoricalDate> stored = dates.findAll(ids);
-        return rows.stream().map(r -> new JurisdictionLink(r.id(), r.place(), r.jurisdiction(), r.f().kind(), r.f().basis(),
+        return rows.stream().map(r -> new StoredLink(new JurisdictionLink(r.id(), r.place(), r.jurisdiction(), r.f().kind(), r.f().basis(),
                 PersonRepository.date(stored, r.f().validFromDateId()), PersonRepository.date(stored, r.f().validToDateId()),
-                r.f().provenance(), r.lifecycle(), r.createdAt(), r.version())).toList();
+                r.lifecycle(), r.createdAt(), r.version()), r.f().provenance())).toList();
     }
 
-    public Optional<JurisdictionLink> find(UUID id) {
+    public Optional<StoredLink> find(UUID id) {
         return withDates(jdbc.sql("SELECT " + COLUMNS + " FROM gas.jurisdiction_link l WHERE l.jurisdiction_link_id = :id")
                 .param("id", id).query(ROW).list()).stream().findFirst();
     }
 
     /** What the Places lie within, withdrawn links included, in the order they were entered. */
-    public List<JurisdictionLink> ofPlaces(Collection<UUID> placeIds) {
+    public List<StoredLink> ofPlaces(Collection<UUID> placeIds) {
         return placeIds.isEmpty() ? List.of() : withDates(jdbc.sql("SELECT " + COLUMNS + """
                  FROM gas.jurisdiction_link l WHERE l.place_id IN (:p) ORDER BY l.created_at, l.jurisdiction_link_id
                 """).param("p", List.copyOf(placeIds)).query(ROW).list());
     }
 
     /** What lies, or is said to have lain, within the Place, in the order it was entered. */
-    public List<JurisdictionLink> within(UUID jurisdictionPlaceId) {
+    public List<StoredLink> within(UUID jurisdictionPlaceId) {
         return withDates(jdbc.sql("SELECT " + COLUMNS + """
                  FROM gas.jurisdiction_link l WHERE l.jurisdiction_place_id = :p ORDER BY l.created_at, l.jurisdiction_link_id
                 """).param("p", jurisdictionPlaceId).query(ROW).list());
@@ -97,7 +101,7 @@ public final class JurisdictionLinkRepository {
                  FROM gas.jurisdiction_link l
                  WHERE l.jurisdiction_link_id IN (SELECT v.jurisdiction_link_id FROM valid v JOIN up ON up.place_id = v.place_id)
                  ORDER BY l.created_at, l.jurisdiction_link_id
-                """).param("p", placeId).query(ROW).list());
+                """).param("p", placeId).query(ROW).list()).stream().map(StoredLink::link).toList();
     }
 
     public void insert(UUID id, UUID placeId, UUID jurisdictionPlaceId, LinkFields f, Instant at, UUID by) {

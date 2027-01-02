@@ -814,3 +814,22 @@ the server's session may last a moment longer. The script then refuses, as it sh
 Status: **OPEN**, pending independent confirmation.
 
 **[2026-12-31, D4-46 Assignment 110] CLOSED** by the owner (D4-52) as a defect of the test fixture. Which of the two causes occurred in run `52928977336` stays undetermined.
+
+## GAS-P4-048: MAJOR. An Editor can replace a restricted source of a Person's Name or relationship, and results carry its UUID (accepted People code)
+
+| | |
+|---|---|
+| Found | 2027-01-02, D4-46 Assignment 116 (builder, while tracing the callers of the code of finding 115-01) |
+| Phase | Phase 4 WP2, accepted in its development scope at `eeac1ba`. No operational archive uses Phase 4 builds |
+| Status | **OPEN.** Not corrected: Assignment 116 preserves accepted People behaviour and asks for a report. Owner decision needed |
+| Related | 115-01 (the same defect for Places; its text and correction are in `PHASE-4-WP3-CORRECTIONS.md`) |
+
+**Condition.** `PersonService.correctName` and `RelationshipService.correct` use `Provenances.resolve`. An empty field keeps a withheld reference, but a visible Record or Citation entered there replaces it. The Editor sees an empty
+field and is not told. `PersonName` and `PersonRelationship`, which the services return, contain the stored UUIDs of withheld Records and Citations.
+
+**Effect.** An Editor can displace evidence that they cannot see; the history keeps the earlier value for Administrators. The pages do not show the UUIDs; a caller of the services gets them.
+
+**Evidence.** A probe on a copy of `61af12e`: for a Name and a relationship, the Editor's result contained the hidden UUID, and the Editor's correction replaced the hidden Record. WP3's correction leaves this code as it is.
+
+**Proposal.** Use `Provenances.correct` in the two People corrections, and take the stored references out of `PersonName` and `PersonRelationship` as was done for Places. No migration and no new lock. To be released by
+the owner, as a small increment of its own or with WP5.
