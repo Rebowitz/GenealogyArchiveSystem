@@ -294,6 +294,8 @@ Status: **OPEN**, pending the consolidated independent review.
 **[2026-12-31, D4-46 Assignment 110] Ordinary-product development correction ACCEPTED** by the owner (D4-52, on the Assignment 109 review). Status: **OPEN** for overlaps that already exist in an archive
 and for the activation obligations.
 
+**[2027-01-01, D4-46 Assignment 114]** WP2 is accepted in its development scope and WP3 is released. The remaining operational obligations are unchanged. Status: **still OPEN**.
+
 ## GAS-P4-005: MINOR. An older web process keeps writing against a newer schema (accepted Phase 1–2 code)
 
 | | |
@@ -350,6 +352,8 @@ Archive ID agree with the database; a mismatch found while running ends it (`can
 build is kept out by the closed former role and the frozen application (`candidate/C14ExistingArchiveIT`). The ordinary product is unchanged. Status: OPEN.
 
 **[2026-12-31, D4-46 Assignment 107]** C14 is accepted in its isolated development scope. Status unchanged: OPEN.
+
+**[2027-01-01, D4-46 Assignment 114]** WP2 is accepted in its development scope and WP3 is released, both for disposable databases only. Status unchanged: OPEN.
 
 ## GAS-P4-037: MAJOR. By default Flyway commits a migration and its history row in separate transactions
 

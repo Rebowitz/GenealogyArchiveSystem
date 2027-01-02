@@ -598,7 +598,7 @@ outstanding operational obligations: `PHASE-4-DECISIONS.md`, Assignment 110. Thi
 
 ## WP2: People (2027-01-01, D4-46 Assignment 110)
 
-Released for development by D4-52. **Not accepted**: it awaits its independent implementation review.
+Released for development by D4-52. **ACCEPTED within its development scope** (owner, D4-46 Assignment 114, 2027-01-01), at `eeac1ba2235105b4fd03d08fe866ab73f533ae3a`, which contains the correction below.
 
 | | |
 |---|---|
@@ -656,8 +656,8 @@ Released for development by D4-52. **Not accepted**: it awaits its independent i
 
 ### WP2 correction of 111-01 and 111-02 (2027-01-01, D4-46 Assignment 112)
 
-On the Assignment 111 independent review. Findings, responses and the tests for each requirement: [`PHASE-4-WP2-CORRECTIONS.md`](PHASE-4-WP2-CORRECTIONS.md). **WP2 is not accepted**, and both findings stay OPEN until independent
-confirmation and owner disposition.
+On the Assignment 111 independent review. Findings, responses and the tests for each requirement: [`PHASE-4-WP2-CORRECTIONS.md`](PHASE-4-WP2-CORRECTIONS.md). Independently confirmed
+(Assignment 113). Both findings are **CLOSED** and WP2 is accepted within its development scope (owner, Assignment 114).
 
 1. **Implemented.** The preferred Name is decided by its row, and the history tells rows of one wording apart. A new identity decision discloses nothing of a decision that the actor may not see, and is refused beside one.
    A rejection that arrives during the insert is explained instead of ending in an error page.

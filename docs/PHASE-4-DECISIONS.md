@@ -107,6 +107,8 @@ isolated development only). See the entry below. C11, WP1 and Gate C remain NOT 
 **D4-52** (WP1 development acceptance and WP2 release) was **ADOPTED** by the owner on 2026-12-31 (D4-46 Assignment 110, on the
 Assignment 109 independent closing review). Gate C is accepted in part, WP1 within its development scope, and WP2 (People) is
 released for development. The entries for C12 to C14 and the WP1 closing increment are below, by assignment.
+**WP2 (People)** was **ACCEPTED within its development scope** by the owner on 2027-01-01 (D4-46 Assignment 114, on the Assignment 113 independent
+confirmation), at `eeac1ba`; findings 111-01 and 111-02 are closed. The same assignment releases **WP3 (Places)** for development. See the entry below.
 
 Approval of the decisions does **not** authorize implementation. Phase 4 coding still requires a separate owner
 instruction. See [`PHASE-4-PLAN.md`](PHASE-4-PLAN.md).
@@ -2068,6 +2070,49 @@ The owner accepted Assignment 111 as completed independent review work and retai
 execution; operational qualification; expenditure; a comprehensive WP2 review or a further correction cycle.
 
 **Holds:** unchanged from D4-52. WP2: NOT ACCEPTED. 111-01 and 111-02: OPEN until independent confirmation and owner disposition.
+
+---
+
+## Owner acceptance and release (2027-01-01, D4-46 Assignment 114): WP2 accepted in its development scope, WP3 released
+
+The owner accepted the **Assignment 113** focused independent confirmation and its verdict, **ACCEPT — READY FOR OWNER WP2 DEVELOPMENT ACCEPTANCE CONSIDERATION**
+(8,502 bytes, SHA-256 `b4bf07574e7ff66b82132f6b25340ca28cc00cdf821b0fa100420887fc1d0e59`), on the builder's Assignment 112 record (11,130 bytes,
+SHA-256 `bf37eff98b697cf378e2a833ca139c02af2cdb54c1a796ce749dac892f8dca7c`).
+
+### Dispositions (owner)
+
+| Item | Disposition |
+|---|---|
+| WP2 — People | **ACCEPTED within its authorized development scope**, at executable `eeac1ba2235105b4fd03d08fe866ab73f533ae3a`. The WP2 development review is concluded; no further correction or comprehensive review is required |
+| 111-01 (the preferred Name is a row) | **CLOSED** |
+| 111-02 (confidentiality of restricted identity decisions) | **CLOSED** |
+| Error handling when a rejection arrives during the insert | Accepted |
+| Abbreviated row label in the history (12 digits of the UUID) | Limitation accepted: the label determines neither a record's identity nor authority |
+| Generic refusal beside a hidden decision | Accepted in its scope. Broader confidentiality obligations stay assigned to WP5 |
+
+The determinations of Assignment 111 that the two findings do not affect are preserved, as is everything accepted for WP1 and C1 to C14.
+
+### Evidence and limits of Assignment 113
+
+- The reviewer worked read-only and ran no tests. The local comparisons of the corrected with the reviewed executable rest on retained records.
+- Digests of 15 evidence files and 14 changed files matched. The reviewer recounted the eight CI archives of run `53147863765`: in each environment 2,205 tests (1,488 product and 717 candidate; 821 unit and 1,384
+  integration), none missing, unexpected, duplicate, failed or skipped.
+- The suffix of a history label has 48 bits and is not guaranteed to be unique.
+- The late rejection is recognised only if PostgreSQL reports the function that raised it. Without that context the original error is passed on; nothing is stored.
+- An Editor can still conclude from the generic refusal that something stands in the way of a pair.
+- The branch protection of GitHub is unverified, and no billing total was available.
+
+### Release of WP3 — Places
+
+**Released:** WP3 as in plan §4.3, §5 and §10 and ADR-0012 §4, with the persisted parts of HD-7 and item 18 for Places, its interfaces, tests and documents; V0027 against disposable databases; the mechanical
+renumbering of the isolated control migration (V0028) and of the synthetic later migration (V0029), both provisional; additions to the lock inventories; a **proposal** of runtime privileges; publication on
+`phase-4` with ordinary CI. **Review plan (EDI §10A.1):** one consolidated independent implementation review.
+
+**Not released:** WP4 or later work; reopening WP1, WP2 or C1 to C14; changes of OD-6 (the proposals for People and Places are kept for one adoption before activation); integration or activation of Architecture C; a control
+migration in the ordinary product; access to a real archive; automatic reclaim; formal Gate B execution; persistent preparation or operational qualification; expenditure.
+
+**Holds after this entry:** C1 to C14, WP1 and WP2 ACCEPTED within their development scopes. Gate C: ACCEPTED IN PART. WP3: RELEASED for development, NOT ACCEPTED. Gate B: PARTIALLY ACCEPTED. AU-9: NOT AUTHORIZED. GAS-P4-004
+(remaining operational obligations) and GAS-P4-005: OPEN. WP4 and later: not released. The operational obligations listed under D4-52 stay outstanding, row 11 now with the proposals of both work packages.
 
 ---
 

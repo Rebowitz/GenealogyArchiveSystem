@@ -38,8 +38,9 @@ These rules supplement, and do not weaken, the convergence triggers and review-i
 - **Gate B:** PARTIALLY ACCEPTED (D4-50, 2026-12-23): only the cell-local observations of D4-50A. Every unaccepted population keeps its fail-closed route.
 - **Gate C:** ACCEPTED IN PART, in development scope only (D4-52, 2026-12-31): C1 to C14 and the WP1 closing increment. Complete Gate C is not accepted.
 - **WP1:** ACCEPTED within its development scope (D4-52).
-- **WP2 (People):** RELEASED for development on `phase-4`, against disposable databases only (D4-52). NOT ACCEPTED; acceptance is pending.
-- **WP3 and later work packages:** NOT AUTHORIZED.
+- **WP2 (People):** ACCEPTED within its development scope at `eeac1ba` (D4-46 Assignment 114, 2027-01-01).
+- **WP3 (Places):** RELEASED for development on `phase-4`, against disposable databases only (D4-46 Assignment 114). NOT ACCEPTED; acceptance is pending.
+- **WP4 and later work packages:** NOT AUTHORIZED.
 - **Operational activation:** every restriction stays in force. No product integration or activation of Architecture C (D4-51F), and no real archive may use Phase 4 builds without separate owner authorization.
 
 The prior locking-protocol proposal (revision 3.9) is superseded as the intended direction and retained as historical evidence; do not treat it as approved or initiate implementation, migrations, merge, tagging, or work-package work beyond an explicit owner release. Preserve accepted Phase 0–3 behavior and the findings from the eleventh independent architectural assessment.

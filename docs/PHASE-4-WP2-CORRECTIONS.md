@@ -23,7 +23,7 @@ finding, after independent confirmation; a builder response does not.
 >
 > **Minimum closure.** Decide preference equality by Name identity and distinguish same-wording, same-sequence rows in the Person's history. A stable row reference suffices without changing W8 or requiring a unique sequence. Force the shared maximum schedule with two same-wording Names, verify selection in both directions by persisted ID, attribution, version and history, and preserve a true same-ID no-op and stale-save refusal.
 
-**Status: OPEN.** Corrected by the builder; independent confirmation and owner disposition pending.
+**Status: CLOSED** (owner, D4-46 Assignment 114, 2027-01-01, on the Assignment 113 independent confirmation), corrected at `eeac1ba`. *Earlier status:* **OPEN.** Corrected by the builder; independent confirmation and owner disposition pending.
 
 **Builder response (D4-46 Assignment 112).** Agreed.
 - *Cause.* Whether the preference changed was decided from the text written into the history, not from the chosen row.
@@ -51,7 +51,7 @@ finding, after independent confirmation; a builder response does not.
 >
 > **Minimum closure.** Apply visibility before generating prior-decision messages on both entry paths. Preserve uniqueness and rationale enforcement for the full pair, including concurrent insert conflicts. Fail closed without identifying a hidden decision, actor, date or rationale. Do not make a hidden row writable or silently create a competing decision. Cover restricted PROPOSED, RESOLVED and REJECTED rows with two visible Persons, both pair orders, with and without rationale, at service and HTTP boundaries. Verify no disclosure or unauthorized change and retain authorized Administrator and visible D4-29 behavior. Full equivalence of future restriction workflows remains a WP5 obligation.
 
-**Status: OPEN.** Corrected by the builder; independent confirmation and owner disposition pending.
+**Status: CLOSED** (owner, D4-46 Assignment 114, 2027-01-01, on the Assignment 113 independent confirmation), corrected at `eeac1ba`. *Earlier status:* **OPEN.** Corrected by the builder; independent confirmation and owner disposition pending.
 
 **Builder response (D4-46 Assignment 112).** Agreed. A probe of the reviewed executable showed, besides the disclosure, that an Editor who gave a rationale stored a second decision beside the hidden rejection.
 - *Correction* (`PersonIdentityService`, for `propose` and `decideSame`). All decisions about the pair are read, as before, but only visible ones are described. If one is hidden from the actor, the decision is refused
@@ -87,3 +87,14 @@ transaction. The rejection is final, so this always ends in a refusal: with the 
 
 - *Original defects.* The eight new tests were run on an isolated copy of `205aa60`. Seven fail there. `anUnrelatedErrorOfTheInsertIsNotTranslated` passes on both, as it should: it guards against translating too much.
 - *Regression.* See `PHASE-4-COMPLETION.md`, WP2, Assignment 112.
+
+## Assignment 113: focused independent confirmation
+
+| | |
+|---|---|
+| Report | `D4-46-Assignment-113-Focused-Independent-WP2-Correction-Confirmation.md` (8,502 bytes, SHA-256 `b4bf07574e7ff66b82132f6b25340ca28cc00cdf821b0fa100420887fc1d0e59`) |
+| Confirmed executable | `eeac1ba2235105b4fd03d08fe866ab73f533ae3a` |
+| Verdict | **ACCEPT — READY FOR OWNER WP2 DEVELOPMENT ACCEPTANCE CONSIDERATION**, accepted by the owner (D4-46 Assignment 114, 2027-01-01) |
+| New findings | None |
+
+Dispositions, retained limits and the acceptance of WP2: [`PHASE-4-DECISIONS.md`](PHASE-4-DECISIONS.md), Assignment 114.
